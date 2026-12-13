@@ -30,17 +30,17 @@ already follows the template.
 What the build, the checks and the tests call today, from the Makefile,
 `.github/workflows/ci.yaml` and the `Command::new` of the tests:
 
-| Tool | Used by | Version today | nixpkgs-unstable |
+| Tool | Used by | Version today | nixos-26.11 |
 | --- | --- | --- | --- |
 | rustc, cargo, clippy, rustfmt, llvm-tools | everything; llvm-tools for `make coverage` | stable 1.100.1 | no wasm targets |
 | targets `wasm32-wasip1`, `wasm32-unknown-unknown` | `make wasm`, `compiler/builtins` | | |
 | deno | `test-wasm`, compiler tests, `cli/tests/cli.rs` | 2.x | 2.9.8 |
 | wasm-opt (binaryen) | `make wasm`, `compiler/tests/run/measure.rs` | 132 | 133 |
-| wasmtime | compiler tests, `--backend=wasmgc` | 48.0.0, pinned | 51.0.1 |
+| wasmtime | compiler tests, `--backend=wasmgc` | 48.0.0, pinned | 51.0.0 |
 | CPython 3.14 | annotation and pygments tests | 3.14 | 3.14.10 |
 | CPython 3.13.5 | tests that compare with CPython 3.13 | 3.13.5, pinned | 3.13.18 |
 | ruff | `make check` | 0.16.6 here | 0.17.4 |
-| cargo-llvm-cov | `make coverage` (new) | 0.6.13 | 0.9.4 |
+| cargo-llvm-cov | `make coverage` (new) | 0.6.13 | 0.9.2 |
 | objcopy (binutils) | `make release` | | yes |
 | git | `engine/build.rs`, pygments test | | yes |
 | pandoc | `make docs` (`docs/build-docs.sh`) | 3.1.11 here | 3.11 |
@@ -89,25 +89,38 @@ is. `llvm-tools` gives the `llvm-cov` and `llvm-profdata` of the LLVM
 that rustc uses, which `cargo llvm-cov` needs. It adds a flake input,
 which is a dependency, and the user decides.
 
+### The channel of nixpkgs
+
+`nixos-26.11`, the stable release, as in the flake of `sc`. `flake.lock`
+fixes the commit either way, but an update of a stable release brings
+only fixes. For the tools of this plan it differs from
+nixpkgs-unstable only in wasmtime 51.0.0 against 51.0.1 and
+cargo-llvm-cov 0.9.2 against 0.9.4. The user decided it.
+
 ### The pinned versions
 
 wasmtime is pinned at 48.0.0 because the tests use the `drc` collector
 with `opt-level=0` after a wrong result of the `copying` collector in
 48, and CI pins the same version. CPython 3.13.5 is pinned because 3.13.15
 and later change the suggestion of a `NameError` in a module of many
-names. nixpkgs-unstable has neither version.
+names. nixos-26.11 has neither version.
 
 1. A second nixpkgs input, at a commit that had each version.
 2. A derivation of our own: for wasmtime, the release binary of 48.0.0,
    which is what CI installs, with `fetchurl` and `autoPatchelfHook`.
    An override of the nixpkgs package does not do, since it builds
    from source and also needs a new `cargoHash`.
-3. Move to the versions of nixpkgs, and fix what changes in the tests.
+3. Move to the versions of nixos-26.11, wasmtime 51.0.0 and CPython
+   3.13.18, and fix what changes in the tests.
 
-Chosen: 2 for wasmtime. For CPython 3.13.5, 1, since a derivation of
-the interpreter is long and builds from source. Each pin has a comment
-in `flake.nix` that says why, as the rule on dependencies asks. The
-user decides.
+Chosen by the user: 3. Commit 1 moves the tests and the two pins of
+`ci.yaml` to these versions before the flake. The item of `PENDING.md`
+on CPython 3.13.15 says what changes: the two tests of the 750 limit
+and the table of globals, and that commit deletes the item. The tests
+keep the `drc` collector; whether the `copying` collector of 51 still
+gives the wrong result is the item of `PENDING.md` on cycles, and stays
+there. Outside the flake, a `python3` older than 3.13.15, such as the
+3.13.5 of Debian, then fails those tests.
 
 ### CI
 
@@ -156,18 +169,22 @@ A first run of the workspace alone, outside the flake, with
 `cargo llvm-cov` 0.6.13 on 009e3a2d, covered 92.85% of the lines (3387
 of 47386 missed), with 2371 tests passing, in 21 minutes. That is above
 the 80% of the template, so the minimum is 80% and needs no exception.
-Commit 2 measures again inside `nix develop`, with the builtins
+Commit 3 measures again inside `nix develop`, with the builtins
 included; if that run falls under 80%, the plan stops and asks the
 user.
 
 ## Commits
 
-1. `all: add a flake with the tools of the build and the tests`, with
+1. `compiler: follow CPython 3.13.18 and wasmtime 51.0.0 in the tests`,
+   with the pins of `ci.yaml`. It runs the tests in a
+   `nix shell` of those two packages of nixos-26.11, since the flake
+   comes next.
+2. `all: add a flake with the tools of the build and the tests`, with
    the flake rule in `AGENTS.md`, `nix develop` under "Commands", the
    CI exception, and the `PENDING.md` item for CI. Its checks run
    `nix develop -c make check`, `make test-rs` and `make wasm`, the
    build that has never run without the tools of this machine.
-2. `all: add make coverage with the minimum of today`, with the
+3. `all: add make coverage with the minimum of today`, with the
    coverage rule in `AGENTS.md`, and the command, its 80% minimum and
    its time under "Commands".
 
@@ -178,5 +195,6 @@ The last commit also runs `make test` and `make coverage` inside
 
 - *Decided* (the user, 2026-12-12): Rust comes from `oxalica/rust-overlay`,
   with the version, the targets and the components in `flake.nix`.
-- How to pin wasmtime 48.0.0 and CPython 3.13.5.
+- *Decided* (the user, 2026-12-12): nixpkgs is `nixos-26.11`, and its
+  wasmtime and CPython 3.13 replace the pins of 48.0.0 and 3.13.5.
 - CI stays on the actions in this plan.
