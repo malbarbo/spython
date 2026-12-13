@@ -55,6 +55,13 @@ comment.
 
 ## Build and test
 
+The project has a `flake.nix` that makes the build reproducible: it gives
+the toolchain and every tool and system library that the build and the
+checks need, and `flake.lock` is committed. The build and the checks do not
+depend on anything installed on the machine outside the flake. A new tool
+goes into the flake in the same commit that starts to use it, and an update
+of `flake.lock` is a commit of its own.
+
 Before you call a change done, run the checks of its language. If the
 project has a target that wraps them, such as `make check`, use it. Extra
 commands, such as for wasm or Windows, are listed under "Project".
@@ -257,6 +264,9 @@ Generated: the snapshots in `cli/tests/snapshots/` (review them with
 
 ### Commands
 
+Every command runs in the shell of the flake: `nix develop` opens it,
+and `nix develop -c make check` runs one command in it.
+
 ```sh
 make check        # clippy, cargo fmt, ruff format, deno fmt
 make test-rs      # cargo test --workspace and compiler/builtins
@@ -329,6 +339,11 @@ rewrite of them.
 - The plans from `001` to `010` are in Portuguese. They hold about 14
   thousand lines, written before the shared template, and translating them
   is not worth the cost. A new plan is in English.
+- CI installs its tools with the actions of GitHub, not with the flake:
+  the jobs of Windows and macOS cannot run it. `PENDING.md` has the
+  item to run the Linux jobs in the flake.
+- The pygments test reads the port in `../pygments`, a repository of its
+  own beside this one, outside the flake.
 - `unsafe` is allowed in these places, for the reason given:
   - `wasm/src/lib.rs`: the functions the browser's JavaScript calls, which
     pass pointers and lengths.

@@ -131,6 +131,8 @@ web version.
 
 The workspace has three crates. `engine` has the checker, the completion,
 and the FFI. `cli` is the binary, and `wasm` is the build for the browser.
+`flake.nix` gives the tools the build and the tests need; `nix develop`
+opens a shell with them.
 
 ```sh
 make check               # clippy, cargo fmt, ruff format, deno fmt

@@ -22,6 +22,8 @@ against the tree on 2026-11-27, at the commit that edits this line.
 
 ## Found on the way, not fixed
 
+- CI installs its tools with actions, not with `flake.nix`; the Linux
+  jobs could run in `nix develop` (`plans/011-flake-and-coverage.md`).
 - The checker refuses `f(True)` for an `int` parameter, but accepts
   `V() * True` when `__mul__` takes `n: int`; the wasmgc backend then
   refuses it with "an operator with an operand of this type".
