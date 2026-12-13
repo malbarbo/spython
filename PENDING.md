@@ -22,6 +22,11 @@ against the tree on 2026-11-27, at the commit that edits this line.
 
 ## Found on the way, not fixed
 
+- Flaky: `re_module::the_compiled_engine_matches_random_patterns_as_cpython`
+  takes about 10 s alone, at its limit of 10 s, and under the load of
+  `make test` on 28 cores it failed with `"wasmtime" ... ran for more than
+  10s` (`compiler/tests/run/main.rs:456`). A second run passed.
+
 - CI installs its tools with actions, not with `flake.nix`; the Linux
   jobs could run in `nix develop` (`plans/done/011-flake-and-coverage.md`).
 - The directory `/usr/lib/python3.13` of the frames that the compiler
