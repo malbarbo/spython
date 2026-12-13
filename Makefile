@@ -1,6 +1,6 @@
 WASM_TARGET = wasm32-wasip1
 
-.PHONY: release wasm wasm-test test test-rs test-wasm test-wasm-cli test-images test-pygments check docs clean
+.PHONY: release wasm wasm-test test test-rs test-wasm test-wasm-cli test-images test-pygments coverage check docs clean
 
 release:
 	cargo build --release
@@ -25,6 +25,11 @@ test-rs:
 
 test-wasm: wasm
 	deno test --config wasm/tests/deno.json --allow-read wasm/tests/
+
+# The tests of test-rs with the code instrumented; fails under 80% of the
+# lines. See the script for why it does not use cargo-llvm-cov.
+coverage:
+	scripts/coverage.sh
 
 # Runs the CLI integration tests against both the native binary and the Deno
 # WASM wrapper, asserting both backends produce identical output. Requires

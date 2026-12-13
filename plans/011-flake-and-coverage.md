@@ -1,7 +1,7 @@
 # Plan: a flake for the build and a minimum line coverage
 
-Status: in progress, from 4c83f576. Reviewed: A subagent checked the tool list against the
-Makefile, CI, the build scripts and the tests, the versions in nixpkgs,
+Status: in progress, from 4c83f576. Reviewed: a subagent checked the
+tool list against the Makefile, CI, the build scripts and the tests, the versions in nixpkgs,
 and the coverage commands. It added llvm-tools, pandoc, the C compiler
 and the two `python3`, moved the toolchain from a `rust-toolchain.toml`
 to `flake.nix` so CI keeps its `stable`, wrote the commands that join
@@ -21,8 +21,8 @@ already follows the template.
 - `flake.nix` and `flake.lock` give a dev shell with every tool the
   Makefile, the tests and CI use. `nix develop -c make check` and the
   test targets run in it with nothing else on the `PATH`.
-- `make coverage` runs the tests of `make test-rs` under
-  `cargo llvm-cov` and fails below the minimum.
+- `make coverage` runs the tests of `make test-rs` with the code
+  instrumented and fails below the minimum.
 - `PENDING.md` gets an item to run CI in the flake.
 
 ## The tools
@@ -40,7 +40,6 @@ What the build, the checks and the tests call today, from the Makefile,
 | CPython 3.14 | annotation and pygments tests | 3.14 | 3.14.10 |
 | CPython 3.13.5 | tests that compare with CPython 3.13 | 3.13.5, pinned | 3.13.18 |
 | ruff | `make check` | 0.16.6 here | 0.17.4 |
-| cargo-llvm-cov | `make coverage` (new) | 0.6.13 | 0.9.2 |
 | objcopy (binutils) | `make release` | | yes |
 | git | `engine/build.rs`, pygments test | | yes |
 | pandoc | `make docs` (`docs/build-docs.sh`) | 3.1.11 here | 3.11 |
@@ -87,7 +86,7 @@ its own before the flake, as the rules ask for old formatting.
 
 Chosen: 2. It pins the version in the flake alone and leaves CI as it
 is. `llvm-tools` gives the `llvm-cov` and `llvm-profdata` of the LLVM
-that rustc uses, which `cargo llvm-cov` needs. It adds a flake input,
+that rustc uses, which `make coverage` needs. It adds a flake input,
 which is a dependency, and the user decides.
 
 ### The channel of nixpkgs
@@ -145,40 +144,48 @@ so.
 
 The default test command is `make test-rs`: `cargo test --workspace`
 and the tests of `compiler/builtins`, which is a workspace of its own.
-`cargo llvm-cov` measures the binaries the tests start, such as
-`spython`, through `LLVM_PROFILE_FILE`.
 
 1. Only the workspace, which is most of the code.
-2. Both. `compiler/builtins/.cargo/config.toml` sends its build to
-   `target/builtins`, and `cargo llvm-cov report` reads only the target
-   directory of the root workspace. So the target runs
-   `eval $(cargo llvm-cov show-env --export-prefix)` at the root, then
-   `cargo test --workspace` and the tests of `compiler/builtins` with
-   `CARGO_TARGET_DIR` set to the directory `show-env` names, then
-   `cargo llvm-cov report --fail-under-lines <minimum>`.
+2. Both, in one report.
 
 Chosen: 2, so the command runs the same tests as `make test-rs`.
 
-What gets measured: the `spython` that the cli tests start with
-`cargo_bin!` is the instrumented build, so its runs count. A child that
-a signal or a timeout kills loses its data. The builtins as wasm are
-not measured: `compiler/build.rs` drops `RUSTFLAGS` before it builds
-them, and only their native tests count.
+### How it is measured
 
-`cargo llvm-cov` sets `cfg(coverage)` by default, and `tiny-xlib`,
-which `softbuffer` of `sinteract` pulls in, then asks for
-`#![feature(coverage_attribute)]` and fails on stable. The command
-passes `--no-cfg-coverage`.
+1. `cargo llvm-cov`, which the plan chose first. Its report reads only
+   the binaries in `debug/` and `debug/deps/`, and cargo 1.100 writes a
+   test binary to `debug/build/<package>/<hash>/out/`. With `-vv`, the
+   report named a single object, the `spython` binary, so the code that
+   only the test binaries run, such as all of `compiler/`, was missing.
+   It also sets `cfg(coverage)`, and `tiny-xlib`, which `softbuffer` of
+   `sinteract` pulls in, then asks for `#![feature(coverage_attribute)]`
+   and fails on stable.
+2. `scripts/coverage.sh`: build and run the tests with
+   `-C instrument-coverage` in `target/coverage`, take the list of test
+   binaries from the JSON messages of `cargo test --no-run`, for the
+   two workspaces, and call the `llvm-profdata` and `llvm-cov` of the
+   `llvm-tools` of the toolchain. It sets no `cfg(coverage)`.
+
+Chosen: 2. It needs no tool beyond the toolchain, so `cargo-llvm-cov`
+left the flake.
+
+What gets measured: the test binaries, the code of the two workspaces
+they link, and the `spython` that the cli tests start with
+`cargo_bin!`, which is the instrumented build. A child that a signal or
+a timeout kills loses its data. The builtins as wasm are not measured:
+`compiler/build.rs` drops `RUSTFLAGS` before it builds them, and only
+their native tests count. The report leaves out the code of the
+standard library, of the dependencies, of `tests/` and of `target/`.
 
 ## The minimum
 
-A first run of the workspace alone, outside the flake, with
-`cargo llvm-cov` 0.6.13 on 009e3a2d, covered 92.85% of the lines (3387
-of 47386 missed), with 2371 tests passing, in 21 minutes. That is above
-the 80% of the template, so the minimum is 80% and needs no exception.
-Commit 3 measures again inside `nix develop`, with the builtins
-included; if that run falls under 80%, the plan stops and asks the
-user.
+The first run, with `cargo llvm-cov` 0.6.13 on 009e3a2d, gave 92.85% of
+47386 lines, but it read only the `spython` binary, as above. The run of
+`make coverage` inside `nix develop -i`, from a clean `target`, covered
+93.67% of the lines (3240 of 51185 missed), with the builtins, with 2400
+tests passing and 186 ignored, in 24 minutes 29 seconds, and its build
+took 26 GB of disk. That is above the 80% of the template, so the
+minimum is 80% and needs no exception.
 
 ## Commits
 
@@ -189,8 +196,8 @@ user.
    CI exception, and the `PENDING.md` item for CI. Its checks run
    `nix develop -c make check`, `make test-rs` and `make wasm`, the
    build that has never run without the tools of this machine.
-3. `all: add make coverage with the minimum of today`, with the
-   coverage rule in `AGENTS.md`, and the command, its 80% minimum and
+3. `all: add make coverage with a minimum of 80% of the lines`, with
+   the coverage rule in `AGENTS.md`, and the command, its 80% minimum and
    its time under "Commands".
 
 The last commit also runs `make test` and `make coverage` inside

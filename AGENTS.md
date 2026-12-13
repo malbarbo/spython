@@ -116,6 +116,18 @@ their own. "Project" says how to run them, how long they take, and when,
 such as at the end of a plan. If the default command takes more than a
 minute, say so, and add an item to `PENDING.md` to move the slow tests out.
 
+The default test command, without the slow tests, reaches the minimum line
+coverage set under "Project". Coverage is measured by a command of its own,
+also listed there, which runs the same tests and fails below the minimum.
+Run it at the end of a plan or a wave, and, outside a plan, after a change
+that adds code. When it fails, write the missing tests; never lower the
+minimum or exclude code to make it pass.
+
+A project that existed before this rule may start with a lower minimum: the
+coverage it has when it adopts the rule. That minimum is listed under
+"Exceptions", with an item in `PENDING.md` to reach the standard one. It
+only goes up.
+
 New behavior gets its tests in the same commit. A bug fix starts with a
 failing test, when one can be written. Write the test first and see it fail,
 then write the fix; the test and the fix go in the same commit.
@@ -276,6 +288,7 @@ make test-wasm    # the deno tests on the WASM binary
 make test-wasm-cli  # the CLI tests on the native and the WASM binary
 make test-images  # the ignored tests but pygments, such as the image snapshots
 make test-pygments  # the compiled pygmentize of ../pygments and CPython 3.14
+make coverage     # test-rs instrumented; fails under 80% of the lines
 cargo test -p spython --test integration   # snapshots of what the binary prints
 ```
 
@@ -284,6 +297,12 @@ once the tests are built, over the minute the rules above allow. Run
 `make check` and `make test-rs` before you call a change done, and `make
 test` at the end of a plan or a wave. `make test-pygments` runs at the
 end of each step of the port of pygments.
+
+`make coverage` runs the tests of `make test-rs` with the code
+instrumented, in `target/coverage`, and fails when they cover less than
+80% of the lines of the code; `scripts/coverage.sh` sets the minimum.
+It takes about 25 minutes from a clean build, and its build takes about
+26 GB of disk. Run it at the end of a plan or a wave, with `make test`.
 
 If the REPL fails with `ImportError: No such frozen object named
 _frozen_importlib`, the frozen stdlib cache is stale. Run `cargo clean -p

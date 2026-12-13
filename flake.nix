@@ -33,8 +33,8 @@
         overlays = [ rust-overlay.overlays.default ];
       };
       rust = pkgs.rust-bin.stable."1.100.1".default.override {
-        # llvm-tools gives the llvm-cov and llvm-profdata that cargo-llvm-cov
-        # needs, of the LLVM that this rustc uses.
+        # llvm-tools gives the llvm-cov and llvm-profdata of the LLVM that
+        # this rustc uses, which scripts/coverage.sh needs.
         extensions = [
           "clippy"
           "llvm-tools"
@@ -62,7 +62,6 @@
         ]
         ++ (with pkgs; [
           binaryen
-          cargo-llvm-cov
           deno
           git
           # libffi-sys, which the ctypes of RustPython pulls in, links it.
