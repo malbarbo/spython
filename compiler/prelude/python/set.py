@@ -6,8 +6,8 @@ The class follows `setobject.c` of CPython 3.13. Each slot of the table holds an
 slot before it jumps, as CPython does, so the items come out in the order of CPython."""
 
 from __spython_prelude__.intrinsics import (
-    Array,
     I64,
+    Array,
     array_get,
     array_len,
     array_new,
@@ -333,14 +333,11 @@ class Set[T]:
             return False
         i = 0
         while i <= self.mask:
-            if array_get(self.states, i) == 1:
-                if (
-                    other.find_object(
-                        array_get(self.keys, i), array_get(self.hashes, i)
-                    )
-                    < 0
-                ):
-                    return False
+            if array_get(self.states, i) == 1 and (
+                other.find_object(array_get(self.keys, i), array_get(self.hashes, i))
+                < 0
+            ):
+                return False
             i += 1
         return True
 
@@ -384,9 +381,11 @@ class Set[T]:
             return False
         i = 0
         while i <= self.mask:
-            if array_get(self.states, i) == 1:
-                if other.find(array_get(self.keys, i), array_get(self.hashes, i)) < 0:
-                    return False
+            if (
+                array_get(self.states, i) == 1
+                and other.find(array_get(self.keys, i), array_get(self.hashes, i)) < 0
+            ):
+                return False
             i += 1
         return True
 

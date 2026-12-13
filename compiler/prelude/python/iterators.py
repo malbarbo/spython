@@ -205,9 +205,8 @@ class Zip2[A, B](Iter[tuple[A, B]]):
     def next(self) -> tuple[bool, tuple[A, B]]:
         found, a = self.a.next()
         if not found:
-            if self.strict:
-                if has_next(self.b):
-                    zip_error(1, "longer")
+            if self.strict and has_next(self.b):
+                zip_error(1, "longer")
             return False, unset()
         found, b = self.b.next()
         if not found:

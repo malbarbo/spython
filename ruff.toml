@@ -14,6 +14,9 @@ ignore = [
     # `X as X` marks a name that a module exports, as PEP 484 says, such as
     # the styles that a program takes from spython.image.
     "PLC0414",
+    # The ports of re keep the `%` of the text of CPython, and the compiler
+    # lowers `%` as CPython runs it.
+    "UP031",
 ]
 
 [lint.per-file-ignores]

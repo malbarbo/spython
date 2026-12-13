@@ -715,8 +715,7 @@ def _compile_info(code: Code, pattern: SubPattern, flags: int) -> None:
     # this contains min/max pattern width, and an optional literal
     # prefix or a character map
     lo, hi = pattern.getwidth()
-    if hi > MAXCODE:
-        hi = MAXCODE
+    hi = min(hi, MAXCODE)
     if lo == 0:
         code.emit(INFO)
         code.emit(4)

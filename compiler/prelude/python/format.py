@@ -378,7 +378,7 @@ def short(
     big = k == 69 or k == 70 or k == 71
     if big:
         k += 32
-    if x != x:
+    if x != x:  # noqa: PLR0124 -- only NaN differs from itself, and math is not imported
         if big:
             return "NAN"
         return "nan"

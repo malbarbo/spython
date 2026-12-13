@@ -80,7 +80,7 @@ def is_instance(x: object, c: Type) -> bool:
     """`isinstance(x, c)` for a class of the program, whose descendants have the ids from
     `c.first` to `c.last`."""
     i = class_id(x)
-    return c.first <= i and i <= c.last
+    return c.first <= i <= c.last
 
 
 def is_subclass(b: Type, a: Type) -> bool:

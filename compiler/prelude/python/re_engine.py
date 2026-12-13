@@ -214,8 +214,7 @@ def search(state: State) -> bool:
             return False
         if least > 1:
             end -= least - 1
-            if end <= ptr:
-                end = ptr
+            end = max(ptr, end)
         if flags & SRE_INFO_PREFIX:
             prefix_len = _word(code, 5)
             prefix_skip = _word(code, 6)

@@ -4,13 +4,11 @@ of `object`. The comparison has the item on the left, and an item that is `x` it
 it without the comparison. The classes of the prelude have such methods of their own, as
 `List.contains_object`."""
 
-from typing import Sequence
+from collections.abc import Sequence
 
 from __spython_prelude__.intrinsics import as_str, kind_of, same, type_name
 from __spython_prelude__.slices import slice_end, slice_start
-from __spython_prelude__.str import count as str_count
-from __spython_prelude__.str import index as str_index
-from __spython_prelude__.str import is_in
+from __spython_prelude__.str import count as str_count, index as str_index, is_in
 
 
 def contains_object(xs: Sequence[object], x: object) -> bool:

@@ -10,8 +10,8 @@ for the entries that the table takes, two thirds of its slots, as in CPython."""
 
 from __spython_prelude__.arrays import copied
 from __spython_prelude__.intrinsics import (
-    Array,
     I64,
+    Array,
     array_get,
     array_len,
     array_new,

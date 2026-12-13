@@ -14,7 +14,7 @@ from __spython_prelude__.str import hex_digit, repr_of
 def as_integer_ratio(x: float) -> tuple[int, int]:
     """The least numerator and the positive denominator whose ratio is `x`. The denominator is a
     power of 2, so `x` doubles until it has no fraction."""
-    if x != x:
+    if x != x:  # noqa: PLR0124 -- only NaN differs from itself, and math is not imported
         raise ValueError("cannot convert NaN to integer ratio")
     if x - x != 0.0:
         raise OverflowError("cannot convert Infinity to integer ratio")
@@ -65,7 +65,7 @@ def hex(x: float) -> str:
     """`float.hex`, which writes `x` as `m * 2 ** e`, with the 52 bits after
     the point of `m` in hexadecimal. `m` is from 1 up to 2, or below 1 for
     a subnormal `x`, whose `e` is -1022."""
-    if x != x:
+    if x != x:  # noqa: PLR0124 -- only NaN differs from itself, and math is not imported
         return "nan"
     sign = ""
     # Only its `str` tells -0.0 from 0.0.
@@ -214,9 +214,12 @@ def from_bits(digits: list[int], exp: int) -> float:
         mantissa *= 2.0
         if k < size:
             mantissa += float(bit(digits, first, k))
-    if keep < size and bit(digits, first, keep) == 1:
-        if mantissa % 2.0 == 1.0 or any_bit_after(digits, first, keep):
-            mantissa += 1.0
+    if (
+        keep < size
+        and bit(digits, first, keep) == 1
+        and (mantissa % 2.0 == 1.0 or any_bit_after(digits, first, keep))
+    ):
+        mantissa += 1.0
     x = mantissa * 2.0 ** (top - keep + 1)
     if x - x != 0.0:
         raise OverflowError("hexadecimal value too large to represent as a float")

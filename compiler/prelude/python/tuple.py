@@ -4,9 +4,9 @@ such a tuple. A tuple of a fixed length is a class that the compiler makes."""
 
 from __spython_prelude__.arrays import resized
 from __spython_prelude__.intrinsics import (
+    I64,
     Array,
     Comparable,
-    I64,
     array_copy,
     array_get,
     array_len,

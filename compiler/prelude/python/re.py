@@ -20,10 +20,8 @@ from __spython_prelude__.intrinsics import (
     unset,
 )
 from __spython_prelude__.iterators import Iter
-from __spython_prelude__.re_compiler import Compiled
-from __spython_prelude__.re_compiler import compile as compile_code
+from __spython_prelude__.re_compiler import Compiled, compile as compile_code
 from __spython_prelude__.re_constants import (
-    PatternError,
     SRE_FLAG_ASCII,
     SRE_FLAG_DEBUG,
     SRE_FLAG_DOTALL,
@@ -32,10 +30,16 @@ from __spython_prelude__.re_constants import (
     SRE_FLAG_MULTILINE,
     SRE_FLAG_UNICODE,
     SRE_FLAG_VERBOSE,
+    PatternError,
 )
-from __spython_prelude__.re_engine import State, reset, span, spans
-from __spython_prelude__.re_engine import match as match_state
-from __spython_prelude__.re_engine import search as search_state
+from __spython_prelude__.re_engine import (
+    State,
+    match as match_state,
+    reset,
+    search as search_state,
+    span,
+    spans,
+)
 from __spython_prelude__.re_parser import parse_template
 
 
@@ -502,7 +506,7 @@ class Pattern[T: str = str]:
                 return False
         return self._pattern == o._pattern
 
-    def __hash__(self) -> int:
+    def __hash__(self) -> int:  # noqa: PLE0309 -- `stop` never returns
         stop("the hash of a re.Pattern")
 
     def __repr__(self) -> str:

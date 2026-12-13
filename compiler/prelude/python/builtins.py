@@ -8,9 +8,9 @@ from __spython_prelude__.intrinsics import (
     builder_done,
     builder_new,
     code_point,
+    flush as flush_output,
     write,
 )
-from __spython_prelude__.intrinsics import flush as flush_output
 from __spython_prelude__.str import hex_digit, put_hex_escape
 
 

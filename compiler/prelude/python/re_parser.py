@@ -458,13 +458,13 @@ def _class_escape(source: Tokenizer, escape: str) -> Item:
         escape += source.getwhile(2, HEXDIGITS)
         if len(escape) != 4:
             raise source.error("incomplete escape %s" % escape, len(escape))
-        return Item(LITERAL, int(escape[2:], 16))
+        return Item(LITERAL, int(escape[2:], 16))  # noqa: FURB166 -- the prefix is `\x`, `\u` or `\U`, not `0x`
     elif c == "u":
         # unicode escape (exactly four digits)
         escape += source.getwhile(4, HEXDIGITS)
         if len(escape) != 6:
             raise source.error("incomplete escape %s" % escape, len(escape))
-        return Item(LITERAL, int(escape[2:], 16))
+        return Item(LITERAL, int(escape[2:], 16))  # noqa: FURB166 -- the prefix is `\x`, `\u` or `\U`, not `0x`
     elif c == "U":
         # unicode escape (exactly eight digits)
         escape += source.getwhile(8, HEXDIGITS)
@@ -509,13 +509,13 @@ def _escape(source: Tokenizer, escape: str, state: State) -> Item:
         escape += source.getwhile(2, HEXDIGITS)
         if len(escape) != 4:
             raise source.error("incomplete escape %s" % escape, len(escape))
-        return Item(LITERAL, int(escape[2:], 16))
+        return Item(LITERAL, int(escape[2:], 16))  # noqa: FURB166 -- the prefix is `\x`, `\u` or `\U`, not `0x`
     elif c == "u":
         # unicode escape (exactly four digits)
         escape += source.getwhile(4, HEXDIGITS)
         if len(escape) != 6:
             raise source.error("incomplete escape %s" % escape, len(escape))
-        return Item(LITERAL, int(escape[2:], 16))
+        return Item(LITERAL, int(escape[2:], 16))  # noqa: FURB166 -- the prefix is `\x`, `\u` or `\U`, not `0x`
     elif c == "U":
         # unicode escape (exactly eight digits)
         escape += source.getwhile(8, HEXDIGITS)
@@ -872,9 +872,8 @@ def _parse(
                         if lookbehindgroups is None:
                             state.lookbehindgroups = state.groups
                     p = _parse_sub(source, state, verbose, nested + 1)
-                    if dir < 0:
-                        if lookbehindgroups is None:
-                            state.lookbehindgroups = None
+                    if dir < 0 and lookbehindgroups is None:
+                        state.lookbehindgroups = None
                     if not source.match(")"):
                         raise source.error(
                             "missing ), unterminated subpattern", source.tell() - start
@@ -982,9 +981,8 @@ def _parse(
     # unpack non-capturing groups
     for i in range(len(subpattern) - 1, -1, -1):
         item = subpattern[i]
-        if item.op == SUBPATTERN:
-            if item.a == -1 and not item.b and not item.c:
-                subpattern.data[i : i + 1] = item.sub.data
+        if item.op == SUBPATTERN and item.a == -1 and not item.b and not item.c:
+            subpattern.data[i : i + 1] = item.sub.data
 
     return subpattern
 

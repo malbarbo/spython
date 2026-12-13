@@ -108,8 +108,8 @@ def add_keyword(func: str, kw: dict[str, object], name: str, value: object) -> N
 def add_keywords(func: str, kw: dict[str, object], d: dict[str, object]) -> None:
     """Puts each item of `d`, the value of a `**` in a call of `func`, in `kw`, in the order of
     `d`."""
-    for name in d:
-        add_keyword(func, kw, name, d[name])
+    for name, value in d.items():
+        add_keyword(func, kw, name, value)
 
 
 class Params:
@@ -159,11 +159,11 @@ def bind(
     count = len(p.names)
     extra: dict[str, object] = {}
     by_name = 0
-    for name in kw:
+    for name, value in kw.items():
         i = find_name(p, name)
         if i < 0:
             if p.keywords:
-                extra[name] = kw[name]
+                extra[name] = value
                 continue
             only = [param for param in p.names[: p.positional_only] if param in kw]
             if len(only) > 0:
