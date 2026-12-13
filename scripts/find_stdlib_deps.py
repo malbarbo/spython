@@ -51,18 +51,21 @@ def _is_main_guard(node):
     if not isinstance(node, ast.If):
         return False
     test = node.test
-    if isinstance(test, ast.Compare) and len(test.ops) == 1:
-        if isinstance(test.ops[0], ast.Eq):
-            left = test.left
-            comps = test.comparators
-            if (
-                isinstance(left, ast.Name)
-                and left.id == "__name__"
-                and len(comps) == 1
-                and isinstance(comps[0], ast.Constant)
-                and comps[0].value == "__main__"
-            ):
-                return True
+    if (
+        isinstance(test, ast.Compare)
+        and len(test.ops) == 1
+        and isinstance(test.ops[0], ast.Eq)
+    ):
+        left = test.left
+        comps = test.comparators
+        if (
+            isinstance(left, ast.Name)
+            and left.id == "__name__"
+            and len(comps) == 1
+            and isinstance(comps[0], ast.Constant)
+            and comps[0].value == "__main__"
+        ):
+            return True
     return False
 
 
