@@ -13,9 +13,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import match_codes  # noqa: E402
-import patterns  # noqa: E402
-from prelude import install  # noqa: E402
+import match_codes
+import patterns
+from prelude import install
 
 KINDS = ["match", "search", "fullmatch"]
 

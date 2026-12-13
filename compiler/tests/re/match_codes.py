@@ -19,8 +19,8 @@ from re import _compiler, _parser
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-import patterns  # noqa: E402
-from prelude import index_group, report, start  # noqa: E402
+import patterns
+from prelude import index_group, report, start
 
 KINDS = ["match", "search", "fullmatch", "finditer"]
 
@@ -43,7 +43,7 @@ def code_of(pattern, flags):
             parsed = _parser.parse(pattern, flags)
             code = _compiler._code(parsed, flags)
             compiled = re.compile(pattern, flags)
-        except Exception:
+        except Exception:  # noqa: BLE001 -- a pattern that CPython refuses or warns on
             return None
     indexgroup = index_group(compiled.groups + 1, compiled.groupindex)
     return compiled, code, indexgroup
