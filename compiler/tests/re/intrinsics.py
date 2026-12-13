@@ -99,7 +99,7 @@ class OutOfSteps(Exception):
 
 
 # The reads that `array_get` allows before it raises `OutOfSteps`, or `None` without a bound.
-steps = None
+steps: int | None = None
 
 
 def array_get(a, index):
