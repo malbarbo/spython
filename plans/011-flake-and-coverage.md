@@ -1,6 +1,6 @@
 # Plan: a flake for the build and a minimum line coverage
 
-Status: reviewed. A subagent checked the tool list against the
+Status: in progress, from 4c83f576. Reviewed: A subagent checked the tool list against the
 Makefile, CI, the build scripts and the tests, the versions in nixpkgs,
 and the coverage commands. It added llvm-tools, pandoc, the C compiler
 and the two `python3`, moved the toolchain from a `rust-toolchain.toml`
