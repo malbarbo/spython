@@ -1,33 +1,35 @@
-from __spython_prelude__.re import Match as Match
-from __spython_prelude__.re import NOFLAG as NOFLAG
-from __spython_prelude__.re import ASCII as ASCII
-from __spython_prelude__.re import A as A
-from __spython_prelude__.re import IGNORECASE as IGNORECASE
-from __spython_prelude__.re import I as I
-from __spython_prelude__.re import LOCALE as LOCALE
-from __spython_prelude__.re import L as L
-from __spython_prelude__.re import UNICODE as UNICODE
-from __spython_prelude__.re import U as U
-from __spython_prelude__.re import MULTILINE as MULTILINE
-from __spython_prelude__.re import M as M
-from __spython_prelude__.re import DOTALL as DOTALL
-from __spython_prelude__.re import S as S
-from __spython_prelude__.re import VERBOSE as VERBOSE
-from __spython_prelude__.re import X as X
-from __spython_prelude__.re import DEBUG as DEBUG
-from __spython_prelude__.re import RegexFlag as RegexFlag
-from __spython_prelude__.re import Pattern as Pattern
-from __spython_prelude__.re import compile as compile
-from __spython_prelude__.re import escape as escape
-from __spython_prelude__.re import purge as purge
-from __spython_prelude__.re import fullmatch as fullmatch
-from __spython_prelude__.re import split as split
-from __spython_prelude__.re import sub as sub
-from __spython_prelude__.re import subn as subn
-from __spython_prelude__.re import finditer as finditer
-from __spython_prelude__.re import findall as findall
-from __spython_prelude__.re import match as match
-from __spython_prelude__.re import search as search
+from __spython_prelude__.re import (
+    ASCII as ASCII,
+    DEBUG as DEBUG,
+    DOTALL as DOTALL,
+    IGNORECASE as IGNORECASE,
+    LOCALE as LOCALE,
+    MULTILINE as MULTILINE,
+    NOFLAG as NOFLAG,
+    UNICODE as UNICODE,
+    VERBOSE as VERBOSE,
+    A as A,
+    I as I,
+    L as L,
+    M as M,
+    Match as Match,
+    Pattern as Pattern,
+    RegexFlag as RegexFlag,
+    S as S,
+    U as U,
+    X as X,
+    compile as compile,
+    escape as escape,
+    findall as findall,
+    finditer as finditer,
+    fullmatch as fullmatch,
+    match as match,
+    purge as purge,
+    search as search,
+    split as split,
+    sub as sub,
+    subn as subn,
+)
 from __spython_prelude__.re_constants import PatternError as PatternError
 
 error = PatternError

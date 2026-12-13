@@ -1,6 +1,24 @@
 # Tests of the doctest runner, which run after the runner in one script. The
 # answers are what the stdlib `doctest` gives for the same docstrings.
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    # The names of the runner, which the tests see as globals since they run
+    # in one script with it. The checkers read them from here; the import
+    # never runs.
+    from .doctest_runner import (  # noqa: TC004 -- only the checkers read it
+        _Capture,
+        _check_output,
+        _docstrings,
+        _exception_line,
+        _parse,
+        _run_file,
+        _shown,
+        _sys,
+        run_doctests,
+    )
+
 
 def _parse_error(doc):
     try:
@@ -85,7 +103,7 @@ def _run(source):
     import types
 
     module = types.ModuleType("m")
-    exec(source, vars(module))
+    exec(source, vars(module))  # noqa: S102 -- the test runs its own source
     old = _sys.stderr
     _sys.stderr = err = _Capture()
     try:
@@ -148,7 +166,7 @@ def test_run_keeps_the_names_of_a_docstring_to_itself():
         '    """\n'
     )
     module = types.ModuleType("m")
-    exec(source, vars(module))
+    exec(source, vars(module))  # noqa: S102 -- the test runs its own source
     old = _sys.stderr
     _sys.stderr = err = _Capture()
     try:
