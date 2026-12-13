@@ -78,6 +78,8 @@ function wasmPath(): string {
 async function loadWasm(args: string[]): Promise<WasmExports> {
   const bytes = await Deno.readFile(wasmPath());
   const module = await WebAssembly.compile(bytes);
+  // Set after the instance, which needs the WASI whose getBuffer reads it.
+  // deno-lint-ignore prefer-const
   let exports: WasmExports;
 
   const wasi = makeWasi({

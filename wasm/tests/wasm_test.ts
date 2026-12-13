@@ -1,8 +1,4 @@
-import {
-  assertEquals,
-  assertMatch,
-  assertStringIncludes,
-} from "jsr:@std/assert";
+import { assertEquals, assertStringIncludes } from "@std/assert";
 import { FakeRoom, type Step } from "./room.ts";
 import { makeWasi } from "./wasi.ts";
 
@@ -111,6 +107,8 @@ async function loadWasm(steps: Step[] = []): Promise<WasmContext> {
   const wasmBytes = await Deno.readFile(wasmPath);
   const module = await WebAssembly.compile(wasmBytes);
 
+  // Set after the instance, which needs the WASI whose getBuffer reads it.
+  // deno-lint-ignore prefer-const
   let exports: WasmExports;
 
   // The engine reads the time through WASI, and a wait moves it on, so a
@@ -289,7 +287,11 @@ Deno.test("error output contains ansi codes", async () => {
   const ctx = await newRepl("", { level: 5 });
   const r = run(ctx, "unknown_variable");
   assertEquals(r.result, REPL_ERROR);
-  assertMatch(r.stderr, /\x1b\[/, "expected ANSI codes in error output");
+  assertStringIncludes(
+    r.stderr,
+    "\x1b[",
+    "expected ANSI codes in error output",
+  );
   destroy(ctx);
 });
 
