@@ -1,8 +1,9 @@
 # Plan: a flake for the build and a minimum line coverage
 
-Status: in progress, from 4c83f576. Reviewed: a subagent checked the
-tool list against the Makefile, CI, the build scripts and the tests, the versions in nixpkgs,
-and the coverage commands. It added llvm-tools, pandoc, the C compiler
+Status: done, 2026-12-13, last commit of the work f88078e8. Reviewed: a
+subagent checked the tool list against the Makefile, CI, the build
+scripts and the tests, the versions in nixpkgs, and the coverage
+commands. It added llvm-tools, pandoc, the C compiler
 and the two `python3`, moved the toolchain from a `rust-toolchain.toml`
 to `flake.nix` so CI keeps its `stable`, wrote the commands that join
 the two workspaces, described the wasmtime pin as a derivation of our
@@ -213,3 +214,26 @@ The last commit also runs `make test` and `make coverage` inside
   tests.
 - *Decided* (the user, 2026-12-12): CI stays on the actions, as an
   exception, with an item in `PENDING.md` to move it to the flake.
+
+## What landed
+
+- `flake.nix` and `flake.lock`, with nixpkgs `nixos-26.11`, CPython
+  3.13.5 from `nixos-25.05`, Rust 1.100.1 from `rust-overlay` with its
+  wasm targets and `llvm-tools`, and `libffi`, which the link of
+  `spython` needs. `make check` and `make test` pass in
+  `nix develop -i`, and so did `make test-pygments`.
+- The tests map the stdlib directory of CPython 3.13 to Debian's in
+  every comparison with CPython, byte by byte.
+- CI runs wasmtime 51.0.0.
+- `make coverage`, through `scripts/coverage.sh`, with the minimum of
+  80%; the last run covered 93.67% of the lines.
+- The flake and coverage rules, the exceptions of CI and of
+  `../pygments`, and the coverage command in `AGENTS.md`.
+
+The review left two items in `PENDING.md`: running the Linux jobs of CI
+in the flake, and one constant for the Debian stdlib directory that the
+compiler and the tests write in several places. Two findings of the
+review were left as they are: the mapping matches only `"<stdlib>/`,
+and a program that prints that path itself is not a case a test can
+hold; and the time and disk of `make coverage` stay in `AGENTS.md`,
+since the rules ask "Project" for the time of a slow command.

@@ -23,7 +23,7 @@ against the tree on 2026-11-27, at the commit that edits this line.
 ## Found on the way, not fixed
 
 - CI installs its tools with actions, not with `flake.nix`; the Linux
-  jobs could run in `nix develop` (`plans/011-flake-and-coverage.md`).
+  jobs could run in `nix develop` (`plans/done/011-flake-and-coverage.md`).
 - The directory `/usr/lib/python3.13` of the frames that the compiler
   copies is written in each constant of `compiler/src/cpython/` and
   `lower/class.rs`, and again in `debian_layout` of
