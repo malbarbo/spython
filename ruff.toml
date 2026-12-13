@@ -1,4 +1,6 @@
 extend-exclude = ["crates", "target", ".cargo", "dist"]
+# The checker reads a program and the prelude as Python 3.14.
+target-version = "py314"
 
 [format]
 docstring-code-format = true
