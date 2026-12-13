@@ -34,9 +34,8 @@ for line in sys.stdin:
 }
 
 cd "$root"
-cargo test --workspace
+make test-rs
 binaries=$(test_binaries --workspace)
-(cd compiler/builtins && cargo test)
 binaries+=$'\n'$(cd compiler/builtins && test_binaries)
 # The tests of the cli start the binary, which writes profiles too.
 binaries+=$'\n'$dir/debug/spython
