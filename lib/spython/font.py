@@ -1,7 +1,7 @@
 from enum import Enum
-from typing import TYPE_CHECKING as _TYPE_CHECKING
 
-import _spython_image as _native  # type: ignore[import-not-found]
+import _spython_image as _native
+from _spython_image import Font as Font
 
 
 class FontStyle(Enum):
@@ -24,37 +24,3 @@ SLANT: FontStyle = FontStyle.SLANT
 LIGHT: FontWeight = FontWeight.LIGHT
 REGULAR: FontWeight = FontWeight.REGULAR
 BOLD: FontWeight = FontWeight.BOLD
-
-
-# The class lives in `_spython_image`, which ty cannot read, so ty reads this
-# declaration instead.
-if _TYPE_CHECKING:
-
-    class Font:
-        def __init__(
-            self,
-            *,
-            family: str = "sans-serif",
-            size: int | float = 14.0,
-            style: FontStyle = FontStyle.NORMAL,
-            weight: FontWeight = FontWeight.REGULAR,
-            underline: bool = False,
-        ) -> None: ...
-
-        @property
-        def family(self) -> str: ...
-
-        @property
-        def size(self) -> float: ...
-
-        @property
-        def style(self) -> FontStyle: ...
-
-        @property
-        def weight(self) -> FontWeight: ...
-
-        @property
-        def underline(self) -> bool: ...
-
-else:
-    Font = _native.Font

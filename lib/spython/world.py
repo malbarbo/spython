@@ -1,6 +1,6 @@
 from collections.abc import Callable
 
-from _spython_display import (  # type: ignore[import-not-found]
+from _spython_display import (
     CLOSE as _CLOSE,
     KEYDOWN as _KEYDOWN,
     KEYPRESS as _KEYPRESS,

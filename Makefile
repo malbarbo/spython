@@ -50,7 +50,7 @@ test-pygments:
 
 # The Python and the TypeScript that the checks cover. The programs under
 # cli/tests and compiler/tests/probes stay out: they are the input of tests.
-PYTHON_DIRS = lib/spython/ compiler/prelude/__spython_prelude__/ compiler/tests/re/ engine/src/ scripts/ examples/
+PYTHON_DIRS = lib/ compiler/prelude/__spython_prelude__/ compiler/tests/re/ engine/src/ scripts/ examples/
 # The files git tracks, named one by one: deno lint given wasm/ skips
 # wasm/spython.ts, and deno check given a directory reads untracked files.
 TS_FILES = $(shell git ls-files 'wasm/*.ts' 'compiler/tests/*.ts')

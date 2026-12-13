@@ -30,15 +30,40 @@ pub fn packages() -> [(&'static str, &'static [(&'static str, &'static str)]); 2
     [("spython", FILES), (prelude::PACKAGE, prelude::FILES)]
 }
 
+const IMAGE: (&str, &str) = (
+    "_spython_image.pyi",
+    include_str!("../../lib/_spython_image.pyi"),
+);
+const DISPLAY: (&str, &str) = (
+    "_spython_display.pyi",
+    include_str!("../../lib/_spython_display.pyi"),
+);
+const FFI: (&str, &str) = (
+    "_spython_ffi.pyi",
+    include_str!("../../lib/_spython_ffi.pyi"),
+);
+/// The stubs of the native modules that the engine gives `spython`, from
+/// which the library takes the types of its classes.
+const NATIVE: [(&str, &str); 3] = [IMAGE, DISPLAY, FFI];
+
 /// Each module that goes in the directory of the library itself, for a
-/// program of `backend`. The stub of `re` gives a program of the wasmgc
-/// backend the `re` of the prelude. A program with its own `re` beside it,
-/// as `own_re` says, imports that one, as in CPython.
+/// program of `backend`: the stubs of the native modules, and the stub of
+/// `re`, which gives a program of the wasmgc backend the `re` of the
+/// prelude. A program with its own `re` beside it, as `own_re` says,
+/// imports that one, as in CPython.
 pub fn modules(backend: Backend, own_re: bool) -> &'static [(&'static str, &'static str)] {
     match backend {
-        Backend::WasmGc if !own_re => &[("re.pyi", include_str!("re.pyi"))],
-        _ => &[],
+        Backend::WasmGc if !own_re => &[IMAGE, DISPLAY, FFI, ("re.pyi", include_str!("re.pyi"))],
+        _ => &NATIVE,
     }
+}
+
+/// Returns `true` if `module` is one of the native modules that the engine
+/// gives `spython`, which a program does not import.
+pub fn is_native(module: &str) -> bool {
+    NATIVE
+        .iter()
+        .any(|(file, _)| file.strip_suffix(".pyi") == Some(module))
 }
 
 /// Write the embedded packages into `system` under `root/_spython_lib/`,

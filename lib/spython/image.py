@@ -1,9 +1,9 @@
 from collections.abc import Callable as _Callable, Sequence as _Sequence
 from dataclasses import dataclass as _dataclass
 from enum import Enum as _Enum
-from typing import TYPE_CHECKING as _TYPE_CHECKING, Never as _Never
 
-import _spython_image as _native  # type: ignore[import-not-found]
+import _spython_image as _native
+from _spython_image import Image as Image, _PathCmd
 
 # A program can take the colors, the fonts and the styles from
 # spython.image too: `X as X` says that a name is exported.
@@ -61,21 +61,6 @@ class Point:
 # **************************
 # * Image
 # **************************
-
-# The classes live in `_spython_image`, which ty cannot read, so ty reads
-# these declarations instead.
-if _TYPE_CHECKING:
-
-    class Image:
-        # No value fits `_Never`, so the checker rejects any call to Image.
-        def __init__(self, _: _Never) -> None: ...
-
-    class _PathCmd:
-        pass
-
-else:
-    Image = _native.Image
-    _PathCmd = _native._PathCmd
 
 
 empty: Image = _native.empty()

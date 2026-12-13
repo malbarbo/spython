@@ -848,22 +848,17 @@ impl Checker<'_> {
         // library has none, so it is a directory beside the file.
         match resolved.search_path(db) {
             Some(path) if path.is_standard_library() => {
-                let available = available_modules(self.backend);
-                if !available.contains(&package) {
-                    let names: Vec<String> =
-                        (available.iter()).map(|name| format!("`{name}`")).collect();
-                    self.push(
-                        &UNAVAILABLE_MODULE,
-                        range,
-                        format!(
-                            "Module `{package}` is not available; a program can import \
-                             {}, `spython` and the modules beside it",
-                            names.join(", ")
-                        ),
-                    );
+                if !available_modules(self.backend).contains(&package) {
+                    self.unavailable_module(package, range);
                 }
             }
-            Some(path) if !path.is_first_party() => {}
+            // The stubs of the native modules sit beside `spython`, so that
+            // the library has the types of its classes.
+            Some(path) if !path.is_first_party() => {
+                if crate::spython_lib::is_native(package) {
+                    self.unavailable_module(package, range);
+                }
+            }
             _ => {
                 if crate::run::has_own_package(package) {
                     self.push(
@@ -877,6 +872,22 @@ impl Checker<'_> {
                 }
             }
         }
+    }
+
+    /// Reject the import of `package`, which the program cannot import.
+    fn unavailable_module(&mut self, package: &str, range: TextRange) {
+        let names: Vec<String> = (available_modules(self.backend).iter())
+            .map(|name| format!("`{name}`"))
+            .collect();
+        self.push(
+            &UNAVAILABLE_MODULE,
+            range,
+            format!(
+                "Module `{package}` is not available; a program can import \
+                 {}, `spython` and the modules beside it",
+                names.join(", ")
+            ),
+        );
     }
 
     /// Check a function definition for missing parameter and return
@@ -3054,6 +3065,20 @@ mod tests {
         ] {
             let diags = check(source, Level::Full);
             assert_eq!(count(&diags, "unavailable-module"), 1, "{source}");
+        }
+    }
+
+    #[test]
+    fn an_import_of_a_native_module_of_spython_is_an_error() {
+        for backend in [Backend::RustPython, Backend::WasmGc] {
+            for source in [
+                "import _spython_image\n",
+                "from _spython_display import show\n",
+                "import _spython_ffi\n",
+            ] {
+                let diags = check_with(source, Level::Full, backend);
+                assert_eq!(count(&diags, "unavailable-module"), 1, "{source}");
+            }
         }
     }
 

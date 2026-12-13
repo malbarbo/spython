@@ -266,7 +266,9 @@ RustPython.
   a program, the package in `compiler/prelude/__spython_prelude__/`, and
   `compiler/builtins/` is a crate of its own, outside the workspace, with
   the numeric builtins in Rust compiled for `wasm32`.
-- `lib/spython/`: the Python library that ships in the binary.
+- `lib/spython/`: the Python library that ships in the binary. The stubs
+  beside it, such as `lib/_spython_image.pyi`, give the types of the native
+  modules that the engine gives it; the checker of a program reads them too.
 - `docs/`: the user guide, in `docs/en/` and `docs/pt-br/`. `make docs`
   builds it into `dist/docs`.
 - `plans/` and `PENDING.md` as the rules above say.

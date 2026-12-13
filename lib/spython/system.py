@@ -13,7 +13,7 @@ def now_ms() -> int:
     return int(_time.monotonic() * 1000)
 
 
-import _spython_ffi  # type: ignore[import-not-found]
+import _spython_ffi
 
 
 def show_svg(svg: str) -> None:
@@ -22,7 +22,7 @@ def show_svg(svg: str) -> None:
 
 # The page draws an svg instead, so it has no printer.
 try:
-    from _spython_display import Printer as _Printer  # type: ignore[import-not-found]
+    from _spython_display import Printer as _Printer
 except ImportError:
     _Printer = None
 
@@ -55,6 +55,8 @@ def install_displayhook() -> None:
             if not printer.show(value):
                 _original_displayhook(value)
                 return
-        builtins._ = value  # type: ignore[attr-defined]
+        # As sys.displayhook does, keep the value in `_`, a name that the
+        # types of builtins do not have.
+        vars(builtins)["_"] = value
 
     sys.displayhook = _displayhook

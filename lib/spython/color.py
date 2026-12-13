@@ -1,28 +1,5 @@
-from typing import TYPE_CHECKING as _TYPE_CHECKING
-
-import _spython_image as _native  # type: ignore[import-not-found]
-
-# The class lives in `_spython_image`, which ty cannot read, so ty reads this
-# declaration instead.
-if _TYPE_CHECKING:
-
-    class Color:
-        def __init__(self, r: int, g: int, b: int, a: int | float = 1.0) -> None: ...
-
-        @property
-        def r(self) -> int: ...
-
-        @property
-        def g(self) -> int: ...
-
-        @property
-        def b(self) -> int: ...
-
-        @property
-        def a(self) -> float: ...
-
-else:
-    Color = _native.Color
+import _spython_image as _native
+from _spython_image import Color as Color
 
 
 def rgb(r: int, g: int, b: int) -> Color:

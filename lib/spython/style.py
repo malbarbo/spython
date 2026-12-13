@@ -1,8 +1,8 @@
 from collections.abc import Sequence as _Sequence
 from enum import Enum
-from typing import TYPE_CHECKING as _TYPE_CHECKING, Never as _Never
 
-import _spython_image as _native  # type: ignore[import-not-found]
+import _spython_image as _native
+from _spython_image import Style as Style
 
 from spython.color import Color as _Color
 
@@ -22,18 +22,6 @@ class LineJoin(Enum):
 class FillRule(Enum):
     NONZERO = _native.FILLRULE_NONZERO
     EVENODD = _native.FILLRULE_EVENODD
-
-
-# The class lives in `_spython_image`, which ty cannot read, so ty reads this
-# declaration instead.
-if _TYPE_CHECKING:
-
-    class Style:
-        # No value fits `_Never`, so the checker rejects any call to Style.
-        def __init__(self, _: _Never) -> None: ...
-
-else:
-    Style = _native.Style
 
 
 # Public API
