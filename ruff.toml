@@ -5,6 +5,21 @@ target-version = "py314"
 [format]
 docstring-code-format = true
 
+[lint]
+ignore = [
+    # A student reads the signatures of lib/spython in the messages of the
+    # checker, and `int | float` says that an int is taken where `float`
+    # alone, as PEP 484 allows, seems to refuse it.
+    "PYI041",
+    # `X as X` marks a name that a module exports, as PEP 484 says, such as
+    # the styles that a program takes from spython.image.
+    "PLC0414",
+]
+
 [lint.per-file-ignores]
 "__init__.py" = ["F401"]
 "tests/inputs/**" = ["F401"]
+
+[lint.isort]
+# One statement for the names a module takes from another, renamed or not.
+combine-as-imports = true

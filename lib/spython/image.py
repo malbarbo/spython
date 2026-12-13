@@ -1,27 +1,24 @@
-from collections.abc import Callable as _Callable
-from collections.abc import Sequence as _Sequence
+from collections.abc import Callable as _Callable, Sequence as _Sequence
 from dataclasses import dataclass as _dataclass
 from enum import Enum as _Enum
-from typing import TYPE_CHECKING as _TYPE_CHECKING
-from typing import Never as _Never
+from typing import TYPE_CHECKING as _TYPE_CHECKING, Never as _Never
 
 import _spython_image as _native  # type: ignore[import-not-found]
 
-from spython.font import Font, FontStyle, FontWeight
-from spython.color import Color as _Color
-from spython.color import black as _black
-
-# A program can take the colors from spython.image too.
-from spython.color import *  # noqa: F401,F403
+# A program can take the colors, the fonts and the styles from
+# spython.image too: `X as X` says that a name is exported.
+from spython.color import *
+from spython.color import Color as _Color, black as _black
+from spython.font import Font as Font, FontStyle as FontStyle, FontWeight as FontWeight
 from spython.style import (
-    Style,
-    LineCap,
-    LineJoin,
-    FillRule,
-    fill,
-    stroke,
-    join,
-    none,
+    FillRule as FillRule,
+    LineCap as LineCap,
+    LineJoin as LineJoin,
+    Style as Style,
+    fill as fill,
+    join as join,
+    none as none,
+    stroke as stroke,
 )
 
 

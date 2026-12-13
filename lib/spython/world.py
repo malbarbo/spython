@@ -30,27 +30,27 @@ class World[S]:
         self.on_key_down_fn: Callable[[S, str], S] | None = None
         self.on_key_up_fn: Callable[[S, str], S] | None = None
 
-    def on_tick(self, handler: Callable[[S], S]) -> "World[S]":
+    def on_tick(self, handler: Callable[[S], S]) -> World[S]:
         self.on_tick_fn = handler
         return self
 
-    def tick_rate(self, rate: int) -> "World[S]":
+    def tick_rate(self, rate: int) -> World[S]:
         self.rate = max(MIN_TICK_RATE, min(MAX_TICK_RATE, rate))
         return self
 
-    def stop_when(self, handler: Callable[[S], bool]) -> "World[S]":
+    def stop_when(self, handler: Callable[[S], bool]) -> World[S]:
         self.stop_when_fn = handler
         return self
 
-    def on_key_press(self, handler: Callable[[S, str], S]) -> "World[S]":
+    def on_key_press(self, handler: Callable[[S, str], S]) -> World[S]:
         self.on_key_press_fn = handler
         return self
 
-    def on_key_down(self, handler: Callable[[S, str], S]) -> "World[S]":
+    def on_key_down(self, handler: Callable[[S, str], S]) -> World[S]:
         self.on_key_down_fn = handler
         return self
 
-    def on_key_up(self, handler: Callable[[S, str], S]) -> "World[S]":
+    def on_key_up(self, handler: Callable[[S, str], S]) -> World[S]:
         self.on_key_up_fn = handler
         return self
 

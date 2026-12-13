@@ -1,7 +1,6 @@
 from collections.abc import Sequence as _Sequence
 from enum import Enum
-from typing import TYPE_CHECKING as _TYPE_CHECKING
-from typing import Never as _Never
+from typing import TYPE_CHECKING as _TYPE_CHECKING, Never as _Never
 
 import _spython_image as _native  # type: ignore[import-not-found]
 
