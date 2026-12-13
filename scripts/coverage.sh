@@ -46,10 +46,11 @@ objects=()
 while read -r binary; do
     objects+=(-object "$binary")
 done <<<"$binaries"
-report=$("$tools/llvm-cov" report -instr-profile="$dir/merged.profdata" "${objects[@]}" \
+options=(-instr-profile="$dir/merged.profdata" "${objects[@]}"
     -ignore-filename-regex='/rustc/|/\.cargo/(registry|git)/|/tests/|/target/')
-echo "$report"
-lines=$(echo "$report" | awk '/^TOTAL/ { print $10 }' | tr -d %)
+"$tools/llvm-cov" report "${options[@]}"
+lines=$("$tools/llvm-cov" export -summary-only "${options[@]}" |
+    python3 -c 'import json, sys; print("%.2f" % json.load(sys.stdin)["data"][0]["totals"]["lines"]["percent"])')
 if awk -v lines="$lines" -v minimum=$MINIMUM 'BEGIN { exit !(lines < minimum) }'; then
     echo "coverage: $lines% of the lines, under the minimum of $MINIMUM%" >&2
     exit 1
