@@ -7,7 +7,10 @@ classes used above their definition, which Python 3.14 takes, added the
 Python version per directory, a way for ty to find
 `__spython_prelude__`, the test of the doctest runner, the ty findings
 of `lib/spython/`, the pins of CI, the `deno lint` command, and
-`examples/` and the format of 7 files to the scope.
+`examples/` and the format of 7 files to the scope. Then the user
+decided the open options one at a time, as "Decisions" lists: one
+Python version, 3.14, for every directory, in place of the version per
+directory, and the rename of the prelude directory for ty.
 
 `AGENTS.md` asks for `ruff format`, `ruff check` and `ty check` on
 Python code, and `deno fmt`, `deno lint` and `deno check` on TypeScript.
@@ -162,6 +165,18 @@ not parse.
 Proposed: 1. The version of each directory is the one of the Python
 that runs it, and a 3.14 rewrite in `scripts/` would break it.
 
+Decided by the user: 2, one version for the whole tree. In the scope
+only two `except` have a parenthesized tuple, in
+`scripts/find_stdlib_deps.py` and in `compiler/tests/re/match_codes.py`,
+which the test `re_match` runs in CPython 3.13.5. Checked: at `py314`
+`ruff format` rewrites `except (ValueError, KeyError):` as `except
+ValueError, KeyError:`, and `ruff check` says nothing. A commit of its
+own writes the two in a form the formatter leaves alone, before the
+version changes. The risk stays: a new parenthesized `except` in a file
+that CPython 3.13 or RustPython runs would be rewritten into a form it
+cannot parse, and no check flags it; in `compiler/tests/re/` a test
+fails, in `scripts/` only a run does.
+
 ### The names that a module of the prelude uses before their class
 
 The 126 names are classes of the same module, so the plan's first idea,
@@ -200,7 +215,11 @@ every file, as ty showed in a run.
    `extra-paths` names it.
 4. ty over the prelude off, as an exception.
 
-To decide.
+Decided by the user: 2. The directory takes the name that the compiler
+already gives the package, there is no link, and ty run by hand finds
+the package as `make check` does. `extra-paths = ["compiler/prelude",
+"lib"]`. The rename is a commit of its own, with every path that names
+the directory.
 
 ### Where the ty config lives
 
@@ -233,7 +252,7 @@ runner's globals, and the loop at its end calls each `test_*`.
    `run.rs`.
 
 Proposed: 1. It silences one line, not the file, and a wrong name in
-the test still fails both checks.
+the test still fails both checks. Decided by the user: 1.
 
 ### The findings of `lib/spython/` under ty
 
@@ -257,7 +276,7 @@ adds the checks pins `ruff==0.17.4` and installs `ty==1.1.0` in
 `.github/workflows/ci.yaml`.
 
 Proposed: `pkgs.ty` from nixos-26.11, and the pins in CI. The user
-decides, since it is a new tool.
+decides, since it is a new tool. Decided by the user: as proposed.
 
 ### The rules of ruff
 
@@ -267,7 +286,7 @@ decides, since it is a new tool.
 2. A small `select`, as `E`, `F`, `I` and `B`.
 
 Proposed: 1. It follows the template, which says nothing of a smaller
-set.
+set. Decided by the user: 1.
 
 A rule turned off for a directory with `per-file-ignores` is off for
 whole modules, which `AGENTS.md` forbids ("Never on a whole module or
@@ -286,19 +305,20 @@ skipped, and the config that `deno check` and `make test-wasm` use.
 Each fix of old findings is a commit of its own, before the commit that
 adds the check, as the rules ask. Sketch:
 
-1. `all: set the Python version of ruff per directory`, the target
-   versions above, with no change in the code (the formatter changes
-   nothing at these versions today).
-2. `all: format compiler/tests/re, engine/src, scripts and examples`,
+1. The two parenthesized `except` written in a form that `ruff format`
+   at `py314` leaves alone.
+2. `all: set the Python version of ruff to 3.14`, `target-version =
+   "py314"` in `ruff.toml`.
+3. `all: format compiler/tests/re, engine/src, scripts and examples`,
    the 7 files, before `ruff format` covers them.
-3. `lib: apply the safe fixes of ruff check to lib/spython`
-4. One commit per directory for the rest of ruff, with the rules turned
+4. `lib: apply the safe fixes of ruff check to lib/spython`
+5. One commit per directory for the rest of ruff, with the rules turned
    off in `ruff.toml` in the commit that needs it.
-5. `wasm: fix what deno lint finds`
-6. `all: run ruff check, deno lint and deno check in make check`, which
+6. `wasm: fix what deno lint finds`
+7. `all: run ruff check, deno lint and deno check in make check`, which
    also grows the scope of `ruff format` and pins ruff in CI.
-7. The ty commits, after the decisions above: the package path and
-   `ty.toml`, the fixes per directory, then `all: run ty check in make
+8. The ty commits: `compiler: rename the prelude directory to
+   __spython_prelude__`, then `ty.toml`, the fixes per directory, then `all: run ty check in make
    check`, with ty in the flake and in CI in that same commit.
 
 A fix in the prelude changes the compiled wasm; the commit runs the size
@@ -308,6 +328,21 @@ since RustPython runs that code.
 
 ## Decisions
 
-Open, for the user, one at a time: the scope, the Python version, the
-package path of ty, the test of the doctest runner, ty in the flake and
-CI, and the rules of ruff.
+Decided by the user, one at a time, on 2026-12-13:
+
+- The scope: the six directories, and `ruff format` grows to the same
+  set.
+- The Python version: 3.14 for the whole tree, in ruff and ty, with the
+  two parenthesized `except` rewritten first.
+- The package path of ty: rename `compiler/prelude/python/` to
+  `compiler/prelude/__spython_prelude__/`.
+- The test of the doctest runner: the import under `if TYPE_CHECKING:`,
+  with a `noqa` for `TC004`.
+- ty in the flake as `pkgs.ty`, and `ruff==0.17.4` and `ty==1.1.0`
+  pinned in CI.
+- The rules of ruff: the default set, with tree-wide ignores, each with
+  its reason; a `per-file-ignores` comes back to the user as an
+  exception.
+
+Left to the commit: the `.pyi` or the `# ty: ignore` lines for the 9
+stub bodies of `lib/spython/`, and the form of the two `except`.
