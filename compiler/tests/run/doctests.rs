@@ -8,7 +8,9 @@ use engine::Level;
 use engine::check::check_source;
 use indoc::indoc;
 
-use super::{cpython_command, deno, output_within_limit, path, refused, wasmtime};
+use super::{
+    cpython_command, deno, in_debian_layout, output_within_limit, path, refused, wasmtime,
+};
 
 /// The runner of the `test` command of spython.
 const RUNNER: &str = include_str!("../../../engine/src/doctest_runner.py");
@@ -117,7 +119,7 @@ pub(super) fn runner(
     command
         .arg(file)
         .arg(file.parent().expect("a file in a directory"));
-    let mut output = output_within_limit(command);
+    let mut output = in_debian_layout(output_within_limit(command));
     let stderr = String::from_utf8_lossy(&output.stderr);
     let frame = format!("  File \"{}\", line ", driver_path.display());
     let mut skip = 0;

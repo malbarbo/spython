@@ -251,7 +251,12 @@ fn python_314(file: &Path) -> Output {
 }
 
 fn python_output(command: Command) -> Output {
-    output_with_limit(command, Stdio::piped(), Duration::from_secs(60), b"")
+    in_debian_layout(output_with_limit(
+        command,
+        Stdio::piped(),
+        Duration::from_secs(60),
+        b"",
+    ))
 }
 
 /// The command that runs the program in `file`, as [`python`] says.
@@ -288,21 +293,57 @@ fn re_script_passes(name: &str, script: &str) {
 /// the order of a `set` of `str` is the same in each run and in the
 /// compiled program. CPython writes no `.pyc` beside the files.
 fn cpython_command() -> Command {
-    static PROGRAM: OnceLock<String> = OnceLock::new();
-    command_of(PROGRAM.get_or_init(|| python_program("PYTHON", "python3", PYTHON_VERSION)))
+    command_of(
+        &PYTHON_313
+            .get_or_init(|| python_program("PYTHON", "python3", PYTHON_VERSION))
+            .program,
+    )
 }
 
 /// [`cpython_command`] with the python3.14 on the `PATH`, or the one that
 /// `PYTHON314` names.
 fn cpython_314_command() -> Command {
-    static PROGRAM: OnceLock<String> = OnceLock::new();
-    command_of(PROGRAM.get_or_init(|| python_program("PYTHON314", "python3.14", "3.14")))
+    command_of(
+        &PYTHON_314
+            .get_or_init(|| python_program("PYTHON314", "python3.14", "3.14"))
+            .program,
+    )
+}
+
+static PYTHON_313: OnceLock<Python> = OnceLock::new();
+static PYTHON_314: OnceLock<Python> = OnceLock::new();
+
+/// A CPython that the tests compare with.
+struct Python {
+    program: String,
+    /// The directory of its standard library, without the `/` at the end.
+    stdlib: String,
+    version: &'static str,
 }
 
 fn command_of(program: &str) -> Command {
     let mut command = Command::new(program);
     command.env("PYTHONHASHSEED", "0").arg("-B");
     command
+}
+
+/// Returns `output` of a CPython with the directory of its standard
+/// library in a frame replaced by the one of the Debian package. The
+/// compiler writes the frames of `dataclasses.py` and the other modules it
+/// copies with the path of that package, and a CPython from elsewhere, as
+/// the one of nix, has its library in another directory.
+fn in_debian_layout(mut output: Output) -> Output {
+    for python in [PYTHON_313.get(), PYTHON_314.get()].into_iter().flatten() {
+        let theirs = format!("\"{}/", python.stdlib);
+        let debian = format!("\"/usr/lib/python{}/", python.version);
+        for bytes in [&mut output.stdout, &mut output.stderr] {
+            let text = String::from_utf8_lossy(bytes);
+            if text.contains(&theirs) {
+                *bytes = text.replace(&theirs, &debian).into_bytes();
+            }
+        }
+    }
+    output
 }
 
 /// The version of CPython that the expected output follows, except for the
@@ -313,21 +354,35 @@ const PYTHON_VERSION: &str = "3.13";
 /// The program that the variable `var` of the environment names, or
 /// `default`. The program has to be CPython `version`, so a test fails
 /// with that reason and not with a diff.
-fn python_program(var: &str, default: &str, version: &str) -> String {
+fn python_program(var: &str, default: &str, version: &'static str) -> Python {
     let program = std::env::var(var).unwrap_or_else(|_| default.to_owned());
     let output = Command::new(&program)
-        .args(["-c", "import sys; print(*sys.version_info[:2], sep='.')"])
+        .args([
+            "-c",
+            "import sys, sysconfig; print(*sys.version_info[:2], sep='.'); \
+             print(sysconfig.get_path('stdlib'))",
+        ])
         .output()
         .unwrap_or_else(|error| {
             panic!("{program} does not run: {error}. Set {var} to a python{version}.")
         });
-    let found = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut lines = stdout.lines();
+    let found = lines.next().unwrap_or_default().trim().to_owned();
     assert_eq!(
         found, version,
         "the test compares with CPython {version}, and {program} is {found}. \
          Set {var} to a python{version}."
     );
-    program
+    let stdlib = lines
+        .next()
+        .expect("the directory of the standard library")
+        .to_owned();
+    Python {
+        program,
+        stdlib,
+        version,
+    }
 }
 
 /// Runs `command` with the standard output and the standard error in one
@@ -538,7 +593,12 @@ fn same_as_cpython_with(name: &str, source: &str, input: Input) {
         .args(input.args)
         .env("PYTHONIOENCODING", "utf-8:strict");
     let limit = Duration::from_secs(60);
-    let theirs = output_with_limit(command, Stdio::piped(), limit, input.stdin);
+    let theirs = in_debian_layout(output_with_limit(
+        command,
+        Stdio::piped(),
+        limit,
+        input.stdin,
+    ));
     assert_same(&ours, &theirs);
 }
 
