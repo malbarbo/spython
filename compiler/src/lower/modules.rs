@@ -113,10 +113,14 @@ pub(super) fn sources<'db>(
                 }
                 let source = module_source(db, main, &loaded.model, (&name, alias))
                     .map_err(|error| error.in_file(path))?;
-                let Some((file, relative)) = source else {
+                let Some(ModuleFile {
+                    file,
+                    relative,
+                    library,
+                }) = source
+                else {
                     continue;
                 };
-                let library = module_of_library(&loaded.model, &name, &relative);
                 let path = match library {
                     Some(_) => format!("{}{relative}", crate::CPYTHON_LIBRARY),
                     None => format!("{}/{relative}", dir.trim_end_matches('/')),
@@ -213,17 +217,6 @@ fn shadows(unit: &Unit) -> bool {
     unit.library.is_none() && names::STDLIB_MODULES.binary_search(&unit.name()).is_ok()
 }
 
-/// The module of the library of CPython in the file `relative`, when the
-/// import of `name` in the file of `model` takes it. A file of the program
-/// with its name comes before it.
-fn module_of_library(
-    model: &SemanticModel,
-    name: &ModuleName,
-    relative: &str,
-) -> Option<&'static ::library::Module> {
-    ::library::module(relative).filter(|_| !is_first_party(model, name))
-}
-
 /// The path of the file of the module `name`, which is a package when
 /// `is_package`, from the directory of its first package.
 fn relative_path(name: &ModuleName, is_package: bool) -> String {
@@ -231,15 +224,25 @@ fn relative_path(name: &ModuleName, is_package: bool) -> String {
     format!("{}{end}", name.as_str().replace('.', "/"))
 }
 
+/// The file of a module that an import takes.
+struct ModuleFile {
+    file: File,
+    /// The path from the directory of the program or of the library of
+    /// CPython.
+    relative: String,
+    /// The module of the library of CPython that the file is.
+    library: Option<&'static ::library::Module>,
+}
+
 /// The file of the module `name`, which `alias`, of an import in the file
-/// of `model`, takes, with its path from the directory of the program or of
-/// the library of CPython. `None` when neither has the module.
+/// of `model`, takes. `None` when neither the program nor the library of
+/// CPython has the module.
 fn module_source(
     db: &dyn Db,
     main: &Loaded,
     model: &SemanticModel,
     (name, alias): (&ModuleName, &ast::Alias),
-) -> Result<Option<(File, String)>, Error> {
+) -> Result<Option<ModuleFile>, Error> {
     let Some(module) = resolve_module(db, importing_file(model), name) else {
         return Ok(None);
     };
@@ -252,8 +255,12 @@ fn module_source(
         return Ok(None);
     };
     if !search_path.is_first_party() {
-        let module = module_of_library(model, name, &relative);
-        return Ok(module.map(|_| (file, relative)));
+        let library = ::library::module(&relative);
+        return Ok(library.is_some().then_some(ModuleFile {
+            file,
+            relative,
+            library,
+        }));
     }
     let last = name.components().next_back().unwrap_or_default();
     let refused = if file == main.file {
@@ -281,7 +288,11 @@ fn module_source(
     if let Some(what) = refused {
         return Err(unsupported(alias, what));
     }
-    Ok(Some((file, relative)))
+    Ok(Some(ModuleFile {
+        file,
+        relative,
+        library: None,
+    }))
 }
 
 /// Returns `true` if the file of `package` has the name `id` anywhere,
