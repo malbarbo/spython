@@ -1,6 +1,18 @@
 # Plan: the leaf modules of the standard library
 
-Status: draft, the second one.
+Status: reviewed, the second draft, not approved by the user yet.
+
+Reviewed by two subagents on 2026-12-14. One read the mechanism against the
+code of the engine, the compiler and our fork of ruff. It gave the join its
+rules for imports, for `**kwargs` and for an overloaded function, found that
+a parameter that only binds needs the index of ty and the compiler too, and
+listed the places that read a line or an offset. The other joined every
+module with its stub and ran it, each obstacle worked around by a temporary
+change of the text. All of them gave the output of CPython 3.13.5 that way.
+It wrote the list of obstacles that the waves follow, and corrected three
+statements: on the empty values, on the parameter that only binds and on
+`None`. Neither tested the parts in C, `map`, or the time of the join. The
+main session ran the two crashes that they found again.
 
 The user decided on 2026-12-14 that spython is a Python compiler of
 general use, and that the next target is to compile the Python code of the
@@ -28,7 +40,7 @@ the first of these that fits is the fix:
 3. only then change the file of CPython, with an entry in `CHANGES` that
    has the reason.
 
-More than three entries for one module stop the work on it: the entries go
+More than three entries for one file stop the work on it: the entries go
 to the user with where each one comes from.
 
 ## What was measured
@@ -37,24 +49,41 @@ On 2026-12-14, with CPython 3.13.5, the typeshed of our fork (dfe5014) and
 ty 1.1.0. A script put the signatures of typeshed in the files of CPython.
 
 - typeshed has a signature for 170 of the 209 functions and methods of the
-  17 modules that were tried. The other 39 are almost all private.
-- `textwrap`, `graphlib`, `json.encoder`, `json.scanner` and `keyword` had
-  no error in ty after that. This is ty alone: none of these files was
-  compiled or run.
+  17 modules that were tried. The other 39 are almost all private. Ten more
+  functions of the modules of this plan are inside another function, where
+  typeshed has no place for a signature.
 - ty gives a local variable that starts as `[]`, `{}` or `set()` the type
-  that its uses give, as `list[str]` after `out.append(w)`. It does not for
-  an attribute, as `self.memo = {}`. The modules have 23 such values, and
-  three of them are attributes.
+  that a call of its method on the name gives, as `list[str]` after
+  `out.append(w)`. It does not when the method goes through another name
+  (`_append = chunks.append`), when the value only goes to a call, when the
+  name is bound again, for a variable of the module, or for an attribute.
+- Some stubs are ahead of 3.13.5: `TextWrapper.x` and
+  `HTMLParser.scripting` are not in its classes.
+
+The second review ran each joined module on the wasmgc backend. The entries
+are the changes to the file that stay once the checker and the compiler
+learn the rest, as it estimates:
+
+| File | Entries | For |
+| --- | --- | --- |
+| `colorsys`, `keyword`, `textwrap`, `html`, `html.entities`, `html.parser` | 0 | |
+| `json.decoder`, `json.scanner` | 0 | |
+| `stat` | 2 | `SF_SETTABLE` and `SF_DATALESS`, over 31 bits |
+| `_markupbase` | 1 | `getattr(self, "_parse_doctype_" + name)` |
+| `string` | 1 | `getattr(obj, i)` and `obj[i]` in `get_field` |
+| `json.encoder` | 1 | `HAS_UTF8`, a pattern of `bytes` that nothing reads |
+| `json/__init__` | 3 | `import codecs`, `detect_encoding`, and the `else` of `loads`, all for `bytes` |
 
 | What ty refused | Module | Where the fix goes |
 | --- | --- | --- |
 | `report: bool` with the default `1`, `goahead(0)` | `_markupbase`, `html.parser` | typeshed, `int` |
-| no `rawdata`, `handle_decl` or `handle_comment` in `ParserBase` | `_markupbase` | typeshed |
-| the 39 functions with no signature | several | typeshed |
+| no `rawdata`, `handle_decl` or `handle_comment` in `ParserBase` | `_markupbase` | stubs of ours |
+| the private functions with no signature, and the ones inside others | several | stubs of ours, beside the files |
 | a `str` where `capwords` gives a type variable of `LiteralString` | `string` | typeshed |
-| `s = s.group(1)`, a parameter that gets a value of another type | `html` | checker: the annotation of typeshed tells what a caller passes and does not declare the variable |
-| `.end()` of a match that may be `None` | `json.decoder` | checker and compiler: an attribute of `None` raises the `AttributeError` of CPython |
-| `hsv_to_rgb` may end without a `return` | `colorsys` | checker: in a file of the library the function gives `None` there, and the compiler stops if a run gets there |
+| `s = s.group(1)`, a parameter that gets a value of another type | `html` | checker and compiler: the annotation of typeshed tells what a caller passes and does not limit an assignment |
+| `.end()`, `[2:]`, `len` or `+` of a value that may be `None`, or the value as an argument | `html`, `html.parser`, `string`, `json` | checker and compiler: in a file of the library the operation takes the `T` of `T \| None`, and a `None` there raises the error of CPython |
+| `i` is an `Unknown` in `while i < n` of `goahead` | `html.parser` | our fork: ty gives up on the types of a loop in a scope with more than 4096 nodes (`infer_loop_header_definition`) |
+| `hsv_to_rgb` may end without a `return` | `colorsys` | checker and compiler, which refuse it both: in a file of the library the function stops the program if a run gets there |
 | a `Mapping` where `ChainMap` takes a `MutableMapping` | `string` | typeshed or the compiler, to find out in its step |
 | almost all the errors of `bisect` and `heapq` | | the plan of the generic functions |
 
@@ -145,32 +174,65 @@ it. The change is made when the module is read, and never in the file, so
 the list of what we changed is the table itself. `reason` is an enum whose
 variants come with their first use.
 
+The signatures that typeshed cannot have, of private functions and of
+functions inside others, are in stubs of ours in the crate, by qualified
+name. A program does not see them.
+
 ### One text with the types
 
-`library::typed(source, stub)` is a pure function that gives a `Typed { text,
-map }`: the source with its changes and the types of the stub. Both the
-checker and the compiler read this text in place of the stub.
+`library::typed` is a pure function that gives a `Typed { text, map }`: the
+source with its changes and the types of the stub. It takes the source, our
+stub, and a way to read the stubs of typeshed, since `stat.pyi` only imports
+the functions of `_stat.pyi`. Both the checker and the compiler read this
+text in place of the stub.
 
-- It parses both with the parser of ruff, takes the side of each `if
-  sys.version_info` and `sys.platform` of the stub for 3.13 on Linux, and
-  pairs each `def` and `class` by its qualified name.
+It parses with the parser of ruff, takes the side of each `if
+sys.version_info` and `sys.platform` for 3.13 on Linux, though ty runs as
+3.14, and pairs each `def` and `class` by its qualified name. Then:
+
 - A parameter with no annotation gets the one of the stub, by name, or by
   position when the stub has a positional one under another name, and the
-  `def` gets the result.
-- An overloaded function gets the overloads of the stub before it.
-- An attribute that the stub declares and the source does not goes in the
-  class as an annotation without a value.
-- The imports, type variables, aliases and private classes that the
-  annotations name go at the top of the file. A name of the stub that the
-  source binds to something else is an error of `typed`.
-- A function in the source that the stub lacks is an error of a test, so
-  the list of what typeshed lacks is always empty for a shipped module.
+  `def` gets the result. A `def` of the stub for a name that the file
+  assigns, as `keyword.iskeyword`, is left out: the value gives the type.
+- `Any` becomes `object` in a parameter, a result or a callback.
+- Of the overloads of a function, the widest one goes on the `def`, and
+  those of `LiteralString` are dropped. The ones of `string` need no more.
+  A function with a type variable is for the plan of the generics, and
+  `capwords` gets a correction in typeshed.
+- When the stub names keywords that the file takes in `**kwargs`, as the ten
+  of `textwrap.wrap`, the signature of the stub goes before the `def` as an
+  `@overload`. A wrong argument is then an error in the program. Without it,
+  `wrap("a b c", 10, placeholder=3, max_lines=1)` passed the check and ended
+  in an illegal cast.
+- An attribute that the file assigns on `self` or `cls`, or that our stub
+  names, as `rawdata`, goes in the class as an annotation without a value.
+  An attribute with a value in the class gets the type of the stub, without
+  `Final`. A name of the stub that nothing in the file binds is left out, so
+  `TextWrapper.x` is an error in a program, as in CPython.
+- `handle_decl` and `handle_comment`, which `ParserBase` calls and only its
+  subclass has, go in as methods that raise the `AttributeError` of CPython.
+- Each import that the annotations need is bound to a reserved name, as
+  `from re import Pattern as __spython_Pattern`, after the docstring and the
+  `from __future__`. The compiler skips these statements: they load nothing,
+  bind nothing and give no hint. So the program cannot import them, no name
+  clashes, and the cycle of `json.scanner` and `json.decoder` is not run.
 
-`map` goes from a place in the text to the place in the file of CPython.
-Every line, column and piece of source that the compiler writes in a
-traceback, and that the CLI writes in an error, goes through it, so a frame
-shows the number, the line and the carets of CPython. An insertion maps to
-the place where it went in, and a change to the start of its `old`.
+A function that neither stub describes is an error of a test.
+
+`map` goes from a place in the text to the place in the file of CPython. An
+insertion maps to the place where it went in, and a change to the start of
+its `old`. The places that use it:
+
+- `Unit.lines` (`compiler/src/lower/mod.rs`) has the lines of the file of
+  CPython, and `site`, `site_with` and `attr_ranges` map their ranges. What
+  reads the text itself stays in its offsets, as `statement_range` and
+  `first_bindings`.
+- `compile_error` in `cli/src/wasmgc.rs` opens the path on disk, which would
+  be the Python of the machine, if it has one. It takes the file of the
+  crate.
+- `print_type_errors` in `engine/src/check.rs`: the "Method defined here" of
+  ty shows the text and the path of our cache. A note in a file of the
+  library maps its place and has the path of `lib_path!`.
 
 The other way is to leave the stub and the file apart, as ty does, where
 `resolve_module` gives the stub and `resolve_real_module` the file. A class
@@ -180,7 +242,7 @@ conversion between them. One text has one class.
 
 ### The path of a module
 
-- `spython_lib::modules` gives the typed texts of the wasmgc backend, next
+- `spython_lib::modules` gives the joined texts of the wasmgc backend, next
   to `re.pyi`, in the directory that is already in `extra-paths`, which ty
   reads before its typeshed. `write_into` and `OverlaySystem::new` write a
   module as one file today, and need the directory of `json/decoder.py`.
@@ -190,7 +252,9 @@ conversion between them. One text has one class.
 - The stub comes from the typeshed of `ty_vendored`, which the binary has.
   `typeshed_allowlist.txt` gets the stubs of the modules and of what they
   import.
-- A module that the program has beside it is left out by its first name, so
+- A `_json`, `_stat` or `_string` is never left out, since CPython has them
+  before it looks beside the program. Any other
+  module that the program has beside it is left out by its first name, so
   a `json.py` of the program hides `json/decoder.py` too. `beside` in
   `build_db` says yes today for any directory with the name, and has to ask
   for `<name>.py` or `<name>/__init__.py`, as CPython does, in `build_db`
@@ -199,30 +263,44 @@ conversion between them. One text has one class.
   library besides a first-party one, with the path of `lib_path!`, as
   `/usr/lib/python3.13/json/decoder.py`. `Unit` says whether its file is of
   the library. `attribute_check` and `import_error` then leave out the text
-  "consider renaming".
+  "consider renaming", and the refusal of `LOADED_MODULES` does not apply.
+- A file of the program that only the library imports, as a `_markupbase.py`
+  beside it, would reach the compiler unchecked, since `visit_module`
+  follows only the files of the program. It follows the imports of the
+  library too, without its lints.
 - `available_modules` in `engine/src/checker.rs` adds the top names of the
-  files that do not start with `_`.
+  files that do not start with `_`, and `check_module` refuses an import of
+  the others in a program, which an extra path accepts today.
+- `modules` gives `&'static str`, so the texts are in a static cell. The
+  crate `library` takes `ruff_python_parser` and `ruff_python_ast`, and the
+  engine takes `ty_vendored`, all of our fork and in the build today.
 
 ### What the checker asks of a file of the library
 
 The rules that the compiler needs, and none of those of style or teaching:
-no lint of names, no missing annotation, no `is-comparison`. A test of
+no lint of names, no missing annotation, no `is-comparison`, no
+`possibly-unresolved-reference`. A test of
 `engine` checks every file this way, with the project of a wasmgc program,
 so a program never sees an error in a file of the library. A type that stays
 unknown is an error of that test, fixed by the order above.
 
 An annotation that came from the stub is a binding and not a declaration:
-the parameter has that type on entry, and an assignment gives it another.
-That is a change in `infer_parameter_definition` of our fork, which asks
-whether the file is of the library.
+the parameter has that type on entry, and an assignment takes it as context,
+so `memo = {}` still gets its type, but may give another. In our fork that
+is `DefinitionKind::category` in the index, with its callers, and the three
+functions that infer a parameter. No file of the plan has an annotation of
+its own, so a setting with the directory of the library is enough. In the
+compiler, a parameter whose variable takes other types keeps its
+representation in the signature and is copied on entry to a variable of the
+joined one; today `declare_var` would change the parameter under its callers.
 
 ### The parts in C
 
 The result to match is the one of CPython with its C. The functions in C are
 Python of ours, in `_stat.py`, `_string.py` and `_json.py`. ty takes these
 names only from its typeshed, whatever an extra path holds
-(`is_non_shadowable` in `ty_module_resolver`), so our fork lets the file of
-the library win for them, and the `from _json import scanstring` of CPython
+(`is_non_shadowable` in `ty_module_resolver`), so in our fork an extra
+path, and not a file of the program, comes before the typeshed for them, and the `from _json import scanstring` of CPython
 stays as it is. Their frames do not show, and an exception takes the site of
 the call, as for a function of the prelude without a frame.
 
@@ -232,8 +310,9 @@ the call, as for a function of the prelude without a frame.
 | `_json` | `scanstring`, `make_scanner`, `make_encoder`, `encode_basestring`, `encode_basestring_ascii` | "Invalid \escape: " has no character after it and gives the position of the `\`, one less; the same for "Invalid control character at"; an index out of the string is `ValueError: end is out of bounds`; `encode_basestring(5)` is "first argument must be a string, not int" |
 | `_string` | `formatter_parser`, `formatter_field_name_split` | no Python version |
 
-The imports of them in CPython are `try: from _json import x`, with an
-`except ImportError`, and `from _stat import *` after the `def`s of the same
+The imports of them in CPython are `try: from _json import f as c_f`, with an
+`except ImportError` that binds `c_f = None`, which is dead code when the
+module is ours, and `from _stat import *` after the `def`s of the same
 names. The compiler learns both forms: the `import *` of a module that it
 knows, and a name of a module bound again.
 
@@ -258,30 +337,49 @@ Wave 1, the mechanism:
 2. The crate `library` with `typed` and its `map`, tested on small sources
    and stubs, and on every module of the plan: the tree of the text without
    what was added is the tree of the file.
-3. The binding of a parameter in the fork, and the rules for a file of the
-   library.
-4. `colorsys`, with the search path, the loader of the compiler, the list of
-   available modules, the places through `map`, and `check_library.py`.
-5. `keyword`, after a method of a builtin object as a value, as
-   `frozenset(kwlist).__contains__`.
-6. `textwrap`, after `**kwargs` of any type that go to a call,
-   `str.translate`, and the code under `if 0`.
+3. The parameter that only binds, in the fork and in the compiler, with a
+   test of an `int` parameter that gets a `str`, and the rules for a file of
+   the library.
+4. `colorsys`, with the search path, the loader of the compiler, the skipped
+   imports, the list of available modules, the places through `map`,
+   `check_library.py`, and a function that may end without a `return`.
+5. `keyword`, after a method of an object as a value, as
+   `frozenset(kwlist).__contains__`, and the import of such a value.
+6. `textwrap`, after a method of a `Pattern` as a value, `str.translate`,
+   `is` with `True` and `False`, and the code under `if 0`.
 
-Wave 2: `stat`, after `import *` and a name bound again; `html` and
-`html.entities`, after the attribute of a value that may be `None`;
-`_markupbase` and `html.parser`, after `m.group(1, 2, 3)` and `del` of a
-module.
+Wave 2, `None` and the modules of HTML: first an operation on a `T | None`
+in a file of the library. Then `html` and `html.entities`; `_markupbase` and
+`html.parser`, after `m.group(1, 2, 3)`, the `del` of a module and the limit
+of ty on a loop; and `stat`, after `import *` and a name bound again.
 
-Wave 3: `string`, after `is` between any two values, `__init_subclass__` and
-the assignment to an attribute of `cls`. A field as `{0.name}` waits for the
-dynamic values.
+Wave 3: `string`, after the types of the empty values that ty leaves
+unknown, `is` between any two values, `__init_subclass__`, the assignment to
+an attribute of `cls` and `cls.__dict__`. `collections` is no leaf, so
+`ChainMap` is a class of ours that only the library reads, until that module
+comes. A field as `{0.name}` stops the program and waits for the dynamic
+values.
 
-Wave 4: `json`, after the type of an attribute that starts as `{}`, the use
-of a nested value of an `object` that `isinstance` tested, `id` of any
-object, a class as the value of a field, and the `__init__` of a base called
-by the name of the class. typeshed gives `Any` to `loads`, which the checker
-refuses in a program. The text of the library gets `object` there, as the
-user decided.
+Wave 4: `json`, after:
+
+- the `try` with `except ImportError` above, an attribute of the object over
+  a method (`self.default = default`), and the type of an attribute that
+  starts as `{}`;
+- a parameter `int=int` read as the builtin, and `ValueError.__init__(self,
+  msg)`, `id`, `float.__repr__` and a class as a value;
+- the use of a nested value of an `object` that `isinstance` tested, and
+  `for` and `list` over a union of iterables;
+- `err.value` of a `StopIteration`, and `cls(**kw)` with a `**kw` of
+  `object`;
+- `SupportsWrite[str]`, a generic Protocol, as a parameter. The correction
+  is a Protocol with no type variable;
+- in a program, a `[]` or a `{"a": None}` that goes to a parameter of the
+  type `object`, which the lint `dynamic-type` refuses today, so that
+  `json.dumps([])` runs: its items are of the type `object`. And `sys.stdout`
+  as a value, for `json.dump(x, sys.stdout)`.
+
+typeshed gives `Any` to `loads`, and the text of the library gives `object`,
+as the user decided.
 
 Wave 5, the report: the entries of `CHANGES`, the corrections to typeshed
 and the features that the compiler learned, what each one stands for in the
@@ -299,7 +397,8 @@ check` and the size of the binary, before and after.
   refused by the user.
 - (b) One text made from the file and the stub, with a map of places. Chosen:
   the file in the repository is the one of CPython, a class is one class, and
-  nothing in ty changes but the binding of a parameter.
+  ty changes little: the parameter that only binds, the place of three
+  names, and the limit on a loop.
 - (c) The file and the stub apart, joined inside ty. No text is made, but a
   class has two identities, and the code would follow each update of ty.
 
@@ -314,8 +413,8 @@ check` and the size of the binary, before and after.
 
 - (a) In the typeshed of our fork, as the `TextIO` of the streams of `sys`
   went. Chosen: every program sees the correction.
-- (b) In stubs of ours beside the files, which would be a second place for
-  the same thing.
+- (b) In stubs of ours beside the files. Only for what typeshed cannot have,
+  the private functions and the ones inside others.
 
 ## Out of scope
 
@@ -353,3 +452,7 @@ On 2026-12-14:
    mechanism proven, or after wave 5. The recommendation is after wave 1,
    since the feature serves every program and `heapq` and `bisect` are used
    more than `stat` or `html.parser`.
+2. `json` has four entries in two files, and all come from `bytes`. Whether
+   `json` goes without `bytes`, with the entries, or waits for `bytes`. The
+   recommendation is to go without: `loads` of a `str` is the common use,
+   and the entries go away when the compiler has the type.
