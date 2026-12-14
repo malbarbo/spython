@@ -1181,6 +1181,14 @@ impl<'a, 'db> Sig<'a, 'db> {
         self.fills.iter().any(|fill| fill.gathers())
     }
 
+    /// The count of the last parameters that a call may leave out, with a
+    /// literal default too.
+    fn trailing_optional(&self) -> usize {
+        (self.fills.iter().rev())
+            .take_while(|fill| **fill != Fill::Required)
+            .count()
+    }
+
     /// The count of the last parameters that have a default of the `def`.
     fn trailing_defaults(&self) -> usize {
         (self.fills.iter().rev())
