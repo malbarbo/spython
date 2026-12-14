@@ -458,13 +458,15 @@ def _class_escape(source: Tokenizer, escape: str) -> Item:
         escape += source.getwhile(2, HEXDIGITS)
         if len(escape) != 4:
             raise source.error("incomplete escape %s" % escape, len(escape))
-        return Item(LITERAL, int(escape[2:], 16))  # noqa: FURB166 -- the prefix is `\x`, `\u` or `\U`, not `0x`
+        digits = escape[2:]
+        return Item(LITERAL, int(digits, 16))
     elif c == "u":
         # unicode escape (exactly four digits)
         escape += source.getwhile(4, HEXDIGITS)
         if len(escape) != 6:
             raise source.error("incomplete escape %s" % escape, len(escape))
-        return Item(LITERAL, int(escape[2:], 16))  # noqa: FURB166 -- the prefix is `\x`, `\u` or `\U`, not `0x`
+        digits = escape[2:]
+        return Item(LITERAL, int(digits, 16))
     elif c == "U":
         # unicode escape (exactly eight digits)
         escape += source.getwhile(8, HEXDIGITS)
@@ -509,13 +511,15 @@ def _escape(source: Tokenizer, escape: str, state: State) -> Item:
         escape += source.getwhile(2, HEXDIGITS)
         if len(escape) != 4:
             raise source.error("incomplete escape %s" % escape, len(escape))
-        return Item(LITERAL, int(escape[2:], 16))  # noqa: FURB166 -- the prefix is `\x`, `\u` or `\U`, not `0x`
+        digits = escape[2:]
+        return Item(LITERAL, int(digits, 16))
     elif c == "u":
         # unicode escape (exactly four digits)
         escape += source.getwhile(4, HEXDIGITS)
         if len(escape) != 6:
             raise source.error("incomplete escape %s" % escape, len(escape))
-        return Item(LITERAL, int(escape[2:], 16))  # noqa: FURB166 -- the prefix is `\x`, `\u` or `\U`, not `0x`
+        digits = escape[2:]
+        return Item(LITERAL, int(digits, 16))
     elif c == "U":
         # unicode escape (exactly eight digits)
         escape += source.getwhile(8, HEXDIGITS)
