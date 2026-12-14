@@ -66,6 +66,14 @@ standard library meets it, or after plan 014.
 - (F14) A call in the prelude has to pass each argument whose default is
   not a literal. Calls that pass a literal one by hand, as `find(s, sep,
   None, None)` in `str.py`, may no longer need it, which nobody checked.
+- A call of an overload that takes `float`, of a function whose
+  implementation takes `CanAdd`, a Protocol with `def __add__(self, other:
+  Self, /) -> Self`, ends with "illegal cast" of V8 and no traceback. A
+  `float` is not a `CanAdd`, as its annotation is `int | float`. The checker
+  says so ("Overload signature is not consistent with implementation") when
+  that overload is the first, and nothing when `def add[T: CanAdd](a: T, b:
+  T, /) -> T` comes before it. Found in the probes of `operator` for plan
+  014, with `add(1.5, 2.5)`.
 - `def f(**kwargs: Unpack[K])`, with `K` a `TypedDict`, passes the check
   and ends the compiler with "internal error", at the assertion of the
   arguments in `compiler/src/lower/mod.rs:2288` (plan 014, wave 3).
