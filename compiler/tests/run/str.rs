@@ -770,6 +770,25 @@ fn a_method_of_str_takes_keyword_arguments() {
 }
 
 #[test]
+fn the_lines_and_the_words_of_a_literal_are_a_list_of_str() {
+    same_as_cpython(
+        "the_lines_and_the_words_of_a_literal_are_a_list_of_str",
+        indoc! {"
+            def size(xs: list[str]) -> int:
+                return len(xs)
+
+            xs: list[str] = []
+            xs = 'a b'.split()
+            print(xs, size('a,b'.split(',')))
+            xs = 'a b c'.rsplit(None, 1)
+            print(xs, size('a,b'.rsplit(',')))
+            xs = 'a\\nb'.splitlines()
+            print(xs, size('a\\nb'.splitlines(True)))
+        "},
+    );
+}
+
+#[test]
 fn split_takes_a_separator_and_a_most_number_of_splits() {
     same_as_cpython(
         "split_takes_a_separator_and_a_most_number_of_splits",

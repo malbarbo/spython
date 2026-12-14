@@ -13,7 +13,7 @@
 #
 
 import unittest
-from typing import Callable, Sequence
+from typing import Callable
 
 from textwrap import TextWrapper, wrap, fill, dedent, indent, shorten
 
@@ -24,23 +24,23 @@ class BaseTestCase(unittest.TestCase):
     def __init__(self) -> None:
         self.wrapper = TextWrapper()
 
-    def show(self, textin: Sequence[str]) -> str:
+    def show(self, textin: list[str] | str) -> str:
         if isinstance(textin, list):
             result = []
             for i in range(len(textin)):
                 result.append("  %d: %r" % (i, textin[i]))
             result = "\n".join(result) if result else "  no lines"
-        else:
+        elif isinstance(textin, str):
             result = "  %s\n" % repr(textin)
         return result
 
 
-    def check(self, result: Sequence[str], expect: Sequence[str]) -> None:
+    def check(self, result: list[str] | str, expect: list[str] | str) -> None:
         self.assertEqual(result, expect,
             'expected:\n%s\nbut got:\n%s' % (
                 self.show(expect), self.show(result)))
 
-    def check_wrap(self, text: str, width: int, expect: Sequence[str], *,
+    def check_wrap(self, text: str, width: int, expect: list[str], *,
                    initial_indent: str = "",
                    subsequent_indent: str = "",
                    break_long_words: bool = True,
@@ -60,7 +60,7 @@ class BaseTestCase(unittest.TestCase):
                       placeholder=placeholder)
         self.check(result, expect)
 
-    def check_split(self, text: str, expect: Sequence[str]) -> None:
+    def check_split(self, text: str, expect: list[str]) -> None:
         result = self.wrapper._split(text)
         self.assertEqual(result, expect,
                          "\nexpected %r\n"
