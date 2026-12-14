@@ -3,20 +3,23 @@
 use std::collections::{BTreeSet, HashMap};
 
 use ruff_python_ast as ast;
+use ruff_python_ast::helpers::is_docstring_stmt;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextLen, TextRange, TextSize};
 
-/// The start of a name that the join adds to a file. The checker refuses it
-/// in a program, so no file of a program reads one.
-const ADDED_PREFIX: &str = "__spython_";
+/// The start of the names that spython keeps for itself, as the ones that
+/// the join adds to a file. The checker refuses it in a program, so no file
+/// of a program reads one.
+pub const RESERVED_PREFIX: &str = "__spython_";
 
 /// The text of a file of CPython with types, which the checker and the
 /// compiler read.
 #[derive(Debug)]
 pub struct Typed {
     text: String,
-    /// Where each insertion is in `text`, in order.
-    insertions: Vec<TextRange>,
+    /// Where each insertion is in `text`, in order, with its place in the
+    /// file of CPython.
+    insertions: Vec<(TextRange, TextSize)>,
 }
 
 impl Typed {
@@ -28,14 +31,13 @@ impl Typed {
     /// The place in the file of CPython of `offset`, a place in the text. A
     /// place in an insertion is the one where the insertion went in.
     pub fn source_offset(&self, offset: TextSize) -> TextSize {
-        let mut added = TextSize::default();
-        for insertion in &self.insertions {
-            if insertion.start() >= offset {
-                break;
-            }
-            added += insertion.end().min(offset) - insertion.start();
-        }
-        offset - added
+        let after = (self.insertions).partition_point(|(insertion, _)| insertion.start() < offset);
+        let last = after
+            .checked_sub(1)
+            .and_then(|last| self.insertions.get(last));
+        last.map_or(offset, |(insertion, source)| {
+            *source + offset.checked_sub(insertion.end()).unwrap_or_default()
+        })
     }
 }
 
@@ -97,7 +99,7 @@ fn insert(source: &str, insertions: Vec<(TextSize, String)>) -> Typed {
     let mut last = TextSize::default();
     for (at, added) in insertions {
         text += slice(source, TextRange::new(last, at));
-        ranges.push(TextRange::at(text.text_len(), added.text_len()));
+        ranges.push((TextRange::at(text.text_len(), added.text_len()), at));
         text += &added;
         last = at;
     }
@@ -116,7 +118,7 @@ fn slice(text: &str, range: TextRange) -> &str {
 /// The start of the line after the docstring of `body` and its imports of
 /// `__future__`, which have to come first.
 fn after_the_header(source: &str, body: &[ast::Stmt]) -> TextSize {
-    let docstring = usize::from(is_docstring(body.first()));
+    let docstring = usize::from(body.first().is_some_and(is_docstring_stmt));
     let future = (body.iter().skip(docstring))
         .take_while(|stmt| {
             (stmt.as_import_from_stmt())
@@ -135,11 +137,6 @@ fn line_after(source: &str, offset: TextSize) -> TextSize {
     let rest = slice(source, TextRange::new(offset, source.text_len()));
     let line = rest.split_inclusive('\n').next().unwrap_or_default();
     offset + line.text_len()
-}
-
-fn is_docstring(stmt: Option<&ast::Stmt>) -> bool {
-    (stmt.and_then(|stmt| stmt.as_expr_stmt()))
-        .is_some_and(|stmt| stmt.value.is_string_literal_expr())
 }
 
 /// The names of a stub.
@@ -321,7 +318,7 @@ impl<'a> Join<'a> {
                 continue;
             }
             let ty = self.copy(stub, ty.range(), &[ty])?;
-            let insertion = if is_docstring(Some(first)) {
+            let insertion = if is_docstring_stmt(first) {
                 (first.end(), format!("\n{indent}{attribute}: {ty}"))
             } else {
                 (first.start(), format!("{attribute}: {ty}\n{indent}"))
@@ -370,7 +367,7 @@ impl<'a> Join<'a> {
     /// The name that the file gives to `id`, with `import`, an import up to
     /// the name that it binds, in the file.
     fn added(&mut self, import: &str, id: &str) -> String {
-        let name = format!("{ADDED_PREFIX}{id}");
+        let name = format!("{RESERVED_PREFIX}{id}");
         self.imports.insert(format!("{import}{name}\n"));
         name
     }
@@ -385,10 +382,9 @@ fn signature_text(
     let mut types: Vec<_> = (signature.parameters.iter())
         .filter_map(|parameter| parameter.as_parameter().annotation())
         .collect();
-    types.extend(signature.returns.as_deref());
-    let end = types.last().map_or(signature.parameters.end(), |ty| {
-        ty.end().max(signature.parameters.end())
-    });
+    let returns = signature.returns.as_deref();
+    types.extend(returns);
+    let end = returns.map_or(signature.parameters.end(), Ranged::end);
     let range = TextRange::new(signature.parameters.start(), end);
     let text = join.copy(stub, range, &types)?;
     Ok(format!("def {}{text}", signature.name))
