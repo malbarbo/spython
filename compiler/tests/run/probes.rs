@@ -55,7 +55,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ),
     ("input_l0", Unsupported, "slice 10"),
     ("int_big_mult", Differs, "slice 8"),
-    ("iterable_ann", Rejected, "slice 11"),
     ("l0_generic", Unsupported, "part 7f"),
     ("l0_intpow", Rejected, "the checker rejects it"),
     ("l2_match_split", Unsupported, "part 7e"),

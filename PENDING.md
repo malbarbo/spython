@@ -64,9 +64,8 @@ against the tree on 2026-11-27, at the commit that edits this line.
   the file (the second review of the plan of items 51 to 54).
 - A string with an invalid escape, as `"\d"`, writes a `SyntaxWarning` in
   CPython, which the compiler does not write.
-- The checker refuses a `yield` in a function with a result of
-  `Iterable[T]` or `object`, and a display of generator expressions
-  without an annotation, as `[(x for x in xs)]`.
+- The checker refuses a display of generator expressions without an
+  annotation, as `[(x for x in xs)]`.
 - A traceback of the wasmgc backend names the main file by the path that
   the user typed, and CPython by the absolute path.
 - `make test-rs` takes about 4 minutes, and the default test command

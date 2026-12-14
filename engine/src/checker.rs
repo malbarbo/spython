@@ -1913,6 +1913,17 @@ impl<'a> Visitor<'a> for Checker<'_> {
                         }
                         self.visit_expr(&y.value);
                     }
+                    // The `ty` gives `Unknown` to the value of `yield` in a
+                    // function that does not declare a `Generator`, as one of
+                    // `Iterable[int]`. A statement drops it too.
+                    Expr::Yield(y) => {
+                        if self.level < Level::Full {
+                            self.forbidden(y.range(), "`yield`", Level::Full);
+                        }
+                        if let Some(value) = &y.value {
+                            self.visit_expr(value);
+                        }
+                    }
                     value => self.visit_expr(value),
                 }
             }
@@ -3006,6 +3017,23 @@ mod tests {
         "};
         let diags = check(source, Level::Full);
         assert_eq!(count(&diags, "unchecked-code"), 0, "{diags:?}");
+    }
+
+    #[test]
+    fn a_yield_statement_in_a_function_of_an_iterable_has_no_dynamic_type() {
+        let source = indoc! {"
+            from typing import Iterable
+
+
+            def h() -> Iterable[int]:
+                yield 1
+
+
+            def k() -> object:
+                yield 'a'
+        "};
+        let diags = check(source, Level::Full);
+        assert_eq!(count(&diags, "dynamic-type"), 0, "{diags:?}");
     }
 
     #[test]
