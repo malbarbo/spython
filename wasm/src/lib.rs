@@ -61,7 +61,14 @@ pub unsafe extern "C" fn cstr_deallocate(ptr: *mut std::ffi::c_char) {
     }
 }
 
-fn new_string(ptr: *mut u8, len: usize) -> String {
+/// The text of the `len` bytes at `ptr`, with each invalid sequence of
+/// UTF-8 replaced.
+///
+/// # Safety
+///
+/// `ptr` and `len` name bytes that can be read, as `string_allocate`
+/// gives them.
+unsafe fn new_string(ptr: *mut u8, len: usize) -> String {
     assert!(!ptr.is_null());
     let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
     String::from_utf8_lossy(slice).into_owned()
@@ -123,8 +130,8 @@ pub unsafe extern "C" fn repl_new(
     config_len: usize,
 ) -> *mut Shell {
     init();
-    let source = new_string(code_ptr, code_len);
-    let config = new_string(config_ptr, config_len);
+    let source = unsafe { new_string(code_ptr, code_len) };
+    let config = unsafe { new_string(config_ptr, config_len) };
     let level = parse_config_level(&config);
     let has_source = !source.trim().is_empty();
     // The page renders the ANSI codes, so its diagnostics keep them, and it
@@ -161,7 +168,7 @@ pub unsafe extern "C" fn repl_run(repl: *mut Shell, ptr: *mut u8, len: usize) ->
     init();
     assert!(!repl.is_null());
     let shell = unsafe { &mut *repl };
-    let code = new_string(ptr, len);
+    let code = unsafe { new_string(ptr, len) };
     shell.run(&code) as u32
 }
 
@@ -184,7 +191,7 @@ pub unsafe extern "C" fn repl_ready(
     cursor: usize,
 ) -> i32 {
     init();
-    engine::shell::ready_state(&new_string(ptr, len), cursor)
+    engine::shell::ready_state(&unsafe { new_string(ptr, len) }, cursor)
 }
 
 /// # Safety
@@ -233,9 +240,9 @@ pub unsafe extern "C" fn run_source(
     config_len: usize,
 ) -> u32 {
     init();
-    let source = new_string(code_ptr, code_len);
-    let filename = new_string(filename_ptr, filename_len);
-    let level = parse_config_level(&new_string(config_ptr, config_len));
+    let source = unsafe { new_string(code_ptr, code_len) };
+    let filename = unsafe { new_string(filename_ptr, filename_len) };
+    let level = parse_config_level(&unsafe { new_string(config_ptr, config_len) });
     if !check_and_report(&source, level, false) {
         return 1;
     }
@@ -258,8 +265,8 @@ pub unsafe extern "C" fn check_source(
     config_len: usize,
 ) -> u32 {
     init();
-    let source = new_string(code_ptr, code_len);
-    let level = parse_config_level(&new_string(config_ptr, config_len));
+    let source = unsafe { new_string(code_ptr, code_len) };
+    let level = parse_config_level(&unsafe { new_string(config_ptr, config_len) });
     u32::from(!check_and_report(&source, level, false))
 }
 
@@ -282,9 +289,9 @@ pub unsafe extern "C" fn test_source(
     config_len: usize,
 ) -> u32 {
     init();
-    let source = new_string(code_ptr, code_len);
-    let filename = new_string(filename_ptr, filename_len);
-    let level = parse_config_level(&new_string(config_ptr, config_len));
+    let source = unsafe { new_string(code_ptr, code_len) };
+    let filename = unsafe { new_string(filename_ptr, filename_len) };
+    let level = parse_config_level(&unsafe { new_string(config_ptr, config_len) });
     if !check_and_report(&source, level, false) {
         return 1;
     }
@@ -308,7 +315,7 @@ pub unsafe extern "C" fn repl_complete(
     init();
     assert!(!repl.is_null());
     let shell = unsafe { &*repl };
-    let text = new_string(text_ptr, text_len);
+    let text = unsafe { new_string(text_ptr, text_len) };
 
     let result = shell.complete(&text, cursor_pos);
 
@@ -347,7 +354,7 @@ pub extern "C" fn version() -> *mut std::ffi::c_char {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn format(ptr: *mut u8, len: usize) -> *mut std::ffi::c_char {
     init();
-    let source = new_string(ptr, len);
+    let source = unsafe { new_string(ptr, len) };
     format_source(&source).map_or(ptr::null_mut(), to_cstr)
 }
 
