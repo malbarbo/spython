@@ -653,17 +653,6 @@ fn deno_command_of(wasm: &Path, argv0: &Path) -> Command {
     command
 }
 
-/// Asserts that the compiled `source`, run in deno with `stdout` as its
-/// standard output, writes `stderr`, where `{file}` stands for the path of
-/// the program, and exits with `code`.
-fn fails_to_write(name: &str, source: &str, stdout: Stdio, stderr: &str, code: i32) {
-    let module = compile(source, &path(name, "py")).expect("the program to compile");
-    let stderr = stderr.replace("{file}", &path(name, "py").display().to_string());
-    let output = output_with_stdout(module_command(name, &module), stdout);
-    assert_eq!(String::from_utf8_lossy(&output.stderr), stderr, "stderr");
-    assert_eq!(output.status.code(), Some(code), "exit code");
-}
-
 /// Asserts that the compiled `source`, run in deno with the standard
 /// output that `stdout` gives, writes to the standard error what CPython
 /// writes, and exits as CPython exits.

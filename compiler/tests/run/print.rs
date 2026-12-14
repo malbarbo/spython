@@ -6,8 +6,8 @@ use std::process::Stdio;
 use indoc::{formatdoc, indoc};
 
 use super::{
-    compile, fails_to_write, merges_as_cpython, path, same_as_cpython, stops_at_the_int_limit,
-    unsupported, writes_as_cpython,
+    compile, merges_as_cpython, path, same_as_cpython, stops_at_the_int_limit, unsupported,
+    writes_as_cpython,
 };
 
 #[test]
@@ -236,25 +236,29 @@ fn full_device() -> Stdio {
     Stdio::from(File::create("/dev/full").expect("/dev/full"))
 }
 
-/// The runner gives the module `EIO` for a pipe that the reader closed,
-/// where CPython raises `BrokenPipeError`.
+/// The first program fails in the flush of the exit, and the second one in
+/// a `print`.
 #[test]
-fn print_to_a_closed_pipe_fails_at_the_exit() {
-    fails_to_write(
-        "print_to_a_closed_pipe_fails_at_the_exit",
+fn print_to_a_closed_pipe_raises_broken_pipe_error() {
+    let closed_pipe = || {
+        let (reader, writer) = std::io::pipe().expect("a pipe");
+        drop(reader);
+        Stdio::from(writer)
+    };
+    writes_as_cpython(
+        "print_to_a_closed_pipe_at_the_exit",
         indoc! {"
             print('a')
         "},
-        {
-            let (reader, writer) = std::io::pipe().expect("a pipe");
-            drop(reader);
-            Stdio::from(writer)
-        },
+        closed_pipe,
+    );
+    writes_as_cpython(
+        "print_to_a_closed_pipe_in_a_loop",
         indoc! {"
-            Exception ignored on flushing sys.stdout:
-            OSError: [Errno 5] Input/output error
+            for i in range(20000):
+                print(i)
         "},
-        120,
+        closed_pipe,
     );
 }
 

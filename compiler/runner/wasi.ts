@@ -28,6 +28,7 @@ const WASI_EBADF = 8;
 const WASI_EIO = 29;
 const WASI_EISDIR = 31;
 const WASI_ENOSPC = 51;
+const WASI_EPIPE = 64;
 const WASI_FILETYPE_CHARACTER_DEVICE = 2;
 
 /** What `proc_exit` throws, so that `_start` stops where it calls it. */
@@ -162,9 +163,9 @@ const wasi = {
 };
 
 /**
- * The error of WASI that wasmtime gives for `error`, of the ones the tests
- * make. It gives `ENOSPC` for a full device, `EISDIR` for a read of a
- * directory, and `EIO` for a pipe that the reader closed.
+ * The error of WASI for `error`, of the ones the tests make: `ENOSPC` for a
+ * full device, `EISDIR` for a read of a directory, and `EPIPE` for a pipe
+ * that the reader closed. Any other one is `EIO`.
  */
 function wasiError(error: unknown): number {
   const code = error instanceof Error && "code" in error ? error.code : null;
@@ -173,6 +174,9 @@ function wasiError(error: unknown): number {
   }
   if (code === "EISDIR") {
     return WASI_EISDIR;
+  }
+  if (code === "EPIPE") {
+    return WASI_EPIPE;
   }
   return WASI_EIO;
 }
