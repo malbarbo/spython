@@ -1,4 +1,4 @@
-//! Each test compiles a program, runs it in wasmtime and in CPython, and
+//! Each test compiles a program, runs it in deno and in CPython, and
 //! compares what the two print and how they exit.
 
 use std::io::{Read, Write};
@@ -154,22 +154,20 @@ fn path(name: &str, extension: &str) -> PathBuf {
 }
 
 /// Runs `module` in the wasmtime on the `PATH`, or in the one that
-/// `WASMTIME` names. The stack of 8 MiB holds 1000 frames of the usual
-/// size, the recursion limit of CPython, and a backtrace of 2000 frames
-/// holds them too. The GC heap has `heap` bytes, when it is given. A
-/// program that runs out of the heap writes the traceback of
-/// [`compiler::Module::memory_error`], and one that fills the stack writes
-/// the traceback of [`compiler::Module::recursion_error`]. Both exit with
-/// 1, as the CLI does.
-fn wasmtime(name: &str, module: &compiler::Module, heap: Option<u32>) -> Output {
-    wasmtime_output(module, wasmtime_command(name, module, heap), b"")
+/// `WASMTIME` names, with a GC heap of `heap` bytes, as [`with_traceback`]
+/// says. Only [`runs_out_of_memory`] runs it, since deno has no limit of
+/// the heap that ends in a trap.
+fn wasmtime(name: &str, module: &compiler::Module, heap: u32) -> Output {
+    let command = wasmtime_command(name, module, heap);
+    with_traceback(module, output_within_limit(command))
 }
 
-/// The output of `command`, which runs `module` in wasmtime with `stdin`
-/// as its standard input, as [`wasmtime`] says.
-fn wasmtime_output(module: &compiler::Module, command: Command, stdin: &[u8]) -> Output {
-    let limit = Duration::from_secs(10);
-    let mut output = output_with_limit(command, Stdio::piped(), limit, stdin);
+/// `output` of a run of `module`, with the traceback of
+/// [`compiler::Module::memory_error`] in place of its standard error when
+/// a trap of the heap stopped it, and the one of
+/// [`compiler::Module::recursion_error`] when the calls filled the stack.
+/// Both exit with 1, as the CLI does.
+fn with_traceback(module: &compiler::Module, mut output: Output) -> Output {
     let stderr = String::from_utf8_lossy(&output.stderr);
     if let Some(traceback) = module
         .memory_error(&stderr)
@@ -192,10 +190,12 @@ fn exit_status_1() -> ExitStatus {
 
 /// The command that runs `module` in wasmtime, as [`wasmtime`] says. The
 /// first argument of the program is the path of its source, as in CPython.
-/// The `copying` collector, the default of wasmtime 48, makes some programs
+/// The stack of 8 MiB holds 1000 frames of the usual size, the recursion
+/// limit of CPython, and a backtrace of 2000 frames holds them too. The
+/// `copying` collector, the default of wasmtime 48, makes some programs
 /// give a wrong result. Cranelift takes many seconds to optimize a large
 /// function with the code of `drc`.
-fn wasmtime_command(name: &str, module: &compiler::Module, heap: Option<u32>) -> Command {
+fn wasmtime_command(name: &str, module: &compiler::Module, heap: u32) -> Command {
     let wasm = path(name, "wasm");
     std::fs::write(&wasm, &module.bytes).expect("the module written to disk");
     let wasmtime = std::env::var("WASMTIME").unwrap_or_else(|_| "wasmtime".to_owned());
@@ -215,14 +215,10 @@ fn wasmtime_command(name: &str, module: &compiler::Module, heap: Option<u32>) ->
         .args(["--invoke", "_start"])
         .arg("--argv0")
         .arg(path(name, "py"));
-    if let Some(heap) = heap {
-        command.args([
-            "-O",
-            &format!(
-                "gc-heap-reservation={heap},gc-heap-reservation-for-growth=0,gc-heap-may-move=n"
-            ),
-        ]);
-    }
+    command.args([
+        "-O",
+        &format!("gc-heap-reservation={heap},gc-heap-reservation-for-growth=0,gc-heap-may-move=n"),
+    ]);
     command.arg(&wasm);
     command
 }
@@ -566,8 +562,7 @@ fn masked_replaces_only_the_address_of_a_repr() {
     );
 }
 
-/// Compiles `source` and runs it in wasmtime and in deno, which have to
-/// print the same and exit the same.
+/// Compiles `source` and runs it in deno, as [`run_module`] says.
 fn run(name: &str, source: &str) -> Output {
     let module = compile(source, &path(name, "py")).expect("the program to compile");
     run_module(name, &module)
@@ -580,7 +575,7 @@ fn run_file(name: &str, file: &Path) -> Output {
     run_module(name, &module)
 }
 
-/// Runs `module` in wasmtime and in deno, as [`run`] says.
+/// Runs `module` in deno, as [`deno`] says.
 fn run_module(name: &str, module: &compiler::Module) -> Output {
     run_module_with(name, module, Input::default())
 }
@@ -596,15 +591,11 @@ struct Input<'a> {
 
 /// [`run_module`] with `input`.
 fn run_module_with(name: &str, module: &compiler::Module, input: Input) -> Output {
-    let mut command = wasmtime_command(name, module, None);
-    command.args(input.args);
-    let output = wasmtime_output(module, command, input.stdin);
-    let mut command = deno_command(name);
+    let mut command = module_command(name, module);
     command.args(input.args);
     let limit = Duration::from_secs(10);
-    let deno = output_with_limit(command, Stdio::piped(), limit, input.stdin);
-    assert_eq!(deno, output, "deno and wasmtime");
-    output
+    let output = output_with_limit(command, Stdio::piped(), limit, input.stdin);
+    with_traceback(module, output)
 }
 
 /// Asserts that `source`, the file of the test `name`, which the checker
@@ -623,15 +614,22 @@ fn same_as_cpython_with(name: &str, source: &str, input: Input) {
     assert_same(&ours, &theirs);
 }
 
-/// Runs the module of the test `name`, which [`wasmtime`] wrote, in the
-/// deno on the `PATH`, or in the one that `DENO` names.
-fn deno(name: &str) -> Output {
-    output_within_limit(deno_command(name))
+/// Runs `module`, the module of the test `name`, in the deno on the
+/// `PATH`, or in the one that `DENO` names, as [`with_traceback`] says.
+fn deno(name: &str, module: &compiler::Module) -> Output {
+    with_traceback(module, output_within_limit(module_command(name, module)))
 }
 
-/// The command that runs the module of the test `name` in deno, as
-/// [`deno`] says, with the path of the source as the first argument of the
-/// program.
+/// Writes `module`, the module of the test `name`, to disk, and gives the
+/// command that runs it in deno, as [`deno_command`] says.
+fn module_command(name: &str, module: &compiler::Module) -> Command {
+    std::fs::write(path(name, "wasm"), &module.bytes).expect("the module written to disk");
+    deno_command(name)
+}
+
+/// The command that runs the module of the test `name`, which
+/// [`module_command`] wrote, in deno, with the path of the source as the
+/// first argument of the program.
 fn deno_command(name: &str) -> Command {
     deno_command_of(&path(name, "wasm"), &path(name, "py"))
 }
@@ -655,44 +653,36 @@ fn deno_command_of(wasm: &Path, argv0: &Path) -> Command {
     command
 }
 
-/// Asserts that the compiled `source`, run in wasmtime and in deno with
-/// the standard output that `stdout` gives, writes `stderr`, where `{file}`
-/// stands for the path of the program, and exits with `code`.
-fn fails_to_write(name: &str, source: &str, stdout: impl Fn() -> Stdio, stderr: &str, code: i32) {
+/// Asserts that the compiled `source`, run in deno with `stdout` as its
+/// standard output, writes `stderr`, where `{file}` stands for the path of
+/// the program, and exits with `code`.
+fn fails_to_write(name: &str, source: &str, stdout: Stdio, stderr: &str, code: i32) {
     let module = compile(source, &path(name, "py")).expect("the program to compile");
     let stderr = stderr.replace("{file}", &path(name, "py").display().to_string());
-    for output in [
-        output_with_stdout(wasmtime_command(name, &module, None), stdout()),
-        output_with_stdout(deno_command(name), stdout()),
-    ] {
-        assert_eq!(String::from_utf8_lossy(&output.stderr), stderr, "stderr");
-        assert_eq!(output.status.code(), Some(code), "exit code");
-    }
+    let output = output_with_stdout(module_command(name, &module), stdout);
+    assert_eq!(String::from_utf8_lossy(&output.stderr), stderr, "stderr");
+    assert_eq!(output.status.code(), Some(code), "exit code");
 }
 
-/// Asserts that the compiled `source`, run in wasmtime and in deno with
-/// the standard output that `stdout` gives, writes to the standard error
-/// what CPython writes, and exits as CPython exits.
+/// Asserts that the compiled `source`, run in deno with the standard
+/// output that `stdout` gives, writes to the standard error what CPython
+/// writes, and exits as CPython exits.
 fn writes_as_cpython(name: &str, source: &str, stdout: impl Fn() -> Stdio) {
     let file = path(name, "py");
     let module = compile(source, &file).expect("the program to compile");
     std::fs::write(&file, source).expect("the program written to disk");
     let theirs = in_debian_layout(output_with_stdout(python_command(&file), stdout()));
-    for ours in [
-        output_with_stdout(wasmtime_command(name, &module, None), stdout()),
-        output_with_stdout(deno_command(name), stdout()),
-    ] {
-        assert_eq!(
-            String::from_utf8_lossy(&ours.stderr),
-            String::from_utf8_lossy(&theirs.stderr),
-            "stderr"
-        );
-        assert_eq!(ours.status.code(), theirs.status.code(), "exit code");
-    }
+    let ours = output_with_stdout(module_command(name, &module), stdout());
+    assert_eq!(
+        String::from_utf8_lossy(&ours.stderr),
+        String::from_utf8_lossy(&theirs.stderr),
+        "stderr"
+    );
+    assert_eq!(ours.status.code(), theirs.status.code(), "exit code");
 }
 
-/// Asserts that the compiled `source`, run in wasmtime and in deno with
-/// both outputs in one pipe, writes there what CPython writes.
+/// Asserts that the compiled `source`, run in deno with both outputs in
+/// one pipe, writes there what CPython writes.
 fn merges_as_cpython(name: &str, source: &str) {
     let file = path(name, "py");
     let module = compile(source, &file).expect("the program to compile");
@@ -709,17 +699,12 @@ fn merges_as_cpython_file(name: &str, source: &str) {
     merges_as(name, &file, &module);
 }
 
-/// Asserts that `module`, run in wasmtime and in deno with both outputs in
-/// one pipe, writes there what CPython writes for `file`.
+/// Asserts that `module`, run in deno with both outputs in one pipe,
+/// writes there what CPython writes for `file`.
 fn merges_as(name: &str, file: &Path, module: &compiler::Module) {
     let theirs = merged_output(python_command(file));
     let theirs = String::from_utf8(debian_layout(theirs.as_bytes())).expect("the output in UTF-8");
-    assert_eq!(
-        merged_output(wasmtime_command(name, module, None)),
-        theirs,
-        "wasmtime"
-    );
-    assert_eq!(merged_output(deno_command(name)), theirs, "deno");
+    assert_eq!(merged_output(module_command(name, module)), theirs);
 }
 
 /// Asserts that the compiled `source` prints `stdout`, then stops with the
@@ -777,7 +762,7 @@ fn stops_at_the_named_tuple_limit(name: &str, source: &str, stdout: &str, frames
 /// buffers of the module, so the standard output loses it.
 fn runs_out_of_memory(name: &str, source: &str, frames: &str) {
     let module = compile(source, &path(name, "py")).expect("the program to compile");
-    let output = wasmtime(name, &module, Some(32 << 20));
+    let output = wasmtime(name, &module, 32 << 20);
     assert_eq!(String::from_utf8_lossy(&output.stdout), "", "stdout");
     let file = path(name, "py");
     assert_eq!(

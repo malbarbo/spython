@@ -6,8 +6,8 @@
 //
 // A trap of V8 that the compiler gives a traceback, a full stack or an
 // array too large, ends the run with 1 and a last line on the standard
-// error, as `wasm trap: stack 0x241f 0x2400`: the kind of trap, then the
-// offset in the module of each wasm frame, from the innermost. The
+// error, as `wasm trap: stack 0x240d 0x240d`: the kind of trap, then the
+// offset in the module of each wasm frame that ran, from the innermost. The
 // compiler reads that line, and only this file reads the errors of V8.
 //
 // With a non-empty `WASI_TIMES` in the environment, it writes to the
@@ -15,8 +15,10 @@
 // program, in milliseconds from the time origin of `performance`, which
 // deno sets shortly before it runs this script.
 
-// The frames of a trap, every one of them, not the 10 of the default.
-Error.stackTraceLimit = Infinity;
+// The frames of a trap, every one of them, not the 10 of the default. The
+// limit is of V8, and `deno check` of this file with the files of the page
+// has no type for it.
+(Error as { stackTraceLimit?: number }).stackTraceLimit = Infinity;
 
 const STDIN = 0;
 const STDOUT = 1;
@@ -215,6 +217,12 @@ try {
     ...(error as Error).stack!.matchAll(/wasm-function\[\d+\]:(0x[0-9a-f]+)/g),
   ]
     .map((match) => match[1]);
+  if (kind === "stack") {
+    // V8 checks the stack at the entry of a function, so the innermost
+    // frame of a full stack is a function that has not run, and the
+    // traceback ends at the call in its caller.
+    offsets.shift();
+  }
   console.error(`wasm trap: ${[kind, ...offsets].join(" ")}`);
   Deno.exit(1);
 }

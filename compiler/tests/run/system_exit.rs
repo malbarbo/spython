@@ -8,7 +8,7 @@ use indoc::{formatdoc, indoc};
 
 use super::corpus::{Outcome, run_at};
 use super::doctests::same_as_the_runner;
-use super::{compile, cpython, deno, path, run, same_as_cpython, wasmtime};
+use super::{compile, cpython, deno, path, run, same_as_cpython};
 
 /// An uncaught `SystemExit` writes nothing for a code of `None` or of an
 /// `int`, and ends with the code. Linux keeps the low 8 bits of the code.
@@ -96,8 +96,8 @@ fn a_handler_sees_the_code_and_a_finally_runs_before_the_end() {
     );
 }
 
-/// The code goes to `proc_exit` as CPython gives it. deno ends with it,
-/// and wasmtime refuses a code from 126 on.
+/// The code goes to `proc_exit` as CPython gives it, and deno ends with
+/// it.
 #[test]
 fn a_code_from_126_on_ends_deno_as_cpython() {
     for (i, code) in ["126", "255", "-1"].iter().enumerate() {
@@ -107,13 +107,7 @@ fn a_code_from_126_on_ends_deno_as_cpython() {
             raise SystemExit({code})
         "};
         let module = compile(&source, &path(&name, "py")).expect("the program to compile");
-        let host = wasmtime(&name, &module, None);
-        assert!(
-            String::from_utf8_lossy(&host.stderr)
-                .contains("exit with invalid exit status outside of [0..126)"),
-            "the error of wasmtime"
-        );
-        let ours = deno(&name);
+        let ours = deno(&name, &module);
         let theirs = cpython(&name, &source);
         assert_eq!(ours.stdout, theirs.stdout, "stdout");
         assert_eq!(ours.stderr, theirs.stderr, "stderr");

@@ -236,8 +236,8 @@ fn full_device() -> Stdio {
     Stdio::from(File::create("/dev/full").expect("/dev/full"))
 }
 
-/// wasmtime gives the module `EIO` for a pipe that the reader closed, where
-/// CPython raises `BrokenPipeError`.
+/// The runner gives the module `EIO` for a pipe that the reader closed,
+/// where CPython raises `BrokenPipeError`.
 #[test]
 fn print_to_a_closed_pipe_fails_at_the_exit() {
     fails_to_write(
@@ -245,7 +245,7 @@ fn print_to_a_closed_pipe_fails_at_the_exit() {
         indoc! {"
             print('a')
         "},
-        || {
+        {
             let (reader, writer) = std::io::pipe().expect("a pipe");
             drop(reader);
             Stdio::from(writer)

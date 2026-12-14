@@ -10,12 +10,12 @@ use engine::Level;
 use super::doctests::{docstrings, runner};
 use super::{
     compile_main, cpython_314_command, cpython_command, deno, masked, program_dir, python,
-    python_314, wasmtime,
+    python_314,
 };
 
 /// Each program of the corpus that the checker accepts at the level of its
 /// chapter and the compiler covers prints what CPython prints, and exits as
-/// CPython exits, in wasmtime and in deno.
+/// CPython exits.
 #[test]
 fn the_corpus_runs_as_in_cpython() {
     let files = corpus();
@@ -122,9 +122,8 @@ pub(super) fn each_file<T: Send>(
 
 /// The doctests of each file of the corpus that the checker accepts and the
 /// compiler covers write the report of the runner of spython, and exit as
-/// it exits, in wasmtime and in deno. A file where an example leaves the
-/// 31 bits of an `int` stops there, and the runner goes on, so the file is
-/// out of the comparison.
+/// it exits. A file where an example leaves the 31 bits of an `int` stops
+/// there, and the runner goes on, so the file is out of the comparison.
 #[test]
 fn the_doctests_of_the_corpus_run_as_in_the_runner() {
     let files = corpus();
@@ -238,7 +237,7 @@ fn tests_from_corpus(file: &Path) -> Outcome {
             Err(err) => panic!("{path}: {err:?}"),
         };
         let name = format!("{name}_{mode}");
-        let ours = wasmtime(&name, &module, None);
+        let ours = deno(&name, &module);
         if String::from_utf8_lossy(&ours.stderr).contains("\nspython: the result ") {
             return Outcome::PastLimit;
         }
@@ -255,7 +254,6 @@ fn tests_from_corpus(file: &Path) -> Outcome {
                 &theirs.stderr,
                 theirs.status.code().map(|code| code.min(1)),
             )
-            && deno(&name) == ours
         {
             Outcome::Same
         } else {
@@ -286,7 +284,7 @@ pub(super) fn run_at(file: &Path, level: Level) -> Outcome {
             Err(err) => panic!("{path}: {err:?}"),
         };
         let name = format!("corpus_{}_{mode}", path.replace(['/', '.'], "_"));
-        let ours = wasmtime(&name, &module, None);
+        let ours = deno(&name, &module);
         let theirs = theirs.get_or_init(|| match needs_314(file) {
             true => python_314(file),
             false => python(file),
@@ -299,8 +297,7 @@ pub(super) fn run_at(file: &Path, level: Level) -> Outcome {
             masked(&theirs.stdout),
             masked(&theirs.stderr),
             theirs.status.code(),
-        ) && deno(&name) == ours
-        {
+        ) {
             Outcome::Same
         } else {
             Outcome::Differs

@@ -8,9 +8,7 @@ use engine::Level;
 use engine::check::check_source;
 use indoc::indoc;
 
-use super::{
-    cpython_command, deno, in_debian_layout, output_within_limit, path, refused, wasmtime,
-};
+use super::{cpython_command, deno, in_debian_layout, output_within_limit, path, refused};
 
 /// The runner of the `test` command of spython.
 const RUNNER: &str = include_str!("../../../engine/src/doctest_runner.py");
@@ -141,8 +139,7 @@ pub(super) fn runner(
 }
 
 /// Asserts that the module of the doctests of `source` writes what the
-/// runner writes, and exits with 1 when the runner counts a failure, in
-/// wasmtime and in deno.
+/// runner writes, and exits with 1 when the runner counts a failure.
 pub(super) fn same_as_the_runner(name: &str, source: &str) {
     same_as_the_runner_with(name, source, false);
 }
@@ -153,8 +150,7 @@ fn same_as_the_runner_with(name: &str, source: &str, verbose: bool) {
     let file = path(name, "py");
     std::fs::write(&file, source).expect("the program written to disk");
     let module = compile_tests(source, &file, verbose).expect("the program to compile");
-    let ours = wasmtime(name, &module, None);
-    assert_eq!(deno(name), ours, "deno and wasmtime");
+    let ours = deno(name, &module);
     let theirs = runner(cpython_command(), name, &file, source, verbose);
     assert_eq!(
         String::from_utf8_lossy(&ours.stdout),
@@ -719,8 +715,7 @@ fn an_example_that_leaves_the_limit_of_an_int_stops_the_program() {
     "#};
     let file = path(name, "py");
     let module = compile_tests(source, &file, false).expect("the program to compile");
-    let output = wasmtime(name, &module, None);
-    assert_eq!(deno(name), output, "deno and wasmtime");
+    let output = deno(name, &module);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         "before\n",
@@ -777,8 +772,7 @@ fn a_limit_in_the_str_of_the_exception_of_an_example_stops_the_program() {
             raise E()
     "#};
     let module = compile_tests(source, &path(name, "py"), false).expect("the program to compile");
-    let output = wasmtime(name, &module, None);
-    assert_eq!(deno(name), output, "deno and wasmtime");
+    let output = deno(name, &module);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         "before\n",

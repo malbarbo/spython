@@ -161,8 +161,8 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
 ];
 
 /// Each probe that the checker accepts at the last level prints what
-/// CPython prints, and exits as CPython exits, in wasmtime and in deno,
-/// except the probes of [`EXPECTED`], which have the outcome there.
+/// CPython prints, and exits as CPython exits, except the probes of
+/// [`EXPECTED`], which have the outcome there.
 #[test]
 fn each_probe_has_its_outcome() {
     let files = python_files(&probes());

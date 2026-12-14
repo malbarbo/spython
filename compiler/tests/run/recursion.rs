@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{compile, cpython, path, same_as_cpython, wasmtime};
+use super::{compile, cpython, deno, path, same_as_cpython};
 
 #[test]
 fn a_recursive_function_runs_up_to_the_limit_of_cpython() {
@@ -89,7 +89,7 @@ fn a_recursion_that_fills_the_stack_raises_recursion_error() {
         zeros = vec!["0"; 900].join(", "),
     };
     let module = compile(&source, &path(name, "py")).expect("the program to compile");
-    let ours = wasmtime(name, &module, None);
+    let ours = deno(name, &module);
     let theirs = cpython(name, &source);
     // The stack fills before the recursion limit, so the traceback leaves
     // out fewer frames than the one of CPython.

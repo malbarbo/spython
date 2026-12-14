@@ -438,11 +438,6 @@ mod tests {
         let path = path("f64_repr");
         std::fs::write(&path, module(&floats)).expect("the module written to disk");
 
-        let wasmtime = std::env::var("WASMTIME").unwrap_or_else(|_| "wasmtime".to_owned());
-        let mut command = Command::new(wasmtime);
-        command.args(["run", "--invoke", "_start"]).arg(&path);
-        assert_eq!(stdout(command), expected, "wasmtime");
-
         let deno = std::env::var("DENO").unwrap_or_else(|_| "deno".to_owned());
         let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("runner/wasi.ts");
         let mut command = Command::new(deno);
@@ -450,7 +445,7 @@ mod tests {
             .args(["run", "--quiet", "--allow-read", "--allow-env=WASI_TIMES"])
             .arg(runner)
             .arg(&path);
-        assert_eq!(stdout(command), expected, "deno");
+        assert_eq!(stdout(command), expected);
         std::fs::remove_file(&path).expect("the module removed");
     }
 }
