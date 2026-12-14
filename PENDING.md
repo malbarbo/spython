@@ -23,10 +23,6 @@ against the tree on 2026-11-27, at the commit that edits this line.
   `make test` on 28 cores it failed with `"wasmtime" ... ran for more than
   10s` (`compiler/tests/run/main.rs:456`). A second run passed.
 
-- The directory `/usr/lib/python3.13` of the frames that the compiler
-  copies is written in each constant of `compiler/src/cpython/` and
-  `lower/class.rs`, and again in `debian_layout` of
-  `compiler/tests/run/main.rs`; one public constant could hold it.
 - The checker refuses `f(True)` for an `int` parameter, but accepts
   `V() * True` when `__mul__` takes `n: int`; the wasmgc backend then
   refuses it with "an operator with an operand of this type".

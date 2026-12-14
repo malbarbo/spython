@@ -1,6 +1,16 @@
 //! The rules of CPython 3.13 that the compiler computes in Rust, with the
 //! texts that CPython writes. Nothing here knows the IR or wasm.
 
+/// The path of `$file` in the standard library of CPython 3.13 on Linux,
+/// where the Debian package puts it, which the frames of the modules that
+/// the compiler copies name. A macro, since `concat!` takes only literals.
+macro_rules! lib_path {
+    ($file:literal) => {
+        concat!("/usr/lib/python3.13/", $file)
+    };
+}
+pub(crate) use lib_path;
+
 pub(crate) mod codecs;
 pub(crate) mod constants;
 pub(crate) mod dataclasses;

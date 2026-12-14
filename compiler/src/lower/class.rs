@@ -8366,11 +8366,11 @@ pub(super) fn try_switch<T, E>(
 }
 
 /// The path of the module `reprlib` of CPython 3.13 on Linux.
-const REPRLIB: &str = "/usr/lib/python3.13/reprlib.py";
+const REPRLIB: &str = crate::cpython::lib_path!("reprlib.py");
 
 /// The path of the module `collections` of CPython 3.13 on Linux, which
 /// writes the methods of a `NamedTuple`.
-const COLLECTIONS: &str = "/usr/lib/python3.13/collections/__init__.py";
+const COLLECTIONS: &str = crate::cpython::lib_path!("collections/__init__.py");
 
 /// The target of the first assignment of the field `name` on the first
 /// parameter of a method of `methods`.

@@ -346,7 +346,7 @@ fn in_debian_layout(mut output: Output) -> Output {
 /// directory.
 fn debian_layout(bytes: &[u8]) -> Vec<u8> {
     let theirs = format!("\"{}/", cpython_313().stdlib);
-    let debian = format!("\"/usr/lib/python{PYTHON_VERSION}/");
+    let debian = format!("\"{}", compiler::CPYTHON_LIBRARY);
     replaced(bytes, theirs.as_bytes(), debian.as_bytes())
 }
 

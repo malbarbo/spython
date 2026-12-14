@@ -1,7 +1,7 @@
 //! The texts of the module `enum` of CPython 3.13 on Linux.
 
 /// The path of the module `enum` of CPython 3.13 on Linux.
-pub(crate) const ENUM: &str = "/usr/lib/python3.13/enum.py";
+pub(crate) const ENUM: &str = lib_path!("enum.py");
 
 /// Each method of `EnumType` of the prelude that a traceback shows as a
 /// function of `enum.py`, by its qualified name in the prelude, with the
@@ -26,7 +26,9 @@ pub(crate) const FRAMES: [(&str, &str, usize, &str); 6] = [
         1211,
         concat!(
             "    raise exc\n",
-            "  File \"/usr/lib/python3.13/enum.py\", line 1188, in __new__\n",
+            "  File \"",
+            lib_path!("enum.py"),
+            "\", line 1188, in __new__\n",
             "    result = cls._missing_(value)\n",
         ),
     ),
@@ -64,9 +66,13 @@ pub(crate) const FRAMES: [(&str, &str, usize, &str); 6] = [
 /// The frames of `enum.py` between the `class` statement of an `Enum` and
 /// the `__init__` of a member.
 pub(crate) const INIT_FRAMES: &str = concat!(
-    "  File \"/usr/lib/python3.13/enum.py\", line 568, in __new__\n",
+    "  File \"",
+    lib_path!("enum.py"),
+    "\", line 568, in __new__\n",
     "    enum_class = super().__new__(metacls, cls, bases, classdict, **kwds)\n",
-    "  File \"/usr/lib/python3.13/enum.py\", line 284, in __set_name__\n",
+    "  File \"",
+    lib_path!("enum.py"),
+    "\", line 284, in __set_name__\n",
     "    enum_member.__init__(*args)\n",
     "    ~~~~~~~~~~~~~~~~~~~~^^^^^^^\n",
 );
@@ -74,7 +80,9 @@ pub(crate) const INIT_FRAMES: &str = concat!(
 /// The frame of `unique` of `enum.py` that raises for an `Enum` with an
 /// alias.
 pub(crate) const UNIQUE_FRAME: &str = concat!(
-    "  File \"/usr/lib/python3.13/enum.py\", line 1668, in unique\n",
+    "  File \"",
+    lib_path!("enum.py"),
+    "\", line 1668, in unique\n",
     "    raise ValueError('duplicate values found in %r: %s' %\n",
     "            (enumeration, alias_details))\n",
 );

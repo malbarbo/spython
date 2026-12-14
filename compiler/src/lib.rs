@@ -57,6 +57,11 @@ pub fn prelude_source(path: &str) -> Option<&'static str> {
     prelude_file(path.strip_prefix(::prelude::PACKAGE)?.strip_prefix('/')?)
 }
 
+/// The directory of the standard library of CPython 3.13 on Linux, with
+/// the `/` at the end, where the Debian package puts it: the frames of the
+/// modules that the compiler copies name their files in it.
+pub const CPYTHON_LIBRARY: &str = cpython::lib_path!("");
+
 /// The script that runs a compiled module in deno, `runner/wasi.ts`, with
 /// the path of the module, then the arguments of the program, the first
 /// one the path of its source. A trap of V8 ends it with a line that

@@ -8,21 +8,29 @@ pub(crate) fn mutable_default_frames(call: bool) -> String {
         ""
     } else {
         concat!(
-            "  File \"/usr/lib/python3.13/dataclasses.py\", line 1305, in dataclass\n",
+            "  File \"",
+            lib_path!("dataclasses.py"),
+            "\", line 1305, in dataclass\n",
             "    return wrap(cls)\n",
         )
     };
     format!(
         "{dataclass}{}",
         concat!(
-            "  File \"/usr/lib/python3.13/dataclasses.py\", line 1295, in wrap\n",
+            "  File \"",
+            lib_path!("dataclasses.py"),
+            "\", line 1295, in wrap\n",
             "    return _process_class(cls, init, repr, eq, order, unsafe_hash,\n",
             "                          frozen, match_args, kw_only, slots,\n",
             "                          weakref_slot)\n",
-            "  File \"/usr/lib/python3.13/dataclasses.py\", line 1008, in _process_class\n",
+            "  File \"",
+            lib_path!("dataclasses.py"),
+            "\", line 1008, in _process_class\n",
             "    cls_fields.append(_get_field(cls, name, type, kw_only))\n",
             "                      ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
-            "  File \"/usr/lib/python3.13/dataclasses.py\", line 860, in _get_field\n",
+            "  File \"",
+            lib_path!("dataclasses.py"),
+            "\", line 860, in _get_field\n",
             "    raise ValueError(f'mutable default {type(f.default)} for field '\n",
             "                     f'{f.name} is not allowed: use default_factory')\n",
         )
@@ -40,7 +48,7 @@ pub(crate) fn mutable_default(field: &str) -> (String, String) {
 }
 
 /// The path of the module `dataclasses` of CPython 3.13 on Linux.
-pub(crate) const DATACLASSES: &str = "/usr/lib/python3.13/dataclasses.py";
+pub(crate) const DATACLASSES: &str = lib_path!("dataclasses.py");
 
 /// The frames of `dataclasses.py` under which a call of `replace` runs the
 /// `__init__` of the class, each as the name of its function, its line and

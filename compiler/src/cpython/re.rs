@@ -1,10 +1,10 @@
 //! The texts of the package `re` of CPython 3.13 on Linux.
 
 /// The path of `re/__init__.py` of CPython 3.13 on Linux.
-pub(crate) const INIT: &str = "/usr/lib/python3.13/re/__init__.py";
+pub(crate) const INIT: &str = lib_path!("re/__init__.py");
 
 /// The path of `re/_parser.py` of CPython 3.13 on Linux.
-pub(crate) const PARSER: &str = "/usr/lib/python3.13/re/_parser.py";
+pub(crate) const PARSER: &str = lib_path!("re/_parser.py");
 
 /// Each function of `re.py` of the prelude that a traceback shows as the
 /// function of the same name of `re/__init__.py`, and `parse_template` of
