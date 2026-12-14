@@ -76,6 +76,15 @@ standard library meets it, or after plan 014.
   that overload is the first, and nothing when `def add[T: CanAdd](a: T, b:
   T, /) -> T` comes before it. Found in the probes of `operator` for plan
   014, with `add(1.5, 2.5)`.
+- A recursive type alias, as `type Json = dict[str, Json] | list[Json] |
+  str | int | float | bool | None`, overflows the stack of the compiler when
+  a function gives a `Json` and the program tests it with `isinstance`. The
+  check passes. Found in the probes of `json` for plan 014.
+- An item of a `dict` that `isinstance` found in an `object` is of no use
+  after a test of its own: with `v: object`, `isinstance(v, dict)` and then
+  `isinstance(v['xs'], list)` through a variable `n`, `len(n)` is refused
+  with "len of this type", and `n['a']` of a `dict` with "a subscript of this
+  type". Found in the same probes.
 - `def f(**kwargs: Unpack[K])`, with `K` a `TypedDict`, passes the check
   and ends the compiler with "internal error", at the assertion of the
   arguments in `compiler/src/lower/mod.rs:2288` (plan 014, wave 3).

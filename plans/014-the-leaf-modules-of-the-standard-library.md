@@ -451,10 +451,9 @@ Wave 4: `json`, after `id` of any object, a class as the value of a
 field of a `Callable` type, the `__init__` of a base called by the name
 of the class, and the type of `StopIteration.value`.
 
-Two modules already meet the rule below and leave the waves, unless the
-user decides otherwise (open decisions 5 and 6): `operator`, with 31 of
-its 51 functions, and `graphlib`, which needs a generic class. `json`
-meets it too in the count of the review. With its C apart and the
+Two modules meet the rule below and leave the waves, as the user decided
+(decisions 5 and 6): `operator` and `graphlib`, which come after the plan
+of the generic functions and classes. `json` meets it too in the count of the review. With its C apart and the
 features above, the changes left in it are the `**kw` of `dump`,
 `dumps`, `load` and `loads`, the `bytes`, and the types of
 `_make_iterencode`.
