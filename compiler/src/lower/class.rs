@@ -5769,13 +5769,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let value = self.coerce(value, rep).ok_or_else(refuse)?;
             Ok(Some(value))
         };
-        let [outer_site, inner_site] = REPLACE_FRAMES.map(|(name, line, code)| {
-            self.add_site(
-                format!("{DATACLASSES}\n{name}"),
-                line,
-                format!("  File \"{DATACLASSES}\", line {line}, in {name}\n{code}"),
-            )
-        });
+        let [outer_site, inner_site] = REPLACE_FRAMES
+            .map(|(name, line, code)| self.library_site(DATACLASSES, name, line, code));
         let object = || param(0, Rep::Object(class));
         let arms = (self.descendants(class).into_iter()).map(|exact| (exact, exact));
         let switch = try_switch(object, arms, |exact, _| {
