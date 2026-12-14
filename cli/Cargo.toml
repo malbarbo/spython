@@ -8,14 +8,23 @@ default-run = "spython"
 workspace = true
 
 [dependencies]
+# The wasmgc backend, which compiles a program to a module that deno runs.
 compiler = { path = "../compiler" }
+# Checks, runs and formats a program, and answers the REPL.
 engine = { path = "../engine" }
+# The parser of the command line.
 bpaf = { version = "0.9", features = ["derive", "bright-color"] }
-rustyline = "18"
+# The line editor of the REPL, with its history, completion and indentation.
+rustyline = { version = "18", default-features = false, features = ["custom-bindings", "with-file-history"] }
+# The config dir, which holds the theme, and the data dir, which holds the
+# history of the REPL.
 dirs = { package = "dirs-next", version = "2.0" }
+# The directory where the wasmgc backend writes the module and the runner
+# that deno runs.
 tempfile = "3.27.0"
 
 [target.'cfg(unix)'.dependencies]
+# `signal`, which restores the default action of SIGPIPE.
 libc = "0.2"
 
 [features]
@@ -27,6 +36,10 @@ libc = "0.2"
 wasm-backend = []
 
 [dev-dependencies]
+# The path of the built binary, which the tests run.
 assert_cmd = "2.0.16"
+# The programs that the tests write, indented with the test.
 indoc = "2"
+# The snapshots of what the binary prints; `filters` takes the directory of
+# the tests out of the output.
 insta = { version = "1.41.1", features = ["filters"] }

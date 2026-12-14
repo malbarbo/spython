@@ -12,14 +12,20 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+# Parses a float, for `float(str)` and for the rounding of `round`.
 fast-float2 = { version = "0.2.4", default-features = false }
+# The functions of `math` that wasm has no instruction for, such as `exp`
+# and `sin`.
 libm = "0.2"
+# The shortest digits of a float, which its `repr` writes.
 ryu = "1"
+# The SipHash-1-3 of CPython, which the `hash` of a str uses.
 siphasher = { version = "1.0.4", default-features = false }
 
 # `no-panic` proves at link time that `parse` has no path to a panic, which
 # holds only in an optimized build, as the wasm32 one is.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# The parser of a float above, with `no-panic` on.
 fast-float2 = { version = "0.2.4", default-features = false, features = ["no-panic"] }
 
 [profile.release]

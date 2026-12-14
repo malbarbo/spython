@@ -97,8 +97,6 @@ against the tree on 2026-11-27, at the commit that edits this line.
 - `make test-rs` takes about 4 minutes, and the default test command
   should take under one. Its slow tests have to move behind a target of
   their own.
-- 44 dependencies in the `Cargo.toml` files have no comment that says why
-  the project needs them.
 
 ## The compiler, left for later
 

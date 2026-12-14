@@ -6,23 +6,34 @@ edition = "2024"
 # The checker over the filesystem, and the overlay that serves the embedded
 # lib to it, are native only: the page checks in memory.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The system of ty over the files of the disk, under the overlay that
+# serves the embedded lib.
 ruff_db = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6", features = ["os"] }
+# The notebook that the `System` trait of ty reads, which the overlay
+# implements.
 ruff_notebook = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# The cache dir, under which the overlay mounts the embedded lib.
 dirs = { package = "dirs-next", version = "2.0" }
+# The absolute path of a program, without the `\\?\` prefix of Windows,
+# which the checker and `sys.path[0]` take.
 dunce = "1"
+# The Python files of a directory, which `format` reformats.
 walkdir = "2"
 # The image model of spython, the display of a World and of animate, and
 # the image that the REPL prints.
 sinteract = { git = "https://github.com/malbarbo/sinteract.git", branch = "master" }
 
 [target.'cfg(all(not(target_arch = "wasm32"), not(windows)))'.dependencies]
+# The interpreter that runs a program and answers the REPL.
 rustpython = { git = "https://github.com/malbarbo/RustPython.git", branch = "spython-0.4", default-features = false, features = ["freeze-stdlib", "stdio", "importlib", "host_env"] }
 
 [target.'cfg(all(not(target_arch = "wasm32"), windows))'.dependencies]
+# The interpreter that runs a program and answers the REPL, on Windows.
 rustpython = { git = "https://github.com/malbarbo/RustPython.git", branch = "spython-0.4", default-features = false, features = ["freeze-stdlib", "stdio", "importlib", "host_env", "host_env_extras"] }
 
 # On wasm32, drop features that don't work (host_env, threading, ssl).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# The interpreter that runs a program and answers the REPL, in the browser.
 rustpython = { git = "https://github.com/malbarbo/RustPython.git", branch = "spython-0.4", default-features = false, features = ["freeze-stdlib", "stdio", "importlib"] }
 # The image model of spython, with its svg, and the pixmap that compares
 # two images by their pixels.
@@ -39,17 +50,33 @@ rustpython-vm = { git = "https://github.com/malbarbo/RustPython.git", branch = "
 # The classes of characters of the str of the interpreter, which the
 # reading of a docstring follows as the runner does.
 rustpython-unicode = { git = "https://github.com/malbarbo/RustPython.git", branch = "spython-0.4" }
+# The database of the checker, its options and the diagnostics of ty.
 ty_project = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# The types that ty infers, which the lints of the levels read, and the
+# `declare_lint!` of those lints.
 ty_python_semantic = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# The names that a file binds, which the source of its doctests is built
+# with.
 ty_python_core = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# The search paths of ty, and the module that an import names, which the
+# `unavailable-module` lint checks.
 ty_module_resolver = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# The files, the parsed modules and the diagnostics in the database.
 ruff_db = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# The syntax tree that the lints of the levels and the REPL walk.
 ruff_python_ast = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# The offsets of a node in the source, which the diagnostics of the lints,
+# the doctests and the REPL use.
 ruff_text_size = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# The value of an option of ty, which the rules of the checker are set by.
 ruff_ranged_value = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# `kebab_case!`, which the `declare_lint!` of ty expands to.
 ruff_macros = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# The formatter of `format`.
 ruff_python_formatter = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# The rules of Python for an identifier, a keyword and a lowercase name.
 ruff_python_stdlib = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# Parses a doctest, and tells the REPL whether its input is complete.
 ruff_python_parser = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
 # The setter of a field of a file, the one way to tell ty that a file of the
 # REPL changed. The version is the one ty uses.
@@ -58,4 +85,5 @@ salsa = { version = "0.28.2", default-features = false }
 num-traits = "0.2.19"
 
 [dev-dependencies]
+# The programs that the tests check, indented with the test.
 indoc = "2"

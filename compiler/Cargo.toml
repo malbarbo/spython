@@ -9,16 +9,30 @@ workspace = true
 [dependencies]
 # The names of the files of the prelude, which the database holds.
 prelude = { path = "prelude" }
+# The files of the program and of the prelude, their source and their
+# parsed module, which the checker left in the database.
 ruff_db = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# The syntax tree that the compiler lowers, and its visitors.
 ruff_python_ast = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# Parses a line of the source again for the carets of a traceback, as
+# CPython does.
 ruff_python_parser = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# The offsets of a node in the source, which the sites of a traceback carry.
 ruff_text_size = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# The module that an import names, and the known modules such as `math`.
 ty_module_resolver = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# The types that ty infers for each expression, from which the compiler
+# picks the representation of a value.
 ty_python_semantic = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# Writes the module of the program; `wasmparser` lets it copy the functions
+# of the builtins into it.
 wasm-encoder = { version = "0.263", default-features = false, features = ["std", "wasmparser"] }
+# Reads the module of the builtins, and validates the module that the
+# compiler writes.
 wasmparser = { version = "0.263", default-features = false, features = ["std", "validate", "features"] }
 
 [dev-dependencies]
 # The in-memory checker builds the database the tests compile from.
 engine = { path = "../engine" }
+# The programs that the tests compile, indented with the test.
 indoc = "2"
