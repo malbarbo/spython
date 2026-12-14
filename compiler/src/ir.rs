@@ -327,6 +327,9 @@ pub(crate) enum ValueKind {
     /// A bound method, whose captures are the object and the number of
     /// the name of the method.
     Bound,
+    /// A method of an object of a class that CPython writes in C, as
+    /// `xs.append`, with the captures of [`ValueKind::Bound`].
+    BuiltinMethod,
     /// An adapter, whose capture is the function that it calls.
     Adapter,
 }
@@ -661,8 +664,12 @@ pub(crate) enum Expr {
     },
     /// Whether a value is `None`, as a `bool`.
     IsNone(Box<Expr>),
-    /// Whether a value of a function is a bound method, as a `bool`.
+    /// Whether a value of a function is a bound method, of either kind, as
+    /// a `bool`.
     IsBound(Box<Expr>),
+    /// Whether a value of a function is a [`ValueKind::BuiltinMethod`], as
+    /// a `bool`.
+    IsBuiltinMethod(Box<Expr>),
     /// A uniform value, or the function that it calls when it is an
     /// adapter, as a uniform value.
     Unwrap(Box<Expr>),
@@ -1978,6 +1985,7 @@ impl Expr {
             Expr::Bool(_)
             | Expr::IsNone(_)
             | Expr::IsBound(_)
+            | Expr::IsBuiltinMethod(_)
             | Expr::Bound(_)
             | Expr::Is(..)
             | Expr::IsExact { .. }
@@ -2258,6 +2266,7 @@ impl Expr {
             | Expr::Narrow { value, .. }
             | Expr::IsNone(value)
             | Expr::IsBound(value)
+            | Expr::IsBuiltinMethod(value)
             | Expr::Unwrap(value)
             | Expr::BoolAsInt(value)
             | Expr::IntAsFloat(value)

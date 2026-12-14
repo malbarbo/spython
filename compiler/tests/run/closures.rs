@@ -887,6 +887,111 @@ fn an_exception_in_a_bound_method_has_the_frame_of_the_method() {
 }
 
 #[test]
+fn a_method_of_an_object_of_the_library_is_a_value() {
+    same_as_cpython(
+        "a_method_of_an_object_of_the_library_is_a_value",
+        indoc! {"
+            from typing import Callable
+
+
+            def cada(f: Callable[[int], None], n: int) -> None:
+                for i in range(n):
+                    f(i)
+
+
+            def escolhe(n: int) -> Callable[[object], bool]:
+                if n:
+                    return frozenset([1]).__contains__
+                return {'b': 1}.__contains__
+
+
+            class C:
+                def __init__(self) -> None:
+                    self.itens: list[str] = []
+                    self.poe: Callable[[str], None] = self.itens.append
+
+
+            xs: list[int] = []
+            cada(xs.append, 3)
+            s: set[int] = set()
+            cada(s.add, 2)
+            s.add(True)
+            print(xs, s)
+            poe: Callable[[int], None] = xs.append
+            poe(True)
+            conta = xs.count
+            print(xs, conta(1), conta(1) + 1, conta(True), conta(7))
+            print(escolhe(1)(1), escolhe(1)('x'), escolhe(0)('b'), escolhe(0)(1))
+            print(list(filter(escolhe(1), [0, 1, 2])))
+            c = C()
+            c.poe('x')
+            print(c.itens, c.poe == c.itens.append, c.poe == c.itens.remove)
+            print(xs.append == xs.append, xs.append is xs.append, poe is poe)
+            o: object = poe
+            print(o == xs.append)
+            tira = xs.remove
+            tira(2)
+            print(xs)
+            tira(9)
+        "},
+    );
+}
+
+#[test]
+fn the_contains_of_a_frozenset_hashes_its_argument() {
+    same_as_cpython(
+        "the_contains_of_a_frozenset_hashes_its_argument",
+        indoc! {"
+            f = frozenset([1]).__contains__
+            print(f([1]))
+        "},
+    );
+}
+
+#[test]
+fn a_method_of_a_pattern_is_a_value() {
+    same_as_cpython(
+        "a_method_of_a_pattern_is_a_value",
+        indoc! {"
+            import re
+            from typing import Callable
+
+            p = re.compile('a+')
+            s = p.search
+
+
+            def em(n: int) -> None:
+                print(s('baa', n), p.match('baa', n))
+
+
+            em(1)
+            em(True)
+            print(s('baa'), s('baa', 2), s('baa', 2, 2), s('baa', 0, 2))
+            f: Callable[[str, int], re.Match[str] | None] = p.search
+            print(f('baa', True), f('baa', 2), list(map(p.match, ['ab', 'b'])))
+            print(p.search == s, p.search == p.match, re.compile('b+').search == s)
+        "},
+    );
+}
+
+/// CPython has two classes for such a method, and `type` would have to tell
+/// them apart.
+#[test]
+fn the_type_of_a_method_of_the_library_stops_the_program() {
+    let output = run(
+        "the_type_of_a_method_of_the_library_stops_the_program",
+        "f = [1].append\nx: object = f\nprint(f == x)\nprint(type(x))\n",
+    );
+    assert_eq!(output.stdout, b"True\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("line 4, in <module>")
+            && stderr.ends_with("spython: the type of a method of a builtin type\n"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn a_method_of_these_forms_as_a_value_is_unsupported() {
     for (body, what, at) in [
         ("print(a.d)", "a method of this kind as a value", "a.d"),
@@ -918,9 +1023,9 @@ fn a_method_of_these_forms_as_a_value_is_unsupported() {
             "p.f",
         ),
         (
-            "print(xs.append)",
+            "print(xs.pop)",
             "a method of this type as a value",
-            "xs.append",
+            "xs.pop",
         ),
         (
             "print('a'.lower)",

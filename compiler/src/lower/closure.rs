@@ -1,10 +1,11 @@
 //! Functions as values: the name of a function of the module, a `lambda`
 //! and a `def` inside a function, with the variables that they capture.
 
+use ruff_db::parsed::parsed_module;
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
-use ty_python_semantic::HasType;
-use ty_python_semantic::types::lowering::{Builtin, Shape, expr_shape};
+use ty_python_semantic::types::lowering::{self, Builtin, DefId, Shape, expr_shape, function_info};
+use ty_python_semantic::{HasType, SemanticModel};
 
 use super::capture::{free_names_of_def, free_names_of_lambda};
 use super::class::{Method, MethodKind, generated_call, is_special, load_global, param};
@@ -13,7 +14,8 @@ use super::prelude::builtin_module;
 use super::resolve::Named;
 use super::yields::qualified_name;
 use super::{
-    Locals, Lowering, ParamKind, Scope, ScopeCapture, ValueGetter, params_of, read, unsupported,
+    Fill, Locals, Lowering, ParamKind, Scope, ScopeCapture, ValueGetter, params_of, read,
+    unsupported,
 };
 use crate::Error;
 use crate::cpython::Class;
@@ -744,7 +746,15 @@ impl<'a> Lowering<'a, '_> {
         class: ClassId,
         method: Method<'a>,
     ) -> Result<Expr, Error> {
-        self.check_bound(attr, class, method)?;
+        let builtin = match expr_shape(self.model(), attr) {
+            Some(Shape::BoundMethod(_, def)) if self.copy_file(class).is_some() => {
+                self.bound_builtin(class, &def)
+            }
+            _ => None,
+        };
+        if builtin.is_none() {
+            self.check_bound(attr, class, method)?;
+        }
         let text = format!(
             "'NoneType' object has no attribute '{}'",
             self.attr_name(attr)
@@ -756,7 +766,76 @@ impl<'a> Lowering<'a, '_> {
             },
             object => object,
         };
-        Ok(self.bind_method(object, class, method))
+        Ok(match builtin {
+            Some(ty) => self.bind_method_as(object, class, method, (ty, ValueKind::BuiltinMethod)),
+            None => self.bind_method(object, class, method),
+        })
+    }
+
+    /// The type of the value of the method `def` of an object of `class`, a
+    /// class of the prelude, which takes the parameters after `self`.
+    /// `None` when the method of the prelude does not take each argument
+    /// that the stub, where the checker finds `def`, says that the method
+    /// takes.
+    pub(super) fn bound_builtin(&self, class: ClassId, def: &DefId) -> Option<FuncTypeId> {
+        // The others may give `NotImplemented`, or have more than one form.
+        if is_special(&def.name) && def.name != "__contains__" {
+            return None;
+        }
+        let method =
+            (self.method(class, &def.name)).filter(|method| method.kind == MethodKind::Instance)?;
+        if params_of(method.def).any(|param| param.kind == ParamKind::KeywordOnly) {
+            return None;
+        }
+        let funcs = self.funcs.borrow();
+        let sig = funcs.get(method.func?);
+        if sig.gathers() {
+            return None;
+        }
+        let defaults = (sig.fills.iter().rev())
+            .take_while(|fill| **fill != Fill::Required)
+            .count();
+        let (params, ret) = (sig.params.get(1..)?.to_vec(), sig.ret);
+        drop(funcs);
+        if self.copy_file(class) != Some(def.file) && !self.takes_as_stub(def, &params, ret) {
+            return None;
+        }
+        // In the program, an `int` may be a `bool`, so it is a uniform value.
+        let seen = |rep| match rep {
+            Rep::Int => Rep::Uniform,
+            rep => rep,
+        };
+        let params = params.into_iter().map(seen).collect();
+        Some(self.func_type_with(params, seen(ret), defaults))
+    }
+
+    /// Returns `true` if a function with `params` and `ret` takes each
+    /// argument that `def`, a method of a stub, takes, and gives what it
+    /// gives, `false` otherwise.
+    fn takes_as_stub(&self, def: &DefId, params: &[Rep], ret: Rep) -> bool {
+        let db = self.model().db();
+        let program_file = db.program_file(def.file);
+        let module = parsed_module(db, program_file.python_file(db)).load(db);
+        let Some(node) = def_at(module.suite(), def.range) else {
+            return false;
+        };
+        let Some(info) = function_info(&SemanticModel::new(db, program_file), node) else {
+            return false;
+        };
+        let fits = |(param, rep): (&lowering::Param, &Rep)| match &param.shape {
+            // A value of a type variable of a class is uniform.
+            Shape::TypeVar(_) => *rep == Rep::Uniform,
+            Shape::Instance(class, _) if self.is_object(class) => *rep == Rep::Uniform,
+            shape => primitive_rep(shape) == Some(*rep),
+        };
+        node.decorator_list.is_empty()
+            && params_of(node).all(|param| !param.kind.gathers() && param.default().is_none())
+            && info.params.len() == params.len() + 1
+            && info.params.iter().skip(1).zip(params).all(fits)
+            && match &info.ret {
+                Shape::None => ret == Rep::None,
+                shape => primitive_rep(shape) == Some(ret),
+            }
     }
 
     /// `method` bound to `object`, an object of `class` or of a class that
@@ -767,7 +846,25 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn bind_method(&self, object: Expr, class: ClassId, method: Method<'a>) -> Expr {
         let slot = self.method_slot(class, method);
         let ty = self.bound_type(slot).expect("a method has self");
-        let FuncType { params, ret, .. } = self.func_type_of(ty);
+        self.bind_method_as(object, class, method, (ty, ValueKind::Bound))
+    }
+
+    /// [`Self::bind_method`], as a value of the type `ty` and of the kind
+    /// `kind`.
+    fn bind_method_as(
+        &self,
+        object: Expr,
+        class: ClassId,
+        method: Method<'a>,
+        (ty, kind): (FuncTypeId, ValueKind),
+    ) -> Expr {
+        let slot = self.method_slot(class, method);
+        let FuncType {
+            params,
+            ret,
+            defaults,
+        } = self.func_type_of(ty);
+        let with_defaults = (params.iter().rev().take(defaults).copied()).collect::<Vec<_>>();
         let known = self.bound_methods.borrow().get(&slot).copied();
         let code = match known {
             Some(code) => code,
@@ -777,8 +874,18 @@ impl<'a> Lowering<'a, '_> {
                     rep: Rep::Object(class),
                     check: None,
                 };
+                let (inner, inner_ret) = {
+                    let funcs = self.funcs.borrow();
+                    let sig = funcs.get(slot);
+                    (sig.params.clone(), sig.ret)
+                };
                 let args = std::iter::once(object)
-                    .chain(params.iter().enumerate().map(|(i, rep)| param(i, *rep)))
+                    .chain((params.iter().zip(inner.iter().skip(1)).enumerate()).map(
+                        |(i, (outer, inner))| match (outer, inner) {
+                            (Rep::Uniform, Rep::Int) => self.as_rep(param(i, *outer), Rep::Int),
+                            _ => param(i, *outer),
+                        },
+                    ))
                     .collect();
                 // The method checks the limit of the recursion and has the
                 // frame of its code.
@@ -786,17 +893,27 @@ impl<'a> Lowering<'a, '_> {
                     func: slot,
                     args,
                     order: None,
-                    rep: ret,
+                    rep: inner_ret,
                     site: None,
                     check: None,
                 };
+                let call = self.coerce(call, ret).expect("a result of the method");
                 let code = self.reserve(params, ret);
                 let captures = [Rep::Object(class), Rep::Int];
                 let body = return_body(call, ret);
-                self.define_value(code, (ty, ValueKind::Bound), &captures, body);
+                self.define_value(code, (ty, kind), &captures, body);
                 self.bound_methods.borrow_mut().insert(slot, code);
                 code
             }
+        };
+        let defaults = {
+            let sig = self.funcs.borrow().get(method.func()).clone();
+            ((0..sig.params.len()).rev().zip(with_defaults))
+                .map(|(param, rep)| {
+                    let value = self.literal_default(&sig, param);
+                    self.coerce(value, rep).expect("a default of the parameter")
+                })
+                .collect()
         };
         let object = self
             .coerce(object, Rep::Object(class))
@@ -813,7 +930,7 @@ impl<'a> Lowering<'a, '_> {
                 Captured::Value(object),
                 Captured::Value(Expr::Int(name)),
             ]),
-            defaults: Vec::new(),
+            defaults,
         }
     }
 
@@ -1076,6 +1193,28 @@ fn type_name(item: &Shape) -> Option<&'static str> {
         Shape::TupleOf(_) => "tuple",
         Shape::Dict(..) => "dict",
         Shape::Set(_) => "set",
+        _ => return None,
+    })
+}
+
+/// The function that `suite` defines, itself or in a class, at `range`, the
+/// range of the statement or of its name.
+fn def_at(suite: &[ast::Stmt], range: TextRange) -> Option<&ast::StmtFunctionDef> {
+    suite.iter().find_map(|stmt| match stmt {
+        _ if !stmt.range().contains_range(range) => None,
+        ast::Stmt::FunctionDef(def) => Some(def),
+        ast::Stmt::ClassDef(class) => def_at(&class.body, range),
+        _ => None,
+    })
+}
+
+/// The rep in the prelude of a value of `shape`, an `int`, a `bool` or a
+/// `str`, and `None` for another shape.
+fn primitive_rep(shape: &Shape) -> Option<Rep> {
+    Some(match shape {
+        Shape::Int => Rep::Int,
+        Shape::Bool => Rep::Bool,
+        Shape::Str => Rep::Str,
         _ => return None,
     })
 }

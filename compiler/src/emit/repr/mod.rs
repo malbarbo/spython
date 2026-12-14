@@ -101,12 +101,17 @@ pub(crate) struct Reprs {
     /// `(func (param (ref null eq)) (result i32))`, which tells whether
     /// the `repr` of an object runs.
     in_repr: Option<FuncIdx>,
-    /// The struct of the value of each bound method, whose fields after
-    /// the code are the object and the number of the name of the method.
-    bound: Vec<TypeIdx>,
+    /// The struct of the value of each bound method, of either kind, with
+    /// the field of the object. The number of the name of the method is in
+    /// the next one.
+    bound: Vec<(TypeIdx, u32)>,
     /// `(func (param (ref null eq)) (result i32))`, which tells whether a
     /// value is a bound method.
     is_bound: Option<FuncIdx>,
+    /// The ones of [`Self::bound`] of a [`ValueKind::BuiltinMethod`].
+    builtin_methods: Vec<(TypeIdx, u32)>,
+    /// [`Self::is_bound`] for [`Self::builtin_methods`].
+    is_builtin_method: Option<FuncIdx>,
     /// `(func (param (ref null eq) (ref null eq)) (result i32))`, which
     /// tells whether two functions are equal, as [`Self::add_func_eq`]
     /// says.
@@ -235,6 +240,8 @@ impl Reprs {
             in_repr: None,
             bound: Vec::new(),
             is_bound: None,
+            builtin_methods: Vec::new(),
+            is_builtin_method: None,
             func_eq: None,
             unwrap: None,
             adapters: Vec::new(),
@@ -289,9 +296,6 @@ impl Reprs {
                 .filter(move |(_, (_, _, other))| *other == kind)
                 .map(|(i, (ty, _, _))| (i, *ty))
         };
-        reprs.bound = (of_kind(ValueKind::Bound))
-            .map(|(i, _)| reprs.layout.closure(i))
-            .collect();
         let root = reprs.layout.root();
         let mut composites = Vec::new();
         for &class in reprs.layout.order() {
@@ -337,10 +341,19 @@ impl Reprs {
                     .collect()
             })
             .collect();
-        // The capture of an adapter follows the code and the defaults.
-        reprs.adapters = (of_kind(ValueKind::Adapter))
-            .map(|(i, ty)| (reprs.layout.closure(i), reprs.first_capture(ty)))
-            .collect();
+        // The captures follow the code and the defaults.
+        let structs_of = |kind| -> Vec<(TypeIdx, u32)> {
+            (of_kind(kind))
+                .map(|(i, ty)| (reprs.layout.closure(i), reprs.first_capture(ty)))
+                .collect()
+        };
+        let adapters = structs_of(ValueKind::Adapter);
+        let builtin_methods = structs_of(ValueKind::BuiltinMethod);
+        let mut bound = structs_of(ValueKind::Bound);
+        bound.extend(&builtin_methods);
+        reprs.adapters = adapters;
+        reprs.builtin_methods = builtin_methods;
+        reprs.bound = bound;
         // The struct of a value of a type of function is open, for the
         // values whose code captures variables and for the values of the
         // type with one more default, which add its field.
@@ -1578,18 +1591,22 @@ impl Reprs {
         let func = match self.is_bound {
             Some(func) => func,
             None => {
-                let ty = m.func_type(&[UNIFORM], &[ValType::I32]);
-                let mut g = FuncState::new(1);
-                let value = g.param(0);
-                for bound in &self.bound {
-                    g.ins().local_get(value).ref_test(bound.heap_type());
-                    g.if_(BlockType::Empty);
-                    g.ins().i32_const(1).return_();
-                    g.end();
-                }
-                g.ins().i32_const(0);
-                let func = m.add_func(ty, g.finish());
+                let func = add_is_one_of(m, &self.bound);
                 self.is_bound = Some(func);
+                func
+            }
+        };
+        f.ins().call(func);
+    }
+
+    /// Pops a function and pushes the `bool` of whether it is a
+    /// [`ValueKind::BuiltinMethod`].
+    pub fn is_builtin_method(&mut self, m: &mut ModuleState, f: &mut FuncState) {
+        let func = match self.is_builtin_method {
+            Some(func) => func,
+            None => {
+                let func = add_is_one_of(m, &self.builtin_methods);
+                self.is_builtin_method = Some(func);
                 func
             }
         };
@@ -1665,14 +1682,14 @@ impl Reprs {
         for (value, other) in [(a, b), (b, a)] {
             let (object, name) = (f.local(UNIFORM), f.local(self.int.val_type()));
             let found = f.block(BlockType::Empty);
-            for bound in &self.bound {
+            for &(bound, first) in &self.bound {
                 f.ins().local_get(value).ref_test(bound.heap_type());
                 f.if_(BlockType::Empty);
-                for (field, local) in [(1, object), (2, name)] {
+                for (field, local) in [(first, object), (first + 1, name)] {
                     f.ins()
                         .local_get(value)
                         .ref_cast(bound.heap_type(), false)
-                        .struct_get(*bound, field)
+                        .struct_get(bound, field)
                         .local_set(local);
                 }
                 f.br(found);
@@ -2965,4 +2982,20 @@ pub(super) fn bytes_from_memory(f: &mut FuncState, ty: TypeIdx) {
     for local in [address, len, array, i] {
         f.free(local);
     }
+}
+
+/// Defines the function that tells whether a uniform value has one of
+/// `structs`, each with a field that the function does not read.
+fn add_is_one_of(m: &mut ModuleState, structs: &[(TypeIdx, u32)]) -> FuncIdx {
+    let ty = m.func_type(&[UNIFORM], &[ValType::I32]);
+    let mut f = FuncState::new(1);
+    let value = f.param(0);
+    for (ty, _) in structs {
+        f.ins().local_get(value).ref_test(ty.heap_type());
+        f.if_(BlockType::Empty);
+        f.ins().i32_const(1).return_();
+        f.end();
+    }
+    f.ins().i32_const(0);
+    m.add_func(ty, f.finish())
 }

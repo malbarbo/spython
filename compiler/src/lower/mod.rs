@@ -3274,6 +3274,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
                 Some(Rep::Func(self.value_type(func)))
             }
+            Shape::BoundMethod(receiver, def)
+                if let Some(Rep::Object(class)) = self.rep_of(Some((*receiver).clone()))
+                    && self.copy_file(class).is_some() =>
+            {
+                self.bound_builtin(class, &def).map(Rep::Func)
+            }
             // The function of a method has `self` first. A decorated
             // method, as a `classmethod`, has no bound method as a value.
             Shape::BoundMethod(_, def) => {

@@ -747,7 +747,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The value of the literal default of the parameter `param` of `sig`,
     /// a function of the prelude.
-    fn literal_default(&self, sig: &Sig<'a, '_>, param: usize) -> Expr {
+    pub(super) fn literal_default(&self, sig: &Sig<'a, '_>, param: usize) -> Expr {
         let def = sig.def.expect("a function of the prelude with a def");
         let rep = *sig.params.get(param).expect("a parameter of the function");
         let Some(Fill::Literal(index)) = sig.fills.get(param) else {

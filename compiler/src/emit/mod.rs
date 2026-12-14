@@ -1782,6 +1782,10 @@ impl<'a> Emitter<'a> {
                 self.expr(f, value);
                 self.reprs.is_bound(&mut self.m, f);
             }
+            Expr::IsBuiltinMethod(value) => {
+                self.expr(f, value);
+                self.reprs.is_builtin_method(&mut self.m, f);
+            }
             Expr::Unwrap(value) => {
                 self.expr(f, value);
                 self.reprs.unwrap(&mut self.m, f);

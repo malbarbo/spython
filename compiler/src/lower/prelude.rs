@@ -1025,7 +1025,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Rep::Func(_) = rep {
             let mut stmts = Vec::new();
             let held = self.hold(&mut stmts, value);
-            return Ok(Expr::block(stmts, self.func_class(leaf, || read(held))));
+            return Ok(Expr::block(
+                stmts,
+                self.func_class(leaf, site, || read(held)),
+            ));
         }
         let fixed = match rep {
             Rep::Int => Some("int"),
@@ -1114,7 +1117,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 },
             ));
             // A uniform value that is no object and no primitive is a function.
-            body.push(give(self.func_class(leaf, || param(0, rep))));
+            body.push(give(self.func_class(leaf, Site::NONE, || param(0, rep))));
         } else {
             body.push(Stmt::Unreachable);
         }
@@ -1122,11 +1125,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// What `leaf` gives for the class of `func`, a function or a bound
-    /// method.
-    fn func_class(&self, leaf: Leaf, func: impl Fn() -> Expr) -> Expr {
+    /// method. CPython has two classes for the methods of the objects of C,
+    /// `builtin_function_or_method` and `builtin_method`, which depend on
+    /// how the C declares the method, so such a method stops the program.
+    fn func_class(&self, leaf: Leaf, site: Site, func: impl Fn() -> Expr) -> Expr {
         Expr::IfElse {
             cond: Box::new(Expr::IsBound(Box::new(func()))),
-            then: Box::new(self.leaf_named(leaf, "method")),
+            then: Box::new(Expr::IfElse {
+                cond: Box::new(Expr::IsBuiltinMethod(Box::new(func()))),
+                then: Box::new(Expr::block(
+                    vec![self.raise_stmt(
+                        Class::Limit,
+                        Some(Expr::Str(
+                            "the type of a method of a builtin type".to_owned(),
+                        )),
+                        site,
+                    )],
+                    self.leaf_named(leaf, "method"),
+                )),
+                else_: Box::new(self.leaf_named(leaf, "method")),
+            }),
             else_: Box::new(Expr::IfElse {
                 cond: Box::new(self.is_staticmethod(func())),
                 then: Box::new(self.leaf_named(leaf, "staticmethod")),
