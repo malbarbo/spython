@@ -1,6 +1,7 @@
 # Plan: the checks of Python and TypeScript in make check
 
-Status: in progress, from 856bd109. Reviewed: a subagent ran each tool
+Status: done on 2026-12-13, last commit 3ca9008f, from 856bd109.
+Reviewed: a subagent ran each tool
 again, checked the options of ruff 0.17.4 and ty 1.1.0 by running them,
 and read how the compiler names the prelude. It found that the undefined
 names of the prelude are classes used above their definition, which
@@ -346,3 +347,32 @@ Decided by the user, one at a time, on 2026-12-13:
 
 Left to the commit: the `.pyi` or the `# ty: ignore` lines for the 9
 stub bodies of `lib/spython/`, and the form of the two `except`.
+
+## What landed
+
+- `make check` runs `ruff format --check` and `ruff check` on
+  `PYTHON_DIRS`, `ty check` with the `[src]` of `ty.toml`, and
+  `deno fmt --check`, `deno lint` and `deno check` on the TypeScript.
+  The flake has `pkgs.ty` 1.1.0, and CI pins `ruff==0.17.4` and
+  `ty==1.1.0`. ruff and ty read Python 3.14 everywhere.
+- The prelude directory is `compiler/prelude/__spython_prelude__/`, the
+  name of its package, so ty finds it through `extra-paths`.
+- The 9 stub bodies of `lib/spython/` became stubs of the native modules:
+  `lib/_spython_image.pyi`, `_spython_display.pyi` and `_spython_ffi.pyi`.
+  The checker of a program reads them too; `spython_lib::modules` leaves
+  out the stub of a module the program has beside it, so such a file gets
+  `shadowed-module`, and an import of a native module gets
+  `unavailable-module`.
+- No `ty: ignore` was added. The fixes went to the cause: the stubs, the
+  scripts of `compiler/tests/re` that import `intrinsics` by its own name,
+  `mock.patch.object` in `parse_trace`, `vars(builtins)["_"]` in
+  `system.py`, and an override of `ty.toml` that allows the unresolved
+  imports `_sre`, `re._compiler` and `re._parser` in `compiler/tests/re`
+  alone, since typeshed has no types for them.
+- ruff runs its default set with tree-wide ignores, each with its reason
+  in `ruff.toml`: `PYI041`, `PLC0414`, `UP031`, `S102`, `BLE001`, `E722`
+  and `UP035`. The rest of the suppressions are inline, each with its
+  reason: the NaN tests `x != x`, `min_of` and `max_of`, the `__hash__`
+  of `re.Pattern`, the `TC004` of the test of the doctest runner, and the
+  five raises of the prelude that ty does not take as `BaseException`.
+- The re fuzz test that runs at its time limit went to `PENDING.md`.
