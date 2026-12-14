@@ -2304,11 +2304,11 @@ impl<'a> Lowering<'a, '_> {
                     };
                     // `True` and `False` are two objects, each with one
                     // boxed value.
-                    let pair = if [&left_value, &right_value].iter().any(|value| {
+                    let fixed = [&left_value, &right_value].iter().any(|value| {
                         matches!(value, Expr::NotImplemented) || value.rep() == Rep::Bool
                     }) || member(left)
-                        || member(right)
-                    {
+                        || member(right);
+                    let pair = if fixed {
                         let uniform = |value| self.coerce(value, Rep::Uniform);
                         uniform(left_value).zip(uniform(right_value))
                     } else {
@@ -2322,9 +2322,10 @@ impl<'a> Lowering<'a, '_> {
                     let (left, right) = pair
                         .ok_or_else(|| unsupported(c, "is between values that are not objects"))?;
                     // An adapter is the function that it calls, as the
-                    // checker sees one value where the code has two.
+                    // checker sees one value where the code has two. A
+                    // `fixed` side is no function.
                     let may_be_func = |rep: Rep| rep.func().is_some() || rep == Rep::Uniform;
-                    if may_be_func(left.rep()) && may_be_func(right.rep()) {
+                    if !fixed && may_be_func(left.rep()) && may_be_func(right.rep()) {
                         let unwrap = |value| {
                             let value = self.coerce(value, Rep::Uniform).expect("a uniform value");
                             Expr::Unwrap(Box::new(value))
