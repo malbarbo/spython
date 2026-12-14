@@ -15,6 +15,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 
+use icu_properties::props::{EnumeratedProperty as _, GeneralCategory, GeneralCategoryGroup};
 use ruff_db::diagnostic::{Annotation, Diagnostic, DiagnosticId, Span};
 use ruff_db::files::File;
 use ruff_python_ast::helpers::any_over_expr;
@@ -159,9 +160,17 @@ fn exc_msg(want: &str) -> Option<String> {
     let at = lines.iter().skip(1).position(|line| {
         line.chars()
             .next()
-            .is_some_and(|c| rustpython_unicode::classify::is_alnum(c) || c == '_')
+            .is_some_and(|c| is_py_alnum(c) || c == '_')
     })?;
     Some(lines.get(at + 1..)?.join("\n"))
+}
+
+/// Returns `true` if `str.isalnum` accepts `c`, which is a letter or a
+/// number in the categories of Unicode, `false` otherwise.
+fn is_py_alnum(c: char) -> bool {
+    GeneralCategoryGroup::Letter
+        .union(GeneralCategoryGroup::Number)
+        .contains(GeneralCategory::for_char(c))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

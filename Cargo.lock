@@ -1160,6 +1160,7 @@ version = "0.3.0"
 dependencies = [
  "dirs-next",
  "dunce",
+ "icu_properties",
  "indoc",
  "num-traits",
  "prelude",
@@ -1173,7 +1174,6 @@ dependencies = [
  "ruff_ranged_value",
  "ruff_text_size",
  "rustpython",
- "rustpython-unicode",
  "rustpython-vm",
  "salsa",
  "sinteract",

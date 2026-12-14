@@ -53,9 +53,9 @@ workspace = true
 prelude = { path = "../compiler/prelude" }
 # The macros of the modules that build a scene and hold the display.
 rustpython-vm = { git = "https://github.com/malbarbo/RustPython.git", branch = "spython-0.4", optional = true, default-features = false }
-# The classes of characters of the str of the interpreter, which the
-# reading of a docstring follows as the runner does.
-rustpython-unicode = { git = "https://github.com/malbarbo/RustPython.git", branch = "spython-0.4" }
+# The categories of Unicode, which give the characters that `str.isalnum`
+# accepts in the exception that a doctest expects.
+icu_properties = "2.3.0"
 # The database of the checker, its options and the diagnostics of ty.
 ty_project = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
 # The types that ty infers, which the lints of the levels read, and the
