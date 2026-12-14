@@ -111,6 +111,12 @@ standard library meets it, or after plan 014.
 - `print(f(p=lambda s: s.isspace()) if c else '')` is an error of
   `dynamic-type`: ty gives no type to the parameter of a `lambda` inside a
   conditional expression that is an argument. Outside of it, it does.
+- `o is Cor.RED` with `o: object` is an error of the checker at level 5,
+  while `o is True` is not, though a member of an enum is one object too.
+  `check_is_comparison` would have one rule for both.
+- `Error::with_source` finds the file of an error again from its path, with
+  a special case for a program in the directory of the library of CPython.
+  `in_file` could take the unit, which knows where its file comes from.
 - `m.x = value`, an assignment to a name of a module, is "this target". Two
   tests of `Lib/test/test_keyword.py` need it.
 - `same_as_cpython` of `compiler/tests/run` passes when both programs end

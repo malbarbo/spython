@@ -496,8 +496,10 @@ On 2026-12-14:
   keep their names in the module, which the decorator `overload` needs, and
   load nothing. The attributes with a value in the class keep the type that
   ty infers from it, so the join adds none. The rules for the code that a
-  person writes do not hold in the library, as `is-comparison` and the
-  annotations that are missing, and the test of `engine` names them.
+  person writes do not hold in the library, as the annotations that are
+  missing, and the test of `engine` names them.
+- The compiler reads no code that a constant test leaves out, in any form,
+  since the checker gives no type to it.
 - The checker takes `is` with a `bool` on one side at level 5, in a program
   too, by a decision of the user. The levels below refuse it.
 - `split`, `rsplit` and `splitlines` of a literal give a `list[str]`, by a
