@@ -18,8 +18,9 @@ against the tree on 2026-11-27, at the commit that edits this line.
   the `abc` and the `__future__` of item 41.
 - **Generic functions and classes in a program**: a plan of their own,
   with item 39 of slice 7 and the generic Protocol (decision 3 of
-  `plans/014-the-leaf-modules-of-the-standard-library.md`). The module
-  `operator`, but its three getters, comes right after it (decision 5).
+  `plans/014-the-leaf-modules-of-the-standard-library.md`). The modules
+  `operator`, but its three getters, and `graphlib` come right after it
+  (decisions 5 and 6).
 - **Slice 7b, tuples**: items 14 to 18 are done. The probe S2 of the plan
   still has to measure a tuple of a fixed length against a
   `tuple[T, ...]`. A union of tuples, as `t: tuple[int, str] |

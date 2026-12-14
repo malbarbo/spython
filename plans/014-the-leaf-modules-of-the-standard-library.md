@@ -556,10 +556,11 @@ can stay out of the build for wasm if the size matters.
    two `float`, whose type is `int | float`. The checker takes the three
    with a generic Protocol, `CanAdd[O, R]`, which the compiler refuses. An
    `int` plus a `float` needs an overload for `__radd__` too.
-6. `graphlib`: it waits for the generic class, or its nodes are of the
-   type `str` alone. The recommendation is to wait, since a node that is
-   a `str` alone is not the module of CPython. The module then runs with
-   one function changed.
+6. Decided by the user on 2026-12-14: `graphlib` waits for the plan of the
+   generic functions and classes, and comes with `operator` right after it.
+   Its class keeps the nodes in a `dict` and gives them back, so the type of
+   a node is part of the type of the class, and nodes of the type `str`
+   alone are not the module of CPython.
 7. `json` for a user: the checker refuses a value of type `Any`, so
    `loads` gives an `object`, and `json.loads(s)['a']` is refused with
    "Cannot subscript object of type `object`". A program has to test
