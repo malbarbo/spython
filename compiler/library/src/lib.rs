@@ -19,11 +19,18 @@ struct File {
     stub: &'static str,
 }
 
-const FILES: &[File] = &[File {
-    path: "colorsys.py",
-    source: include_str!("../Lib/colorsys.py"),
-    stub: include_str!("../stubs/colorsys.pyi"),
-}];
+const FILES: &[File] = &[
+    File {
+        path: "colorsys.py",
+        source: include_str!("../Lib/colorsys.py"),
+        stub: include_str!("../stubs/colorsys.pyi"),
+    },
+    File {
+        path: "keyword.py",
+        source: include_str!("../Lib/keyword.py"),
+        stub: "",
+    },
+];
 
 /// A module of the library.
 #[derive(Debug)]

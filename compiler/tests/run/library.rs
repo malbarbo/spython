@@ -35,6 +35,39 @@ fn colorsys_converts_as_cpython() {
 }
 
 #[test]
+fn keyword_tells_the_keywords_as_cpython() {
+    same_as_cpython(
+        "keyword_tells_the_keywords_as_cpython",
+        indoc! {"
+            import keyword
+            from keyword import iskeyword, kwlist
+            from typing import Callable
+
+            for word in ['if', 'match', 'print', '', 'None', 'none', 'type', '_']:
+                print(word, iskeyword(word), keyword.issoftkeyword(word))
+            print(kwlist, keyword.softkwlist, keyword.__name__)
+            print(len(kwlist), kwlist[3], all(map(iskeyword, kwlist)))
+            f: Callable[[str], bool] = keyword.iskeyword
+            print(f('def'), f == iskeyword, f is keyword.iskeyword)
+            print(f == keyword.issoftkeyword)
+            print(sorted(filter(keyword.issoftkeyword, 'a case of _ type'.split())))
+        "},
+    );
+}
+
+/// The value has the type of the method that gives it, which takes any
+/// object, and not the one of the function of typeshed.
+#[test]
+fn iskeyword_takes_any_object() {
+    for (name, arg) in [("int", "5"), ("list", "[1]"), ("set", "{1}")] {
+        same_as_cpython(
+            &format!("iskeyword_takes_any_object_{name}"),
+            &format!("import keyword\n\nprint(keyword.iskeyword({arg}))\n"),
+        );
+    }
+}
+
+#[test]
 fn a_traceback_has_the_lines_of_the_file_of_cpython() {
     for (name, call) in [
         ("nan", "hsv_to_rgb(float('nan'), 1.0, 1.0)"),

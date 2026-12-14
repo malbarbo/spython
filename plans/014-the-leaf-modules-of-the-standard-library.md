@@ -486,6 +486,9 @@ On 2026-12-14:
   `OverlaySystem::new`, the refusal of a private module in `check_module`
   and the imports of the library in `visit_module` with the first module
   that has each one.
+- `keyword` is in, with no change and no stub of ours. `iskeyword` has the
+  type of `frozenset.__contains__`, so it takes any object, as in CPython,
+  and not only the `str` that typeshed gives.
 - An error of the compiler carries the text of its file when the file is
   ours, so `prelude_source` is private and the CLI opens only the files of
   the program.

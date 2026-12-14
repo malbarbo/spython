@@ -19,6 +19,7 @@ dataclasses
 enum
 functools
 io
+keyword
 math
 os
 os.path
