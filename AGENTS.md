@@ -310,8 +310,8 @@ once the tests are built, over the minute the rules above allow. Run
 test` at the end of a plan or a wave. `make test-pygments` runs at the
 end of each step of the port of pygments. `make test-interpreter` runs by
 hand, and no other target or job of CI runs it. A command over the workspace
-takes `--exclude wasm`, because that crate turns the feature on for the
-others.
+takes no `--workspace`: the crate `wasm`, which is not a default member,
+turns the feature on for the others.
 
 `make coverage` runs the tests of `make test-rs` with the code
 instrumented, in `target/coverage`, and fails when they cover less than

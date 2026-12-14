@@ -20,7 +20,8 @@ export RUSTFLAGS="-C instrument-coverage"
 export LLVM_PROFILE_FILE=$dir/profiles/%p-%m.profraw
 rm -rf "$dir/profiles"
 
-# Prints the test binaries of the workspace in the current directory, which
+# Prints the test binaries of the default members of the
+# workspace in the current directory, which
 # `cargo test` builds and runs before.
 test_binaries() {
     cargo test "$@" --no-run --message-format=json |
@@ -35,7 +36,7 @@ for line in sys.stdin:
 
 cd "$root"
 make test-rs
-binaries=$(test_binaries --workspace --exclude wasm)
+binaries=$(test_binaries)
 binaries+=$'\n'$(cd compiler/builtins && test_binaries)
 # The tests of the cli start the binary, which writes profiles too.
 binaries+=$'\n'$dir/debug/spython

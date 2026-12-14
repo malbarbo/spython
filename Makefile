@@ -18,23 +18,22 @@ wasm-test:
 	cargo build -p wasm --target $(WASM_TARGET) --profile release-small --features wasm-backend
 	wasm-opt -Oz --enable-bulk-memory --enable-mutable-globals --enable-sign-ext --enable-nontrapping-float-to-int target/$(WASM_TARGET)/release-small/spython.wasm -o target/$(WASM_TARGET)/release-small/spython.wasm
 
-# The crate wasm stays out of every command over the workspace: it asks the
-# engine for the feature `interpreter`, and cargo would give it to the other
-# crates that it builds in the same command.
 test: test-rs test-measures
 
 test-rs:
-	cargo test --workspace --exclude wasm
+	cargo test
 	cd compiler/builtins && cargo test
 
-# The ignored tests of the compiler but pygments, which measure a module.
+# The ignored tests of the compiler but pygments, which measure a module. No
+# `-p compiler`, which would build the dependencies again with other features.
 test-measures:
-	cargo test -p compiler -- --ignored --exact --skip pygments::pygmentize_writes_what_cpython_writes
+	cargo test --test run -- --ignored --exact --skip pygments::pygmentize_writes_what_cpython_writes
 
 # What the other targets leave out while the interpreter is off: RustPython,
 # the REPL, the images and the page. No other target and no job of CI runs it.
-test-interpreter: check-interpreter test-wasm test-wasm-cli test-images
-	cargo test -p engine -p spython --features interpreter
+# The feature `wasm-backend` turns `interpreter` on.
+test-interpreter: check-interpreter test-wasm wasm-test
+	cargo test -p engine -p spython --features wasm-backend -- --include-ignored
 
 test-wasm: wasm
 	deno test --config wasm/tests/deno.json --allow-read wasm/tests/
@@ -58,7 +57,7 @@ test-images:
 
 # Compares the compiled pygmentize of the port in ../pygments with CPython
 # 3.14. Only compiling the port takes about 45 s in debug, so it runs in
-# release and outside test-images.
+# release and outside test-measures.
 test-pygments:
 	cargo test --release -p compiler --test run pygments -- --ignored --nocapture
 
@@ -72,7 +71,7 @@ PYTHON_DIRS = lib/ compiler/prelude/__spython_prelude__/ compiler/tests/re/ engi
 TS_FILES = $(shell git ls-files 'wasm/*.ts' 'compiler/runner/*.ts')
 
 check:
-	cargo clippy --workspace --exclude wasm --all-targets -- -D warnings
+	cargo clippy --all-targets -- -D warnings
 	cargo fmt -- --check
 	cd compiler/builtins && cargo clippy --all-targets -- -D warnings
 	cd compiler/builtins && cargo clippy --target wasm32-unknown-unknown -- -D warnings
@@ -85,8 +84,7 @@ check:
 	deno check --config wasm/tests/deno.json $(TS_FILES)
 
 check-interpreter:
-	cargo clippy -p engine -p spython --all-targets --features interpreter -- -D warnings
-	cargo clippy -p spython --all-targets --features wasm-backend -- -D warnings
+	cargo clippy -p engine -p spython --all-targets --features wasm-backend -- -D warnings
 	cargo clippy --target $(WASM_TARGET) -p wasm -- -D warnings
 	cargo clippy --target $(WASM_TARGET) -p wasm --features wasm-backend -- -D warnings
 
