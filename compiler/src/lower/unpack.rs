@@ -255,19 +255,21 @@ impl Lowering<'_, '_> {
         // A value without a class, as a generator, needs its node, which a
         // nested target or the target of a `for` does not have.
         if self.is_other_iterable(&value) {
-            if !matches!(value.rep(), Rep::Object(_))
-                && !self.has_program_method(&value, "__iter__")
-            {
+            if !matches!(value.rep(), Rep::Object(_)) {
                 return Err(unsupported(target, "an unpacking of a value of this type"));
             }
             value = self.program_items(target, (target, value))?;
         }
         let rep = value.rep();
         let held = self.reread(stmts, value);
-        let items = match (self.tuple_object(rep), self.sequence(rep)) {
-            (Some(class), _) => self.fields_of(target, class, &held)?,
-            (None, Some(sequence)) => self.items_of(target, sequence, &held, stmts)?,
-            (None, None) => unreachable!("the items of an iterable in a list"),
+        let items = match self.tuple_object(rep) {
+            Some(class) => self.fields_of(target, class, &held)?,
+            None => {
+                let sequence = self
+                    .sequence(rep)
+                    .expect("a list of the items of an iterable");
+                self.items_of(target, sequence, &held, stmts)?
+            }
         };
         // The items run before the first target takes its item, since a
         // target may change a list that the unpacking reads.
