@@ -99,6 +99,17 @@ fn parse_config_level(config: &str) -> engine::Level {
     engine::Level::Full
 }
 
+/// The level of the config in the `len` bytes at `ptr`, as
+/// [`parse_config_level`] reads it.
+///
+/// # Safety
+///
+/// `ptr` and `len` name bytes that can be read, as `string_allocate`
+/// gives them.
+unsafe fn config_level(ptr: *mut u8, len: usize) -> engine::Level {
+    parse_config_level(&unsafe { new_string(ptr, len) })
+}
+
 // --- Checking ---
 
 /// Check `source` at `level`, print what the check found, and say whether the
@@ -131,8 +142,7 @@ pub unsafe extern "C" fn repl_new(
 ) -> *mut Shell {
     init();
     let source = unsafe { new_string(code_ptr, code_len) };
-    let config = unsafe { new_string(config_ptr, config_len) };
-    let level = parse_config_level(&config);
+    let level = unsafe { config_level(config_ptr, config_len) };
     let has_source = !source.trim().is_empty();
     // The page renders the ANSI codes, so its diagnostics keep them, and it
     // has one file, so there is nothing to import.
@@ -242,7 +252,7 @@ pub unsafe extern "C" fn run_source(
     init();
     let source = unsafe { new_string(code_ptr, code_len) };
     let filename = unsafe { new_string(filename_ptr, filename_len) };
-    let level = parse_config_level(&unsafe { new_string(config_ptr, config_len) });
+    let level = unsafe { config_level(config_ptr, config_len) };
     if !check_and_report(&source, level, false) {
         return 1;
     }
@@ -266,7 +276,7 @@ pub unsafe extern "C" fn check_source(
 ) -> u32 {
     init();
     let source = unsafe { new_string(code_ptr, code_len) };
-    let level = parse_config_level(&unsafe { new_string(config_ptr, config_len) });
+    let level = unsafe { config_level(config_ptr, config_len) };
     u32::from(!check_and_report(&source, level, false))
 }
 
@@ -291,7 +301,7 @@ pub unsafe extern "C" fn test_source(
     init();
     let source = unsafe { new_string(code_ptr, code_len) };
     let filename = unsafe { new_string(filename_ptr, filename_len) };
-    let level = parse_config_level(&unsafe { new_string(config_ptr, config_len) });
+    let level = unsafe { config_level(config_ptr, config_len) };
     if !check_and_report(&source, level, false) {
         return 1;
     }
