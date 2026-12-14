@@ -3,6 +3,9 @@ writes each argument with it. The arguments come one at a time and in order. `ne
 template up to the next place that takes one, and `give` writes the argument there. A character
 of the template is its code point here."""
 
+# The checker of spython takes `Callable` from `typing` alone.
+from typing import Callable
+
 from __spython_prelude__.builtins import ascii_of, in_base
 from __spython_prelude__.dict import Dict
 from __spython_prelude__.format import above, short
@@ -582,6 +585,18 @@ def percent_list[T](text: str, xs: List[T]) -> str:
     return percent_one(
         text, xs, True, "list indices must be integers or slices, not str"
     )
+
+
+def percent_keyed[T, V](text: str, x: T, get: Callable[[str], V]) -> str:
+    """`text % x` for an `x` of the program with `__getitem__`, which `get` calls with the key of
+    each `%(key)`."""
+    p = Percent(text, -1, True)
+    need = feed(p, x)
+    while need == 4:
+        value = get(p.key)
+        p.keyed()
+        need = feed(p, value)
+    return p.end()
 
 
 def percent_range(text: str, r: Range) -> str:

@@ -38,9 +38,10 @@ against the tree on 2026-11-27, at the commit that edits this line.
 - A type variable of the prelude takes no `None`, and a function takes no
   parameter of the type `None`; `percent.py` has `step_none` and
   `percent_none` for it.
-- `%` with an object of a class of the program with `__getitem__` is
-  refused with "% with an object that has __getitem__", since the method
-  would take the key of `%(key)` as a `str`.
+- `%` with an object of a class of the program whose `__getitem__` takes
+  a key other than a `str`, or with a union with such an object, is
+  refused with "% with an object that has __getitem__", since CPython
+  calls the method with the `str` of `%(key)`.
 - A call in the prelude has to pass every argument, since the defaults of
   a function of the prelude are not globals; `find(s, sep)` fails with "a
   call with these arguments" at the call of the program.

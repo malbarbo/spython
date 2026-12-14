@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::expr_shape;
 
 use super::class::{generated_call, param, try_switch};
-use super::{Lowering, unsupported};
+use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
 
@@ -24,10 +24,8 @@ impl Lowering<'_, '_> {
         let rep = right.rep();
         let shape = expr_shape(self.model(), right_node);
         let (classes, any) = self.reading_classes(|| self.classes_of(rep, || shape.clone()));
-        // An object with `__getitem__` takes a key of `str`, which a
-        // method of the program does not take.
         if (classes.iter()).any(|class| self.program_method(*class, "__getitem__").is_some()) {
-            return Err(unsupported(node, "% with an object that has __getitem__"));
+            return self.percent_keyed(node, template, right, site);
         }
         if any {
             let range = node.range();
@@ -48,6 +46,52 @@ impl Lowering<'_, '_> {
             }
             _ => self.percent_one(node, template, right, site),
         }
+    }
+
+    /// `template % right`, for a `right` of a class of the program with
+    /// `__getitem__`, which `%(key)` calls with the key, as in CPython. A
+    /// `__getitem__` whose key is not a `str`, which CPython would call
+    /// with one, and a `right` that may be of another class, are
+    /// unsupported.
+    fn percent_keyed(
+        &self,
+        node: &impl Ranged,
+        template: Expr,
+        right: Expr,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let refuse = || unsupported(node, "% with an object that has __getitem__");
+        let Rep::Object(class) = right.rep() else {
+            return Err(refuse());
+        };
+        let method = self
+            .program_method(class, "__getitem__")
+            .ok_or_else(refuse)?;
+        let takes_str = {
+            let funcs = self.funcs.borrow();
+            funcs.get(method.func()).params.get(1..) == Some(&[Rep::Str][..])
+        };
+        if !takes_str {
+            return Err(refuse());
+        }
+        // The template runs before the object, as the operands of `%` do.
+        let mut stmts = Vec::new();
+        let template = read(self.hold(&mut stmts, template));
+        let object = self.hold(&mut stmts, right);
+        let get = self.bind_method(read(object), class, method);
+        let text = self
+            .module_call_at(
+                "percent",
+                node,
+                "percent_keyed",
+                vec![template, read(object), get],
+                site,
+            )
+            .map_err(|_| refuse())?;
+        Ok(Expr::Block {
+            stmts,
+            value: Box::new(text),
+        })
     }
 
     /// The function of `template % right` for a `right` of `rep`, a union

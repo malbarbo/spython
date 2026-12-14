@@ -423,6 +423,40 @@ fn a_width_past_an_int_stops_the_program() {
     );
 }
 
+/// `%(key)` calls the `__getitem__` of an object of the program with the
+/// key, and `%s` writes the object, which then needs no place of its own,
+/// as in CPython.
+#[test]
+fn an_object_with_getitem_gives_the_value_of_a_key() {
+    same_as_cpython(
+        "an_object_with_getitem_gives_the_value_of_a_key",
+        indoc! {"
+            class M:
+                def __getitem__(self, key: str) -> int:
+                    print('get', key)
+                    return len(key)
+
+                def __repr__(self) -> str:
+                    return 'M()'
+
+
+            class N:
+                def __getitem__(self, key: str) -> str:
+                    return key.upper()
+
+
+            m = M()
+            print('%(ab)s and %(c)d' % m)
+            print('%s' % m)
+            print('no place' % m)
+            print('%(ab)s-%(cd)r' % N())
+            print('%(x)s %s' % m)
+        "},
+    );
+}
+
+/// CPython would call a `__getitem__` whose key is not a `str` with the
+/// `str` of a key.
 #[test]
 fn an_object_with_getitem_is_unsupported() {
     let source = indoc! {"
