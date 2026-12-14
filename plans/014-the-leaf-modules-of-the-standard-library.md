@@ -348,6 +348,9 @@ Wave 1, the mechanism:
 6. `textwrap`, after a method of a `Pattern` as a value, `str.translate`,
    `is` with `True` and `False`, and the code under `if 0`.
 
+Then the plan of the generic functions and classes, with `bisect`, `heapq`,
+`operator` and `graphlib`. The waves below come after it.
+
 Wave 2, `None` and the modules of HTML: first an operation on a `T | None`
 in a file of the library. Then `html` and `html.entities`; `_markupbase` and
 `html.parser`, after `m.group(1, 2, 3)`, the `del` of a module and the limit
@@ -445,14 +448,13 @@ On 2026-12-14:
 6. `json.loads` gives an `object`, and a program tests each value with
    `isinstance`. A recursive type was probed: it overflows the stack of the
    compiler, and a `dumps` that takes it refuses a `list[int]`.
+7. The plan of the generic functions and classes comes after wave 1, with the
+   mechanism proven, and waves 2 to 5 of this plan come after it. The feature
+   serves every program, and `heapq` and `bisect` need it.
 
 ## Open decisions
 
-1. When the plan of the generic functions comes: after wave 1, with the
-   mechanism proven, or after wave 5. The recommendation is after wave 1,
-   since the feature serves every program and `heapq` and `bisect` are used
-   more than `stat` or `html.parser`.
-2. `json` has four entries in two files, and all come from `bytes`. Whether
+1. `json` has four entries in two files, and all come from `bytes`. Whether
    `json` goes without `bytes`, with the entries, or waits for `bytes`. The
    recommendation is to go without: `loads` of a `str` is the common use,
    and the entries go away when the compiler has the type.
