@@ -75,7 +75,16 @@ jobs:
         if: matrix.linker != ''
         run: echo "${{ matrix.linker }}" >> $GITHUB_ENV
 
-      # What is published has the interpreter, the REPL and the images.
+      # The tests of `--backend=wasmgc` run the module in deno.
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: "2.x"
+
+      # What is published has the interpreter, the REPL and the images, which
+      # CI does not test (plans/015-the-interpreter-behind-a-feature.md).
+      - name: Test with the interpreter
+        run: cargo test --target ${{ matrix.target }} -p engine -p spython --features interpreter
+
       - name: Build release
         run: cargo build --release --target ${{ matrix.target }} -p spython --features interpreter
 

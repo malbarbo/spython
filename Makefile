@@ -2,8 +2,9 @@ WASM_TARGET = wasm32-wasip1
 
 .PHONY: release wasm wasm-test test test-rs test-measures test-interpreter test-wasm test-wasm-cli test-images test-pygments coverage check check-interpreter docs clean
 
+# The binary that is published, with the interpreter and the REPL.
 release:
-	cargo build --release
+	cargo build --release -p spython --features interpreter
 	objcopy --remove-section=.eh_frame --remove-section=.eh_frame_hdr target/release/spython
 
 wasm:

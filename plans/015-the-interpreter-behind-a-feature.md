@@ -43,8 +43,8 @@ build, the tests and CI. Turning them back on is one flag.
   `str.isalnum`, which the checker reads a docstring with, and has no
   interpreter.
 - Without the feature a run and a test take the wasmgc backend by default,
-  `--backend rustpython` is an error that names the feature, there is no
-  `repl` command, and no argument at all shows the help. With the feature
+  `--backend rustpython` is an error that names the feature, the
+  `repl` command is an error too, and no argument at all shows the help. With the feature
   the binary behaves as before, the default backend included.
 - `shadowed-module` asks the interpreter which modules it has of its own.
   The compiler gets the same names from a constant, so the programs it
@@ -56,8 +56,8 @@ build, the tests and CI. Turning them back on is one flag.
 - `make test-interpreter` runs by hand what the default targets no longer
   run: the checks and tests with the feature, the images, and the page. It
   is in no other target and not in CI, whose jobs of the page are off.
-- The release builds with the feature, because what is published is still
-  the teaching version.
+- The release builds and tests with the feature, because what is published
+  is still the teaching version, and CI does not test it.
 - The README and `docs/` describe the published version, and do not change.
 
 ## Steps
