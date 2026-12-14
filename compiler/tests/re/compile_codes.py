@@ -17,6 +17,7 @@ import sys
 import unicodedata
 import warnings
 from re import _compiler, _parser
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -106,22 +107,18 @@ def parse_trace(pattern, flags):
         looked_up = True
         return lookup(name)
 
-    _parser._parse_sub = traced_parse_sub
-    _parser.SubPattern.__setitem__ = traced_setitem
-    # The types of unicodedata say that `lookup` is its own function, which a script may
-    # still swap in the dict of the module.
-    vars(unicodedata)["lookup"] = traced_lookup
     try:
-        with warnings.catch_warnings():
+        with (
+            mock.patch.object(_parser, "_parse_sub", traced_parse_sub),
+            mock.patch.object(_parser.SubPattern, "__setitem__", traced_setitem),
+            mock.patch.object(unicodedata, "lookup", traced_lookup),
+            warnings.catch_warnings(),
+        ):
             warnings.simplefilter("ignore")
             _parser.parse(pattern, flags)
         parsed = True
     except Exception:  # noqa: BLE001, S110 -- a pattern that fails to parse leaves `parsed` false
         pass
-    finally:
-        _parser._parse_sub = parse_sub
-        _parser.SubPattern.__setitem__ = setitem
-        vars(unicodedata)["lookup"] = lookup
     return deepest, counts, looked_up, parsed
 
 
