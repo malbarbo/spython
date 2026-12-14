@@ -8,8 +8,6 @@ use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_except_handler, walk_expr, walk_pattern, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
 
-use super::name_error::RESERVED_PREFIX;
-
 /// The name that `alias` binds. `import a.b` binds `a`.
 pub(super) fn imported_name(alias: &ast::Alias) -> &str {
     match &alias.asname {
@@ -277,7 +275,7 @@ pub(super) fn is_added_import(stmt: &ast::Stmt) -> bool {
     else {
         return false;
     };
-    (names.iter()).all(|alias| imported_name(alias).starts_with(RESERVED_PREFIX))
+    (names.iter()).all(|alias| imported_name(alias).starts_with(::library::RESERVED_PREFIX))
 }
 
 /// Returns `true` if `body` never reaches its end, `false` when it may.

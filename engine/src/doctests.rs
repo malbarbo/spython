@@ -47,7 +47,7 @@ use crate::lints::{
 /// recognizes functions whose name matches `__spython_doctest_<N>__` and
 /// relaxes the `BARE_EXPRESSION` lint inside them (so `>>> x` is allowed).
 ///
-/// The name starts with [`crate::checker::RESERVED_PREFIX`], so the checker rejects a
+/// The name starts with [`library::RESERVED_PREFIX`], so the checker rejects a
 /// function of the student with the same name.
 pub const SYNTHETIC_FN_PREFIX: &str = "__spython_doctest_";
 pub const SYNTHETIC_FN_SUFFIX: &str = "__";
@@ -1563,7 +1563,7 @@ mod tests {
 
     #[test]
     fn the_generated_names_are_reserved() {
-        use crate::checker::RESERVED_PREFIX;
+        use library::RESERVED_PREFIX;
         assert!(SYNTHETIC_FN_PREFIX.starts_with(RESERVED_PREFIX));
         assert!(MODULE_COPY_PREFIX.starts_with(RESERVED_PREFIX));
     }

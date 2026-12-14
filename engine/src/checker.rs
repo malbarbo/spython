@@ -3,6 +3,7 @@
 //! This module checks for missing annotations and forbidden constructs based
 //! on the current teaching level.
 
+use library::RESERVED_PREFIX;
 use ruff_db::diagnostic::{Annotation, Diagnostic, DiagnosticId, Severity, Span, UnifiedFile};
 use ruff_db::files::File;
 use ruff_db::parsed::parsed_module;
@@ -42,9 +43,6 @@ use crate::lints::{
     TRUE_FALSE_COMPARISON, UNAVAILABLE_MODULE, UNCHECKED_CODE, UNNECESSARY_PASS,
     UNSUPPORTED_SYS_MEMBER, UNUSED_VARIABLE,
 };
-
-/// The start of the names that spython gives to the code it generates.
-pub(crate) const RESERVED_PREFIX: &str = "__spython_";
 
 /// The modules of the standard library that a program of `backend` can
 /// import.

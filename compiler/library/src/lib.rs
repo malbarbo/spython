@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 mod typed;
 
-pub use typed::{Error, Typed, typed};
+pub use typed::{Error, RESERVED_PREFIX, Typed, typed};
 
 /// A file of the library of CPython, and our stub of it, which is empty when
 /// typeshed has every name.
@@ -77,7 +77,13 @@ pub fn module(path: &str) -> Option<&'static Module> {
 /// The names of the modules of the library outside any package, and of its
 /// packages.
 pub fn packages() -> impl Iterator<Item = &'static str> {
-    (FILES.iter()).filter_map(|file| file.path.split(['/', '.']).next())
+    (FILES.iter()).map(|file| package_of(file.path))
+}
+
+/// The name of the module in the file `path`, or of the first package that
+/// the file is in.
+pub fn package_of(path: &str) -> &str {
+    path.split(['/', '.']).next().unwrap_or_default()
 }
 
 #[cfg(test)]

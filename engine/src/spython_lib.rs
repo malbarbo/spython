@@ -66,10 +66,7 @@ pub fn modules(
         modules
             .extend((library::modules().iter()).map(|module| (module.path, module.typed.text())));
     }
-    modules.retain(|(file, _)| {
-        let package = file.split(['/', '.']).next();
-        !package.is_some_and(&beside)
-    });
+    modules.retain(|(file, _)| !beside(library::package_of(file)));
     modules
 }
 

@@ -1212,10 +1212,6 @@ pub(super) fn free_variable(name: &str) -> String {
     )
 }
 
-/// The prefix of the names that spython keeps for itself, which the checker
-/// rejects in a program.
-pub(super) const RESERVED_PREFIX: &str = "__spython_";
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
