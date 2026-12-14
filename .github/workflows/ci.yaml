@@ -8,6 +8,8 @@ on:
   workflow_dispatch:
 
 jobs:
+  # The jobs of Linux run in the shell of the flake, with the tools that
+  # `flake.nix` pins; the ones of the other platforms install theirs.
   check:
     name: Check (Linux)
     runs-on: ubuntu-24.04
@@ -15,23 +17,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
-          components: rustfmt, clippy
-          targets: wasm32-wasip1, wasm32-unknown-unknown
-
-      - name: Install ruff and ty
-        run: pip install ruff==0.17.4 ty==1.1.0
-
-      - uses: denoland/setup-deno@v2
-        with:
-          deno-version: "2.x"
+      - uses: cachix/install-nix-action@v32
 
       - name: Check
-        run: make check
+        run: nix develop -i --keep HOME -c make check
 
-  # The tests of the builtins compare them with the python3 of the runner,
+  # The tests of the builtins compare them with the python3 of the flake,
   # and the CPython of Linux is the reference.
   builtins:
     name: Test the builtins (Linux)
@@ -40,16 +31,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
+      - uses: cachix/install-nix-action@v32
 
       - name: Test
-        run: cd compiler/builtins && cargo test
+        run: nix develop -i --keep HOME -c sh -c "cd compiler/builtins && cargo test"
 
-  # The tests of the compiler run each module in wasmtime and in deno, and
-  # compare the tracebacks with the ones of python3. The modules are the
-  # same on every platform, so one platform is enough.
+  # The tests of the compiler run each module in deno, and compare the
+  # tracebacks with the ones of the CPython 3.13 and 3.14 of the flake.
+  # The modules are the same on every platform, so one platform is enough.
   compiler:
     name: Test the compiler (Linux)
     runs-on: ubuntu-24.04
@@ -57,31 +46,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
-          targets: wasm32-unknown-unknown
-
-      # CPython 3.13.15 and later take `__file__` and `__cached__` out of
-      # the module before the traceback, which changes the suggestion of a
-      # NameError in a module of many names. The tests of the annotations
-      # compare with CPython 3.14. The last version is the python3.
-      - uses: actions/setup-python@v5
-        with:
-          python-version: |
-            3.14
-            3.13.5
-
-      - uses: denoland/setup-deno@v2
-        with:
-          deno-version: "2.x"
-
-      - uses: bytecodealliance/actions/wasmtime/setup@v1
-        with:
-          version: "51.0.0"
+      - uses: cachix/install-nix-action@v32
 
       - name: Test
-        run: cargo test -p compiler
+        run: nix develop -i --keep HOME -c cargo test -p compiler
 
   wasm:
     name: Build & Test WASM
@@ -90,30 +58,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
-          targets: wasm32-wasip1, wasm32-unknown-unknown
-
-      - uses: denoland/setup-deno@v2
-        with:
-          deno-version: "2.x"
-
-      - name: Install binaryen
-        run: sudo apt-get install -y binaryen
-
-      # `--backend=wasmgc` runs the module in the wasmtime on the `PATH`.
-      - uses: bytecodealliance/actions/wasmtime/setup@v1
-        with:
-          version: "51.0.0"
+      - uses: cachix/install-nix-action@v32
 
       - name: Build & Test
-        run: make test-wasm
+        run: nix develop -i --keep HOME -c make test-wasm
 
       # Compares the output of the native backend with the wasm one, so it
       # needs both. Only here: the other platforms would run the same wasm.
       - name: Test the CLI against both backends
-        run: make test-wasm-cli
+        run: nix develop -i --keep HOME -c make test-wasm-cli
 
   test:
     name: Test (${{ matrix.os }} / ${{ matrix.target }})

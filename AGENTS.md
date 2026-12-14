@@ -360,9 +360,9 @@ rewrite of them.
 - The plans from `001` to `010` are in Portuguese. They hold about 14
   thousand lines, written before the shared template, and translating them
   is not worth the cost. A new plan is in English.
-- CI installs its tools with the actions of GitHub, not with the flake:
-  the jobs of Windows and macOS cannot run it. `PENDING.md` has the
-  item to run the Linux jobs in the flake.
+- The test jobs of CI for each target, and the release, install their
+  tools with the actions of GitHub, not with the flake: the flake has no
+  toolchain for Windows, macOS or musl. The other jobs run in the flake.
 - The pygments test reads the port in `../pygments`, a repository of its
   own beside this one, outside the flake.
 - `unsafe` is allowed in these places, for the reason given:
