@@ -244,19 +244,23 @@ their language, as "Project" says.
 
 ## Project
 
-spython is a version of Python for students: a type checker that runs
-before the code, levels that restrict the language, a REPL, and libraries
-for images and interactive programs. It checks a program with `ty`, from a
-fork of ruff, and runs it on RustPython, in a native binary and in the
-browser. A compiler from Python to WasmGC is on its way to replace
-RustPython.
+spython is a compiler of general use from Python to WasmGC. It checks a
+program with `ty`, from a fork of ruff, and compiles it to a module that
+the `spython` binary runs in deno. A program that it accepts gives the
+result of CPython, and one that it does not support is refused with a
+message. The next target is the Python code of the standard library of
+CPython. How rare a case is in the programs of students is no reason to
+leave it out.
 
-RustPython, the REPL, the images and the page are off today, behind the
-feature `interpreter` of the crates `engine` and `cli`, while the work is
-on the compiler (`plans/done/015-the-interpreter-behind-a-feature.md`). Without
-the feature, the compiler runs every program, and what these rules say of
-the REPL, the images, the page and the rustpython backend holds only with
-it.
+spython started as a version of Python for students, and the published
+version still is one, as the README, `docs/` and the help of the CLI say
+until the next release. It has levels that restrict the language, a REPL,
+and libraries for images and interactive programs, and it runs a program
+on RustPython, in the binary and in the browser. The levels are part of
+the checker today. RustPython, the REPL, the images and the page are off,
+behind the feature `interpreter` of the crates `engine` and `cli`
+(`plans/done/015-the-interpreter-behind-a-feature.md`). What these rules
+say of them and of the rustpython backend holds only with the feature.
 
 ### Layout
 

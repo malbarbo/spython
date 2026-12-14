@@ -529,10 +529,9 @@ can stay out of the build for wasm if the size matters.
 
 ## Open decisions
 
-1. `AGENTS.md`, the README and the help of the CLI say that spython is a
-   version of Python for students. Whether this plan changes the text of
-   `AGENTS.md` now, and the README and the help at a release, or all
-   together later. The plan takes the first.
+1. Decided by the user on 2026-12-14: the text of `AGENTS.md`, which said
+   that spython is a version of Python for students, changes now, and the
+   README and the help of the CLI at the next release.
 2. The lints that the checker applies to a program at level 5, as a
    missing annotation or the style of a name. The plan leaves them as they
    are for the code of a user, and only the library escapes the ones of
