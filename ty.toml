@@ -17,7 +17,8 @@ include = [
     "examples",
 ]
 
-[analysis]
+[[overrides]]
 # The scripts of compiler/tests/re compare the re of the prelude with the
 # internals of the re of CPython, which have no types in typeshed.
-allowed-unresolved-imports = ["_sre", "re._compiler", "re._parser"]
+include = ["compiler/tests/re/**"]
+analysis = { allowed-unresolved-imports = ["_sre", "re._compiler", "re._parser"] }
