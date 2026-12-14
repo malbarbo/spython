@@ -444,7 +444,7 @@ mod tests {
         assert_eq!(stdout(command), expected, "wasmtime");
 
         let deno = std::env::var("DENO").unwrap_or_else(|_| "deno".to_owned());
-        let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wasi.ts");
+        let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("runner/wasi.ts");
         let mut command = Command::new(deno);
         command
             .args(["run", "--quiet", "--allow-read", "--allow-env=WASI_TIMES"])

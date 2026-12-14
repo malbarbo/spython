@@ -55,7 +55,7 @@ test-pygments:
 PYTHON_DIRS = lib/ compiler/prelude/__spython_prelude__/ compiler/tests/re/ engine/src/ scripts/ examples/
 # The files git tracks, named one by one: deno lint given wasm/ skips
 # wasm/spython.ts, and deno check given a directory reads untracked files.
-TS_FILES = $(shell git ls-files 'wasm/*.ts' 'compiler/tests/*.ts')
+TS_FILES = $(shell git ls-files 'wasm/*.ts' 'compiler/runner/*.ts')
 
 check:
 	cargo clippy --workspace --all-targets -- -D warnings
