@@ -69,7 +69,7 @@ check:
 	ruff format --check $(PYTHON_DIRS)
 	ruff check $(PYTHON_DIRS)
 	ty check
-	deno fmt --check wasm/tests/ wasm/spython.ts compiler/tests/
+	deno fmt --check wasm/tests/ wasm/spython.ts compiler/runner/
 	deno lint --config wasm/tests/deno.json $(TS_FILES)
 	deno check --config wasm/tests/deno.json $(TS_FILES)
 
