@@ -32,21 +32,22 @@ pub fn packages() -> [(&'static str, &'static [(&'static str, &'static str)]); 2
     [("spython", FILES), (prelude::PACKAGE, prelude::FILES)]
 }
 
-const IMAGE: (&str, &str) = (
-    "_spython_image.pyi",
-    include_str!("../../lib/_spython_image.pyi"),
-);
-const DISPLAY: (&str, &str) = (
-    "_spython_display.pyi",
-    include_str!("../../lib/_spython_display.pyi"),
-);
-const FFI: (&str, &str) = (
-    "_spython_ffi.pyi",
-    include_str!("../../lib/_spython_ffi.pyi"),
-);
 /// The stubs of the native modules that the engine gives `spython`, from
 /// which the library takes the types of its classes.
-const NATIVE: [(&str, &str); 3] = [IMAGE, DISPLAY, FFI];
+const NATIVE: [(&str, &str); 3] = [
+    (
+        "_spython_image.pyi",
+        include_str!("../../lib/_spython_image.pyi"),
+    ),
+    (
+        "_spython_display.pyi",
+        include_str!("../../lib/_spython_display.pyi"),
+    ),
+    (
+        "_spython_ffi.pyi",
+        include_str!("../../lib/_spython_ffi.pyi"),
+    ),
+];
 
 /// Each module that goes in the directory of the library itself, for a
 /// program of `backend`: the stubs of the native modules, and the stub of
