@@ -1,6 +1,6 @@
 # Plan: the leaf modules of the standard library
 
-Status: reviewed, the second draft, not approved by the user yet.
+Status: in progress, from 83d3cbe7. The user approved it on 2026-12-14.
 
 Reviewed by two subagents on 2026-12-14. One read the mechanism against the
 code of the engine, the compiler and our fork of ruff. It gave the join its
@@ -351,17 +351,19 @@ Wave 1, the mechanism:
 Then the plan of the generic functions and classes, with `bisect`, `heapq`,
 `operator` and `graphlib`. The waves below come after it.
 
-Wave 2, `None` and the modules of HTML: first an operation on a `T | None`
-in a file of the library. Then `html` and `html.entities`; `_markupbase` and
-`html.parser`, after `m.group(1, 2, 3)`, the `del` of a module and the limit
-of ty on a loop; and `stat`, after `import *` and a name bound again.
+Wave 2, `None` and `html`: an operation on a `T | None` in a file of the
+library, and then `html` and `html.entities`.
 
-Wave 3: `string`, after the types of the empty values that ty leaves
+The next ones wait for a feature with a plan of its own (decisions 8 and 9):
+`stat` for the larger `int`, after `import *` and a name bound again;
+`_markupbase` and `html.parser` for the dynamic values, after `m.group(1, 2,
+3)`, the `del` of a module and the limit of ty on a loop.
+
+Wave 3: `string`, which waits for the dynamic values, after the types of the empty values that ty leaves
 unknown, `is` between any two values, `__init_subclass__`, the assignment to
 an attribute of `cls` and `cls.__dict__`. `collections` is no leaf, so
 `ChainMap` is a class of ours that only the library reads, until that module
-comes. A field as `{0.name}` stops the program and waits for the dynamic
-values.
+comes.
 
 Wave 4: `json`, which waits for a plan of `bytes` (decision 8), after:
 
@@ -455,10 +457,10 @@ On 2026-12-14:
 8. `json` waits for `bytes`, and then comes with no entry in `CHANGES`: the
    user does not want a change that is made to be undone later.
 
-## Open decisions
-
-1. Whether decision 8 holds for the other files with an entry, each one
-   waiting for what takes its entry out: `stat` for an `int` over 31 bits,
-   and `_markupbase`, with the `html.parser` that needs it, and `string` for
-   the `getattr` of the dynamic values. The recommendation is yes. Waves 2
-   and 3 would then have `html` and `html.entities` alone.
+9. The same holds for every file with an entry: `stat` waits for an `int`
+   over 31 bits, and `_markupbase`, with the `html.parser` that needs it,
+   and `string` wait for the `getattr` of the dynamic values. `CHANGES` is
+   then empty for every module that lands.
+10. The user approved the dependencies `ty_vendored`, `ruff_python_parser`
+    and `ruff_python_ast` of our fork, and the push of the changes of wave 1
+    to its branch.
