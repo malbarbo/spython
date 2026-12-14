@@ -11,6 +11,23 @@ macro_rules! lib_path {
 }
 pub(crate) use lib_path;
 
+/// The line that opens a frame of `$file` of the standard library, at the
+/// line `$line` of the function `$name`, as a traceback of CPython writes
+/// it.
+macro_rules! frame {
+    ($file:literal, $line:literal, $name:literal) => {
+        concat!(
+            "  File \"",
+            $crate::cpython::lib_path!($file),
+            "\", line ",
+            $line,
+            ", in ",
+            $name,
+            "\n"
+        )
+    };
+}
+
 pub(crate) mod codecs;
 pub(crate) mod constants;
 pub(crate) mod dataclasses;

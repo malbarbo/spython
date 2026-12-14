@@ -8,29 +8,21 @@ pub(crate) fn mutable_default_frames(call: bool) -> String {
         ""
     } else {
         concat!(
-            "  File \"",
-            lib_path!("dataclasses.py"),
-            "\", line 1305, in dataclass\n",
+            frame!("dataclasses.py", 1305, "dataclass"),
             "    return wrap(cls)\n",
         )
     };
     format!(
         "{dataclass}{}",
         concat!(
-            "  File \"",
-            lib_path!("dataclasses.py"),
-            "\", line 1295, in wrap\n",
+            frame!("dataclasses.py", 1295, "wrap"),
             "    return _process_class(cls, init, repr, eq, order, unsafe_hash,\n",
             "                          frozen, match_args, kw_only, slots,\n",
             "                          weakref_slot)\n",
-            "  File \"",
-            lib_path!("dataclasses.py"),
-            "\", line 1008, in _process_class\n",
+            frame!("dataclasses.py", 1008, "_process_class"),
             "    cls_fields.append(_get_field(cls, name, type, kw_only))\n",
             "                      ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^\n",
-            "  File \"",
-            lib_path!("dataclasses.py"),
-            "\", line 860, in _get_field\n",
+            frame!("dataclasses.py", 860, "_get_field"),
             "    raise ValueError(f'mutable default {type(f.default)} for field '\n",
             "                     f'{f.name} is not allowed: use default_factory')\n",
         )
