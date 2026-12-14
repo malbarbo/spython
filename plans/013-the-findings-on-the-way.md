@@ -1,6 +1,8 @@
 # Plan: the findings on the way, and V8 in place of wasmtime
 
-Status: reviewed. A subagent checked wave 1 against the code and ran a
+Status: in progress, from 04a151de.
+
+Reviewed: a subagent checked wave 1 against the code and ran a
 probe of V8 in the deno of the flake: it completed "What runs today"
 with the helpers and tests the draft missed, put the facts of V8 into
 wave 1, made the compiler export the runner and its flags, kept the
