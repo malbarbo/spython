@@ -4,10 +4,19 @@
 // imports `fd_write`, `fd_fdstat_get`, `proc_exit`, `args_get` and `fd_read`
 // from WASI. It needs `--allow-read` and `--allow-env=WASI_TIMES`.
 //
+// A trap of V8 that the compiler gives a traceback, a full stack or an
+// array too large, ends the run with 1 and a last line on the standard
+// error, as `wasm trap: stack 0x241f 0x2400`: the kind of trap, then the
+// offset in the module of each wasm frame, from the innermost. The
+// compiler reads that line, and only this file reads the errors of V8.
+//
 // With a non-empty `WASI_TIMES` in the environment, it writes to the
 // standard error, at the end, the times of the parts of the start of the
 // program, in milliseconds from the time origin of `performance`, which
 // deno sets shortly before it runs this script.
+
+// The frames of a trap, every one of them, not the 10 of the default.
+Error.stackTraceLimit = Infinity;
 
 const STDIN = 0;
 const STDOUT = 1;
@@ -161,6 +170,27 @@ function wasiError(error: unknown): number {
   return WASI_EIO;
 }
 
+/**
+ * The kind of trap that `error` is, for the line of a trap: `stack` for a
+ * full stack and `memory` for an array too large; `null` for any other
+ * error.
+ */
+function trapKind(error: unknown): "stack" | "memory" | null {
+  if (
+    error instanceof RangeError &&
+    error.message === "Maximum call stack size exceeded"
+  ) {
+    return "stack";
+  }
+  if (
+    error instanceof WebAssembly.RuntimeError &&
+    error.message === "requested new array is too large"
+  ) {
+    return "memory";
+  }
+  return null;
+}
+
 const bytes = await Deno.readFile(Deno.args[0]);
 mark("read");
 const module = await WebAssembly.compile(bytes);
@@ -177,6 +207,15 @@ try {
     endTimes();
     Deno.exit(error.code);
   }
-  throw error;
+  const kind = trapKind(error);
+  if (kind === null) {
+    throw error;
+  }
+  const offsets = [
+    ...(error as Error).stack!.matchAll(/wasm-function\[\d+\]:(0x[0-9a-f]+)/g),
+  ]
+    .map((match) => match[1]);
+  console.error(`wasm trap: ${[kind, ...offsets].join(" ")}`);
+  Deno.exit(1);
 }
 endTimes();
