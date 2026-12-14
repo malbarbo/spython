@@ -545,12 +545,17 @@ can stay out of the build for wasm if the size matters.
 4. Decided by the user on 2026-12-14: plan 013 closes after wave 4, and
    the findings of its waves 5 to 7 stay in `PENDING.md`, to be weighed
    again for general use.
-5. `operator`: its functions have an operator on operands of any type,
-   which only dynamic values express. The recommendation is to leave the
-   module for the plan of the dynamic values. The other choice is an
-   `operator` with the comparisons, `itemgetter` of an index and little
-   more, and the rest in `LEFT_OUT`. It also needs a `key` and a
-   function of `map` that are an object with `__call__`.
+5. Decided by the user on 2026-12-14: `operator` comes right after the plan
+   of the generic functions and classes, with its arithmetic and its
+   comparisons, and is a test of that plan. `attrgetter`, `methodcaller` and
+   `itemgetter` wait for the dynamic values. The probes of the same day
+   corrected the review, which took every operator for dynamic. With `def
+   __add__(self, other: Self, /) -> Self` in a Protocol and an `@overload`,
+   `add` runs today for two `int`, `str`, lists or objects of one class.
+   `Self` refuses an object plus an `int`, two tuples of other lengths, and
+   two `float`, whose type is `int | float`. The checker takes the three
+   with a generic Protocol, `CanAdd[O, R]`, which the compiler refuses. An
+   `int` plus a `float` needs an overload for `__radd__` too.
 6. `graphlib`: it waits for the generic class, or its nodes are of the
    type `str` alone. The recommendation is to wait, since a node that is
    a `str` alone is not the module of CPython. The module then runs with
