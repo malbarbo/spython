@@ -502,6 +502,11 @@ On 2026-12-14:
   too, by a decision of the user. The levels below refuse it.
 - `split`, `rsplit` and `splitlines` of a literal give a `list[str]`, by a
   change of typeshed in the fork of ruff.
+- Wave 1 costs no time that a run shows: `spython check` of `print(1)` in the
+  release build has a median of 21.5 ms at 83d3cbe7 and of 21.3 ms at
+  75501b22, over 60 runs each, and 23.0 ms with an import of `textwrap`. So
+  the texts of all the modules are still made once. The binary goes from
+  28256904 to 28410760 bytes.
 - The tests of CPython for the three modules of wave 1 pass, 66 of
   `textwrap`, 7 of `colorsys` and 7 of the 11 of `keyword`. The other four
   need `exec` and an assignment to a name of a module.
