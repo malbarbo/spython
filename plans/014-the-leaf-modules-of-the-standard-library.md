@@ -1,6 +1,40 @@
 # Plan: the leaf modules of the standard library
 
-Status: reviewed, not approved by the user yet.
+Status: draft again since 2026-12-14, to be rewritten and reviewed.
+
+The user did not approve the annotated copies below, and gave the rule for
+the next draft: the files of CPython change as little as possible, the types
+come from typeshed wherever it has them, with corrections to typeshed where
+it needs them, and a module that asks for many changes is a question about
+where they come from, which may be the compiler.
+
+Measured the same day for that draft, with the typeshed of our fork of ruff
+(dfe5014) and CPython 3.13.5:
+
+- typeshed has a signature for 170 of the 209 functions and methods of the
+  modules of this plan. The other 39 are almost all private.
+- A script put those signatures in the files of CPython, and ty 1.1.0
+  checked them. `textwrap`, `graphlib`, `json.encoder`, `json.scanner` and
+  `keyword` had no error. The errors of the others come from:
+  - typeshed, to correct there: `report: bool` with a default of `1`,
+    `rawdata`, `handle_decl` and `handle_comment` missing from
+    `ParserBase`, the private functions of `_heapq`, the `LiteralString`
+    of `string`;
+  - the checker: a parameter that gets a value of another type, as `s =
+    s.group(1)`, is an error since the annotation of typeshed counts as a
+    declaration, and it only describes what a caller passes;
+  - the checker or the compiler: `.end()` of a match that may be `None`,
+    and the end of `hsv_to_rgb`, which no call reaches;
+  - generic functions with overloads: almost every error of `bisect` and
+    `heapq`.
+- ty resolves a module to its stub or to its real file
+  (`resolve_module` and `resolve_real_module` in `ty_module_resolver`),
+  and the compiler asks only for the first. So a program can be checked
+  against typeshed while the compiler reads the file of CPython, whose
+  parameters take the types of the stub. The parameters are typed in
+  `infer_parameter_definition`, in our fork.
+
+What follows is the draft that was not approved.
 
 Reviewed: a subagent checked the mechanism against the code of the
 engine, the compiler and ty. It found that ty never resolves `_heapq` and
