@@ -840,7 +840,8 @@ impl Checker<'_> {
             return;
         };
         let db = self.model.db();
-        let importing = ImportingFile::ResolverFile(db.program_file(self.file).resolver_file(db));
+        let resolver = db.program_file(self.file).resolver_file(db);
+        let importing = ImportingFile::ResolverFile(resolver);
         let Some(resolved) = resolve_module(db, importing, &name) else {
             return;
         };
@@ -853,25 +854,44 @@ impl Checker<'_> {
                 }
             }
             // The stubs of the native modules sit beside `spython`, so that
-            // the library has the types of its classes.
+            // the library has the types of its classes. ty looks there
+            // before the roots of the program, so a file of the program
+            // with the same name resolves to the stub too.
             Some(path) if !path.is_first_party() => {
-                if crate::spython_lib::is_native(package) {
+                if !crate::spython_lib::is_native(package) {
+                    return;
+                }
+                let system = db.system();
+                let roots = resolver.environment(db).search_paths(db);
+                let beside = roots.first_party_roots().any(|root| {
+                    system.path_exists(&root.join(format!("{package}.py")))
+                        || system.is_directory(&root.join(package))
+                });
+                if beside {
+                    self.shadowed_module(package, range);
+                } else {
                     self.unavailable_module(package, range);
                 }
             }
             _ => {
                 if crate::run::has_own_package(package) {
-                    self.push(
-                        &SHADOWED_MODULE,
-                        range,
-                        format!(
-                            "The interpreter imports its own `{package}` and never reads \
-                             the one beside the file; rename the file"
-                        ),
-                    );
+                    self.shadowed_module(package, range);
                 }
             }
         }
+    }
+
+    /// Reject the import of `package`, a file beside the program that the
+    /// module of the interpreter with the same name hides.
+    fn shadowed_module(&mut self, package: &str, range: TextRange) {
+        self.push(
+            &SHADOWED_MODULE,
+            range,
+            format!(
+                "The interpreter imports its own `{package}` and never reads \
+                 the one beside the file; rename the file"
+            ),
+        );
     }
 
     /// Reject the import of `package`, which the program cannot import.

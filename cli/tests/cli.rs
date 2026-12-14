@@ -1309,8 +1309,9 @@ fn run_imports_a_module_beside_the_file_named_after_the_stdlib() {
 
 #[test]
 fn check_refuses_a_module_beside_the_file_the_interpreter_hides() {
-    // The interpreter takes its own `copy` and `enum` before the files.
-    for module in ["copy", "enum"] {
+    // The interpreter takes its own `copy`, `enum` and native modules before
+    // the files.
+    for module in ["copy", "enum", "_spython_image"] {
         let main = format!("import {module}\nprint({module}.f())\n");
         let dir = new_dir_with(
             "shadowed",
