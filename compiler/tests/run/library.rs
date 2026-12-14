@@ -68,14 +68,70 @@ fn iskeyword_takes_any_object() {
 }
 
 #[test]
+fn textwrap_wraps_as_cpython() {
+    same_as_cpython(
+        "textwrap_wraps_as_cpython",
+        indoc! {"
+            import textwrap
+            from textwrap import TextWrapper, dedent, indent, shorten
+
+            texts = [
+                '',
+                '   ',
+                'Hello there, how are you this fine day?  I\\'m glad to hear it!',
+                'This is a paragraph that already has\\nline breaks.  But some of its lines are much longer than the others,\\nso it needs to be wrapped.\\nSome lines are \\ttabbed too.\\nWhat a mess!\\n',
+                'this-is-a-useful-feature-for-reformatting-posts-from-tim-d\\'ooh -- em-dash---and more--x',
+                'Did you say \"supercalifragilisticexpialidocious?\"\\nHow *do* you spell that odd word, anyways?\\n',
+                'Très   longue phrase\\u00a0avec des espaces. Fin.  Oui! \"Non.\" Voilà',
+            ]
+            for t in texts:
+                for w in [1, 7, 20, 45]:
+                    for a in [True, False]:
+                        for b in [True, False]:
+                            print(textwrap.wrap(t, w, break_long_words=a, break_on_hyphens=b, drop_whitespace=a))
+                            print(textwrap.wrap(t, w, fix_sentence_endings=a, replace_whitespace=b, expand_tabs=a, tabsize=4))
+                    if w > 6:
+                        for m in [1, 2, 3]:
+                            print(repr(textwrap.fill(t, w, max_lines=m, initial_indent='>', subsequent_indent=' ')))
+                            print(textwrap.wrap(t, w, max_lines=m, placeholder='...'))
+                        print(repr(shorten(t, w)), repr(shorten(t, width=w, placeholder='')))
+
+            wr = TextWrapper(width=30)
+            print(wr.width, wr.max_lines, wr.placeholder, TextWrapper.unicode_whitespace_trans)
+            wr.initial_indent = '* '
+            print(wr.wrap(texts[2]), wr.fill(texts[3]))
+
+
+            class W(TextWrapper):
+                def _split(self, text: str) -> list[str]:
+                    return [c for c in text.partition(' ') if c]
+
+
+            print(W(10).wrap('abc def ghi'), W(width=3).fill('a b c d e'))
+            for d in ['  a\\n  b', '  a\\n\\tb', '\\ta\\n\\t  b\\n', 'a\\n b', '   \\n  x\\n \\n', '  a\\n    b\\n   c', '', '\\n', '    Foo\\n      Bar\\n\\n   Baz\\n']:
+                print(repr(dedent(d)), repr(indent(d, '> ')), repr(indent(d, '-', lambda line: True)))
+            print(textwrap.indent('a\\r\\nb\\n\\n', '  ', predicate=lambda s: s.isspace()))
+            for f in [lambda: textwrap.wrap('a b', 0), lambda: textwrap.wrap('a b', 3, max_lines=1)]:
+                try:
+                    print(f())
+                except ValueError as e:
+                    print(e)
+            f2 = textwrap.dedent
+            print(f2('  a'), list(map(dedent, [' a', '  b'])))
+        "},
+    );
+}
+
+#[test]
 fn a_traceback_has_the_lines_of_the_file_of_cpython() {
-    for (name, call) in [
-        ("nan", "hsv_to_rgb(float('nan'), 1.0, 1.0)"),
-        ("zero", "rgb_to_hsv(-1.0, -2.0, 0.0)"),
+    for (name, module, call) in [
+        ("nan", "colorsys", "hsv_to_rgb(float('nan'), 1.0, 1.0)"),
+        ("zero", "colorsys", "rgb_to_hsv(-1.0, -2.0, 0.0)"),
+        ("width", "textwrap", "fill('abc', width=-1)"),
     ] {
         same_as_cpython(
             &format!("a_traceback_has_the_lines_of_the_file_of_cpython_{name}"),
-            &format!("import colorsys\n\nprint(colorsys.{call})\n"),
+            &format!("import {module}\n\nprint({module}.{call})\n"),
         );
     }
 }

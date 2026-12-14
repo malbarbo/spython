@@ -8,7 +8,7 @@ use super::call::is_builtins;
 use super::class_value::Copies;
 use super::exceptions::set_cause;
 use super::expr::index_nodes;
-use super::flow::{Declared, constant_truth, imported_name, is_pattern};
+use super::flow::{Declared, constant_truth, imported_name, is_added_import, is_pattern};
 use super::special::is_not_implemented;
 use super::yields::yield_from_value;
 use super::{
@@ -100,6 +100,7 @@ impl<'a> Lowering<'a, '_> {
             ast::Stmt::Expr(e) if let ast::Expr::YieldFrom(y) = &*e.value => {
                 self.yield_from(y).map(|(stmts, _)| stmts)
             }
+            stmt if is_added_import(stmt) => Ok(Vec::new()),
             ast::Stmt::Import(i) => self.import_modules(i),
             ast::Stmt::ImportFrom(i) if let Some(module) = self.source_of(self.unit.get(), i) => {
                 self.import_from(i, module)

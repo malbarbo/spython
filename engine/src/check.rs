@@ -723,8 +723,21 @@ mod library_tests {
                 checker::check_file_annotations(&db, file, Level::Full, None, Backend::WasmGc);
             diagnostics.extend(lints);
         }
-        // The compiler stops the program at the end of such a function.
-        diagnostics.retain(|diag| !diag.id().is_lint_named("invalid-implicit-return"));
+        let allowed = [
+            // The compiler stops the program at the end of such a function.
+            "invalid-implicit-return",
+            // The join adds one overload, for the keywords of `**kwargs`.
+            "single-overload",
+            // The join adds imports with names of spython.
+            "reserved-name",
+            "unavailable-module",
+            // The rules for the code that a person writes. ty infers what
+            // has no annotation, and `dynamic-type` finds what it does not.
+            "is-comparison",
+            "missing-attribute-annotation",
+            "missing-parameter-annotation",
+        ];
+        diagnostics.retain(|diag| !allowed.iter().any(|lint| diag.id().is_lint_named(lint)));
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
     }
 }

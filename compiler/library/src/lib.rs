@@ -30,6 +30,11 @@ const FILES: &[File] = &[
         source: include_str!("../Lib/keyword.py"),
         stub: "",
     },
+    File {
+        path: "textwrap.py",
+        source: include_str!("../Lib/textwrap.py"),
+        stub: "",
+    },
 ];
 
 /// A module of the library.

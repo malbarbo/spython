@@ -489,6 +489,12 @@ On 2026-12-14:
 - `keyword` is in, with no change and no stub of ours. `iskeyword` has the
   type of `frozenset.__contains__`, so it takes any object, as in CPython,
   and not only the `str` that typeshed gives.
+- `textwrap` is in, with no change and no stub of ours. The added imports
+  keep their names in the module, which the decorator `overload` needs, and
+  load nothing. The attributes with a value in the class keep the type that
+  ty infers from it, so the join adds none. The rules for the code that a
+  person writes do not hold in the library, as `is-comparison` and the
+  annotations that are missing, and the test of `engine` names them.
 - An error of the compiler carries the text of its file when the file is
   ours, so `prelude_source` is private and the CLI opens only the files of
   the program.

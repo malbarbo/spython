@@ -2300,10 +2300,11 @@ impl<'a> Lowering<'a, '_> {
                         expr_shape(self.model(), node)
                             .is_some_and(|shape| self.primitive_enum_of(&shape).is_some())
                     };
-                    let pair = if [&left_value, &right_value]
-                        .iter()
-                        .any(|value| matches!(value, Expr::NotImplemented))
-                        || member(left)
+                    // `True` and `False` are two objects, each with one
+                    // boxed value.
+                    let pair = if [&left_value, &right_value].iter().any(|value| {
+                        matches!(value, Expr::NotImplemented) || value.rep() == Rep::Bool
+                    }) || member(left)
                         || member(right)
                     {
                         let uniform = |value| self.coerce(value, Rep::Uniform);

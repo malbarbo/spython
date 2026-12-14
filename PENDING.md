@@ -108,6 +108,9 @@ standard library meets it, or after plan 014.
 - `s.translate(table)` takes a `dict` alone. CPython takes any object with
   `__getitem__`, as a `list` or an object of a class of the program, which
   are "an argument of this type".
+- `print(f(p=lambda s: s.isspace()) if c else '')` is an error of
+  `dynamic-type`: ty gives no type to the parameter of a `lambda` inside a
+  conditional expression that is an argument. Outside of it, it does.
 - (F19) `operator_arm` in `compiler/src/lower/special.rs` refuses a method of
   an operator of a builtin type of the prelude whose parameter is a class
   with subclasses, since it tests a uniform operand with `IsExact`. No
