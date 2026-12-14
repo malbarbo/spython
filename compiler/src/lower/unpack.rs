@@ -40,19 +40,31 @@ impl Lowering<'_, '_> {
             {
                 return self.unpack_union(target, &a.value, value, reps);
             }
-            // The checker gives the type of a value, as the `Iterator` of a
-            // generator, that only the node of the value has.
-            if is_pattern(target) && self.is_other_iterable(&value) {
-                value = self.program_items(target, (&a.value, value))?;
-            }
+            let value = self.items_of_node(target, (&a.value, value))?;
             return self.assign_to(target, value);
         }
         let mut stmts = Vec::new();
         let held = self.hold_value(&mut stmts, value);
         for target in &a.targets {
-            stmts.extend(self.assign_to(target, read_held(held))?);
+            let value = self.items_of_node(target, (&a.value, read_held(held)))?;
+            stmts.extend(self.assign_to(target, value)?);
         }
         Ok(stmts)
+    }
+
+    /// `value`, the value of `node`, or the list of its items when `target`
+    /// unpacks it and it is an iterable other than a tuple, a list or a
+    /// `str`. The checker gives the type of a value, as the `Iterator` of
+    /// a generator, that only the node of the value has.
+    fn items_of_node(
+        &self,
+        target: &ast::Expr,
+        (node, value): (&ast::Expr, Expr),
+    ) -> Result<Expr, Error> {
+        if is_pattern(target) && self.is_other_iterable(&value) {
+            return self.program_items(target, (node, value));
+        }
+        Ok(value)
     }
 
     /// The assignment of `value` to `target`, which unpacks the value when
@@ -240,7 +252,14 @@ impl Lowering<'_, '_> {
         // Another iterable, as an object of the program with `__iter__` or
         // a `dict`, gives its items to a list, which takes the count as
         // CPython takes it of an iterator. Its class says how it iterates.
+        // A value without a class, as a generator, needs its node, which a
+        // nested target or the target of a `for` does not have.
         if self.is_other_iterable(&value) {
+            if !matches!(value.rep(), Rep::Object(_))
+                && !self.has_program_method(&value, "__iter__")
+            {
+                return Err(unsupported(target, "an unpacking of a value of this type"));
+            }
             value = self.program_items(target, (target, value))?;
         }
         let rep = value.rep();

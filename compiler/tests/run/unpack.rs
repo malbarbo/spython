@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::same_as_cpython;
+use super::{same_as_cpython, unsupported};
 
 #[test]
 fn an_assignment_unpacks_a_tuple() {
@@ -373,4 +373,44 @@ fn an_unpacking_of_a_list_assigns_to_fields() {
             print(c.p.z, c.q.z, c.k)
         "},
     );
+}
+
+/// Each target of a chained assignment unpacks the value of the
+/// assignment, and the first one takes the items of a generator.
+#[test]
+fn each_target_of_a_chained_assignment_unpacks_a_generator() {
+    same_as_cpython(
+        "each_target_of_a_chained_assignment_unpacks_a_generator",
+        indoc! {"
+            from typing import Iterator
+
+
+            def g() -> Iterator[int]:
+                yield 1
+                yield 2
+
+
+            a, b = c = g()
+            print(a, b, list(c))
+        "},
+    );
+}
+
+/// A nested target or the target of a `for` has no node for the value it
+/// unpacks, and a generator has no class that says how it iterates.
+#[test]
+fn a_generator_in_a_nested_target_is_unsupported() {
+    let source = indoc! {"
+        from typing import Iterator
+
+
+        def g() -> Iterator[int]:
+            yield 1
+            yield 2
+
+
+        (p, q), r = (g(), 3)
+        print(p, q, r)
+    "};
+    assert_eq!(unsupported(source), "an unpacking of a value of this type");
 }

@@ -66,6 +66,10 @@ against the tree on 2026-11-27, at the commit that edits this line.
   CPython, which the compiler does not write.
 - The checker refuses a display of generator expressions without an
   annotation, as `[(x for x in xs)]`.
+- A generator, or another value whose class the compiler does not know,
+  in a nested target or the target of a `for` is refused with "an
+  unpacking of a value of this type", as `(p, q), r = (g(), 3)` or
+  `for a, b in [g()]:`, since only the node of a value gives its type.
 - A traceback of the wasmgc backend names the main file by the path that
   the user typed, and CPython by the absolute path.
 - `make test-rs` takes about 4 minutes, and the default test command
