@@ -14,7 +14,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape, function_info};
 use ty_python_semantic::{Db, HasType, SemanticModel};
 
 use super::class::{generated_call, load_global};
-use super::flow::{Bindings, imported_name, is_added_import};
+use super::flow::{Bindings, imported_name, is_added_import, live_clauses};
 use super::module_names::is_reserved;
 use super::resolve::Named;
 use super::stmt::is_library;
@@ -1138,6 +1138,7 @@ fn imports_in(suite: &[ast::Stmt]) -> Vec<(&ast::Alias, Option<&ast::StmtImportF
         fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
             match stmt {
                 stmt if is_added_import(stmt) => {}
+                ast::Stmt::If(i) => live_clauses(i).for_each(|(_, body)| self.visit_body(body)),
                 ast::Stmt::Import(i) => self.0.extend(i.names.iter().map(|alias| (alias, None))),
                 ast::Stmt::ImportFrom(i) => {
                     self.0.extend(i.names.iter().map(|alias| (alias, Some(i))));

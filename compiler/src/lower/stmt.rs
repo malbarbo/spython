@@ -8,7 +8,7 @@ use super::call::is_builtins;
 use super::class_value::Copies;
 use super::exceptions::set_cause;
 use super::expr::index_nodes;
-use super::flow::{Declared, constant_truth, imported_name, is_added_import, is_pattern};
+use super::flow::{Declared, imported_name, is_added_import, is_pattern, live_body, live_clauses};
 use super::special::is_not_implemented;
 use super::yields::yield_from_value;
 use super::{
@@ -342,36 +342,24 @@ impl<'a> Lowering<'a, '_> {
                 }))
             }
             ast::Stmt::If(i) => {
-                // The checker gives no type to the code of a test that is
-                // always false, which never runs.
-                let then = |test: &ast::Expr, body: &'a [ast::Stmt]| {
-                    if constant_truth(test) == Some(false) {
-                        return Ok(Vec::new());
-                    }
-                    self.body(body)
-                };
                 let mut else_ = Vec::new();
                 // Each `elif` is an `if` in the `else` of the clause before it.
-                for clause in i.elif_else_clauses.iter().rev() {
-                    else_ = match &clause.test {
+                for (test, body) in live_clauses(i).rev() {
+                    else_ = match test {
                         Some(test) => vec![Stmt::If {
                             cond: self.truth_of(test)?,
-                            then: then(test, &clause.body)?,
+                            then: self.body(body)?,
                             else_,
                         }],
-                        None => self.body(&clause.body)?,
+                        None => self.body(body)?,
                     };
                 }
-                Ok(Some(Stmt::If {
-                    cond: self.truth_of(&i.test)?,
-                    then: then(&i.test, &i.body)?,
-                    else_,
-                }))
+                Ok(else_.pop())
             }
             ast::Stmt::While(w) => Ok(Some(Stmt::While {
                 cond: self.truth_of(&w.test)?,
-                body: self.body(&w.body)?,
-                else_: self.body(&w.orelse)?,
+                body: self.body(live_body(&w.test, true, &w.body))?,
+                else_: self.body(live_body(&w.test, false, &w.orelse))?,
             })),
             ast::Stmt::Break(_) => Ok(Some(Stmt::Break)),
             ast::Stmt::Continue(_) => Ok(Some(Stmt::Continue)),

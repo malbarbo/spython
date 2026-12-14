@@ -9521,3 +9521,28 @@ fn a_yield_in_a_try_with_an_except_of_a_module() {
         ],
     );
 }
+
+#[test]
+fn an_import_that_a_constant_test_leaves_out_loads_nothing() {
+    same_as_cpython_files(
+        "an_import_that_a_constant_test_leaves_out_loads_nothing",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    if 0:
+                        import m
+                        print(m.x)
+                    if 1:
+                        import n
+                    else:
+                        import m
+                    print(n.x)
+                "},
+            ),
+            // The compiler does not take this module.
+            ("m.py", "def x() -> None:\n    pass\ndel x\n"),
+            ("n.py", "x = 1\n"),
+        ],
+    );
+}

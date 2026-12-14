@@ -296,13 +296,11 @@ pub(super) fn always_returns(
         ast::Stmt::Expr(e) => never(&e.value),
         ast::Stmt::Assert(a) => constant_truth(&a.test) == Some(false),
         ast::Stmt::If(i) => {
-            always_returns(&i.body, never, suppresses)
-                && i.elif_else_clauses
-                    .last()
-                    .is_some_and(|clause| clause.test.is_none())
-                && i.elif_else_clauses
-                    .iter()
-                    .all(|clause| always_returns(&clause.body, never, suppresses))
+            let truth = |test: Option<&ast::Expr>| test.map_or(Some(true), constant_truth);
+            live_clauses(i).any(|(test, _)| truth(test) == Some(true))
+                && live_clauses(i).all(|(test, body)| {
+                    truth(test) == Some(false) || always_returns(body, never, suppresses)
+                })
         }
         // The `else` runs when the loop ends without a `break`.
         ast::Stmt::For(f) => !breaks(&f.body) && always_returns(&f.orelse, never, suppresses),
@@ -326,22 +324,68 @@ pub(super) fn always_returns(
     })
 }
 
-/// The truth of `expr`, a literal of `bool`, `None`, `int` or `str`, or an
-/// `and` with a false one, and `None` for another expression.
+/// The truth of `expr`, a literal of `bool`, `None`, `int` or `str`, an
+/// `and` with a false one or an `or` with a true one, and `None` for another
+/// expression.
 pub(super) fn constant_truth(expr: &ast::Expr) -> Option<bool> {
     match expr {
         ast::Expr::BooleanLiteral(b) => Some(b.value),
         ast::Expr::NoneLiteral(_) => Some(false),
         ast::Expr::NumberLiteral(n) => Some(*n.value.as_int()? != ast::Int::ZERO),
         ast::Expr::StringLiteral(s) => Some(!s.value.is_empty()),
-        ast::Expr::BoolOp(b) if b.op == ast::BoolOp::And => (b
-            .values
-            .iter()
-            .map(constant_truth)
-            .any(|truth| truth == Some(false)))
-        .then_some(false),
+        ast::Expr::BoolOp(b) => {
+            let decides = b.op == ast::BoolOp::Or;
+            (b.values.iter())
+                .any(|value| constant_truth(value) == Some(decides))
+                .then_some(decides)
+        }
         _ => None,
     }
+}
+
+// The checker gives no type to code that a constant test keeps from running,
+// so the lowering reads only what these functions give.
+
+/// `body`, which runs when `test` is `truth`, without its statements when
+/// `test` is never `truth`.
+pub(super) fn live_body<'a>(
+    test: &ast::Expr,
+    truth: bool,
+    body: &'a [ast::Stmt],
+) -> &'a [ast::Stmt] {
+    if constant_truth(test) == Some(!truth) {
+        &[]
+    } else {
+        body
+    }
+}
+
+/// Each clause of `stmt` whose test may run, with its test, which an `else`
+/// does not have, and the statements of it that may run.
+pub(super) fn live_clauses(
+    stmt: &ast::StmtIf,
+) -> impl DoubleEndedIterator<Item = (Option<&ast::Expr>, &[ast::Stmt])> {
+    let mut clauses = vec![(Some(&*stmt.test), &*stmt.body)];
+    let others = stmt.elif_else_clauses.iter();
+    clauses.extend(others.map(|clause| (clause.test.as_ref(), &*clause.body)));
+    let is_true = |test: Option<&ast::Expr>| test.and_then(constant_truth) == Some(true);
+    if let Some(last) = clauses.iter().position(|(test, _)| is_true(*test)) {
+        clauses.truncate(last + 1);
+    }
+    clauses.into_iter().map(|(test, body)| match test {
+        Some(value) => (test, live_body(value, true, body)),
+        None => (test, body),
+    })
+}
+
+/// The operands of `b` that may run: the ones up to the first that always
+/// gives the result.
+pub(super) fn live_operands(b: &ast::ExprBoolOp) -> &[ast::Expr] {
+    let decides = b.op == ast::BoolOp::Or;
+    let mut ends = b.values.iter();
+    let last = ends.position(|value| constant_truth(value) == Some(decides));
+    last.and_then(|last| b.values.get(..=last))
+        .unwrap_or(&b.values)
 }
 
 /// Returns `true` if `body` has a `break` of the loop whose body it is,

@@ -547,6 +547,57 @@ fn the_code_of_a_test_that_is_always_false_does_not_run() {
     );
 }
 
+/// The checker gives no type to the code that a constant test leaves out.
+#[test]
+fn the_code_that_a_constant_test_leaves_out_does_not_run() {
+    same_as_cpython(
+        "the_code_that_a_constant_test_leaves_out_does_not_run",
+        indoc! {"
+            def ramos(s: str) -> str:
+                if 1:
+                    r = s + '!'
+                elif s.split()[0]:
+                    r = s.split()[0]
+                else:
+                    m = s.split()
+                    r = m[0]
+                return r
+
+
+            def laco(s: str) -> str:
+                while 0:
+                    m = s.split()
+                    print(m[0])
+                else:
+                    print('else')
+                while 1:
+                    return s
+                else:
+                    print(s.split()[0])
+
+
+            def valor(s: str) -> None:
+                print(s.split()[0] if 0 else s, s if s or 1 else s.split()[0])
+                print(0 and s.split()[0], s and 0 and s.split()[0], 1 or s.split()[0])
+                print(bool(0 and s.split()[0]), not (1 or s.split()[0]))
+                if 1 or s.split()[0]:
+                    print('or')
+
+
+            def sempre(s: str) -> str:
+                if 0:
+                    print(s.split()[0])
+                elif s or 1:
+                    return s + 'g'
+
+
+            print(ramos('x'), laco('y'), sempre(''))
+            valor('a')
+            valor('')
+        "},
+    );
+}
+
 /// `True` and `False` are one object each.
 #[test]
 fn is_with_a_bool_compares_the_object() {

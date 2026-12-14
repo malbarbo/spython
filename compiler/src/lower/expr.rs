@@ -7,6 +7,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, widen};
 use super::class_value::TYPE_FIELDS;
+use super::flow::{constant_truth, live_operands};
 use super::set::Other;
 use super::special::{Op, Side};
 use super::structural::{Kind, Method, Structure};
@@ -76,7 +77,7 @@ impl<'a> Lowering<'a, '_> {
             return self.truth(self.expr(expr)?, expr, site);
         };
         let op = logic_op(b.op);
-        let (last, init) = b.values.split_last().expect("a bool operator has operands");
+        let (last, init) = (live_operands(b).split_last()).expect("a bool operator has operands");
         init.iter()
             .rev()
             .try_fold(self.value_truth(last, site)?, |right, left| {
@@ -124,10 +125,7 @@ impl<'a> Lowering<'a, '_> {
         operand: impl Fn(&Self, &ast::Expr) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
         let op = logic_op(b.op);
-        let (first, rest) = b
-            .values
-            .split_first()
-            .expect("a bool operator has operands");
+        let (first, rest) = (live_operands(b).split_first()).expect("a bool operator has operands");
         let first = operand(self, first)?;
         rest.iter().try_fold(first, |left, right| {
             Ok(Expr::logic(op, left, operand(self, right)?))
@@ -138,7 +136,7 @@ impl<'a> Lowering<'a, '_> {
     /// operands. The result has the type that the checker gives `expr`.
     fn bool_value(&self, expr: &ast::Expr, b: &ast::ExprBoolOp) -> Result<Expr, Error> {
         let op = logic_op(b.op);
-        let (last, init) = b.values.split_last().expect("a bool operator has operands");
+        let (last, init) = (live_operands(b).split_last()).expect("a bool operator has operands");
         // `a and b and c` is `a and (b and c)`, which takes the truth of
         // each operand once, as CPython does.
         let value = init
@@ -367,6 +365,10 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::BoolOp(b) => self.bool_value(expr, b),
             ast::Expr::If(i) => {
                 let cond = self.truth_of(&i.test)?;
+                if let Some(truth) = constant_truth(&i.test) {
+                    let value = self.expr(if truth { &i.body } else { &i.orelse })?;
+                    return Ok(Expr::after(cond, value));
+                }
                 let then = self.expr(&i.body)?;
                 let else_ = self.expr(&i.orelse)?;
                 let rep = self
