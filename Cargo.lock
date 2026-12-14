@@ -674,6 +674,7 @@ version = "0.3.0"
 dependencies = [
  "engine",
  "indoc",
+ "library",
  "prelude",
  "ruff_db",
  "ruff_python_ast",
@@ -1162,6 +1163,7 @@ dependencies = [
  "dunce",
  "icu_properties",
  "indoc",
+ "library",
  "num-traits",
  "prelude",
  "ruff_db",
@@ -2255,6 +2257,7 @@ dependencies = [
  "ruff_python_ast",
  "ruff_python_parser",
  "ruff_text_size",
+ "ty_vendored",
 ]
 
 [[package]]

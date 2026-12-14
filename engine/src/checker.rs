@@ -48,11 +48,16 @@ pub(crate) const RESERVED_PREFIX: &str = "__spython_";
 
 /// The modules of the standard library that a program of `backend` can
 /// import.
-fn available_modules(backend: Backend) -> &'static [&'static str] {
+fn available_modules(backend: Backend) -> Vec<&'static str> {
     match backend {
         #[cfg(feature = "interpreter")]
-        Backend::RustPython => &["dataclasses", "enum", "math", "typing"],
-        Backend::WasmGc => &["dataclasses", "enum", "math", "re", "sys", "typing"],
+        Backend::RustPython => vec!["dataclasses", "enum", "math", "typing"],
+        Backend::WasmGc => {
+            let mut names = vec!["dataclasses", "enum", "math", "re", "sys", "typing"];
+            names.extend(library::packages());
+            names.sort_unstable();
+            names
+        }
     }
 }
 

@@ -51,6 +51,8 @@ workspace = true
 [dependencies]
 # The Python of the builtins of the compiler, which the checker reads.
 prelude = { path = "../compiler/prelude" }
+# The modules of the standard library of CPython, which the checker reads.
+library = { path = "../compiler/library" }
 # The macros of the modules that build a scene and hold the display.
 rustpython-vm = { git = "https://github.com/malbarbo/RustPython.git", branch = "spython-0.4", optional = true, default-features = false }
 # The categories of Unicode, which give the characters that `str.isalnum`

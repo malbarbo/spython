@@ -98,10 +98,14 @@ pub fn test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), Spytho
 fn compile_error(error: &compiler::Error) -> SpythonError {
     match error {
         compiler::Error::Unsupported(compiler::Unsupported {
-            path, range, what, ..
+            path,
+            source,
+            range,
+            what,
+            ..
         }) => {
             let start = usize::from(range.start());
-            let place = match compiler::prelude_source(path) {
+            let place = match source {
                 Some(source) => line_and_column(source, start),
                 None => (read_file(Path::new(path)).ok())
                     .and_then(|source| line_and_column(&source, start)),

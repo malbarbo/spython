@@ -275,8 +275,9 @@ say of them and of the rustpython backend holds only with the feature.
 - `compiler/`: the compiler from Python to WasmGC, the wasmgc backend.
   `compiler/prelude/` is the Python that the compiler compiles along with
   a program, the package in `compiler/prelude/__spython_prelude__/`,
-  `compiler/library/` is the join of the modules of CPython with the types
-  of their stubs (`plans/014-the-leaf-modules-of-the-standard-library.md`), and
+  `compiler/library/` has files of the standard library of CPython and their
+  join with the types of their stubs
+  (`plans/014-the-leaf-modules-of-the-standard-library.md`), and
   `compiler/builtins/` is a crate of its own, outside the workspace, with
   the numeric builtins in Rust compiled for `wasm32`.
 - `lib/spython/`: the Python library that ships in the binary. The stubs
@@ -288,6 +289,11 @@ say of them and of the rustpython backend holds only with the feature.
 
 Generated: the snapshots in `cli/tests/snapshots/` (review them with
 `cargo insta review`, never edit them by hand).
+
+Vendored: `compiler/library/Lib/`, files of CPython 3.13.5 byte for byte,
+copied by hand from the library of `$PYTHON`; `scripts/check_library.py`, in
+`make check`, compares them. The types that typeshed does not have go in
+`compiler/library/stubs/`.
 
 ### Commands
 
@@ -346,8 +352,8 @@ rustpython-pylib`.
   `key=value` line. The level comes from `--level` alone, and is 5 without
   it. See `cli/src/config.rs`.
 - A program can import `dataclasses`, `enum`, `math`, `typing`, `spython`,
-  and the modules beside it, and also `re` and `sys` with the wasmgc
-  backend. `available_modules` in `engine/src/checker.rs` gives the modules
+  and the modules beside it, and also `re`, `sys` and the modules of
+  `compiler/library/Lib/` with the wasmgc backend. `available_modules` in `engine/src/checker.rs` gives the modules
   of the standard library for each backend, and the `unavailable-module`
   lint rejects the rest. The freeze filter and `typeshed_allowlist.txt`
   let through more, which the interpreter and the stubs need for

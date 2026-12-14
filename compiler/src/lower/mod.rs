@@ -46,6 +46,7 @@ mod yields;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::rc::Rc;
 
 use ruff_db::files::File;
@@ -60,8 +61,8 @@ use ty_python_semantic::types::lowering::{
 };
 use ty_python_semantic::{Db, HasType, SemanticModel};
 
-use crate::cpython::names;
 use crate::cpython::traceback::{self, FileLines};
+use crate::cpython::{Class, names};
 use crate::ir::{
     ArrayId, ArrayType, Binding, Capture, CellStart, ClassId, Expr, Func, FuncId, FuncType,
     FuncTypeId, Identity, Import, ImportId, ModuleId, Place, Program, Raising, Rep, Site,
@@ -90,7 +91,10 @@ pub(crate) fn lower(
     tests: Option<(&[Docstring], &[String], bool)>,
     options: Options,
 ) -> Result<Program, Error> {
-    lower_program(db, main, tests, options).map_err(|error| error.in_file(main.path))
+    // The modules of such a program hide the ones of the library.
+    let program_in_library = Path::new(main.dir) == Path::new(crate::CPYTHON_LIBRARY);
+    lower_program(db, main, tests, options)
+        .map_err(|error| error.in_file(main.path).with_source(program_in_library))
 }
 
 /// [`lower`], where an error in the main file may have no path.
@@ -335,6 +339,8 @@ struct Loaded<'db> {
     module: ParsedModuleRef,
     model: SemanticModel<'db>,
     source: SourceText,
+    /// The module of the library of CPython that the file is.
+    library: Option<&'static ::library::Module>,
 }
 
 impl<'db> Loaded<'db> {
@@ -345,6 +351,7 @@ impl<'db> Loaded<'db> {
             module: parsed_module(db, program_file.python_file(db)).load(db),
             model: SemanticModel::new(db, program_file),
             source: source_text(db, file),
+            library: None,
         }
     }
 }
@@ -372,6 +379,8 @@ struct Unit<'a, 'db> {
     lines: FileLines<'a>,
     /// The path of the file in a traceback.
     path: &'a str,
+    /// The module of the library of CPython that the file is.
+    library: Option<&'static ::library::Module>,
     module: Module<'a>,
     /// The statements of the module.
     suite: &'a [ast::Stmt],
@@ -417,7 +426,10 @@ impl<'a, 'db> Unit<'a, 'db> {
             })
             .collect();
         let (imported, bound) = class::first_bindings(loaded.module.suite());
-        let lines = FileLines::new(loaded.source.as_str());
+        let lines = match loaded.library {
+            Some(module) => FileLines::of_library(module),
+            None => FileLines::new(loaded.source.as_str()),
+        };
         let (attr_ranges, private) = match module {
             Module::Prelude(_) => (HashMap::new(), HashMap::new()),
             Module::Program(_) => (
@@ -433,6 +445,7 @@ impl<'a, 'db> Unit<'a, 'db> {
             source: loaded.source.as_str(),
             lines,
             path,
+            library: loaded.library,
             module,
             suite: loaded.module.suite(),
             defs,
@@ -2683,11 +2696,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // The rep of a union without `None` holds `None` too.
             let none = function_info(self.model(), def)
                 .filter(|info| self.takes_none(&info.ret))
-                .and_then(|_| self.coerce(Expr::None, ret))
-                .ok_or_else(|| {
-                    unsupported(&def.name, "a function that may end without a return")
-                })?;
-            body.push(Stmt::Return(Some(none)));
+                .and_then(|_| self.coerce(Expr::None, ret));
+            body.push(match none {
+                Some(none) => Stmt::Return(Some(none)),
+                // typeshed says that the function gives a value, as the
+                // comment at the end of `hsv_to_rgb` does.
+                None if self.unit.get().library.is_some() => {
+                    let text = format!("{} of the library ended without a return", def.name);
+                    self.raise_stmt(
+                        Class::Limit,
+                        Some(Expr::Str(text)),
+                        self.site(def.name.range()),
+                    )
+                }
+                None => {
+                    return Err(unsupported(
+                        &def.name,
+                        "a function that may end without a return",
+                    ));
+                }
+            });
         }
         Ok(body)
     }
@@ -3872,6 +3900,7 @@ fn unsupported(node: &impl Ranged, what: &str) -> Error {
         range: node.range(),
         what: what.to_owned(),
         path: String::new(),
+        source: None,
         in_prelude: false,
     })
 }

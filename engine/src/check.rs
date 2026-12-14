@@ -700,6 +700,36 @@ mod display_tests {
 }
 
 #[cfg(test)]
+mod library_tests {
+    use super::*;
+
+    #[test]
+    fn the_checker_finds_nothing_in_the_library() {
+        let (mut db, _) = in_memory_project("", &[], Backend::WasmGc);
+        let paths: Vec<SystemPathBuf> = (library::modules().iter())
+            .map(|module| {
+                SystemPath::new(LIB_PARENT)
+                    .join(spython_lib::LIB_DIR)
+                    .join(module.path)
+            })
+            .collect();
+        let files: Vec<File> = (paths.iter())
+            .map(|path| system_path_to_file(&db, path).expect("the module in the library"))
+            .collect();
+        db.project().set_included_paths(&mut db, paths);
+        let mut diagnostics = type_check(&db);
+        for file in files {
+            let lints =
+                checker::check_file_annotations(&db, file, Level::Full, None, Backend::WasmGc);
+            diagnostics.extend(lints);
+        }
+        // The compiler stops the program at the end of such a function.
+        diagnostics.retain(|diag| !diag.id().is_lint_named("invalid-implicit-return"));
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    }
+}
+
+#[cfg(test)]
 mod prelude_tests {
     use super::*;
 

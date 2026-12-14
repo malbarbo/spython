@@ -476,3 +476,16 @@ On 2026-12-14:
   in the class.
 - The crate also takes `ruff_text_size`, of our fork and in the build today:
   the trees of `ruff_python_ast` give their places in its types.
+- Of the files of wave 1, none assigns another type to a parameter, so the
+  parameter that only binds, of step 3, goes to wave 2 with `html`, which
+  needs it. The rules for a file of the library are the test
+  `the_checker_finds_nothing_in_the_library` of `engine`.
+- `colorsys` is in, and needs no import of its stub, no private module, no
+  package and no import of another module of the library. The skipped
+  imports come with `textwrap`, and the directories in `write_into` and
+  `OverlaySystem::new`, the refusal of a private module in `check_module`
+  and the imports of the library in `visit_module` with the first module
+  that has each one.
+- An error of the compiler carries the text of its file when the file is
+  ours, so `prelude_source` is private and the CLI opens only the files of
+  the program.

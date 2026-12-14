@@ -25,7 +25,7 @@ fn write_files(name: &str, files: &[(&str, &str)]) -> PathBuf {
 
 /// Asserts that the program of `files`, whose first file is the main one,
 /// prints what CPython prints, and exits as CPython exits.
-fn same_as_cpython_files(name: &str, files: &[(&str, &str)]) {
+pub(super) fn same_as_cpython_files(name: &str, files: &[(&str, &str)]) {
     let main = write_files(name, files);
     assert_same(&run_file(name, &main), &python(&main));
 }

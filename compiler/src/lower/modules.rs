@@ -116,10 +116,18 @@ pub(super) fn sources<'db>(
                 let Some((file, relative)) = source else {
                     continue;
                 };
+                let library = module_of_library(&loaded.model, &name, &relative);
+                let path = match library {
+                    Some(_) => format!("{}{relative}", crate::CPYTHON_LIBRARY),
+                    None => format!("{}/{relative}", dir.trim_end_matches('/')),
+                };
                 sources.push(Source {
                     name: name.as_str().to_owned(),
-                    path: format!("{}/{relative}", dir.trim_end_matches('/')),
-                    loaded: Loaded::new(db, file),
+                    path,
+                    loaded: Loaded {
+                        library,
+                        ..Loaded::new(db, file)
+                    },
                 });
             }
         }
@@ -199,9 +207,33 @@ fn imported_modules(
     names
 }
 
+/// Returns `true` if `unit` is a file of the program with the name of a
+/// module of the library of CPython, `false` otherwise.
+fn shadows(unit: &Unit) -> bool {
+    unit.library.is_none() && names::STDLIB_MODULES.binary_search(&unit.name()).is_ok()
+}
+
+/// The module of the library of CPython in the file `relative`, when the
+/// import of `name` in the file of `model` takes it. A file of the program
+/// with its name comes before it.
+fn module_of_library(
+    model: &SemanticModel,
+    name: &ModuleName,
+    relative: &str,
+) -> Option<&'static ::library::Module> {
+    ::library::module(relative).filter(|_| !is_first_party(model, name))
+}
+
+/// The path of the file of the module `name`, which is a package when
+/// `is_package`, from the directory of its first package.
+fn relative_path(name: &ModuleName, is_package: bool) -> String {
+    let end = if is_package { PACKAGE_FILE } else { ".py" };
+    format!("{}{end}", name.as_str().replace('.', "/"))
+}
+
 /// The file of the module `name`, which `alias`, of an import in the file
-/// of `model`, takes, with its path from the directory of the program.
-/// `None` when no file of the program has the module.
+/// of `model`, takes, with its path from the directory of the program or of
+/// the library of CPython. `None` when neither has the module.
 fn module_source(
     db: &dyn Db,
     main: &Loaded,
@@ -215,9 +247,14 @@ fn module_source(
     let Some(search_path) = module.search_path(db) else {
         return Err(unsupported(alias, "an import of a namespace package"));
     };
-    let Some(file) = module.file(db).filter(|_| search_path.is_first_party()) else {
+    let relative = relative_path(name, module.kind(db).is_package());
+    let Some(file) = module.file(db) else {
         return Ok(None);
     };
+    if !search_path.is_first_party() {
+        let module = module_of_library(model, name, &relative);
+        return Ok(module.map(|_| (file, relative)));
+    }
     let last = name.components().next_back().unwrap_or_default();
     let refused = if file == main.file {
         // CPython runs the file again, as a module with another name.
@@ -244,12 +281,6 @@ fn module_source(
     if let Some(what) = refused {
         return Err(unsupported(alias, what));
     }
-    let end = if module.kind(db).is_package() {
-        PACKAGE_FILE
-    } else {
-        ".py"
-    };
-    let relative = format!("{}{end}", name.as_str().replace('.', "/"));
     Ok(Some((file, relative)))
 }
 
@@ -661,7 +692,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 site,
             })
         };
-        let text = if names::STDLIB_MODULES.binary_search(&own).is_ok() {
+        let text = if shadows(unit) {
             renaming(&shadows_library(own))?
         } else {
             let loading = if own.contains('.') {
@@ -977,7 +1008,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             then: Box::new(Expr::Str(then)),
             else_: Box::new(else_),
         };
-        let text = if names::STDLIB_MODULES.binary_search(&own).is_ok() {
+        let text = if shadows(unit) {
             Expr::Str(format!(
                 "{missing} (consider renaming '{path}'{}",
                 shadows_library(own)

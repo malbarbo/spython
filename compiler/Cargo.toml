@@ -7,6 +7,8 @@ edition = "2024"
 workspace = true
 
 [dependencies]
+# The modules of the standard library of CPython that a program imports.
+library = { path = "library" }
 # The names of the files of the prelude, which the database holds.
 prelude = { path = "prelude" }
 # The files of the program and of the prelude, their source and their

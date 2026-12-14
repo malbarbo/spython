@@ -10,6 +10,7 @@
 mod wide;
 
 use super::{MORE_TIME, MORE_TIMES, RECURSIVE_CUTOFF, REPEATED, TRACEBACK};
+use ::library::Typed;
 use ruff_python_ast::{Expr, Stmt};
 use ruff_python_parser::parse_module;
 use ruff_text_size::{Ranged, TextRange, TextSize};
@@ -59,6 +60,9 @@ pub(crate) struct FileLines<'a> {
     lines: Vec<(usize, usize)>,
     /// The bytes of the byte order mark, which Python drops.
     bom: usize,
+    /// The text that the offsets are of, when it is not `source`: the one
+    /// with the types of a module of the library.
+    typed: Option<&'a Typed>,
 }
 
 impl<'a> FileLines<'a> {
@@ -86,12 +90,27 @@ impl<'a> FileLines<'a> {
             i += 1;
         }
         lines.push((start, bytes.len()));
-        FileLines { source, lines, bom }
+        FileLines {
+            source,
+            lines,
+            bom,
+            typed: None,
+        }
+    }
+
+    /// The lines of the file of `module`, with the places of its text with
+    /// types.
+    pub fn of_library(module: &'a ::library::Module) -> Self {
+        FileLines {
+            typed: Some(&module.typed),
+            ..FileLines::new(module.source)
+        }
     }
 
     /// The line, counted from 1, and the byte offset in the line, of
     /// `offset`.
     fn position(&self, offset: TextSize) -> (usize, usize) {
+        let offset = (self.typed).map_or(offset, |typed| typed.source_offset(offset));
         let offset = usize::from(offset).max(self.bom);
         let index = self
             .lines

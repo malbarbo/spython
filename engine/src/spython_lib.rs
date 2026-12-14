@@ -50,20 +50,27 @@ const NATIVE: [(&str, &str); 3] = [
 ];
 
 /// Each module that goes in the directory of the library itself, for a
-/// program of `backend`: the stubs of the native modules, and the stub of
-/// `re`, which gives a program of the wasmgc backend the `re` of the
-/// prelude. ty looks in this directory before the program, so a module the
-/// program has beside it, as `beside` says of its name, is left out: the
-/// program imports its own `re`, as in CPython, and the checker sees the
-/// file that hides a native module.
+/// program of `backend`: the stubs of the native modules, the stub of `re`,
+/// which gives a program of the wasmgc backend the `re` of the
+/// prelude and the modules of the library of CPython. ty looks in this
+/// directory before the program, so a module the program has beside it, as
+/// `beside` says of its name, is left out: the program imports its own `re`,
+/// as in CPython, and the checker sees the file that hides a native module.
 pub fn modules(
     backend: Backend,
     beside: impl Fn(&str) -> bool,
 ) -> Vec<(&'static str, &'static str)> {
-    let re = (backend == Backend::WasmGc).then_some(("re.pyi", include_str!("re.pyi")));
-    (NATIVE.into_iter().chain(re))
-        .filter(|(file, _)| !file.strip_suffix(".pyi").is_some_and(&beside))
-        .collect()
+    let mut modules = NATIVE.to_vec();
+    if backend == Backend::WasmGc {
+        modules.push(("re.pyi", include_str!("re.pyi")));
+        modules
+            .extend((library::modules().iter()).map(|module| (module.path, module.typed.text())));
+    }
+    modules.retain(|(file, _)| {
+        let package = file.split(['/', '.']).next();
+        !package.is_some_and(&beside)
+    });
+    modules
 }
 
 /// Returns `true` if `module` is one of the native modules that the engine

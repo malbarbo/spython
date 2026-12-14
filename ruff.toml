@@ -1,4 +1,4 @@
-extend-exclude = ["crates", "target", ".cargo", "dist"]
+extend-exclude = ["crates", "target", ".cargo", "dist", "compiler/library/Lib"]
 # The checker reads a program and the prelude as Python 3.14.
 target-version = "py314"
 

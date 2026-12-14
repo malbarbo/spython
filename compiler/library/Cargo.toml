@@ -13,6 +13,8 @@ ruff_python_ast = { git = "https://github.com/malbarbo/ruff.git", branch = "spyt
 ruff_python_parser = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
 # The places in a file, which the join maps.
 ruff_text_size = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# The stubs of typeshed, which have the types of the library.
+ty_vendored = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
 
 [dev-dependencies]
 # The small files that the tests join, indented with the test.

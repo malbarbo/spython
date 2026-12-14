@@ -52,8 +52,8 @@ fn prelude_path(file: &str) -> String {
 }
 
 /// The text of `path`, the path of a module of the prelude in an error,
-/// and `None` for the path of a file of the program.
-pub fn prelude_source(path: &str) -> Option<&'static str> {
+/// and `None` for the path of another file.
+fn prelude_source(path: &str) -> Option<&'static str> {
     prelude_file(path.strip_prefix(::prelude::PACKAGE)?.strip_prefix('/')?)
 }
 
@@ -87,15 +87,37 @@ impl Error {
         }
         self
     }
+
+    /// The error, with the text of its file when the file is ours, and the
+    /// range in that text. `program_in_library` says whether the files of the
+    /// program are the ones in the directory of the library of CPython.
+    fn with_source(mut self, program_in_library: bool) -> Self {
+        let Error::Unsupported(error) = &mut self else {
+            return self;
+        };
+        error.source = prelude_source(&error.path);
+        let library = (error.path.strip_prefix(CPYTHON_LIBRARY))
+            .filter(|_| !program_in_library)
+            .and_then(library::module);
+        if let Some(module) = library {
+            let place = |offset| module.typed.source_offset(offset);
+            error.range = TextRange::new(place(error.range.start()), place(error.range.end()));
+            error.source = Some(module.source);
+        }
+        self
+    }
 }
 
 /// Something in the program that the compiler does not cover yet.
 #[derive(Debug)]
 pub struct Unsupported {
     /// The path of the file of `range`, as a traceback names it, or the
-    /// path of a module of the prelude that [`prelude_source`] takes. It is
-    /// empty until the error leaves the lowering of the file.
+    /// path of a module of the prelude. It is empty until the error leaves
+    /// the lowering of the file.
     pub path: String,
+    /// The text of the file, when it is a module of the prelude or of the
+    /// library of CPython, and `None` for a file of the program.
+    pub source: Option<&'static str>,
     /// The code that asks for it.
     pub range: TextRange,
     pub what: String,
@@ -216,7 +238,37 @@ fn validate(bytes: &[u8]) -> Result<(), BinaryReaderError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{prelude_path, prelude_source};
+    use super::{CPYTHON_LIBRARY, Error, Unsupported, prelude_path, prelude_source};
+    use ruff_text_size::{TextRange, TextSize};
+
+    #[test]
+    fn an_error_in_the_library_has_the_place_in_the_file_of_cpython() {
+        let module = library::module("colorsys.py").expect("colorsys in the library");
+        let name = "hls_to_rgb(h, l, s)";
+        let at = |text: &str, name: &str| {
+            let start = text.find(name).expect("the def of the function");
+            TextSize::try_from(start).expect("a small file")
+        };
+        let start = at(module.typed.text(), "hls_to_rgb(h: float");
+        let error = |program_in_library| {
+            let error = Error::Unsupported(Unsupported {
+                path: format!("{CPYTHON_LIBRARY}colorsys.py"),
+                source: None,
+                range: TextRange::empty(start),
+                what: String::new(),
+                in_prelude: false,
+            });
+            match error.with_source(program_in_library) {
+                Error::Unsupported(error) => error,
+                Error::Invalid(error) => panic!("{error}"),
+            }
+        };
+        assert_eq!(error(false).source, Some(module.source));
+        assert_eq!(error(false).range.start(), at(module.source, name));
+        assert_ne!(error(false).range.start(), start);
+        assert_eq!(error(true).source, None);
+        assert_eq!(error(true).range.start(), start);
+    }
 
     #[test]
     fn the_path_of_a_module_of_the_prelude_gives_its_text() {

@@ -12,6 +12,7 @@ annotationlib
 builtins
 collections
 collections.abc
+colorsys
 contextlib
 copy
 dataclasses
