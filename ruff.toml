@@ -17,6 +17,14 @@ ignore = [
     # The ports of re keep the `%` of the text of CPython, and the compiler
     # lowers `%` as CPython runs it.
     "UP031",
+    # The doctest runner runs the examples and the file of a program with
+    # `exec`, which is what it is for.
+    "S102",
+    # The doctest runner, the exceptions of the prelude and the scripts that
+    # compare re with CPython take any exception a program raises, as
+    # CPython does, and report it.
+    "BLE001",
+    "E722",
 ]
 
 [lint.per-file-ignores]

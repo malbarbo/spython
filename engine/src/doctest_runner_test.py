@@ -103,7 +103,7 @@ def _run(source):
     import types
 
     module = types.ModuleType("m")
-    exec(source, vars(module))  # noqa: S102 -- the test runs its own source
+    exec(source, vars(module))
     old = _sys.stderr
     _sys.stderr = err = _Capture()
     try:
@@ -166,7 +166,7 @@ def test_run_keeps_the_names_of_a_docstring_to_itself():
         '    """\n'
     )
     module = types.ModuleType("m")
-    exec(source, vars(module))  # noqa: S102 -- the test runs its own source
+    exec(source, vars(module))
     old = _sys.stderr
     _sys.stderr = err = _Capture()
     try:

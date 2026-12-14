@@ -36,7 +36,7 @@ def cpython(pattern, flags):
             return ("warning", type(w).__name__)
         except RecursionError:
             return ("recursion",)
-        except Exception as e:  # noqa: BLE001 -- the error is the result
+        except Exception as e:  # the error is the result
             return error(e)
     state = parsed.state
     indexgroup = index_group(state.groups, state.groupdict)
@@ -58,7 +58,7 @@ def ours(pattern, flags):
         compiled = compile(pattern, flags)
     except Stopped as s:
         return ("stop", str(s))
-    except Exception as e:  # noqa: BLE001 -- the error is the result
+    except Exception as e:  # the error is the result
         return error(e)
     code = compiled.code
     words = [array_get(code.words, i).value & 0xFFFFFFFF for i in range(code.length)]
@@ -115,7 +115,7 @@ def parse_trace(pattern, flags):
         ):
             warnings.simplefilter("ignore")
             _parser.parse(pattern, flags)
-    except Exception:  # noqa: BLE001 -- a pattern that fails to parse
+    except Exception:  # a pattern that fails to parse
         parsed = False
     else:
         parsed = True
@@ -387,7 +387,7 @@ TEMPLATE_PATTERNS = ["", "(a)", "(?P<n1>a)(b)", "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(
 def template(source, pattern):
     try:
         return ("ok", _parser.parse_template(source, re.compile(pattern)))
-    except Exception as e:  # noqa: BLE001 -- the error is the result
+    except Exception as e:  # the error is the result
         return error(e)
 
 
@@ -398,7 +398,7 @@ def our_template(source, pattern):
     compiled = compile(pattern, 0)
     try:
         return ("ok", parse_template(source, compiled.groups, compiled.groupindex))
-    except Exception as e:  # noqa: BLE001 -- the error is the result
+    except Exception as e:  # the error is the result
         return error(e)
 
 

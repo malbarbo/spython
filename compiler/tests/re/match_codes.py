@@ -43,7 +43,7 @@ def code_of(pattern, flags):
             parsed = _parser.parse(pattern, flags)
             code = _compiler._code(parsed, flags)
             compiled = re.compile(pattern, flags)
-        except Exception:  # noqa: BLE001 -- a pattern that CPython refuses or warns on
+        except Exception:  # a pattern that CPython refuses or warns on
             return None
     indexgroup = index_group(compiled.groups + 1, compiled.groupindex)
     return compiled, code, indexgroup

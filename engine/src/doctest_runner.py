@@ -240,11 +240,11 @@ def _run_example(source, globs, module):
     _sys.displayhook = _sys.__displayhook__
     exc_line = None
     try:
-        exec(compile(source, "<doctest>", "single"), globs)  # noqa: S102 -- runs an example
+        exec(compile(source, "<doctest>", "single"), globs)
     except KeyboardInterrupt:
         # The student stopped the run, which is not something the example did.
         raise
-    except BaseException as e:  # noqa: BLE001 -- an example may raise anything
+    except BaseException as e:  # an example may raise anything
         exc_line = _exception_line(e, module)
     finally:
         _sys.stdout = old_stdout
@@ -264,7 +264,7 @@ def _exception_line(e, module):
     else:
         try:
             value = str(e)
-        except BaseException:  # noqa: BLE001 -- as `_safe_string` of CPython
+        except BaseException:  # as `_safe_string` of CPython
             value = "<exception str() failed>"
     line = name + ": " + value + "\n" if value else name + "\n"
     for note in getattr(e, "__notes__", None) or []:
@@ -397,7 +397,7 @@ def _run_file(path, source, verbose=False, directory=None):
         module.__file__ = path
         keep_source(path, source)
         try:
-            exec(compile(source, path, "exec"), vars(module))  # noqa: S102 -- runs the file
+            exec(compile(source, path, "exec"), vars(module))
         except SystemExit as e:
             # A file that stops halfway leaves no tests to run, and a status
             # of 0 would say that they passed.
@@ -407,7 +407,7 @@ def _run_file(path, source, verbose=False, directory=None):
             return 1
         except KeyboardInterrupt:
             raise
-        except BaseException as e:  # noqa: BLE001 -- the file may raise anything
+        except BaseException as e:  # the file may raise anything
             # The traceback starts at the file, as `run` shows it, and not in
             # the frame of the runner that called `exec`.
             tb = e.__traceback__

@@ -373,7 +373,7 @@ def last_line(e: Raisable) -> str:
     name = traceback_name(e)
     try:
         text = str(e)
-    except:  # noqa: E722 -- as `_safe_string` of CPython, which catches every exception
+    except:  # as `_safe_string` of CPython, which catches every exception
         text = "<exception str() failed>"
     if text == "":
         return name
@@ -391,6 +391,6 @@ def exit_code(e: SystemExit) -> tuple[int, str]:
         return code % 256, ""
     try:
         text = str(code)
-    except:  # noqa: E722 -- as `_Py_HandleSystemExit` of CPython, which catches every exception
+    except:  # as `_Py_HandleSystemExit` of CPython, which catches every exception
         text = ""
     return 1, text + "\n"
