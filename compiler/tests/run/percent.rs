@@ -455,6 +455,29 @@ fn an_object_with_getitem_gives_the_value_of_a_key() {
     );
 }
 
+/// An object with `__getitem__` in a union gives its keys as alone, and
+/// `None` raises the `TypeError` of a template that needs a mapping.
+#[test]
+fn an_object_with_getitem_in_a_union_gives_the_value_of_a_key() {
+    same_as_cpython(
+        "an_object_with_getitem_in_a_union_gives_the_value_of_a_key",
+        indoc! {"
+            class M:
+                def __getitem__(self, key: str) -> int:
+                    return len(key)
+
+
+            def show(x: M | None, y: M | dict[str, int]) -> None:
+                print('%(ab)s' % x)
+                print('%(abc)s' % y)
+
+
+            show(M(), M())
+            show(None, {'abc': 7})
+        "},
+    );
+}
+
 /// CPython would call a `__getitem__` whose key is not a `str` with the
 /// `str` of a key.
 #[test]

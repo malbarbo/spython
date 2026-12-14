@@ -5,12 +5,12 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::expr_shape;
 
-use super::class::{generated_call, param, try_switch};
+use super::class::{Method, generated_call, param, try_switch};
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
 
-impl Lowering<'_, '_> {
+impl<'a> Lowering<'a, '_> {
     /// `template % right` at `node`, for a `template` of `str`. A tuple
     /// gives its items as the arguments, a `dict` gives the values of the
     /// keys, and any other value is the single argument.
@@ -24,9 +24,6 @@ impl Lowering<'_, '_> {
         let rep = right.rep();
         let shape = expr_shape(self.model(), right_node);
         let (classes, any) = self.reading_classes(|| self.classes_of(rep, || shape.clone()));
-        if (classes.iter()).any(|class| self.program_method(*class, "__getitem__").is_some()) {
-            return self.percent_keyed(node, template, right, site);
-        }
         if any {
             let range = node.range();
             return self.late_call(
@@ -48,48 +45,45 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// `template % right`, for a `right` of a class of the program with
-    /// `__getitem__`, which `%(key)` calls with the key, as in CPython. A
-    /// `__getitem__` whose key is not a `str`, which CPython would call
-    /// with one, and a `right` that may be of another class, are
-    /// unsupported.
+    /// `template % object`, for an `object` of `class`, a class of the
+    /// program with `__getitem__`, which `%(key)` calls with the key, as in
+    /// CPython. A `__getitem__` whose key is not a `str`, which CPython
+    /// would call with one, is unsupported.
     fn percent_keyed(
         &self,
         node: &impl Ranged,
-        template: Expr,
-        right: Expr,
+        (template, object): (Expr, Expr),
+        (class, method): (ClassId, Method<'a>),
         site: Site,
     ) -> Result<Expr, Error> {
-        let refuse = || unsupported(node, "% with an object that has __getitem__");
-        let Rep::Object(class) = right.rep() else {
-            return Err(refuse());
-        };
-        let method = self
-            .program_method(class, "__getitem__")
-            .ok_or_else(refuse)?;
         let takes_str = {
             let funcs = self.funcs.borrow();
             funcs.get(method.func()).params.get(1..) == Some(&[Rep::Str][..])
         };
         if !takes_str {
-            return Err(refuse());
+            return Err(unsupported(node, "% with an object that has __getitem__"));
         }
-        // The template runs before the object, as the operands of `%` do.
+        // The template runs before the object, as the operands of `%` do,
+        // and the object goes to the call twice. Two reads of locals, as
+        // the parameters of the function of a union, are read in place.
         let mut stmts = Vec::new();
-        let template = read(self.hold(&mut stmts, template));
-        let object = self.hold(&mut stmts, right);
-        let get = self.bind_method(read(object), class, method);
+        let (template, object, again) = match (local_read(&template), local_read(&object)) {
+            (Some(_), Some(again)) => (template, object, again),
+            _ => {
+                let template = read(self.hold(&mut stmts, template));
+                let object = self.hold(&mut stmts, object);
+                (template, read(object), read(object))
+            }
+        };
+        let get = self.bind_method(again, class, method);
         let text = self.module_call_at(
             "percent",
             node,
             "percent_keyed",
-            vec![template, read(object), get],
+            vec![template, object, get],
             site,
         )?;
-        Ok(Expr::Block {
-            stmts,
-            value: Box::new(text),
-        })
+        Ok(Expr::block(stmts, text))
     }
 
     /// The function of `template % right` for a `right` of `rep`, a union
@@ -177,7 +171,9 @@ impl Lowering<'_, '_> {
     /// a way of its own, as a tuple, a `dict`, a `list` and a `range` do,
     /// `false` otherwise.
     fn percent_own(&self, class: ClassId) -> bool {
-        self.is_tuple(class) || self.percent_copy(class).is_some()
+        self.is_tuple(class)
+            || self.percent_copy(class).is_some()
+            || self.program_method(class, "__getitem__").is_some()
     }
 
     /// The function of the module `percent` that reads the arguments of
@@ -208,6 +204,9 @@ impl Lowering<'_, '_> {
     ) -> Result<Expr, Error> {
         if let Some(name) = self.percent_copy(class) {
             return self.module_call_at("percent", node, name, vec![template, object], site);
+        }
+        if let Some(method) = self.program_method(class, "__getitem__") {
+            return self.percent_keyed(node, (template, object), (class, method), site);
         }
         if !self.is_tuple(class) {
             return self.percent_one(node, template, object, site);
@@ -284,5 +283,31 @@ impl Lowering<'_, '_> {
         }
         let args = vec![template, x, Expr::Bool(false), Expr::Str(String::new())];
         self.module_call_at("percent", node, "percent_one", args, site)
+    }
+}
+
+/// A new read of what `value` reads, when it reads a local, as a
+/// parameter, narrowed or taken as its exact class or not, which a call
+/// may read twice, and `None` otherwise.
+fn local_read(value: &Expr) -> Option<Expr> {
+    match value {
+        Expr::Narrow { value, rep } => Some(Expr::Narrow {
+            value: Box::new(local_read(value)?),
+            rep: *rep,
+        }),
+        Expr::AsExact { value, class } => Some(Expr::AsExact {
+            value: Box::new(local_read(value)?),
+            class: *class,
+        }),
+        Expr::Load {
+            place: place @ Place::Local(_),
+            rep,
+            check: None,
+        } => Some(Expr::Load {
+            place: *place,
+            rep: *rep,
+            check: None,
+        }),
+        _ => None,
     }
 }
