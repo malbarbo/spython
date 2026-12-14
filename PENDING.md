@@ -111,6 +111,16 @@ standard library meets it, or after plan 014.
 - `print(f(p=lambda s: s.isspace()) if c else '')` is an error of
   `dynamic-type`: ty gives no type to the parameter of a `lambda` inside a
   conditional expression that is an argument. Outside of it, it does.
+- `xs: list[str] = []` and then `xs = 'a b'.split()` is an error of the
+  checker: typeshed gives a method of a literal `str` the type
+  `list[LiteralString]`, which is no `list[str]`. The overloads of
+  `LiteralString` in `str` would have to go from typeshed.
+- `m.x = value`, an assignment to a name of a module, is "this target". Two
+  tests of `Lib/test/test_keyword.py` need it.
+- `same_as_cpython` of `compiler/tests/run` passes when both programs end
+  with the same error, so an error that the test does not expect hides the
+  code after it. The one of `library.rs` asks for a run to the end; the
+  other files do not.
 - (F19) `operator_arm` in `compiler/src/lower/special.rs` refuses a method of
   an operator of a builtin type of the prelude whose parameter is a class
   with subclasses, since it tests a uniform operand with `IsExact`. No

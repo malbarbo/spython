@@ -328,8 +328,11 @@ the README names the directory.
 Each feature of the compiler is a commit of its own before the module that
 needs it, with its test. A module is done when the calls of its test give
 the output of CPython 3.13 (`same_as_cpython`), errors and tracebacks
-included. The calls come from `Lib/test/test_<module>.py`, written as a
-program that prints, since `unittest` does not compile.
+included. The calls come from `Lib/test/test_<module>.py`, which goes in
+`compiler/tests/library/` with its classes, its methods and the values that it
+expects. The `unittest` of CPython does not compile, so a small one beside the
+files has the methods that they use. Each file runs in CPython and in the
+compiler, and its first lines say what changed and which tests are out.
 
 Wave 1, the mechanism:
 
@@ -427,7 +430,7 @@ check` and the size of the binary, before and after.
   the limit. It is the next large decision after this plan.
 - `bytes`, which has a plan of its own before wave 4.
 - `getattr` with a name from run time.
-- `unittest`, and the tests of CPython as they are.
+- The `unittest` of CPython, and its tests without a change.
 - The rustpython backend, which is behind a feature.
 
 ## Decisions of the user
@@ -495,6 +498,9 @@ On 2026-12-14:
   ty infers from it, so the join adds none. The rules for the code that a
   person writes do not hold in the library, as `is-comparison` and the
   annotations that are missing, and the test of `engine` names them.
+- The tests of CPython for the three modules of wave 1 pass, 66 of
+  `textwrap`, 7 of `colorsys` and 7 of the 11 of `keyword`. The other four
+  need `exec` and an assignment to a name of a module.
 - An error of the compiler carries the text of its file when the file is
   ours, so `prelude_source` is private and the CLI opens only the files of
   the program.

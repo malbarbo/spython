@@ -8,7 +8,7 @@ use crate::{assert_same, compile_file, path, python, python_314, refused, run_fi
 
 /// Writes `files`, each a path and its text, to an empty directory of the
 /// test `name`, and returns the path of the first one, the main file.
-fn write_files(name: &str, files: &[(&str, &str)]) -> PathBuf {
+pub(super) fn write_files(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let dir = path(name, "files");
     if dir.exists() {
         std::fs::remove_dir_all(&dir).expect("the old files removed");

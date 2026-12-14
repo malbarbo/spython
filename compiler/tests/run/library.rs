@@ -3,12 +3,87 @@
 
 use indoc::indoc;
 
-use super::modules::same_as_cpython_files;
-use super::{Input, same_as_cpython_with};
+use super::modules::{same_as_cpython_files, write_files};
+use super::{assert_same, compile_file_with, python, run_file, run_module};
 
-/// [`same_as_cpython_with`] without arguments or input.
+/// Asserts that the compiled `source` prints what CPython prints, and that
+/// it runs to its end. An error that the test does not expect ends both
+/// programs in the same place, before the calls that come after it.
 fn same_as_cpython(name: &str, source: &str) {
-    same_as_cpython_with(name, source, Input::default());
+    let main = write_files(name, &[("main.py", source)]);
+    let theirs = python(&main);
+    let stderr = String::from_utf8_lossy(&theirs.stderr);
+    assert!(theirs.status.success(), "CPython: {stderr}");
+    assert_same(&run_file(name, &main), &theirs);
+}
+
+/// Asserts that the compiled `source` ends with the error of CPython.
+fn fails_as_cpython(name: &str, source: &str) {
+    let main = write_files(name, &[("main.py", source)]);
+    let theirs = python(&main);
+    assert!(!theirs.status.success(), "CPython runs to the end");
+    assert_same(&run_file(name, &main), &theirs);
+}
+
+/// The tests of CPython in `source`, a file of `tests/library`, pass in
+/// CPython and in the compiled program.
+fn the_tests_of_cpython_pass(name: &str, source: &str) {
+    // The file calls each test that it has.
+    let mut class = "";
+    let mut tests = Vec::new();
+    for line in source.lines() {
+        let name_after = |prefix: &str| {
+            let name = line.strip_prefix(prefix)?;
+            name.split(['(', ' ']).next()
+        };
+        if let Some(name) = name_after("class ") {
+            class = name;
+        } else if let Some(test) = name_after("    def test_") {
+            tests.push(format!("{class}.test_{test} ok"));
+        }
+    }
+    let files = [
+        ("main.py", source),
+        ("unittest.py", include_str!("../library/unittest.py")),
+    ];
+    let main = write_files(name, &files);
+    let theirs = python(&main);
+    let stdout = String::from_utf8_lossy(&theirs.stdout);
+    let stderr = String::from_utf8_lossy(&theirs.stderr);
+    assert!(theirs.status.success(), "CPython: {stderr}");
+    assert_eq!(stdout.lines().collect::<Vec<_>>(), tests);
+    // The names of the files are the ones of CPython.
+    let lints = [
+        "invalid-class-name",
+        "invalid-function-name",
+        "missing-attribute-annotation",
+    ];
+    let module = compile_file_with(&main, &lints).expect("the program to compile");
+    assert_same(&run_module(name, &module), &theirs);
+}
+
+#[test]
+fn the_tests_of_colorsys_pass() {
+    the_tests_of_cpython_pass(
+        "the_tests_of_colorsys_pass",
+        include_str!("../library/test_colorsys.py"),
+    );
+}
+
+#[test]
+fn the_tests_of_keyword_pass() {
+    the_tests_of_cpython_pass(
+        "the_tests_of_keyword_pass",
+        include_str!("../library/test_keyword.py"),
+    );
+}
+
+#[test]
+fn the_tests_of_textwrap_pass() {
+    the_tests_of_cpython_pass(
+        "the_tests_of_textwrap_pass",
+        include_str!("../library/test_textwrap.py"),
+    );
 }
 
 #[test]
@@ -25,8 +100,11 @@ fn colorsys_converts_as_cpython() {
                     for c in steps:
                         print(colorsys.rgb_to_yiq(a, b, c), colorsys.yiq_to_rgb(a, b, c))
                         print(colorsys.hls_to_rgb(a, b, c), hsv_to_rgb(a, b, c))
-                        if max(a, b, c) > 0 and max(a, b, c) + min(a, b, c) != 2:
-                            print(colorsys.rgb_to_hsv(a, b, c), to_hls(a, b, c))
+                        try:
+                            print(colorsys.rgb_to_hsv(a, b, c))
+                            print(to_hls(a, b, c))
+                        except ZeroDivisionError as e:
+                            print(e)
             print(to_hls(1, 1, 1), colorsys.rgb_to_hsv(0, 0, 0))
             print(colorsys.ONE_THIRD, colorsys.TWO_THIRD, colorsys.__name__)
             print(hsv_to_rgb(float('nan'), 0.0, 1.0))
@@ -59,12 +137,14 @@ fn keyword_tells_the_keywords_as_cpython() {
 /// object, and not the one of the function of typeshed.
 #[test]
 fn iskeyword_takes_any_object() {
-    for (name, arg) in [("int", "5"), ("list", "[1]"), ("set", "{1}")] {
-        same_as_cpython(
-            &format!("iskeyword_takes_any_object_{name}"),
-            &format!("import keyword\n\nprint(keyword.iskeyword({arg}))\n"),
-        );
-    }
+    same_as_cpython(
+        "iskeyword_takes_any_object",
+        "import keyword\n\nprint(keyword.iskeyword(5), keyword.iskeyword({1}))\n",
+    );
+    fails_as_cpython(
+        "iskeyword_of_a_list",
+        "import keyword\n\nprint(keyword.iskeyword([1]))\n",
+    );
 }
 
 #[test]
@@ -129,7 +209,7 @@ fn a_traceback_has_the_lines_of_the_file_of_cpython() {
         ("zero", "colorsys", "rgb_to_hsv(-1.0, -2.0, 0.0)"),
         ("width", "textwrap", "fill('abc', width=-1)"),
     ] {
-        same_as_cpython(
+        fails_as_cpython(
             &format!("a_traceback_has_the_lines_of_the_file_of_cpython_{name}"),
             &format!("import {module}\n\nprint({module}.{call})\n"),
         );

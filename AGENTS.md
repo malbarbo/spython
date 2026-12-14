@@ -280,6 +280,8 @@ say of them and of the rustpython backend holds only with the feature.
   (`plans/014-the-leaf-modules-of-the-standard-library.md`), and
   `compiler/builtins/` is a crate of its own, outside the workspace, with
   the numeric builtins in Rust compiled for `wasm32`.
+  `compiler/tests/library/` has the tests of CPython for those files, changed
+  as the first lines of each one say, and a small `unittest` for them.
 - `lib/spython/`: the Python library that ships in the binary. The stubs
   beside it, such as `lib/_spython_image.pyi`, give the types of the native
   modules that the engine gives it; the checker of a program reads them too.

@@ -84,13 +84,18 @@ fn compile(source: &str, path: &Path) -> Result<compiler::Module, compiler::Erro
             (checked.file, path, ""),
             compiler::Options::default(),
         ),
-        Err(errors) => compile_ignored(&errors, path, ""),
+        Err(errors) => compile_ignored(&errors, path, "", &[]),
     }
 }
 
 /// The module of the program in `file`, as [`compile`] gives it, with the
 /// modules beside the file.
 fn compile_file(file: &Path) -> Result<compiler::Module, compiler::Error> {
+    compile_file_with(file, &[])
+}
+
+/// [`compile_file`], which lets the errors of `lints` through.
+fn compile_file_with(file: &Path, lints: &[&str]) -> Result<compiler::Module, compiler::Error> {
     let path = file.to_str().expect("a path in utf-8");
     let dir = program_dir(file);
     match check_file_keeping_db(file, Level::Full, engine::Backend::WasmGc) {
@@ -99,7 +104,7 @@ fn compile_file(file: &Path) -> Result<compiler::Module, compiler::Error> {
             (checked.file, path, &dir),
             compiler::Options::default(),
         ),
-        Err(SpythonError::TypeErrors(errors)) => compile_ignored(&errors, path, &dir),
+        Err(SpythonError::TypeErrors(errors)) => compile_ignored(&errors, path, &dir, lints),
         Err(_) => panic!("the checker cannot read {path}"),
     }
 }
@@ -109,18 +114,23 @@ fn compile_file(file: &Path) -> Result<compiler::Module, compiler::Error> {
 ///
 /// A test may hide an error of the checker with an ignore comment, to reach
 /// an error that the program raises when it runs, as a `NameError`. The
-/// checker rejects the comment itself, and only that error is let through.
+/// checker rejects the comment itself, and only that error is let through,
+/// with the ones of `lints`.
 fn compile_ignored(
     errors: &TypeErrors,
     path: &str,
     dir: &str,
+    lints: &[&str],
 ) -> Result<compiler::Module, compiler::Error> {
     assert!(
         errors
             .diagnostics
             .iter()
             .filter(|d| d.severity() == Severity::Error)
-            .all(|d| d.id().is_lint_named("ignore-comment")),
+            .all(|d| {
+                d.id().is_lint_named("ignore-comment")
+                    || lints.iter().any(|lint| d.id().is_lint_named(lint))
+            }),
         "the checker rejects the program: {:?}",
         errors.diagnostics
     );
