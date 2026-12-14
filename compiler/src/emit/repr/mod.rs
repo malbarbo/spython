@@ -1586,12 +1586,13 @@ impl Reprs {
     }
 
     /// Pops a function and pushes the `bool` of whether it is a bound
-    /// method.
+    /// method, or an adapter that calls one.
     pub fn is_bound(&mut self, m: &mut ModuleState, f: &mut FuncState) {
+        self.unwrap(m, f);
         let func = match self.is_bound {
             Some(func) => func,
             None => {
-                let func = add_is_one_of(m, &self.bound);
+                let func = add_is_one_of(m, self.bound.iter().map(|(ty, _)| *ty));
                 self.is_bound = Some(func);
                 func
             }
@@ -1600,12 +1601,13 @@ impl Reprs {
     }
 
     /// Pops a function and pushes the `bool` of whether it is a
-    /// [`ValueKind::BuiltinMethod`].
+    /// [`ValueKind::BuiltinMethod`], or an adapter that calls one.
     pub fn is_builtin_method(&mut self, m: &mut ModuleState, f: &mut FuncState) {
+        self.unwrap(m, f);
         let func = match self.is_builtin_method {
             Some(func) => func,
             None => {
-                let func = add_is_one_of(m, &self.builtin_methods);
+                let func = add_is_one_of(m, self.builtin_methods.iter().map(|(ty, _)| *ty));
                 self.is_builtin_method = Some(func);
                 func
             }
@@ -2985,12 +2987,12 @@ pub(super) fn bytes_from_memory(f: &mut FuncState, ty: TypeIdx) {
 }
 
 /// Defines the function that tells whether a uniform value has one of
-/// `structs`, each with a field that the function does not read.
-fn add_is_one_of(m: &mut ModuleState, structs: &[(TypeIdx, u32)]) -> FuncIdx {
+/// `structs`.
+fn add_is_one_of(m: &mut ModuleState, structs: impl Iterator<Item = TypeIdx>) -> FuncIdx {
     let ty = m.func_type(&[UNIFORM], &[ValType::I32]);
     let mut f = FuncState::new(1);
     let value = f.param(0);
-    for (ty, _) in structs {
+    for ty in structs {
         f.ins().local_get(value).ref_test(ty.heap_type());
         f.if_(BlockType::Empty);
         f.ins().i32_const(1).return_();

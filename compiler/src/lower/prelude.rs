@@ -1128,25 +1128,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// method. CPython has two classes for the methods of the objects of C,
     /// `builtin_function_or_method` and `builtin_method`, which depend on
     /// how the C declares the method, so such a method stops the program.
-    /// The class of an adapter is the one of the function that it calls.
     fn func_class(&self, leaf: Leaf, site: Site, func: impl Fn() -> Expr) -> Expr {
-        let called = || Box::new(Expr::Unwrap(Box::new(func())));
         Expr::IfElse {
-            cond: Box::new(Expr::IsBound(called())),
-            then: Box::new(Expr::IfElse {
-                cond: Box::new(Expr::IsBuiltinMethod(called())),
-                then: Box::new(Expr::block(
-                    vec![self.raise_stmt(
+            cond: Box::new(Expr::IsBound(Box::new(func()))),
+            then: Box::new(Expr::block(
+                vec![Stmt::If {
+                    cond: Expr::IsBuiltinMethod(Box::new(func())),
+                    then: vec![self.raise_stmt(
                         Class::Limit,
                         Some(Expr::Str(
                             "the type of a method of a builtin type".to_owned(),
                         )),
                         site,
                     )],
-                    self.leaf_named(leaf, "method"),
-                )),
-                else_: Box::new(self.leaf_named(leaf, "method")),
-            }),
+                    else_: Vec::new(),
+                }],
+                self.leaf_named(leaf, "method"),
+            )),
             else_: Box::new(Expr::IfElse {
                 cond: Box::new(self.is_staticmethod(func())),
                 then: Box::new(self.leaf_named(leaf, "staticmethod")),
@@ -2169,8 +2167,8 @@ pub(super) fn literal(default: &ast::Expr) -> Option<Expr> {
 /// The module of the prelude with the method `name` of the builtin type
 /// `class`. The module `str` of the prelude defines each method of `str`
 /// that it has under the name of the method, among other functions, but for
-/// `translate`, which has a module of its own, and the modules `int` and `float` each method of their type. A
-/// `bool` takes the methods of `int`.
+/// `translate`, which has a module of its own, and the modules `int` and
+/// `float` each method of their type. A `bool` takes the methods of `int`.
 pub(super) fn builtin_module(class: &str, name: &str) -> Option<&'static str> {
     let public = |attributes: &[&str]| !name.starts_with('_') && attributes.contains(&name);
     match class {
