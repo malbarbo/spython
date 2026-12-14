@@ -1,5 +1,3 @@
-#![allow(clippy::missing_safety_doc)]
-
 use engine::{Loaded, Repl, Shell, format_source, print_type_errors};
 use std::ffi::CString;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,6 +27,10 @@ pub extern "C" fn string_allocate(size: usize) -> *mut u8 {
     ptr
 }
 
+/// # Safety
+///
+/// `ptr` and `size` are a block that `string_allocate` gave, not freed
+/// before.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn string_deallocate(ptr: *mut u8, size: usize) {
     init();
@@ -46,6 +48,10 @@ fn string_layout(size: usize) -> alloc::Layout {
     alloc::Layout::from_size_align(size, 1).expect("more bytes than a layout holds")
 }
 
+/// # Safety
+///
+/// `ptr` is a string that a function of this module gave, not freed
+/// before.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn cstr_deallocate(ptr: *mut std::ffi::c_char) {
     init();
@@ -105,6 +111,10 @@ fn check_and_report(source: &str, level: engine::Level, use_color: bool) -> bool
 
 // --- REPL ---
 
+/// # Safety
+///
+/// Each pointer and its length name bytes that can be read, as
+/// `string_allocate` gives them.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn repl_new(
     code_ptr: *mut u8,
@@ -142,6 +152,10 @@ pub unsafe extern "C" fn repl_new(
     Box::into_raw(Box::new(Shell::new(repl)))
 }
 
+/// # Safety
+///
+/// `repl` is a session that `repl_new` gave, not destroyed, and `ptr` and
+/// `len` name bytes that can be read, as `string_allocate` gives them.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn repl_run(repl: *mut Shell, ptr: *mut u8, len: usize) -> u32 {
     init();
@@ -157,6 +171,11 @@ pub unsafe extern "C" fn repl_run(repl: *mut Shell, ptr: *mut u8, len: usize) ->
 /// running interpreter.
 ///
 /// `cursor` is a byte offset into the text, as `repl_complete` takes one.
+///
+/// # Safety
+///
+/// `ptr` and `len` name bytes that can be read, as `string_allocate`
+/// gives them.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn repl_ready(
     _repl: *mut Shell,
@@ -168,6 +187,10 @@ pub unsafe extern "C" fn repl_ready(
     engine::shell::ready_state(&new_string(ptr, len), cursor)
 }
 
+/// # Safety
+///
+/// `repl` is null or a session that `repl_new` gave, not destroyed
+/// before.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn repl_destroy(repl: *mut Shell) {
     init();
@@ -194,6 +217,11 @@ pub unsafe extern "C" fn repl_destroy(repl: *mut Shell) {
 
 /// Type-check `code` and, if it holds, run it as a script. `filename` is what
 /// a traceback names. Returns 0 when the run finished and 1 when it did not.
+///
+/// # Safety
+///
+/// Each pointer and its length name bytes that can be read, as
+/// `string_allocate` gives them.
 #[cfg(feature = "wasm-backend")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn run_source(
@@ -216,6 +244,11 @@ pub unsafe extern "C" fn run_source(
 
 /// Type-check `code` and say what the check found, running nothing. Returns 0
 /// when it holds and 1 when it does not.
+///
+/// # Safety
+///
+/// Each pointer and its length name bytes that can be read, as
+/// `string_allocate` gives them.
 #[cfg(feature = "wasm-backend")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn check_source(
@@ -233,6 +266,11 @@ pub unsafe extern "C" fn check_source(
 /// Type-check `code` and, if it holds, run the doctests of the file
 /// `filename` holding it. Returns 0 when every example passed and 1 when one
 /// did not.
+///
+/// # Safety
+///
+/// Each pointer and its length name bytes that can be read, as
+/// `string_allocate` gives them.
 #[cfg(feature = "wasm-backend")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn test_source(
@@ -255,6 +293,11 @@ pub unsafe extern "C" fn test_source(
 
 // --- Completion ---
 
+/// # Safety
+///
+/// `repl` is a session that `repl_new` gave, not destroyed, and
+/// `text_ptr` and `text_len` name bytes that can be read, as
+/// `string_allocate` gives them.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn repl_complete(
     repl: *mut Shell,
@@ -297,6 +340,10 @@ pub extern "C" fn version() -> *mut std::ffi::c_char {
 
 // --- Formatting ---
 
+/// # Safety
+///
+/// `ptr` and `len` name bytes that can be read, as `string_allocate`
+/// gives them.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn format(ptr: *mut u8, len: usize) -> *mut std::ffi::c_char {
     init();

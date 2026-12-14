@@ -99,9 +99,6 @@ against the tree on 2026-11-27, at the commit that edits this line.
   their own.
 - 44 dependencies in the `Cargo.toml` files have no comment that says why
   the project needs them.
-- Three `#![allow]` cover a whole module: `clippy::unwrap_used` in
-  `engine/build.rs`, `clippy::missing_safety_doc` in `wasm/src/lib.rs`,
-  and `clippy::excessive_precision` in `compiler/builtins/src/gamma.rs`.
 
 ## The compiler, left for later
 

@@ -9,9 +9,6 @@
 //!
 //! The notice of CPython is in `NOTICE`.
 
-// The constants are as CPython writes them.
-#![allow(clippy::excessive_precision)]
-
 use crate::div::fmod;
 use crate::log::log;
 use crate::pow::{exp, pow};
@@ -20,8 +17,11 @@ use libm::{copysign, cos, fabs, floor, round, sin};
 
 const LOG_PI: f64 = 1.144729885849400174143427351353058711647;
 
+#[expect(clippy::excessive_precision, reason = "as CPython writes it")]
 const LANCZOS_G: f64 = 6.024680040776729583740234375;
+#[expect(clippy::excessive_precision, reason = "as CPython writes it")]
 const LANCZOS_G_MINUS_HALF: f64 = 5.524680040776729583740234375;
+#[expect(clippy::excessive_precision, reason = "as CPython writes it")]
 const LANCZOS_NUM: [f64; 13] = [
     23531376880.410759688572007674451636754734846804940,
     42919803642.649098768957899047001988850926355848959,
