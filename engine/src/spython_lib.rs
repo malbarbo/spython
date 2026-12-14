@@ -51,11 +51,12 @@ const NATIVE: [(&str, &str); 3] = [IMAGE, DISPLAY, FFI];
 /// `re`, which gives a program of the wasmgc backend the `re` of the
 /// prelude. A program with its own `re` beside it, as `own_re` says,
 /// imports that one, as in CPython.
-pub fn modules(backend: Backend, own_re: bool) -> &'static [(&'static str, &'static str)] {
-    match backend {
-        Backend::WasmGc if !own_re => &[IMAGE, DISPLAY, FFI, ("re.pyi", include_str!("re.pyi"))],
-        _ => &NATIVE,
-    }
+pub fn modules(
+    backend: Backend,
+    own_re: bool,
+) -> impl Iterator<Item = (&'static str, &'static str)> {
+    let re = (backend == Backend::WasmGc && !own_re).then_some(("re.pyi", include_str!("re.pyi")));
+    NATIVE.into_iter().chain(re)
 }
 
 /// Returns `true` if `module` is one of the native modules that the engine
@@ -72,7 +73,7 @@ pub fn is_native(module: &str) -> bool {
 pub fn write_into<S: WritableSystem>(
     system: &S,
     root: &SystemPath,
-    modules: &[(&str, &str)],
+    modules: impl IntoIterator<Item = (&'static str, &'static str)>,
 ) -> SystemPathBuf {
     let lib_root = root.join(LIB_DIR);
     for (package, files) in packages() {
