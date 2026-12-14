@@ -447,7 +447,8 @@ Wave 3, the modules of text that need a feature first:
    use, does not work. `get_field` needs the `getattr` and the `[]` of
    an `object`: a field as `{0.name}` waits for the dynamic values.
 
-Wave 4: `json`, after `id` of any object, a class as the value of a
+Wave 4: `json`, after the use of a nested value of an `object` that
+`isinstance` tested (decision 7), `id` of any object, a class as the value of a
 field of a `Callable` type, the `__init__` of a base called by the name
 of the class, and the type of `StopIteration.value`.
 
@@ -526,7 +527,7 @@ can stay out of the build for wasm if the size matters.
 - `unittest`, and the tests of CPython as they are.
 - The rustpython backend, whose available modules do not change.
 
-## Open decisions
+## Decisions of the user
 
 1. Decided by the user on 2026-12-14: the text of `AGENTS.md`, which said
    that spython is a version of Python for students, changes now, and the
@@ -560,12 +561,13 @@ can stay out of the build for wasm if the size matters.
    Its class keeps the nodes in a `dict` and gives them back, so the type of
    a node is part of the type of the class, and nodes of the type `str`
    alone are not the module of CPython.
-7. `json` for a user: the checker refuses a value of type `Any`, so
-   `loads` gives an `object`, and `json.loads(s)['a']` is refused with
-   "Cannot subscript object of type `object`". A program has to test
-   each value with `isinstance`, and even then `len(d.get('a'))` was
-   refused with "len of this type". `json.dumps([])` is refused too, for
-   the `[]` with no type. The recommendation is to do `json` in wave 4
-   for what it teaches the compiler, and to say in the docs that `loads`
-   waits for the dynamic values to be easy to use. The other choice is
-   to do only `dump` and `dumps` now.
+7. Decided by the user on 2026-12-14: `json` comes in wave 4, with a `loads`
+   that gives an `object`, since the checker refuses a value of type `Any`.
+   A program tests each value with `isinstance`, and the docs say that
+   `json.loads(s)['a']` waits for the dynamic values. Wave 4 first makes the
+   compiler take a nested value after its test, as `len(n)` of an `n` that
+   came from a `dict` and that `isinstance` found to be a `list`, which is
+   refused today. A recursive type in place of `object` was probed: it
+   overflows the stack of the compiler, and a `dumps` that takes it refuses
+   a `list[int]`. `json.dumps([])` is refused too, for the `[]` with no
+   type.
