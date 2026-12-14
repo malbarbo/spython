@@ -92,9 +92,11 @@ de escrever quando `n` nunca é negativo.
 
 Em todos os níveis, o `is` precisa de `None` de um dos lados, ou de objetos
 cuja identidade o Python fixa, como membros de um `Enum`, instâncias de uma
-classe e listas. Com números, valores `bool`, strings, `bytes` e tuplas,
-saber se dois valores iguais são o mesmo objeto depende da implementação,
-então `n is 0` é erro, e o jeito de escrever é `n == 0`.
+classe e listas. Com números, strings, `bytes` e tuplas, saber se dois
+valores iguais são o mesmo objeto depende da implementação, então `n is 0` é
+erro, e o jeito de escrever é `n == 0`. Nos níveis 0 a 4, `b is True` também
+é erro, e o jeito de escrever é `b`. No nível 5, o `is` aceita um `bool` de um
+dos lados, como em `x is True` com `x: bool | None`.
 
 
 # Comandos do REPL

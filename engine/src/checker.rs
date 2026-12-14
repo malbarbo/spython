@@ -1549,6 +1549,9 @@ impl Checker<'_> {
     /// Reject `left is right` when a side can be a value whose identity
     /// depends on the implementation. A side that is `None` makes the
     /// comparison fine, because no other value is the same object as `None`.
+    /// So does a side that is `None` or a `bool` at level 5: `True` and
+    /// `False` are one object each, and the rule of the other levels is of
+    /// style.
     fn check_is_comparison(&mut self, op: CmpOp, left: &Expr, right: &Expr) {
         let (Some(left_ty), Some(right_ty)) = (
             left.inferred_type(self.model),
@@ -1557,17 +1560,27 @@ impl Checker<'_> {
             return;
         };
         let db = self.model.db();
-        if left_ty.is_none(db) || right_ty.is_none(db) {
+        let env = self.model.program_environment();
+        let sides = [left_ty, right_ty];
+        let bool_ty = KnownClass::Bool.to_instance(db, &env);
+        let is_fixed = |member: &Type| {
+            member.is_none(db)
+                || self.level == Level::Full
+                    && !matches!(member, Type::Dynamic(_))
+                    && member.is_assignable_to(db, &env, bool_ty)
+        };
+        if sides
+            .iter()
+            .any(|side| union_members(db, side).iter().all(is_fixed))
+        {
             return;
         }
-        let sides = [left_ty, right_ty];
         let Some(&value_ty) = self
             .first_with_implementation_identity(&sides)
             .and_then(|side| sides.get(side))
         else {
             return;
         };
-        let env = self.model.program_environment();
         // `== True` would trip true-false-comparison, so a literal `True` or
         // `False` asks for the value itself.
         let literal = [left, right].into_iter().find_map(|side| match side {

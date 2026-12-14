@@ -2891,13 +2891,12 @@ fn level5_rejects_is_with_a_value_whose_identity_depends_on_the_implementation()
         5,
         indoc! {"
         from typing import Any
-        def f[T](n: int, x: float, z: complex, b: bool, s: str, by: bytes,
+        def f[T](n: int, x: float, z: complex, s: str, by: bytes,
                  t: tuple[int, int], m: int | None, a: Any, o: object,
                  v: T, w: T) -> None:
             print(n is 1000)
             print(x is x)
             print(z is z)
-            print(b is True)
             print(s is 'a')
             print(by is b'a')
             print(t is (1, 2))
@@ -2910,7 +2909,7 @@ fn level5_rejects_is_with_a_value_whose_identity_depends_on_the_implementation()
     "},
     );
     assert!(!success);
-    for line in 5..=17 {
+    for line in 5..=16 {
         assert!(
             err.contains(&format!(":{line}:")),
             "line {line}, stderr: {err}"
@@ -2918,16 +2917,16 @@ fn level5_rejects_is_with_a_value_whose_identity_depends_on_the_implementation()
     }
     assert_eq!(
         err.matches("error[is-comparison]").count(),
-        13,
+        12,
         "stderr: {err}"
     );
     assert!(err.contains("use `!=`"), "stderr: {err}");
 }
 
 #[test]
-fn level5_rejects_is_with_a_bool_literal_and_suggests_the_value() {
+fn level4_rejects_is_with_a_bool_literal_and_suggests_the_value() {
     let (_, err, success) = run_level(
-        5,
+        4,
         indoc! {"
             def f(b: bool) -> None:
                 print(b is True)
@@ -2948,6 +2947,20 @@ fn level5_rejects_is_with_a_bool_literal_and_suggests_the_value() {
         "stderr: {err}"
     );
     assert!(!err.contains("true-false-comparison"), "stderr: {err}");
+}
+
+#[test]
+fn level5_allows_is_with_a_bool() {
+    let (out, err, success) = run_level(
+        5,
+        indoc! {"
+            def f(b: bool, m: bool | None, o: object, n: int) -> None:
+                print(b is True, False is not b, m is b, o is True, n is b)
+            f(True, None, True, 1)
+    "},
+    );
+    assert!(success, "stderr: {err}");
+    assert_eq!(out, "True True False True False\n");
 }
 
 #[test]

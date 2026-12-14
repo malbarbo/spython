@@ -413,7 +413,8 @@ declare_lint! {
     /// ## What it does
     /// Rejects `is` and `is not` at every level when a side can be an `int`,
     /// a `float`, a `complex`, a `bool`, a `str`, a `bytes` or a `tuple`,
-    /// unless the other side is `None`.
+    /// unless the other side is `None`. At level 5 the other side can also be a
+    /// `bool`, since `True` and `False` are one object each.
     ///
     /// ## Why is this bad?
     /// Whether two equal values of these classes are the same object depends

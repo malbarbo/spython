@@ -92,9 +92,11 @@ when `n` is never negative.
 
 At every level, `is` needs `None` on one side, or objects whose identity
 Python fixes, such as members of an `Enum`, instances of a class, and lists.
-With numbers, `bool` values, strings, `bytes` and tuples, whether two equal
-values are the same object depends on the implementation, so `n is 0` is an
-error and `n == 0` is the way to write it.
+With numbers, strings, `bytes` and tuples, whether two equal values are the
+same object depends on the implementation, so `n is 0` is an error and
+`n == 0` is the way to write it. At levels 0 to 4, `b is True` is also an
+error, and the way to write it is `b`. At level 5, `is` takes a `bool` on one
+side, as in `x is True` with `x: bool | None`.
 
 
 # REPL commands

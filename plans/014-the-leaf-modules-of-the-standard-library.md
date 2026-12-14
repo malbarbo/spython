@@ -498,6 +498,10 @@ On 2026-12-14:
   ty infers from it, so the join adds none. The rules for the code that a
   person writes do not hold in the library, as `is-comparison` and the
   annotations that are missing, and the test of `engine` names them.
+- The checker takes `is` with a `bool` on one side at level 5, in a program
+  too, by a decision of the user. The levels below refuse it.
+- `split`, `rsplit` and `splitlines` of a literal give a `list[str]`, by a
+  change of typeshed in the fork of ruff.
 - The tests of CPython for the three modules of wave 1 pass, 66 of
   `textwrap`, 7 of `colorsys` and 7 of the 11 of `keyword`. The other four
   need `exec` and an assignment to a name of a module.

@@ -546,3 +546,67 @@ fn the_code_of_a_test_that_is_always_false_does_not_run() {
         "},
     );
 }
+
+/// `True` and `False` are one object each.
+#[test]
+fn is_with_a_bool_compares_the_object() {
+    same_as_cpython(
+        "is_with_a_bool_compares_the_object",
+        indoc! {"
+            def f(o: object, b: bool, n: int | bool, m: bool | None, x: float) -> None:
+                print(o is True, False is o, o is not True, o is b)
+                print(b is True, b is False, b is not b)
+                print(n is True, n is not False, n is b)
+                print(m is True, m is b, x is b)
+
+
+            class C:
+                pass
+
+
+            for o in [1, 1.0, True, False, 0, None, 'True', C(), [True], f]:
+                f(o, 1 == 1, 1, None, 1.0)
+            f((1, 2) == (1, 2), not 1, 0, bool([1]), 0.0)
+            f(all([True]), 'a' in 'b', 1 < 2, False, 0.0)
+        "},
+    );
+}
+
+#[test]
+fn is_with_a_bool_narrows_the_value() {
+    same_as_cpython(
+        "is_with_a_bool_narrows_the_value",
+        indoc! {"
+            def option(x: bool | None) -> str:
+                if x is True:
+                    return 'yes ' + str(x)
+                elif x is False:
+                    return 'no ' + str(x)
+                return 'none ' + str(x)
+
+
+            def number(n: int) -> str:
+                if n is True:
+                    return 'True ' + str(n) + str(n + 1) + repr([n])
+                return str(n) + str(n + 1) + repr([n])
+
+
+            def either(x: bool | str) -> str:
+                if x is not True and x is not False:
+                    return x.upper()
+                return str(not x)
+
+
+            def anything(o: object) -> str:
+                if o is False:
+                    return 'False ' + str(o) + str(o + 1)
+                return repr(o)
+
+
+            print(option(True), option(False), option(None))
+            print(number(True), number(1), number(False), number(0))
+            print(either(True), either(False), either('a'))
+            print([anything(o) for o in [False, 0, True, 1, None, '']])
+        "},
+    );
+}
