@@ -85,6 +85,13 @@ standard library meets it, or after plan 014.
   `isinstance(v['xs'], list)` through a variable `n`, `len(n)` is refused
   with "len of this type", and `n['a']` of a `dict` with "a subscript of this
   type". Found in the same probes.
+- Two programs pass the check and end with "illegal cast" of V8, with no
+  traceback (the trial of plan 014). A class as the argument of a parameter
+  `p: Callable[[str], object] | None`, as `f(str)`, when `f` calls `p`;
+  without the `| None` the compiler refuses the argument. And `def f(o:
+  object)` that tests `isinstance(o, dict)` and gives `o` to a parameter
+  `dict[str, object]`, when the call is `f({1: 1})`: the keys are not `str`,
+  and the checker does not see it.
 - `def f(**kwargs: Unpack[K])`, with `K` a `TypedDict`, passes the check
   and ends the compiler with "internal error", at the assertion of the
   arguments in `compiler/src/lower/mod.rs:2288` (plan 014, wave 3).
