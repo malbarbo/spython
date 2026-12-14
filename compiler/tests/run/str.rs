@@ -475,6 +475,57 @@ fn expandtabs_moves_each_tab_to_the_next_column() {
 }
 
 #[test]
+fn translate_puts_the_value_of_each_code_point() {
+    same_as_cpython(
+        "translate_puts_the_value_of_each_code_point",
+        indoc! {"
+            from enum import IntEnum
+
+
+            class C(IntEnum):
+                A = 97
+
+
+            t = dict.fromkeys(map(ord, '\\t\\n '), ord('_'))
+            print('a\\tb c\\n'.translate(t), repr(''.translate(t)))
+            d: dict[int, int | str | None] = {97: 'xyz', 98: None, 99: 100, 233: '', 101: True, 0x1F600: 'é'}
+            print(repr('abcdeéf😀'.translate(d)), repr('bb'.translate(d)))
+            print('aé'.translate({233: 'e'}), 'xa'.translate({120: C.A}))
+            e: dict[int | str, str] = {'a': 'b', 99: 'C'}
+            print('abc'.translate(e), str.translate('aab', {97: 'c'}))
+            try:
+                'a'.translate({97: -1})
+            except ValueError as x:
+                print(x)
+            print('ba'.translate({97: 0x110000}))
+        "},
+    );
+}
+
+#[test]
+fn translate_stops_at_a_surrogate() {
+    let output = run(
+        "translate_stops_at_a_surrogate",
+        "print('a'.translate({97: 0xD800}))\n",
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.ends_with(
+            "spython: str.translate gives a surrogate, which a str of spython does not hold\n"
+        ),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn translate_with_a_table_that_is_not_a_dict_is_unsupported() {
+    assert_eq!(
+        unsupported("print('a'.translate(['x'] * 98))\n"),
+        "an argument of this type"
+    );
+}
+
+#[test]
 fn a_slice_with_a_step_takes_every_kth_code_point() {
     same_as_cpython(
         "a_slice_with_a_step_takes_every_kth_code_point",

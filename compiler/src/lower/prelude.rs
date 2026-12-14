@@ -2166,12 +2166,13 @@ pub(super) fn literal(default: &ast::Expr) -> Option<Expr> {
 
 /// The module of the prelude with the method `name` of the builtin type
 /// `class`. The module `str` of the prelude defines each method of `str`
-/// that it has under the name of the method, among other functions, and
-/// the modules `int` and `float` each method of their type. A
+/// that it has under the name of the method, among other functions, but for
+/// `translate`, which has a module of its own, and the modules `int` and `float` each method of their type. A
 /// `bool` takes the methods of `int`.
 pub(super) fn builtin_module(class: &str, name: &str) -> Option<&'static str> {
     let public = |attributes: &[&str]| !name.starts_with('_') && attributes.contains(&name);
     match class {
+        "str" if name == "translate" => Some("translate"),
         "str" if public(names::STR_ATTRIBUTES) => Some("str"),
         "int" | "bool" if public(names::INT_ATTRIBUTES) => Some("int"),
         "float" if public(names::FLOAT_ATTRIBUTES) => Some("float"),

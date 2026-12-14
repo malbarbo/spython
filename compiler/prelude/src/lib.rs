@@ -48,6 +48,7 @@ pub const FILES: &[(&str, &str)] = &[
     module!("sort.py"),
     module!("str.py"),
     module!("sys.py"),
+    module!("translate.py"),
     module!("tuple.py"),
     module!("type.py"),
     module!("values.py"),

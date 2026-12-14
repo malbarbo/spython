@@ -105,6 +105,9 @@ standard library meets it, or after plan 014.
   is not positional, is no value: `f = d.m` is "a method of this kind as a
   value" (`check_bound` in `compiler/src/lower/closure.rs`). A method of the
   library with defaults is one.
+- `s.translate(table)` takes a `dict` alone. CPython takes any object with
+  `__getitem__`, as a `list` or an object of a class of the program, which
+  are "an argument of this type".
 - (F19) `operator_arm` in `compiler/src/lower/special.rs` refuses a method of
   an operator of a builtin type of the prelude whose parameter is a class
   with subclasses, since it tests a uniform operand with `IsExact`. No
