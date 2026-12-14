@@ -608,15 +608,14 @@ def percent_range(text: str, r: Range) -> str:
 
 def percent_dict[K, V](text: str, d: Dict[K, V]) -> str:
     """`text % d`, where `%(key)` writes the value of the key."""
-    p = Percent(text, -1, True)
-    need = feed(p, d)
-    while need == 4:
-        ix = d.find_object(p.key, hash_of(p.key))
+
+    def value(key: str) -> V:
+        ix = d.find_object(key, hash_of(key))
         if ix < 0:
-            raise KeyError(p.key)
-        p.keyed()
-        need = feed(p, array_get(d.value_array, ix))
-    return p.end()
+            raise KeyError(key)
+        return array_get(d.value_array, ix)
+
+    return percent_keyed(text, d, value)
 
 
 def start(text: str, arglen: int) -> Percent:
