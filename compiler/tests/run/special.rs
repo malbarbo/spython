@@ -2284,3 +2284,20 @@ fn a_method_of_copy_or_pickle_is_a_plain_method() {
         "},
     );
 }
+
+/// A `bool` passes as the `int` of a method of an operator, as in CPython.
+#[test]
+fn a_bool_is_the_int_of_a_method_of_an_operator() {
+    same_as_cpython(
+        "a_bool_is_the_int_of_a_method_of_an_operator",
+        indoc! {"
+            class V:
+                def __mul__(self, n: int) -> int:
+                    return n * 2
+
+
+            print(V() * True)
+            print(V() * False)
+        "},
+    );
+}

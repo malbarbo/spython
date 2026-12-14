@@ -23,25 +23,12 @@ against the tree on 2026-11-27, at the commit that edits this line.
   `make test` on 28 cores it failed with `"wasmtime" ... ran for more than
   10s` (`compiler/tests/run/main.rs:456`). A second run passed.
 
-- The checker refuses `f(True)` for an `int` parameter, but accepts
-  `V() * True` when `__mul__` takes `n: int`; the wasmgc backend then
-  refuses it with "an operator with an operand of this type".
-- A method call on a union of the student's classes (`x.f()` with
-  `x: A | B`) is refused with "a call of this method".
-- `n = math.nan; (n,) == (n,)` gives `False`, and so does `[n] == [n]`,
-  where CPython gives `True`, since a `float` has no identity in the
-  compiler.
 - `[i for i in ()]` is refused with "a list of this type", since the
   checker gives it the type `list[Never]`.
-- `isinstance(x, tuple)` is refused with "isinstance with this class",
-  for a tuple of any type.
 - A tuple of the types of the fields of a `NamedTuple` has no conversion
   to a wider tuple, as `tuple[int | str, int]`, since it may be the
   `NamedTuple`; the compiler refuses it with the message of the place,
   as "an argument of this type".
-- A module of the prelude has no global of its own, as `LARGEST =
-  1073741823`; a call of the program that reaches the function that reads
-  it fails with "a name that the module does not assign".
 - The checker takes `isinstance(x, int)` for an `x` of a type variable
   for a test that never passes, so the code under it has no types;
   `percent.py` tests the type with the intrinsic `kind_of`.
@@ -59,14 +46,6 @@ against the tree on 2026-11-27, at the commit that edits this line.
 - A call in the prelude has to pass every argument, since the defaults of
   a function of the prelude are not globals; `find(s, sep)` fails with "a
   call with these arguments" at the call of the program.
-- A program that reads `NotImplemented`, as a `return NotImplemented` in
-  `__eq__`, is refused with "a name that the module does not assign".
-  Only the prelude reads it, since the compiler has no `repr` of it and a
-  method of the program gives no `NotImplemented` to the protocol.
-- With a declared type, the checker gives `{**d, 1: 2}` of a
-  `d: dict[str, int]` the type `dict[str | int, int | str]`, with the
-  keys of `d` among the values, so `f: dict[str | int, int] = {**d, 1: 2}`
-  fails the check.
 - A recursion that fills the stack becomes `RecursionError` under
   wasmtime only (`compiler/src/trap.rs`); deno and the browser do not
   translate the trap.

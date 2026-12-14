@@ -1136,6 +1136,22 @@ mod reserved_name_tests {
 }
 
 #[cfg(test)]
+mod display_tests {
+    use super::*;
+    use indoc::indoc;
+
+    #[test]
+    fn an_unpacked_dict_in_a_display_of_a_declared_type_passes_the_check() {
+        let source = indoc! {"
+            d: dict[str, int] = {'a': 1}
+            f: dict[str | int, int] = {**d, 1: 2}
+            print(f)
+        "};
+        assert!(check_source(source, Level::Full, false).is_ok());
+    }
+}
+
+#[cfg(test)]
 mod prelude_tests {
     use super::*;
 
