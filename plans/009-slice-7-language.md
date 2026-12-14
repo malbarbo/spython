@@ -8752,7 +8752,15 @@ medida própria:
    novo a cada processo, e o navegador guarda o código só com a
    compilação em fluxo. O que o V8 guarda do Liftoff não foi conferido.
 
-A escolha entre elas volta ao usuário.
+A escolha entre elas voltou ao usuário, que decidiu em 13/dez não fazer
+nenhuma delas. Antes, o começo foi medido também no Node, numa máquina
+de 28 núcleos sem carga, por uma tradução do `wasi.ts`, com a mesma
+saída. As medianas de 10 rodadas, em ms, menos o script vazio de cada
+um: o deno 2.9.8, com o V8 15.0, dá 614, e 456 com o
+`--no-wasm-lazy-compilation`; o Node 24.22.3, com o V8 13.6, dá 653 e
+511; o Node 26.14.0, com o V8 14.6, dá 636 e 499. O CPython dá 222. O
+quadro é o do deno: o Liftoff compila os mesmos 2561 corpos, que somam
+450 ms no trace do Node 26.
 
 #### No porte
 
