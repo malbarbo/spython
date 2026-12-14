@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, unsupported};
+use super::same_as_cpython;
 
 #[test]
 fn an_assignment_unpacks_a_tuple() {
@@ -210,12 +210,49 @@ fn an_unpacking_binds_globals_and_captured_names() {
     );
 }
 
+/// A generator, a generator expression, a `dict`, a `set`, a `range` and
+/// a `map` unpack through an iterator, and a count of items that does not
+/// fit the targets raises `ValueError`, as in CPython.
 #[test]
-fn what_an_unpacking_lacks_yet_is_unsupported() {
-    let source = indoc! {"
-        a, b = {1: 'x', 2: 'y'}
-    "};
-    assert_eq!(unsupported(source), "an unpacking of a value of this type");
+fn an_assignment_unpacks_any_iterable() {
+    same_as_cpython(
+        "an_assignment_unpacks_any_iterable",
+        indoc! {"
+            from typing import Iterator
+
+
+            def g() -> Iterator[int]:
+                yield 1
+                yield 2
+
+
+            a, b = g()
+            print(a, b)
+            xs = [3, 4]
+            c, d = (x * 2 for x in xs)
+            print(c, d)
+            e, *f = g()
+            print(e, f)
+            try:
+                p, q, r = g()
+            except ValueError as err:
+                print(err)
+            try:
+                (p,) = g()
+            except ValueError as err:
+                print(err)
+            k1, k2 = {'a': 1, 'b': 2}
+            print(k1, k2)
+            (s1,) = {5}
+            print(s1)
+            v1, v2 = {'a': 1, 'b': 2}.values()
+            print(v1, v2)
+            r1, r2, r3 = range(3)
+            print(r1, r2, r3)
+            m1, m2 = map(str, [1, 2])
+            print(m1, m2)
+        "},
+    );
 }
 
 /// A variable that holds a new tuple and that the program reads only by

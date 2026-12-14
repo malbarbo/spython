@@ -66,9 +66,6 @@ against the tree on 2026-11-27, at the commit that edits this line.
 - The checker refuses a `yield` in a function with a result of
   `Iterable[T]` or `object`, and a display of generator expressions
   without an annotation, as `[(x for x in xs)]`.
-- `a, b = g()` of a generator is refused, and so is `a, b = (x for x in
-  xs)`. `program_items` in `compiler/src/lower/unpack.rs` is the place for
-  it.
 - A traceback of the wasmgc backend names the main file by the path that
   the user typed, and CPython by the absolute path.
 - `make test-rs` takes about 4 minutes, and the default test command

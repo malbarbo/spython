@@ -40,6 +40,11 @@ impl Lowering<'_, '_> {
             {
                 return self.unpack_union(target, &a.value, value, reps);
             }
+            // The checker gives the type of a value, as the `Iterator` of a
+            // generator, that only the node of the value has.
+            if is_pattern(target) && self.is_other_iterable(&value) {
+                value = self.program_items(target, (&a.value, value))?;
+            }
             return self.assign_to(target, value);
         }
         let mut stmts = Vec::new();
@@ -202,6 +207,26 @@ impl Lowering<'_, '_> {
         Ok(stmts)
     }
 
+    /// How the items of a value of `rep` are read, for a `str`, a tuple of
+    /// any length and a list.
+    fn sequence(&self, rep: Rep) -> Option<Sequence> {
+        match rep {
+            Rep::Str => Some(Sequence::Str),
+            Rep::Object(class) if self.tuple_copy(rep).is_some() => Some(Sequence::Tuple(class)),
+            Rep::Object(class) if self.list_object(rep).is_some() => Some(Sequence::List(class)),
+            _ => None,
+        }
+    }
+
+    /// Returns `true` if the unpacking of `value` reads its items through
+    /// an iterator, `false` for a tuple, a list or a `str`, whose items it
+    /// reads in place.
+    fn is_other_iterable(&self, value: &Expr) -> bool {
+        let rep = value.rep();
+        self.has_program_method(value, "__iter__")
+            || self.tuple_object(rep).is_none() && self.sequence(rep).is_none()
+    }
+
     /// The item of `value` for each target of `target`, which the code at
     /// the end of `stmts` reads and checks the count of, as [`Self::unpack`]
     /// says.
@@ -212,26 +237,18 @@ impl Lowering<'_, '_> {
         stmts: &mut Vec<Stmt>,
     ) -> Result<Vec<Expr>, Error> {
         let mut value = value;
-        // An object of the program gives its items to a list, which takes
-        // the count as CPython takes it of an iterator.
-        if self.has_program_method(&value, "__iter__") {
-            value = self.program_items(target, value)?;
+        // Another iterable, as an object of the program with `__iter__` or
+        // a `dict`, gives its items to a list, which takes the count as
+        // CPython takes it of an iterator. Its class says how it iterates.
+        if self.is_other_iterable(&value) {
+            value = self.program_items(target, (target, value))?;
         }
         let rep = value.rep();
-        let fixed = self.tuple_object(rep);
-        let sequence = match rep {
-            Rep::Str => Some(Sequence::Str),
-            Rep::Object(class) if self.tuple_copy(rep).is_some() => Some(Sequence::Tuple(class)),
-            Rep::Object(class) if self.list_object(rep).is_some() => Some(Sequence::List(class)),
-            _ => None,
-        };
         let held = self.reread(stmts, value);
-        let items = match (fixed, sequence) {
+        let items = match (self.tuple_object(rep), self.sequence(rep)) {
             (Some(class), _) => self.fields_of(target, class, &held)?,
             (None, Some(sequence)) => self.items_of(target, sequence, &held, stmts)?,
-            (None, None) => {
-                return Err(unsupported(target, "an unpacking of a value of this type"));
-            }
+            (None, None) => unreachable!("the items of an iterable in a list"),
         };
         // The items run before the first target takes its item, since a
         // target may change a list that the unpacking reads.
@@ -241,15 +258,20 @@ impl Lowering<'_, '_> {
             .collect())
     }
 
-    /// The list of the items of `value`, an object of a class of the
-    /// program with `__iter__`, that `target` takes. A count of items that
-    /// does not fit the targets raises `ValueError` at `target`.
-    fn program_items(&self, target: &ast::Expr, value: Expr) -> Result<Expr, Error> {
+    /// The list of the items of `value`, the value of `node`, an iterable
+    /// other than a tuple, a list or a `str`, that `target` takes. A count
+    /// of items that does not fit the targets raises `ValueError` at
+    /// `target`.
+    fn program_items(
+        &self,
+        target: &ast::Expr,
+        (node, value): (&ast::Expr, Expr),
+    ) -> Result<Expr, Error> {
         let elts = pattern_elts(target);
         let (before, after) = counts(elts);
         let star = elts.iter().any(ast::Expr::is_starred_expr);
         let site = self.site(target.range());
-        let it = self.iter_from(target, value, site)?;
+        let it = self.iter_from(node, value, site)?;
         let int = |n: usize| Expr::Int(i32::try_from(n).expect("fewer than 2^31 targets"));
         let args = vec![it, int(before), int(after), Expr::Bool(star)];
         self.module_call_at("tuple", target, "unpack_items", args, site)
