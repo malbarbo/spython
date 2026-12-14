@@ -1,0 +1,10 @@
+---
+source: cli/tests/cli.rs
+expression: "format!(\"SUCCESS {success}\\nSTDOUT\\n{out}STDERR\\n{err}\")"
+---
+SUCCESS true
+STDOUT
+STDERR
+Running tests...
+  nome
+1 test, 1 success, 0 failures and 0 errors.

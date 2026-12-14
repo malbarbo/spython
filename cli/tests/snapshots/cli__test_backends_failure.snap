@@ -1,0 +1,21 @@
+---
+source: cli/tests/cli.rs
+expression: "format!(\"SUCCESS {success}\\nSTDOUT\\n{out}STDERR\\n{err}\")"
+---
+SUCCESS false
+STDOUT
+the file runs first
+STDERR
+Running tests...
+  dobro
+    Failed example:
+      dobro(3)
+    Expected:
+      7
+    Got:
+      6
+    Error in example:
+      'ab'[dobro(3)]
+    Got:
+      IndexError: string index out of range
+3 tests, 1 success, 1 failure and 1 error.

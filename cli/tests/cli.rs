@@ -265,7 +265,7 @@ fn the_wasmgc_backend_runs_the_doctests_of_a_file() {
             4
             >>> dobro(3)
             7
-            >>> dobro(1) // 0
+            >>> 'ab'[dobro(3)]
             0
             """
             return 2 * n
@@ -302,22 +302,25 @@ fn the_wasmgc_backend_runs_the_doctests_of_a_file() {
         ("limites.py", "maximo = 10\n"),
     ];
     let dir = new_dir_with("wasmgc_test", &files);
-    for files in [
-        ["main.py"].as_slice(),
-        ["imports.py"].as_slice(),
-        ["other.py"].as_slice(),
-        ["--verbose", "other.py", "main.py"].as_slice(),
+    for (name, files) in [
+        ("failure", ["main.py"].as_slice()),
+        ("imports", ["imports.py"].as_slice()),
+        ("success", ["other.py"].as_slice()),
+        ("verbose", ["--verbose", "other.py", "main.py"].as_slice()),
     ] {
-        let args: Vec<&str> = std::iter::once("test")
-            .chain(files.iter().copied())
-            .collect();
-        let interpreter = run_spython_native(&args, dir.path());
-        let args: Vec<&str> = ["test", "--backend=wasmgc"]
-            .into_iter()
-            .chain(files.iter().copied())
-            .collect();
-        let compiler = run_spython_native(&args, dir.path());
-        assert_eq!(compiler, interpreter, "{files:?}");
+        for backend in [
+            #[cfg(feature = "interpreter")]
+            "--backend=rustpython",
+            "--backend=wasmgc",
+        ] {
+            let mut args = vec!["test", backend];
+            args.extend(files);
+            let (out, err, success) = run_spython_native(&args, dir.path());
+            assert_snapshot!(
+                format!("test_backends_{name}"),
+                format!("SUCCESS {success}\nSTDOUT\n{out}STDERR\n{err}")
+            );
+        }
     }
 }
 

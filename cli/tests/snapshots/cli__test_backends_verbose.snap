@@ -1,0 +1,28 @@
+---
+source: cli/tests/cli.rs
+expression: "format!(\"SUCCESS {success}\\nSTDOUT\\n{out}STDERR\\n{err}\")"
+---
+SUCCESS false
+STDOUT
+other.py
+main.py
+the file runs first
+STDERR
+Running tests...
+  nome
+    ok: nome()
+1 test, 1 success, 0 failures and 0 errors.
+Running tests...
+  dobro
+    ok: dobro(2)
+    Failed example:
+      dobro(3)
+    Expected:
+      7
+    Got:
+      6
+    Error in example:
+      'ab'[dobro(3)]
+    Got:
+      IndexError: string index out of range
+3 tests, 1 success, 1 failure and 1 error.
