@@ -11,11 +11,27 @@ error[invalid-argument-type]: Argument to function `square` is incorrect
 5 |     return square(50.0, red)
   |                         ^^^ Expected `Style`, found `Color`
 info: Function defined here
-   --> <lib>/image.py:146:5
+   --> <lib>/spython/image.py:146:5
     |
 146 | def square(side: int | float, *style_args: Style) -> Image:
     |     ^^^^^^                    ------------------ Parameter declared here
 147 |     return _native.square(side, join(*style_args))
     |
 
-Found 1 error.
+error[invalid-argument-type]: Argument to `Color.__init__` is incorrect
+ --> spython_lib_type_error.py:9:27
+  |
+8 | def tint() -> Color:
+9 |     return Color(1, 2, 3, "x")
+  |                           ^^^ Expected `float`, found `Literal["x"]`
+info: Method defined here
+  --> <lib>/_spython_image.pyi:12:9
+   |
+11 | class Color:
+12 |     def __init__(self, r: int, g: int, b: int, a: int | float = 1.0) -> None: ...
+   |         ^^^^^^^^                               -------------------- Parameter declared here
+13 |     @property
+14 |     def r(self) -> int: ...
+   |
+
+Found 2 errors.

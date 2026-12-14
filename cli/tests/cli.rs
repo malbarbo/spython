@@ -939,7 +939,8 @@ fn test_spython_wildcard_unresolved() {
 #[test]
 fn test_spython_lib_type_error() {
     // ty must type-check calls into the spython lib using real signatures —
-    // passing a `Color` where a `Style` is expected should fail.
+    // passing a `Color` where a `Style` is expected should fail, and so
+    // should a `str` where the stub of a native class wants a `float`.
     let (out, err, success) = run_test(&["spython_lib_type_error.py"], &[]);
     assert!(!success);
     let filter = normalize_output(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/doctests/"));
@@ -947,7 +948,7 @@ fn test_spython_lib_type_error() {
     insta::with_settings!({
         filters => vec![
             (filter.as_str(), ""),
-            (r"\S+/_spython_lib/spython/", "<lib>/"),
+            (r"\S+/_spython_lib/", "<lib>/"),
         ]
     }, {
         assert_snapshot!(format!("STDOUT\n{out}STDERR\n{err}"));
