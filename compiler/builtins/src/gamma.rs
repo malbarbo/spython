@@ -17,11 +17,14 @@ use libm::{copysign, cos, fabs, floor, round, sin};
 
 const LOG_PI: f64 = 1.144729885849400174143427351353058711647;
 
-#[expect(clippy::excessive_precision, reason = "as CPython writes it")]
+// The digits are as CPython writes them.
+#[expect(clippy::excessive_precision)]
 const LANCZOS_G: f64 = 6.024680040776729583740234375;
-#[expect(clippy::excessive_precision, reason = "as CPython writes it")]
+// The digits are as CPython writes them.
+#[expect(clippy::excessive_precision)]
 const LANCZOS_G_MINUS_HALF: f64 = 5.524680040776729583740234375;
-#[expect(clippy::excessive_precision, reason = "as CPython writes it")]
+// The digits are as CPython writes them.
+#[expect(clippy::excessive_precision)]
 const LANCZOS_NUM: [f64; 13] = [
     23531376880.410759688572007674451636754734846804940,
     42919803642.649098768957899047001988850926355848959,
