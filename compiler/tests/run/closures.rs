@@ -974,6 +974,45 @@ fn a_method_of_a_pattern_is_a_value() {
     );
 }
 
+#[test]
+fn an_attribute_without_an_annotation_holds_a_method() {
+    same_as_cpython(
+        "an_attribute_without_an_annotation_holds_a_method",
+        indoc! {"
+            import re
+            from typing import Callable
+
+
+            class D:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def soma(self, a: int) -> int:
+                    return self.n + a
+
+
+            class C:
+                def __init__(self, d: D) -> None:
+                    self.itens: list[str] = []
+                    self.poe = self.itens.append
+                    self.busca = re.compile('a+').search
+                    self.soma = d.soma
+
+
+            d = D(10)
+            c = C(d)
+            c.poe('x')
+            c.poe('y')
+            print(c.itens, c.soma(5), c.soma(True))
+            print(c.busca('baa'), c.busca('baa', 2), c.busca('b'))
+            print(c.poe == c.itens.append, c.soma == d.soma, c.soma == D(10).soma)
+            f: Callable[[int], int] = c.soma
+            c.soma = D(20).soma
+            print(f(1), c.soma(1))
+        "},
+    );
+}
+
 /// CPython has two classes for such a method, and `type` would have to tell
 /// them apart.
 #[test]

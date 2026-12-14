@@ -101,10 +101,10 @@ standard library meets it, or after plan 014.
   of V8 and exit 133, with no `MemoryError`, and its 7 tests run in
   wasmtime. The user put it off on 2026-12-14, until the wasm engine of
   the project is chosen (plan 013, decisions).
-- `self.f = d.m`, a method as a value in an attribute without an annotation, is
-  "a field of this type". ty gives the attribute a bound method without its
-  function, which `shape` in `lowering.rs` of the fork of ruff gives as
-  `Other`. With `self.f: Callable[[], int]` it compiles.
+- A method of a class of the program with a default, or with a parameter that
+  is not positional, is no value: `f = d.m` is "a method of this kind as a
+  value" (`check_bound` in `compiler/src/lower/closure.rs`). A method of the
+  library with defaults is one.
 - (F19) `operator_arm` in `compiler/src/lower/special.rs` refuses a method of
   an operator of a builtin type of the prelude whose parameter is a class
   with subclasses, since it tests a uniform operand with `IsExact`. No
