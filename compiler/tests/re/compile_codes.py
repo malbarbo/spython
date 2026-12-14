@@ -85,7 +85,6 @@ def parse_trace(pattern, flags):
     repeats it reads, up to its error if it has one, whether it looks up the name of a
     character, and whether it parses the whole pattern."""
     deepest = 0
-    parsed = False
     looked_up = False
     counts = []
     parse_sub = _parser._parse_sub
@@ -116,9 +115,10 @@ def parse_trace(pattern, flags):
         ):
             warnings.simplefilter("ignore")
             _parser.parse(pattern, flags)
+    except Exception:  # noqa: BLE001 -- a pattern that fails to parse
+        parsed = False
+    else:
         parsed = True
-    except Exception:  # noqa: BLE001, S110 -- a pattern that fails to parse leaves `parsed` false
-        pass
     return deepest, counts, looked_up, parsed
 
 
