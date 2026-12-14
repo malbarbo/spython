@@ -196,14 +196,19 @@ pub(crate) fn in_memory_project_at(
             .expect("writing to in-memory filesystem should never fail");
     }
     // A path has the separator of the system, `\` on Windows.
-    let own_re = (modules.iter()).any(|(path, _)| {
-        let first = SystemPath::new(path).components().next();
-        matches!(first.map(|part| part.as_str()), Some("re.py" | "re"))
-    });
+    let beside = |name: &str| {
+        (modules.iter()).any(|(path, _)| {
+            let first = SystemPath::new(path).components().next();
+            first.is_some_and(|part| {
+                let part = part.as_str();
+                part == name || part.strip_suffix(".py") == Some(name)
+            })
+        })
+    };
     let lib_root = spython_lib::write_into(
         &system,
         SystemPath::new(LIB_PARENT),
-        spython_lib::modules(backend, own_re),
+        &spython_lib::modules(backend, beside),
     );
 
     let mut roots = Vec::new();

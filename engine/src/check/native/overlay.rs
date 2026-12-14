@@ -47,10 +47,7 @@ impl OverlaySystem {
     /// at a synthetic path, with `modules`, as
     /// [`crate::spython_lib::modules`] gives them. Returns `(system,
     /// lib_root)`; pass `lib_root` to ty's `extra-paths`.
-    pub fn new(
-        cwd: &SystemPath,
-        modules: impl IntoIterator<Item = (&'static str, &'static str)>,
-    ) -> (Self, SystemPathBuf) {
+    pub fn new(cwd: &SystemPath, modules: &[(&str, &str)]) -> (Self, SystemPathBuf) {
         let os = OsSystem::new(cwd);
         let lib_root = synthetic_lib_root();
         let mem = MemoryFileSystem::new();
