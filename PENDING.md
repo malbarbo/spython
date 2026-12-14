@@ -24,6 +24,12 @@ against the tree on 2026-11-27, at the commit that edits this line.
 
 ## Found on the way, not fixed
 
+- Two lists say which modules hide a file beside a program of the wasmgc
+  backend: `OWN_PACKAGES` in `engine/src/checker.rs`, with the names of
+  RustPython, and `LOADED_MODULES` in `compiler/src/cpython/names.rs`, with
+  the ones of CPython. So a `copy.py` is the error `shadowed-module`, and an
+  `os.py` passes the check and stops in the compiler. One list, of CPython,
+  can serve both (the /simplify of plan 015).
 - A tuple of the types of the fields of a `NamedTuple` has no conversion
   to a wider tuple, as `tuple[int | str, int]`, since it may be the
   `NamedTuple`; the compiler refuses it with the message of the place,
