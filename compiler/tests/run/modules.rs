@@ -1,6 +1,7 @@
 //! Programs of more than one file.
 
 use std::path::{Path, PathBuf};
+use std::process::Output;
 
 use indoc::{formatdoc, indoc};
 
@@ -24,10 +25,13 @@ pub(super) fn write_files(name: &str, files: &[(&str, &str)]) -> PathBuf {
 }
 
 /// Asserts that the program of `files`, whose first file is the main one,
-/// prints what CPython prints, and exits as CPython exits.
-pub(super) fn same_as_cpython_files(name: &str, files: &[(&str, &str)]) {
+/// prints what CPython prints, and exits as CPython exits. Returns the
+/// output of CPython.
+pub(super) fn same_as_cpython_files(name: &str, files: &[(&str, &str)]) -> Output {
     let main = write_files(name, files);
-    assert_same(&run_file(name, &main), &python(&main));
+    let theirs = python(&main);
+    assert_same(&run_file(name, &main), &theirs);
+    theirs
 }
 
 /// [`same_as_cpython_files`] with CPython 3.14, as [`python_314`] says.

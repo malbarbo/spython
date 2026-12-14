@@ -699,6 +699,22 @@ mod display_tests {
     }
 }
 
+/// Puts the files `names` of the directory of the library in the project of
+/// `db`, so that a check reads them, and returns them.
+#[cfg(test)]
+fn include_in_project<'a>(
+    db: &mut ProjectDatabase,
+    names: impl Iterator<Item = &'a str>,
+) -> Vec<File> {
+    let root = SystemPath::new(LIB_PARENT).join(spython_lib::LIB_DIR);
+    let paths: Vec<SystemPathBuf> = names.map(|name| root.join(name)).collect();
+    let files = (paths.iter())
+        .map(|path| system_path_to_file(db, path).expect("a file of the library"))
+        .collect();
+    db.project().set_included_paths(db, paths);
+    files
+}
+
 #[cfg(test)]
 mod library_tests {
     use super::*;
@@ -706,17 +722,7 @@ mod library_tests {
     #[test]
     fn the_checker_finds_nothing_in_the_library() {
         let (mut db, _) = in_memory_project("", &[], Backend::WasmGc);
-        let paths: Vec<SystemPathBuf> = (library::modules().iter())
-            .map(|module| {
-                SystemPath::new(LIB_PARENT)
-                    .join(spython_lib::LIB_DIR)
-                    .join(module.path)
-            })
-            .collect();
-        let files: Vec<File> = (paths.iter())
-            .map(|path| system_path_to_file(&db, path).expect("the module in the library"))
-            .collect();
-        db.project().set_included_paths(&mut db, paths);
+        let files = include_in_project(&mut db, library::modules().iter().map(|m| m.path));
         let mut diagnostics = type_check(&db);
         for file in files {
             let lints =
@@ -733,7 +739,6 @@ mod library_tests {
             "unavailable-module",
             // The rules for the code that a person writes. ty infers what
             // has no annotation, and `dynamic-type` finds what it does not.
-            "is-comparison",
             "missing-attribute-annotation",
             "missing-parameter-annotation",
         ];
@@ -749,19 +754,10 @@ mod prelude_tests {
     #[test]
     fn the_checker_finds_nothing_in_the_prelude() {
         let (mut db, _) = in_memory_project("", &[], Backend::DEFAULT);
-        let paths: Vec<SystemPathBuf> = prelude::FILES
-            .iter()
-            .map(|(name, _)| {
-                SystemPath::new(LIB_PARENT)
-                    .join(spython_lib::LIB_DIR)
-                    .join(prelude::PACKAGE)
-                    .join(name)
-            })
+        let names: Vec<String> = (prelude::FILES.iter())
+            .map(|(name, _)| format!("{}/{name}", prelude::PACKAGE))
             .collect();
-        for path in &paths {
-            assert!(system_path_to_file(&db, path).is_ok(), "{path}");
-        }
-        db.project().set_included_paths(&mut db, paths);
+        include_in_project(&mut db, names.iter().map(String::as_str));
         let diagnostics = db.check();
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
     }

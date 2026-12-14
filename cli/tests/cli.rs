@@ -384,14 +384,10 @@ fn a_directory_of_data_does_not_hide_a_module_of_the_library() {
             ("re/words.txt", "a\n"),
         ],
     );
-    let output = spython()
-        .current_dir(dir.path())
-        .args(["run", "--backend=wasmgc", "main.py"])
-        .output()
-        .expect("failed to run spython");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{stderr}");
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "a\n");
+    let (out, err, success) =
+        run_spython_native(&["run", "--backend=wasmgc", "main.py"], dir.path());
+    assert!(success, "{err}");
+    assert_eq!(out, "a\n");
 }
 
 /// `check --backend wasmgc` checks the program for the modules of the
