@@ -36,7 +36,8 @@ jobs:
       - name: Test
         run: nix develop -i --keep HOME -c sh -c "cd compiler/builtins && cargo test"
 
-  # The tests of the compiler run each module in deno, and compare the
+  # The tests of the compiler run each module in deno, but the ones of a
+  # full heap, which run it in the wasmtime of the flake, and compare the
   # tracebacks with the ones of the CPython 3.13 and 3.14 of the flake.
   # The modules are the same on every platform, so one platform is enough.
   compiler:
