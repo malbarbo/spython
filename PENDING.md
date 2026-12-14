@@ -66,6 +66,12 @@ against the tree on 2026-11-27, at the commit that edits this line.
   CPython, which the compiler does not write.
 - The checker refuses a display of generator expressions without an
   annotation, as `[(x for x in xs)]`.
+- The type `Never` has two reps: `type_arg` gives an item of it `Uniform`,
+  and a generator expression over a call of `NoReturn` gives its item
+  `None`, and a variable of it has none, so `sum(1 for _ in (boom() for x
+  in xs))` is refused with "a variable of this type". `rep_of` giving
+  `Never` the rep `Uniform` breaks `a_yield_in_a_try_with_an_except_of_the_program`
+  with a narrowing of an object to `Uniform`.
 - A generator, or another value whose class the compiler does not know,
   in a nested target or the target of a `for` is refused with "an
   unpacking of a value of this type", as `(p, q), r = (g(), 3)` or
