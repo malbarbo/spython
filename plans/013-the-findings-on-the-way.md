@@ -511,7 +511,8 @@ if it shows, the fixed path comes back as a choice for the user.
 
 ## Open decisions
 
-1. The `MemoryError` of a full heap. V8 ends the process on a full heap
+1. Taken: it stays as it is, as "Decisions" says. The `MemoryError` of a
+   full heap. V8 ends the process on a full heap
    (exit 133, "Fatal JavaScript out of memory: Reached heap limit"), and
    nothing in the runner catches it; an array too large is a
    `RuntimeError` that the runner catches, with its frames. The choices:
@@ -603,7 +604,16 @@ with their lines in `bugs/README.md`.
 
 ## Decisions
 
-None of the user yet. Small ones taken in the work:
+Of the user:
+
+- Open decision 1, on 2026-12-14: the full heap stays as it is. The wasm
+  engine of the project is not chosen yet, and V8 is only where the tests
+  run, so nothing is built around how V8 ends on a full heap. The 7 tests
+  of `runs_out_of_memory` stay in wasmtime, so wasmtime stays in the
+  flake and in CI, and step 7 only takes F1, F17 and F18 out of
+  `PENDING.md`.
+
+Small ones taken in the work:
 
 - Step 5 found that V8 points the innermost frame of a full stack at the
   function whose entry check failed, a function that has not run, with
@@ -615,5 +625,4 @@ None of the user yet. Small ones taken in the work:
 - The constant `RUNNER` came with step 6, its first user, not step 2.
 - The 7 tests of `runs_out_of_memory` still run wasmtime, with
   `wasmtime`, `wasmtime_command` and the reader of wasmtime in
-  `trap.rs`, until open decision 1 is taken. Step 7 waits for it too, and
-  the work goes on with wave 2 meanwhile.
+  `trap.rs`.

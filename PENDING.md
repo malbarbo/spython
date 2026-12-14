@@ -18,11 +18,6 @@ against the tree on 2026-11-27, at the commit that edits this line.
 
 ## Found on the way, not fixed
 
-- Flaky: `re_module::the_compiled_engine_matches_random_patterns_as_cpython`
-  takes about 10 s alone, at its limit of 10 s, and under the load of
-  `make test` on 28 cores it failed with `"wasmtime" ... ran for more than
-  10s` (`compiler/tests/run/main.rs:456`). A second run passed.
-
 - A tuple of the types of the fields of a `NamedTuple` has no conversion
   to a wider tuple, as `tuple[int | str, int]`, since it may be the
   `NamedTuple`; the compiler refuses it with the message of the place,
@@ -48,14 +43,10 @@ against the tree on 2026-11-27, at the commit that edits this line.
 - A call in the prelude has to pass every argument, since the defaults of
   a function of the prelude are not globals; `find(s, sep)` fails with "a
   call with these arguments" at the call of the program.
-- A recursion that fills the stack becomes `RecursionError` under
-  wasmtime only (`compiler/src/trap.rs`); deno and the browser do not
-  translate the trap.
-- The CLI runs wasmtime with the `drc` collector, which never frees a
-  cycle of objects, as the nodes of a doubly linked list. A program that
-  drops many of them ends in `MemoryError`. The `copying` collector of
-  wasmtime 48 frees them, but gives a wrong result in another program.
-  The way back to it is to reduce that program and report the bug.
+- A compiled program that fills the heap of V8 ends with the fatal error
+  of V8 and exit 133, with no `MemoryError`, and its 7 tests run in
+  wasmtime. The user put it off on 2026-12-14, until the wasm engine of
+  the project is chosen (plan 013, open decision 1).
 - `operator_arm` in `compiler/src/lower/special.rs` refuses a method of
   an operator of a builtin type of the prelude whose parameter is a class
   with subclasses, since it tests a uniform operand with `IsExact`. No
