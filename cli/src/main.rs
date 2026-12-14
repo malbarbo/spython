@@ -229,6 +229,15 @@ fn main() -> ExitCode {
         panic!("test panic");
     }
 
+    // The parser would take the name of the missing command for a file.
+    #[cfg(not(feature = "interpreter"))]
+    if args.first().is_some_and(|arg| arg == "repl") {
+        show_error(&SpythonError::Other(
+            "this spython has no REPL, which the feature `interpreter` of cargo adds".into(),
+        ));
+        return ExitCode::FAILURE;
+    }
+
     // The name of the executable ends in .exe on Windows.
     let command = match cli().run_inner(bpaf::Args::from(args.as_slice()).set_name("spython")) {
         Ok(cmd) => cmd,

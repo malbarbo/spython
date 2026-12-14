@@ -647,6 +647,21 @@ fn no_argument_shows_the_help() {
 
 #[cfg(not(feature = "interpreter"))]
 #[test]
+fn the_repl_command_names_the_feature_that_adds_it() {
+    for args in [["repl"].as_slice(), ["repl", "main.py"].as_slice()] {
+        let (out, err, success) = run_spython_native(args, Path::new("."));
+        assert!(!success, "{args:?}");
+        assert_eq!(out, "", "{args:?}");
+        assert_eq!(
+            err,
+            "spython: this spython has no REPL, which the feature `interpreter` of cargo adds\n",
+            "{args:?}"
+        );
+    }
+}
+
+#[cfg(not(feature = "interpreter"))]
+#[test]
 fn the_rustpython_backend_names_the_feature_that_adds_it() {
     let dir = new_dir_with("no_rustpython", &[("main.py", "print(1)\n")]);
     for command in ["run", "check", "test"] {
