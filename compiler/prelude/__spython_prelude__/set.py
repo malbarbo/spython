@@ -35,6 +35,14 @@ def probe_next(i: int, perturb: I64, mask: int) -> int:
     return (i * 5 + 1 + i64_int(perturb & i64(mask))) & mask
 
 
+def search_hash(key: object) -> I64:
+    """The `hash` with which a `set` looks for `key`. A `set` has no `hash`, and CPython looks for
+    the `frozenset` of its items."""
+    if isinstance(key, Set):
+        return key.items_hash()
+    return hash_of(key)
+
+
 class Set[T]:
     # The item of each slot. Only a slot in use holds one.
     keys: Array[T]
@@ -62,11 +70,11 @@ class Set[T]:
         return self.used
 
     def __contains__(self, key: T) -> bool:
-        return self.find(key, hash_of(key)) >= 0
+        return self.find(key, search_hash(key)) >= 0
 
     def contains_object(self, key: object) -> bool:
         """`key in self`, for a `key` outside the type of the items, which an `Iterable` gives."""
-        return self.find(key, hash_of(key)) >= 0
+        return self.find(key, search_hash(key)) >= 0
 
     def add(self, key: T) -> None:
         self.add_entry(key, hash_of(key))
@@ -76,7 +84,7 @@ class Set[T]:
             raise KeyError(key)
 
     def discard(self, key: T) -> None:
-        self.discard_entry(key, hash_of(key))
+        self.discard_entry(key, search_hash(key))
 
     def clear(self) -> None:
         self.new_table(8)
@@ -344,6 +352,24 @@ class Set[T]:
     def find_object(self, key: object, h: I64) -> int:
         """`find` of an item of any type, for the `==` of a `set` of another type."""
         return self.find(key, h)
+
+    def items_hash(self) -> I64:
+        """The `hash` of the `frozenset` of the items, the xor of the shuffled bits of the `hash`
+        of each item, as `frozenset_hash` of CPython 3.13 gives it. CPython keeps -1 for an
+        error, and takes it to 590923713."""
+        h = i64(0)
+        i = 0
+        while i <= self.mask:
+            if array_get(self.states, i) == 1:
+                item = array_get(self.hashes, i)
+                h ^= (item ^ i64(89869747) ^ item << i64(16)) * i64(3644798167)
+            i += 1
+        h ^= (i64(self.used) + i64(1)) * i64(1927868237)
+        h ^= i64_shr_u(h, i64(11)) ^ i64_shr_u(h, i64(25))
+        h = h * i64(69069) + i64(907133923)
+        if h == i64(-1):
+            h = i64(590923713)
+        return h
 
     def next_slot(self, i: int) -> int:
         """The first slot from `i` on that holds an item, or -1 past the last one, for a loop over
@@ -678,24 +704,11 @@ class FrozenSet[T]:
         return self.s
 
     def hash(self) -> I64:
-        """The `hash` of the `frozenset`, the xor of the shuffled bits of the `hash` of each
-        item, as `frozenset_hash` of CPython 3.13 gives it. The first call keeps it, since the
-        items never change. CPython keeps -1 for an error, and takes it to 590923713."""
+        """The `hash` of the `frozenset`. The first call keeps it, since the items never
+        change."""
         if self.hashed:
             return self.h
-        s = self.s
-        h = i64(0)
-        i = 0
-        while i <= s.mask:
-            if array_get(s.states, i) == 1:
-                item = array_get(s.hashes, i)
-                h ^= (item ^ i64(89869747) ^ item << i64(16)) * i64(3644798167)
-            i += 1
-        h ^= (i64(s.used) + i64(1)) * i64(1927868237)
-        h ^= i64_shr_u(h, i64(11)) ^ i64_shr_u(h, i64(25))
-        h = h * i64(69069) + i64(907133923)
-        if h == i64(-1):
-            h = i64(590923713)
+        h = self.s.items_hash()
         self.h = h
         self.hashed = True
         return self.h

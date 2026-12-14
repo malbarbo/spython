@@ -1412,6 +1412,38 @@ fn frozensets_have_the_hash_of_cpython() {
 }
 
 /// The `Limit` shows each bit of the `hash`.
+/// CPython looks for a `set` as the `frozenset` of its items, but for a `set`
+/// inside another key.
+#[test]
+fn a_set_is_found_as_a_frozenset() {
+    same_as_cpython(
+        "a_set_is_found_as_a_frozenset",
+        indoc! {"
+            um = frozenset([1])
+            x: object = {1}
+            print({1} in frozenset([um]), {2} in frozenset([um]), x in {um})
+            nada: set[int] = set()
+            print(nada in {um, frozenset(nada)})
+            print({1} in {1, 'a'}, {1} in {um, 'a'}, {True} in {um}, {'a'} in {um}, {1} in {1})
+            f = frozenset([um]).__contains__
+            print(f({1}), f({2}))
+            xs = {um, frozenset([2, 3])}
+            xs.discard({5})
+            xs.discard({3, 2})
+            print(xs)
+            try:
+                print(({1},) in {um})
+            except TypeError as e:
+                print(e)
+            try:
+                print({1} in {um: 1})
+            except TypeError as e:
+                print(e)
+            xs.discard([1])
+        "},
+    );
+}
+
 #[test]
 fn the_hash_of_a_frozenset_has_the_bits_of_cpython() {
     stops_at_the_int_limit(
