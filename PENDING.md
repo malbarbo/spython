@@ -43,6 +43,9 @@ against the tree on 2026-11-27, at the commit that edits this line.
 - A call in the prelude has to pass every argument, since the defaults of
   a function of the prelude are not globals; `find(s, sep)` fails with "a
   call with these arguments" at the call of the program.
+- `def f(**kwargs: Unpack[K])`, with `K` a `TypedDict`, passes the check
+  and ends the compiler with "internal error", at the assertion of the
+  arguments in `compiler/src/lower/mod.rs:2288` (plan 014, wave 3).
 - A compiled program that fills the heap of V8 ends with the fatal error
   of V8 and exit 133, with no `MemoryError`, and its 7 tests run in
   wasmtime. The user put it off on 2026-12-14, until the wasm engine of
