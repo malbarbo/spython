@@ -863,6 +863,35 @@ fn the_class_of_a_function_held_as_an_object_is_its_type() {
     );
 }
 
+/// A function of another type holds the function that it calls.
+#[test]
+fn the_class_of_a_function_held_as_another_type_is_its_type() {
+    same_as_cpython(
+        "the_class_of_a_function_held_as_another_type_is_its_type",
+        indoc! {"
+            from typing import Callable
+
+
+            class A:
+                def f(self, n: int) -> int:
+                    return n
+
+
+            def g(n: int) -> int:
+                return n
+
+
+            def mostra(f: Callable[[bool], object]) -> None:
+                o: object = f
+                print(type(f), type(f).__name__, type(o), type(o).__name__)
+
+
+            mostra(A().f)
+            mostra(g)
+        "},
+    );
+}
+
 #[test]
 fn an_exception_in_a_bound_method_has_the_frame_of_the_method() {
     same_as_cpython(
@@ -1017,17 +1046,29 @@ fn an_attribute_without_an_annotation_holds_a_method() {
 /// them apart.
 #[test]
 fn the_type_of_a_method_of_the_library_stops_the_program() {
-    let output = run(
-        "the_type_of_a_method_of_the_library_stops_the_program",
-        "f = [1].append\nx: object = f\nprint(f == x)\nprint(type(x))\n",
-    );
-    assert_eq!(output.stdout, b"True\n");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("line 4, in <module>")
-            && stderr.ends_with("spython: the type of a method of a builtin type\n"),
-        "{stderr}"
-    );
+    for (name, value) in [
+        ("the_type_of_a_method_of_the_library", "f = [1].append"),
+        (
+            "the_type_of_a_method_of_the_library_held_as_another_type",
+            "f: Callable[[bool], object] = [1].append",
+        ),
+    ] {
+        for (held, read) in [("f", "f"), ("object", "x")] {
+            let output = run(
+                &format!("{name}_{held}"),
+                &format!(
+                    "from typing import Callable\n{value}\nx: object = f\nprint(f == x)\nprint(type({read}))\n"
+                ),
+            );
+            assert_eq!(output.stdout, b"True\n", "{value}, {read}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains("line 5, in <module>")
+                    && stderr.ends_with("spython: the type of a method of a builtin type\n"),
+                "{value}, {read}: {stderr}"
+            );
+        }
+    }
 }
 
 #[test]

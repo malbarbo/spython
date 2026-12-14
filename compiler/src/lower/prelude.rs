@@ -1128,11 +1128,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// method. CPython has two classes for the methods of the objects of C,
     /// `builtin_function_or_method` and `builtin_method`, which depend on
     /// how the C declares the method, so such a method stops the program.
+    /// The class of an adapter is the one of the function that it calls.
     fn func_class(&self, leaf: Leaf, site: Site, func: impl Fn() -> Expr) -> Expr {
+        let called = || Box::new(Expr::Unwrap(Box::new(func())));
         Expr::IfElse {
-            cond: Box::new(Expr::IsBound(Box::new(func()))),
+            cond: Box::new(Expr::IsBound(called())),
             then: Box::new(Expr::IfElse {
-                cond: Box::new(Expr::IsBuiltinMethod(Box::new(func()))),
+                cond: Box::new(Expr::IsBuiltinMethod(called())),
                 then: Box::new(Expr::block(
                     vec![self.raise_stmt(
                         Class::Limit,
