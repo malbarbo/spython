@@ -3012,3 +3012,29 @@ fn a_generator_may_be_an_iterable_or_an_object() {
         "},
     );
 }
+
+/// A function with `yield` may give the object of a protocol that a
+/// generator satisfies.
+#[test]
+fn a_generator_may_be_the_object_of_a_protocol() {
+    same_as_cpython(
+        "a_generator_may_be_the_object_of_a_protocol",
+        indoc! {"
+            from typing import Iterator, Protocol
+
+
+            class Many(Protocol):
+                def __iter__(self) -> Iterator[int]: ...
+
+
+            def h() -> Many:
+                yield 1
+                yield 2
+
+
+            for v in h():
+                print(v)
+            print(sum(h()))
+        "},
+    );
+}

@@ -31,9 +31,9 @@ impl Lowering<'_, '_> {
                 let result = self.generator_result(&ret).unwrap_or(Shape::None);
                 (self.item_shape(ret), Some(result))
             }
-            // A generator is an `object`, whose items and result may be of
-            // any type.
-            Shape::Instance(class, _) if self.is_object(&class) => {
+            // A generator is an `object`, and it may be the object of a
+            // protocol, whose items and result may be of any type.
+            Shape::Instance(class, _) if self.holds_any_class(&class) => {
                 (Some(Shape::Any), Some(Shape::Any))
             }
             _ => (None, None),
