@@ -1411,7 +1411,6 @@ fn frozensets_have_the_hash_of_cpython() {
     );
 }
 
-/// The `Limit` shows each bit of the `hash`.
 /// CPython looks for a `set` as the `frozenset` of its items, but for a `set`
 /// inside another key.
 #[test]
@@ -1444,6 +1443,7 @@ fn a_set_is_found_as_a_frozenset() {
     );
 }
 
+/// The `Limit` shows each bit of the `hash`.
 #[test]
 fn the_hash_of_a_frozenset_has_the_bits_of_cpython() {
     stops_at_the_int_limit(

@@ -80,7 +80,7 @@ class Set[T]:
         self.add_entry(key, hash_of(key))
 
     def remove(self, key: T) -> None:
-        if not self.discard_entry(key, hash_of(key)):
+        if not self.discard_entry(key, search_hash(key)):
             raise KeyError(key)
 
     def discard(self, key: T) -> None:
