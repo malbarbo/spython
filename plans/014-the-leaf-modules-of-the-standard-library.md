@@ -537,11 +537,11 @@ can stay out of the build for wasm if the size matters.
    stay as they are for the code of a user, and only the library escapes the
    ones of style. The plan of the dynamic values splits what the compiler
    needs from what is style for teaching.
-3. Whether a generic function in a module of a program enters this plan.
-   The library does not need it, since the overloads serve `bisect` and
-   `heapq`. A language of general use does, in any module and in the
-   main file, and the recommendation is a plan of its own, together with
-   the generic class of item 39 of slice 7.
+3. Decided by the user on 2026-12-14: a generic function in a module of a
+   program stays out of this plan, since the overloads serve `bisect` and
+   `heapq`. It gets a plan of its own, together with the generic class of
+   item 39 of slice 7, because both depend on the same choice of how the
+   code of a type variable is compiled.
 4. Plan 013: whether it closes after wave 4, with waves 5 to 7 and its
    open decisions in `PENDING.md` to be weighed again for general use. The
    plan takes that.
