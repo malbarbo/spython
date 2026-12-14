@@ -603,4 +603,17 @@ with their lines in `bugs/README.md`.
 
 ## Decisions
 
-None yet.
+None of the user yet. Small ones taken in the work:
+
+- Step 5 found that V8 points the innermost frame of a full stack at the
+  function whose entry check failed, a function that has not run, with
+  an offset in no site. The runner leaves that frame out, since only it
+  knows V8, and `recursion.rs` passes with the traceback of the caller.
+- Step 6 found that the runner gave `EIO` for a read of a directory,
+  where wasmtime gave `EISDIR`; the runner gives `EISDIR` now, and the
+  test of the CLI passes.
+- The constant `RUNNER` came with step 6, its first user, not step 2.
+- The 7 tests of `runs_out_of_memory` still run wasmtime, with
+  `wasmtime`, `wasmtime_command` and the reader of wasmtime in
+  `trap.rs`, until open decision 1 is taken. Step 7 waits for it too, and
+  the work goes on with wave 2 meanwhile.
