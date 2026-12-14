@@ -21,6 +21,8 @@ against the tree on 2026-11-27, at the commit that edits this line.
   `plans/014-the-leaf-modules-of-the-standard-library.md`). The modules
   `bisect`, `heapq`, `operator`, but its three getters, and `graphlib` come
   right after it (decisions 3 and 5).
+- **The type `bytes`**: a plan of its own, which `json` waits for (decision
+  8 of `plans/014-the-leaf-modules-of-the-standard-library.md`).
 - **Slice 7b, tuples**: items 14 to 18 are done. The probe S2 of the plan
   still has to measure a tuple of a fixed length against a
   `tuple[T, ...]`. A union of tuples, as `t: tuple[int, str] |

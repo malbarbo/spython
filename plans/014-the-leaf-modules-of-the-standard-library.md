@@ -363,7 +363,7 @@ an attribute of `cls` and `cls.__dict__`. `collections` is no leaf, so
 comes. A field as `{0.name}` stops the program and waits for the dynamic
 values.
 
-Wave 4: `json`, after:
+Wave 4: `json`, which waits for a plan of `bytes` (decision 8), after:
 
 - the `try` with `except ImportError` above, an attribute of the object over
   a method (`self.default = default`), and the type of an attribute that
@@ -423,7 +423,7 @@ check` and the size of the binary, before and after.
 
 - An `int` over 31 bits. `json.loads('12345678901')` stops the program with
   the limit. It is the next large decision after this plan.
-- `bytes`: `json.loads` takes a `str` alone, and `detect_encoding` stays out.
+- `bytes`, which has a plan of its own before wave 4.
 - `getattr` with a name from run time.
 - `unittest`, and the tests of CPython as they are.
 - The rustpython backend, which is behind a feature.
@@ -449,12 +449,16 @@ On 2026-12-14:
    `isinstance`. A recursive type was probed: it overflows the stack of the
    compiler, and a `dumps` that takes it refuses a `list[int]`.
 7. The plan of the generic functions and classes comes after wave 1, with the
-   mechanism proven, and waves 2 to 5 of this plan come after it. The feature
+   mechanism proven, and the other waves of this plan come after it. The feature
    serves every program, and `heapq` and `bisect` need it.
+
+8. `json` waits for `bytes`, and then comes with no entry in `CHANGES`: the
+   user does not want a change that is made to be undone later.
 
 ## Open decisions
 
-1. `json` has four entries in two files, and all come from `bytes`. Whether
-   `json` goes without `bytes`, with the entries, or waits for `bytes`. The
-   recommendation is to go without: `loads` of a `str` is the common use,
-   and the entries go away when the compiler has the type.
+1. Whether decision 8 holds for the other files with an entry, each one
+   waiting for what takes its entry out: `stat` for an `int` over 31 bits,
+   and `_markupbase`, with the `html.parser` that needs it, and `string` for
+   the `getattr` of the dynamic values. The recommendation is yes. Waves 2
+   and 3 would then have `html` and `html.entities` alone.
