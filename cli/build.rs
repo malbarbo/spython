@@ -9,10 +9,6 @@ const NEED_INTERPRETER: [&str; 4] = [
     "ok_sequence_arguments.py",
 ];
 
-fn has_interpreter() -> bool {
-    env::var_os("CARGO_FEATURE_INTERPRETER").is_some()
-}
-
 /// One test per input file, so they run in parallel: a single test walking the
 /// directory is as slow as the sum of its files.
 fn main() {
@@ -21,9 +17,7 @@ fn main() {
 
     let mut src = String::new();
     tests(&mut src, "tests/inputs", "run_file", 4);
-    if has_interpreter() {
-        tests(&mut src, "tests/images", "run_images", 5);
-    }
+    tests(&mut src, "tests/images", "run_images", 5);
 
     let out = env::var("OUT_DIR").expect("OUT_DIR");
     fs::write(Path::new(&out).join("file_tests.rs"), src).expect("write the generated tests");
@@ -35,13 +29,15 @@ fn tests(src: &mut String, dir: &str, snapshot: &str, level: u8) {
         .map(|entry| entry.expect("a directory entry").file_name())
         .map(|name| name.to_str().expect("a utf8 file name").to_string())
         .filter(|name| name.ends_with(".py"))
-        .filter(|name| has_interpreter() || !NEED_INTERPRETER.contains(&name.as_str()))
         .collect();
     names.sort();
 
     for name in names {
         let ident = format!("{snapshot}_{}", sanitize(&name));
-        // The image snapshots are long and many; CI runs them with --ignored.
+        if snapshot == "run_images" || NEED_INTERPRETER.contains(&name.as_str()) {
+            let _ = writeln!(src, "#[cfg(feature = \"interpreter\")]");
+        }
+        // The image snapshots are long and many; `make test-images` runs them.
         if snapshot == "run_images" {
             let _ = writeln!(src, "#[ignore]");
         }

@@ -28,24 +28,17 @@ fn level_arg() -> impl bpaf::Parser<Level> {
 }
 
 /// The name of the backend a program is for, which `backend_of` reads. A
-/// name the parser turned down would get the error of the `repl`
-/// shorthand, which takes no backend, so the parser takes any name.
+/// name the parser turned down would get the error of another shorthand of
+/// `cli`, so the parser takes any name.
 ///
 /// `wasmgc` is the compiler to WasmGC, with the module run in the deno on
-/// the `PATH`. It stays hidden until it covers the programs of the
-/// students.
-fn backend_arg() -> impl bpaf::Parser<String> {
+/// the `PATH`. The option stays hidden until the compiler covers the
+/// programs of the interpreter.
+fn backend_arg() -> impl bpaf::Parser<Option<String>> {
     bpaf::long("backend")
         .help("Backend the program is for: rustpython or wasmgc")
         .argument::<String>("BACKEND")
-        .fallback(
-            match Backend::DEFAULT {
-                #[cfg(feature = "interpreter")]
-                Backend::RustPython => "rustpython",
-                Backend::WasmGc => "wasmgc",
-            }
-            .to_owned(),
-        )
+        .optional()
         .hide()
 }
 
@@ -67,7 +60,7 @@ enum Command {
         #[bpaf(external(level_arg), fallback(Level::Full))]
         level: Level,
         #[bpaf(external(backend_arg))]
-        backend: String,
+        backend: Option<String>,
         /// Python script to run
         #[bpaf(positional("FILE"))]
         file: PathBuf,
@@ -78,7 +71,7 @@ enum Command {
         #[bpaf(external(level_arg), fallback(Level::Full))]
         level: Level,
         #[bpaf(external(backend_arg))]
-        backend: String,
+        backend: Option<String>,
         /// Python file to check
         #[bpaf(positional("FILE"))]
         file: PathBuf,
@@ -92,7 +85,7 @@ enum Command {
         #[bpaf(external(level_arg), fallback(Level::Full))]
         level: Level,
         #[bpaf(external(backend_arg))]
-        backend: String,
+        backend: Option<String>,
         /// Python files to run doctests from
         #[bpaf(
             positional("FILE"),
@@ -120,7 +113,10 @@ enum Command {
 }
 
 /// The backend that `name`, from [`backend_arg`], names.
-fn backend_of(name: &str) -> Result<Backend, SpythonError> {
+fn backend_of(name: Option<&str>) -> Result<Backend, SpythonError> {
+    let Some(name) = name else {
+        return Ok(Backend::DEFAULT);
+    };
     match name {
         #[cfg(feature = "interpreter")]
         "rustpython" => Ok(Backend::RustPython),
@@ -274,7 +270,7 @@ fn main() -> ExitCode {
             file,
             level,
             backend,
-        } => backend_of(&backend).and_then(|backend| match backend {
+        } => backend_of(backend.as_deref()).and_then(|backend| match backend {
             #[cfg(feature = "interpreter")]
             Backend::RustPython if !program_args.is_empty() => Err(SpythonError::Other(
                 "the rustpython backend passes no arguments to the program; use --backend wasmgc"
@@ -288,7 +284,7 @@ fn main() -> ExitCode {
             file,
             level,
             backend,
-        } => backend_of(&backend)
+        } => backend_of(backend.as_deref())
             .and_then(|backend| check::check_file(&file, level, backend))
             .map(drop),
         Command::Format { check, paths } => format::run(check, &paths),
@@ -297,7 +293,7 @@ fn main() -> ExitCode {
             verbose,
             level,
             backend,
-        } => backend_of(&backend).and_then(|backend| match backend {
+        } => backend_of(backend.as_deref()).and_then(|backend| match backend {
             #[cfg(feature = "interpreter")]
             Backend::RustPython => run::run_test(&files, level, verbose),
             Backend::WasmGc => wasmgc::test(&files, level, verbose),

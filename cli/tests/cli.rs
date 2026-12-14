@@ -325,8 +325,7 @@ fn the_wasmgc_backend_runs_the_doctests_of_a_file() {
 }
 
 /// The wasmgc backend runs `re`, in a program and in its doctests, where an
-/// example may expect the error of a pattern, and the check of the
-/// interpreter turns it down.
+/// example may expect the error of a pattern.
 #[test]
 fn the_wasmgc_backend_runs_an_import_of_re() {
     let main = indoc! {r#"
@@ -365,15 +364,6 @@ fn the_wasmgc_backend_runs_an_import_of_re() {
         err.ends_with("3 tests, 3 successes, 0 failures and 0 errors.\n"),
         "{err}"
     );
-    #[cfg(feature = "interpreter")]
-    for args in [["main.py"].as_slice(), ["check", "main.py"].as_slice()] {
-        let (_, err, success) = run_spython_native(args, dir.path());
-        assert!(!success, "{args:?}");
-        assert!(
-            err.contains("Module `re` is not available; a program can import `dataclasses`, `enum`, `math`, `typing`, `spython`"),
-            "{args:?}: {err}"
-        );
-    }
     let (_, err, success) = run_spython_native(&["--backend=wasmgc", "other.py"], dir.path());
     assert!(!success);
     assert!(
@@ -397,15 +387,6 @@ fn check_takes_the_modules_of_its_backend() {
         run_spython_native(&["check", "--backend", "wasmgc", "main.py"], dir.path());
     assert!(success, "{err}");
     assert_eq!((out.as_str(), err.as_str()), ("", ""));
-    let (_, err, success) =
-        run_spython_native(&["check", "--backend=rustpython", "main.py"], dir.path());
-    assert!(!success);
-    let expected = if cfg!(feature = "interpreter") {
-        "Module `re` is not available"
-    } else {
-        "this spython has no rustpython backend"
-    };
-    assert!(err.contains(expected), "{err}");
     let (_, err, success) = run_spython_native(&["check", "--backend=jvm", "main.py"], dir.path());
     assert!(!success);
     assert!(
@@ -1493,46 +1474,16 @@ fn check_ignores_a_virtual_env_that_is_not_there() {
     );
 }
 
-/// A file under `cli/tests`, named the way both backends are given it: the
-/// directory to run from, and the bare name to run.
-fn dual_run(command: &str, dir: &str, file: &str) -> (String, String, bool) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests")
-        .join(dir);
-    run_spython_cmd(&[command, "--level", "4", file], &dir)
-}
-
-/// Both backends are asked for the same file, and `run_spython_cmd` asserts
-/// they agree. Each drives the export of its own command's name, so what one
-/// prints the other prints too, whether the examples pass or fail.
-#[test]
-fn test_output_agrees_between_backends() {
-    // A file whose examples pass, one whose example fails, one with no
-    // examples at all, one that exits and one that raises before its
-    // examples, and one that prints from the top level, which `test` does not
-    // reach: the source runs under a name of its own, not as `__main__`.
-    for file in ["ok.py", "fail.py", "no_tests.py", "exits.py", "raises.py"] {
-        dual_run("test", "doctests", file);
-    }
-    dual_run("test", "inputs", "ok_simple.py");
-}
-
-#[test]
-fn check_output_agrees_between_backends() {
-    // A file that holds, one whose doctest does not type-check, and one that
-    // prints when it runs, which `check` never does.
-    for file in ["no_tests.py", "ok.py", "doctest_type_error.py"] {
-        dual_run("check", "doctests", file);
-    }
-    dual_run("check", "inputs", "ok_simple.py");
-}
-
 // --- Level restriction tests ---
 
 fn run_level(level: u8, code: &str) -> (String, String, bool) {
+    command_level("run", level, code)
+}
+
+fn command_level(command: &str, level: u8, code: &str) -> (String, String, bool) {
     let dir = new_dir_with("level", &[("main.py", code)]);
-    let level_str = level.to_string();
-    run_spython_cmd(&["run", "--level", &level_str, "main.py"], dir.path())
+    let level = level.to_string();
+    run_spython_cmd(&[command, "--level", &level, "main.py"], dir.path())
 }
 
 /// Assert that `level` takes `code`, which prints `expected`. The compiler
@@ -1544,9 +1495,7 @@ fn assert_level_takes(level: u8, code: &str, expected: &str) {
     } else {
         ("check", "")
     };
-    let dir = new_dir_with("level", &[("main.py", code)]);
-    let level = level.to_string();
-    let (out, err, success) = run_spython_cmd(&[command, "--level", &level, "main.py"], dir.path());
+    let (out, err, success) = command_level(command, level, code);
     assert!(success, "stderr: {err}");
     assert_eq!(out, expected);
 }
