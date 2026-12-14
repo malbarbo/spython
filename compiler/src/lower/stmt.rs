@@ -8,7 +8,7 @@ use super::call::is_builtins;
 use super::class_value::Copies;
 use super::exceptions::set_cause;
 use super::expr::index_nodes;
-use super::flow::{Declared, imported_name, is_pattern};
+use super::flow::{Declared, constant_truth, imported_name, is_pattern};
 use super::special::is_not_implemented;
 use super::yields::yield_from_value;
 use super::{
@@ -341,22 +341,29 @@ impl<'a> Lowering<'a, '_> {
                 }))
             }
             ast::Stmt::If(i) => {
+                // The checker gives no type to the code of a test that is
+                // always false, which never runs.
+                let then = |test: &ast::Expr, body: &'a [ast::Stmt]| {
+                    if constant_truth(test) == Some(false) {
+                        return Ok(Vec::new());
+                    }
+                    self.body(body)
+                };
                 let mut else_ = Vec::new();
                 // Each `elif` is an `if` in the `else` of the clause before it.
                 for clause in i.elif_else_clauses.iter().rev() {
-                    let body = self.body(&clause.body)?;
                     else_ = match &clause.test {
                         Some(test) => vec![Stmt::If {
                             cond: self.truth_of(test)?,
-                            then: body,
+                            then: then(test, &clause.body)?,
                             else_,
                         }],
-                        None => body,
+                        None => self.body(&clause.body)?,
                     };
                 }
                 Ok(Some(Stmt::If {
                     cond: self.truth_of(&i.test)?,
-                    then: self.body(&i.body)?,
+                    then: then(&i.test, &i.body)?,
                     else_,
                 }))
             }

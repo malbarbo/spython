@@ -513,3 +513,36 @@ fn a_local_that_a_while_updates_from_a_list_keeps_the_type_int() {
         "},
     );
 }
+
+/// The checker gives no type to the code under such a test.
+#[test]
+fn the_code_of_a_test_that_is_always_false_does_not_run() {
+    same_as_cpython(
+        "the_code_of_a_test_that_is_always_false_does_not_run",
+        indoc! {"
+            def f(xs: list[str], m: str | None) -> int:
+                if 0 and m:
+                    for x in 'a b'.split(' '):
+                        assert not x or x.startswith(m), 'x = %r, m = %r' % (x, m)
+                        n = 1
+                if xs and 0:
+                    return 5
+                elif False:
+                    for a in 'a b'.split(' '):
+                        print(a.upper())
+                elif None:
+                    print(1)
+                else:
+                    print('else')
+                return 3
+
+
+            print(f(['a'], 'a'))
+            if 0:
+                for k in 'a b'.split(' '):
+                    print(k)
+                z = 1
+            print(f([], None))
+        "},
+    );
+}
