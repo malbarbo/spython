@@ -251,6 +251,13 @@ fork of ruff, and runs it on RustPython, in a native binary and in the
 browser. A compiler from Python to WasmGC is on its way to replace
 RustPython.
 
+RustPython, the REPL, the images and the page are off today, behind the
+feature `interpreter` of the crates `engine` and `cli`, while the work is
+on the compiler (`plans/015-the-interpreter-behind-a-feature.md`). Without
+the feature, the compiler runs every program, and what these rules say of
+the REPL, the images, the page and the rustpython backend holds only with
+it.
+
 ### Layout
 
 - `engine/`: checks a file, runs it on RustPython, and answers the REPL.
@@ -283,12 +290,15 @@ and `nix develop -c make check` runs one command in it.
 
 ```sh
 make check        # clippy, cargo fmt, ruff, ty, deno fmt, deno lint, deno check
-make test-rs      # cargo test --workspace and compiler/builtins
-make test         # test-rs, test-wasm, test-wasm-cli and test-images
+make test-rs      # cargo test on the workspace but wasm, and compiler/builtins
+make test         # test-rs and test-measures
+make test-measures  # the ignored tests of the compiler but pygments
+make test-interpreter  # all of what the feature `interpreter` turns on
+make check-interpreter  # clippy with the feature, and of the crate wasm
 make wasm         # the WASM binary
 make test-wasm    # the deno tests on the WASM binary
 make test-wasm-cli  # the CLI tests on the native and the WASM binary
-make test-images  # the ignored tests but pygments, such as the image snapshots
+make test-images  # the image snapshots
 make test-pygments  # the compiled pygmentize of ../pygments and CPython 3.14
 make coverage     # test-rs instrumented; fails under the minimum
 cargo test -p spython --test integration   # snapshots of what the binary prints
@@ -298,7 +308,10 @@ cargo test -p spython --test integration   # snapshots of what the binary prints
 once the tests are built, over the minute the rules above allow. Run
 `make check` and `make test-rs` before you call a change done, and `make
 test` at the end of a plan or a wave. `make test-pygments` runs at the
-end of each step of the port of pygments.
+end of each step of the port of pygments. `make test-interpreter` runs by
+hand, and no other target or job of CI runs it. A command over the workspace
+takes `--exclude wasm`, because that crate turns the feature on for the
+others.
 
 `make coverage` runs the tests of `make test-rs` with the code
 instrumented, in `target/coverage`, and fails when they cover less than
@@ -319,7 +332,7 @@ rustpython-pylib`.
   fork, run `cargo update -p <crate>` here to take the new commit. The two
   forks and the `LIBS_VERSION` in `engine/build.rs` change together.
 - A bare file on the command line means `run`, and bare options mean
-  `repl`. `cli()` in `cli/src/main.rs` reads the three as alternatives.
+  `repl`, or the help when there is no REPL. `cli()` in `cli/src/main.rs` reads the three as alternatives.
 - Every argument after the file of a run goes to the program, as in
   CPython. `split_at_the_file` in `cli/src/main.rs` cuts the line before
   the parser sees it, and the rustpython backend turns the arguments down.

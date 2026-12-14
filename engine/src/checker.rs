@@ -50,17 +50,140 @@ pub(crate) const RESERVED_PREFIX: &str = "__spython_";
 /// import.
 fn available_modules(backend: Backend) -> &'static [&'static str] {
     match backend {
+        #[cfg(feature = "interpreter")]
         Backend::RustPython => &["dataclasses", "enum", "math", "typing"],
         Backend::WasmGc => &["dataclasses", "enum", "math", "re", "sys", "typing"],
+    }
+}
+
+/// The packages that the interpreter has built in, frozen, or already in
+/// `sys.modules`, which it imports before a file beside the program. The
+/// programs of the compiler follow the same list.
+const OWN_PACKAGES: &[&str] = &[
+    "__hello__",
+    "__hello_alias__",
+    "__hello_only__",
+    "__phello__",
+    "__phello_alias__",
+    "_abc",
+    "_ast",
+    "_asyncio",
+    "_bisect",
+    "_codecs",
+    "_codecs_cn",
+    "_codecs_hk",
+    "_codecs_iso2022",
+    "_codecs_jp",
+    "_codecs_kr",
+    "_codecs_tw",
+    "_collections",
+    "_collections_abc",
+    "_contextvars",
+    "_csv",
+    "_datetime",
+    "_elementtree",
+    "_frozen_importlib",
+    "_frozen_importlib_external",
+    "_functools",
+    "_heapq",
+    "_imp",
+    "_interpchannels",
+    "_interpqueues",
+    "_interpreters",
+    "_io",
+    "_json",
+    "_multibytecodec",
+    "_opcode",
+    "_operator",
+    "_pickle",
+    "_py_abc",
+    "_queue",
+    "_random",
+    "_remote_debugging",
+    "_signal",
+    "_spython_display",
+    "_spython_ffi",
+    "_spython_image",
+    "_stat",
+    "_statistics",
+    "_string",
+    "_struct",
+    "_suggestions",
+    "_symtable",
+    "_sysconfig",
+    "_sysconfigdata",
+    "_testinternalcapi",
+    "_thread",
+    "_tokenize",
+    "_types",
+    "_typing",
+    "_warnings",
+    "_weakref",
+    "_weakrefset",
+    "_zoneinfo",
+    "abc",
+    "annotationlib",
+    "array",
+    "ast",
+    "atexit",
+    "binascii",
+    "builtins",
+    "cmath",
+    "codecs",
+    "collections",
+    "copy",
+    "copyreg",
+    "dataclasses",
+    "encodings",
+    "encodings_ascii",
+    "encodings_latin_1",
+    "encodings_utf_8",
+    "enum",
+    "errno",
+    "functools",
+    "gc",
+    "itertools",
+    "keyword",
+    "marshal",
+    "math",
+    "operator",
+    "posix",
+    "pwd",
+    "reprlib",
+    "spython",
+    "sys",
+    "time",
+    "types",
+    "typing",
+    "unicodedata",
+    "weakref",
+];
+
+/// Returns `true` if a program of `backend` gets a module of its own for
+/// `package`, and never the file of that name beside it, `false` otherwise.
+fn hides_the_file_beside(package: &str, backend: Backend) -> bool {
+    match backend {
+        #[cfg(feature = "interpreter")]
+        Backend::RustPython => crate::run::own_packages().contains(package),
+        Backend::WasmGc => OWN_PACKAGES.contains(&package),
     }
 }
 
 /// What runs a program that passed the check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Backend {
+    #[cfg(feature = "interpreter")]
     RustPython,
     /// The compiler to WasmGC, which has `re` and `sys` too.
     WasmGc,
+}
+
+impl Backend {
+    /// The backend of a program that names none.
+    #[cfg(feature = "interpreter")]
+    pub const DEFAULT: Backend = Backend::RustPython;
+    #[cfg(not(feature = "interpreter"))]
+    pub const DEFAULT: Backend = Backend::WasmGc;
 }
 
 /// Teaching level that controls which Python constructs are allowed.
@@ -860,7 +983,7 @@ impl Checker<'_> {
                 }
             }
             _ => {
-                if crate::run::has_own_package(package) {
+                if hides_the_file_beside(package, self.backend) {
                     self.push(
                         &SHADOWED_MODULE,
                         range,
@@ -2869,10 +2992,24 @@ mod tests {
     use indoc::indoc;
     use ruff_db::system::SystemPath;
 
+    /// The list is the one of the interpreter on Linux. The other systems
+    /// have a few modules of their own.
+    #[cfg(all(feature = "interpreter", target_os = "linux"))]
+    #[test]
+    fn the_own_packages_are_the_ones_of_the_interpreter() {
+        let mut names: Vec<&str> = (crate::run::own_packages().iter())
+            .map(String::as_str)
+            // Its name ends in the architecture of the machine.
+            .filter(|name| !name.starts_with("_sysconfigdata_"))
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, OWN_PACKAGES);
+    }
+
     /// Run the annotation checker on `source` and return the diagnostic IDs
     /// in the order they were emitted.
     fn check(source: &str, level: Level) -> Vec<String> {
-        check_with(source, level, Backend::RustPython)
+        check_with(source, level, Backend::DEFAULT)
     }
 
     /// [`check`] with `backend`.
@@ -3079,11 +3216,11 @@ mod tests {
     #[test]
     fn an_import_of_a_module_the_interpreter_lacks_is_an_error() {
         for source in [
-            "import re\n",
+            "import copy\n",
             "import os.path\n",
             "from collections.abc import Sequence\n",
             "from __future__ import annotations\n",
-            "def f() -> None:\n    import sys\n",
+            "def f() -> None:\n    import functools\n",
         ] {
             let diags = check(source, Level::Full);
             assert_eq!(count(&diags, "unavailable-module"), 1, "{source}");
@@ -3092,7 +3229,11 @@ mod tests {
 
     #[test]
     fn an_import_of_a_native_module_of_spython_is_an_error() {
-        for backend in [Backend::RustPython, Backend::WasmGc] {
+        for backend in [
+            #[cfg(feature = "interpreter")]
+            Backend::RustPython,
+            Backend::WasmGc,
+        ] {
             for source in [
                 "import _spython_image\n",
                 "from _spython_display import show\n",
@@ -3202,11 +3343,18 @@ mod tests {
         assert_eq!(count(&diags, "unsupported-sys-member"), 0, "{diags:?}");
     }
 
+    #[cfg(feature = "interpreter")]
     #[test]
-    fn sys_is_not_available_with_the_rustpython_backend() {
-        let diags = check("import sys\nsys.argv\n", Level::Full);
-        assert_eq!(count(&diags, "unavailable-module"), 1, "{diags:?}");
-        assert_eq!(count(&diags, "unsupported-sys-member"), 0, "{diags:?}");
+    fn re_and_sys_are_not_available_with_the_rustpython_backend() {
+        for source in [
+            "import re\n",
+            "import sys\nsys.argv\n",
+            "def f() -> None:\n    import sys\n",
+        ] {
+            let diags = check_with(source, Level::Full, Backend::RustPython);
+            assert_eq!(count(&diags, "unavailable-module"), 1, "{diags:?}");
+            assert_eq!(count(&diags, "unsupported-sys-member"), 0, "{diags:?}");
+        }
     }
 
     // -- The parameter defaults of a def are visited -------------------------

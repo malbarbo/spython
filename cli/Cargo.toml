@@ -15,10 +15,10 @@ engine = { path = "../engine" }
 # The parser of the command line.
 bpaf = { version = "0.9", features = ["derive", "bright-color"] }
 # The line editor of the REPL, with its history, completion and indentation.
-rustyline = { version = "18", default-features = false, features = ["custom-bindings", "with-file-history"] }
+rustyline = { version = "18", optional = true, default-features = false, features = ["custom-bindings", "with-file-history"] }
 # The config dir, which holds the theme, and the data dir, which holds the
 # history of the REPL.
-dirs = { package = "dirs-next", version = "2.0" }
+dirs = { package = "dirs-next", version = "2.0", optional = true }
 # The directory where the wasmgc backend writes the module and the runner
 # that deno runs.
 tempfile = "3.27.0"
@@ -28,12 +28,14 @@ tempfile = "3.27.0"
 libc = "0.2"
 
 [features]
+# The rustpython backend and the REPL, off by default as in `engine`.
+interpreter = ["engine/interpreter", "dep:dirs", "dep:rustyline"]
 # When enabled, the CLI integration tests also run their `run`, `check` and
 # `test` invocations through the WASM backend (via `wasm/spython.ts` + Deno)
 # and assert that stdout/stderr match the native binary after normalization.
 # Requires the `wasm32-wasip1` target and Deno on PATH. Enable with
 # `cargo test -p spython --features wasm-backend --test cli`.
-wasm-backend = []
+wasm-backend = ["interpreter"]
 
 [dev-dependencies]
 # The path of the built binary, which the tests run.

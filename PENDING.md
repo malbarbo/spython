@@ -7,6 +7,12 @@ against the tree on 2026-11-27, at the commit that edits this line.
 
 ## Next
 
+- **The interpreter is off** (`plans/015-the-interpreter-behind-a-feature.md`):
+  RustPython, the REPL, the images and the page are behind the feature
+  `interpreter`, and only `make test-interpreter`, by hand, runs their
+  tests. To turn them back on, make the feature a default one, remove the
+  `if: false` of the job `wasm` of CI, and put the targets back in `make
+  test` and `make check`.
 - **The rest of slice 7** (`plans/009-slice-7-language.md`, "O
   que a fatia entrega"): items 39, 40, 42, 45, 28 to 31, 55 and 56, and
   the `abc` and the `__future__` of item 41.

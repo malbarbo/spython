@@ -1,5 +1,6 @@
 //! What the binary prints for every file under `tests/inputs` and
-//! `tests/images`, one test per file. The list is written by `build.rs`, which
+//! `tests/images`, one test per file. Without the interpreter there are no
+//! images, and the files that need it stay out. The list is written by `build.rs`, which
 //! reads the directories at build time: a single test walking them would run
 //! them in series, and the files are what there is most of.
 
@@ -44,6 +45,7 @@ fn check(snapshot: &str, level: u8, file: &str) {
 }
 
 /// An image is the whole of what its file prints, and nothing around it.
+#[cfg(feature = "interpreter")]
 fn check_image(snapshot: &str, level: u8, file: &str) {
     let _guard = bind(file);
     let (out, _) = output_of(level, file);

@@ -15,7 +15,7 @@ use crate::ffi::register_ffi_module;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{Script, check_and_read, import_dir, run_main, run_test};
+pub use native::{Script, check_and_read, run_main, run_test};
 
 /// The doctest runner Python source, which the `test` command and the REPL's
 /// own `run_doctests` both drive.
@@ -49,36 +49,33 @@ pub(crate) fn keep_source(vm: &vm::VirtualMachine, filename: &str, source: &str)
         .insert(filename.to_owned(), source.to_owned());
 }
 
-/// Returns `true` if the interpreter imports `package` without looking at
-/// `sys.path`, `false` otherwise. The interpreter looks first at what it
-/// has built in, frozen, or already in `sys.modules`, so a file of that name
-/// beside the program is never imported.
-pub(crate) fn has_own_package(package: &str) -> bool {
+/// The packages that the interpreter imports without looking at `sys.path`.
+/// The interpreter looks first at what it has built in, frozen, or already in
+/// `sys.modules`, so a file of that name beside the program is never imported.
+pub(crate) fn own_packages() -> &'static HashSet<String> {
     static PACKAGES: OnceLock<HashSet<String>> = OnceLock::new();
-    PACKAGES
-        .get_or_init(|| {
-            new_interpreter().enter(|vm| {
-                register_ffi_module(vm);
-                let mut names: Vec<String> = vm
-                    .state
-                    .module_defs
-                    .keys()
-                    .chain(vm.state.frozen.keys())
-                    .map(|name| (*name).to_owned())
-                    .collect();
-                if let Ok(modules) = vm.sys_module.get_attr("modules", vm)
-                    && let Ok(keys) = vm.call_method(&modules, "keys", ())
-                    && let Ok(keys) = keys.try_to_value::<Vec<String>>(vm)
-                {
-                    names.extend(keys);
-                }
-                names
-                    .iter()
-                    .map(|name| name.split('.').next().unwrap_or(name).to_owned())
-                    .collect()
-            })
+    PACKAGES.get_or_init(|| {
+        new_interpreter().enter(|vm| {
+            register_ffi_module(vm);
+            let mut names: Vec<String> = vm
+                .state
+                .module_defs
+                .keys()
+                .chain(vm.state.frozen.keys())
+                .map(|name| (*name).to_owned())
+                .collect();
+            if let Ok(modules) = vm.sys_module.get_attr("modules", vm)
+                && let Ok(keys) = vm.call_method(&modules, "keys", ())
+                && let Ok(keys) = keys.try_to_value::<Vec<String>>(vm)
+            {
+                names.extend(keys);
+            }
+            names
+                .iter()
+                .map(|name| name.split('.').next().unwrap_or(name).to_owned())
+                .collect()
         })
-        .contains(package)
+    })
 }
 
 /// Create a RustPython interpreter with the standard library loaded.
@@ -194,10 +191,10 @@ mod tests {
             "spython",
             "_spython_ffi",
         ] {
-            assert!(has_own_package(package), "{package}");
+            assert!(own_packages().contains(package), "{package}");
         }
         for package in ["re", "helper", "spython_helpers"] {
-            assert!(!has_own_package(package), "{package}");
+            assert!(!own_packages().contains(package), "{package}");
         }
     }
 

@@ -130,6 +130,18 @@ pub fn check_file_keeping_db(
     })
 }
 
+/// The directory a file's imports resolve from, which is the one it sits in
+/// once its symlinks resolve. CPython puts that directory in `sys.path[0]`,
+/// and the checker looks there too.
+pub fn import_dir(file: &Path) -> Result<String, SpythonError> {
+    let path = dunce::canonicalize(file).map_err(|err| SpythonError::FileRead {
+        path: file.to_path_buf(),
+        err,
+    })?;
+    let dir = path.parent().unwrap_or(&path);
+    Ok(dir.to_string_lossy().into_owned())
+}
+
 /// Build a ty ProjectDatabase for a program of `backend` in `cwd`.
 fn build_db(cwd: &Path, backend: Backend) -> Result<ProjectDatabase, SpythonError> {
     let cwd_sys = SystemPathBuf::from_path_buf(cwd.to_path_buf())

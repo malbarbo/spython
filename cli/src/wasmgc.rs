@@ -6,8 +6,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use engine::check::check_file_keeping_db;
-use engine::run::import_dir;
+use engine::check::{check_file_keeping_db, import_dir};
 use engine::{Backend, Level, SpythonError, read_file};
 
 /// Checks `file` at `level`, compiles it, and runs the module with `args`

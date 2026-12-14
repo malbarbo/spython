@@ -19,7 +19,11 @@ fn main() {
         format!("{y:04}-{m:02}-{d:02}")
     };
 
-    let libs_version = "rustpython 0.6.0 and ty 1.0.0";
+    let libs_version = if std::env::var_os("CARGO_FEATURE_INTERPRETER").is_some() {
+        "rustpython 0.6.0 and ty 1.0.0"
+    } else {
+        "ty 1.0.0"
+    };
 
     println!("cargo::rustc-env=BUILD_DATE={build_date}");
     println!("cargo::rustc-env=GIT_HASH={git_hash}");

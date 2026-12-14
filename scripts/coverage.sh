@@ -35,7 +35,7 @@ for line in sys.stdin:
 
 cd "$root"
 make test-rs
-binaries=$(test_binaries --workspace)
+binaries=$(test_binaries --workspace --exclude wasm)
 binaries+=$'\n'$(cd compiler/builtins && test_binaries)
 # The tests of the cli start the binary, which writes profiles too.
 binaries+=$'\n'$dir/debug/spython

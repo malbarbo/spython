@@ -28,14 +28,16 @@ use ty_python_semantic::lint::Level as TyLevel;
 use crate::{Backend, Level, checker, doctests, spython_lib};
 
 /// The check of an input of the REPL.
+#[cfg(feature = "interpreter")]
 mod repl;
+#[cfg(feature = "interpreter")]
 pub(crate) use repl::{ReplProject, infer_expression_type, type_check_repl_input};
 
 /// What only a check over the file system needs, which the page never runs.
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{CheckedFile, check_file, check_file_keeping_db};
+pub use native::{CheckedFile, check_file, check_file_keeping_db, import_dir};
 
 /// The directory of [`USER_FILE`], which no search path includes. The code
 /// in the REPL and on the page is not a module at run time, so no import
@@ -161,7 +163,7 @@ fn in_memory_project(source: &str, modules: &[(String, String)]) -> (ProjectData
         SystemPath::new(USER_FILE),
         source,
         modules,
-        Backend::RustPython,
+        Backend::DEFAULT,
     )
 }
 /// The [`in_memory_project`] that holds `source` at `file_path`. A path under
@@ -269,7 +271,7 @@ fn check_project(
     level: Level,
     repl_input: Option<TextSize>,
 ) -> (Vec<Diagnostic>, Option<DoctestProgram>) {
-    let mut diagnostics = annotation_check(db, level, repl_input, Backend::RustPython);
+    let mut diagnostics = annotation_check(db, level, repl_input, Backend::DEFAULT);
     diagnostics.extend(type_check(db));
     // Doctests are code too, so validate the prompts and type-check the
     // snippets.
@@ -281,7 +283,7 @@ fn check_project(
             user_file,
             SystemPath::new(SOURCE_DIR),
             level,
-            Backend::RustPython,
+            Backend::DEFAULT,
         );
         diagnostics.extend(found);
         doctests = program;

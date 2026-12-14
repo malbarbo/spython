@@ -1,6 +1,6 @@
 # 015: The interpreter behind a feature
 
-Status: reviewed. The user approved the options and the table below in the
+Status: in progress, from 0381dfd2. The user approved the options and the table below in the
 conversation of 2026-12-14, and asked for the plan and the work at once. No
 subagent reviewed it.
 
@@ -15,7 +15,7 @@ build, the tests and CI. Turning them back on is one flag.
 
 | Off without the feature | On |
 |---|---|
-| RustPython, and the steps of a program in it (`trace.rs`) | the compiler and `--backend=wasmgc` |
+| RustPython, its run and its doctests | the compiler and `--backend=wasmgc` |
 | the REPL, its completion and its themes | `check`, with the levels, and `format` |
 | the images, the display of a World and of animate | `test`, through the compiler |
 | the crate `wasm`, `wasm/spython.ts` and their tests | the tests of the compiler, the checker and the builtins |
@@ -69,3 +69,21 @@ build, the tests and CI. Turning them back on is one flag.
    release and `AGENTS.md`.
 4. The time of the build and of the tests before and after, and the list of
    the tests that no longer run by default.
+
+## What no longer runs by default
+
+- 38 tests of the CLI, in `cli/tests/cli/interpreter.rs`. Of them, 29 are
+  of the REPL. The other nine need images, RustPython itself, or a program
+  that the compiler refuses: `raise KeyboardInterrupt`, `from m import *`, a
+  function with a decorator, and a `re.py` beside the program.
+- Four files of `cli/tests/inputs`, named in `cli/build.rs`, and the 172
+  images.
+- 72 unit tests of the engine, of the REPL, the images, the completion, the
+  runs, and the two that compare the checker of the doctests with the runner
+  of RustPython. The seven unit tests of the CLI, of the REPL reader.
+- The tests of the page, in `wasm/tests/`, and the second run of the CLI
+  tests on it.
+
+Five tests of the levels check their program and do not run it, because the
+compiler refuses it: `match`, `complex` in two of them, `__exit__` with
+`*args`, and an import of `spython.color`.

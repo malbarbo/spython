@@ -33,8 +33,12 @@ interpreter, the type checker, and the library ship inside the binary.
 To build from source you need stable Rust:
 
 ```sh
-cargo build --release
+cargo build --release -p spython --features interpreter
 ```
+
+Without the feature `interpreter`, the binary has no REPL and no images, and
+runs a program with the compiler to WebAssembly, which needs
+[deno](https://deno.com) on the `PATH`.
 
 ## Use
 
@@ -136,8 +140,8 @@ opens a shell with them.
 
 ```sh
 make check               # clippy, cargo fmt, ruff format, deno fmt
-cargo test --workspace   # the tests
-make test                # the tests, plus the WASM and image tests
+make test-rs             # the tests, without the interpreter
+make test-interpreter    # the tests of the interpreter, the images and the web version
 make wasm                # the WASM binary
 ```
 

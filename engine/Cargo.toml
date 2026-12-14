@@ -3,6 +3,12 @@ name = "engine"
 version = "0.3.0"
 edition = "2024"
 
+[features]
+# RustPython and what runs on it: a run and the doctests of the rustpython
+# backend, the REPL, the images and the display. Off by default, because the
+# work today is on the compiler (plans/015-the-interpreter-behind-a-feature.md).
+interpreter = ["dep:num-traits", "dep:rustpython", "dep:rustpython-vm", "dep:salsa", "dep:sinteract"]
+
 # The checker over the filesystem, and the overlay that serves the embedded
 # lib to it, are native only: the page checks in memory.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -21,23 +27,23 @@ dunce = "1"
 walkdir = "2"
 # The image model of spython, the display of a World and of animate, and
 # the image that the REPL prints.
-sinteract = { git = "https://github.com/malbarbo/sinteract.git", branch = "master" }
+sinteract = { git = "https://github.com/malbarbo/sinteract.git", branch = "master", optional = true }
 
 [target.'cfg(all(not(target_arch = "wasm32"), not(windows)))'.dependencies]
 # The interpreter that runs a program and answers the REPL.
-rustpython = { git = "https://github.com/malbarbo/RustPython.git", branch = "spython-0.4", default-features = false, features = ["freeze-stdlib", "stdio", "importlib", "host_env"] }
+rustpython = { git = "https://github.com/malbarbo/RustPython.git", branch = "spython-0.4", optional = true, default-features = false, features = ["freeze-stdlib", "stdio", "importlib", "host_env"] }
 
 [target.'cfg(all(not(target_arch = "wasm32"), windows))'.dependencies]
 # The interpreter that runs a program and answers the REPL, on Windows.
-rustpython = { git = "https://github.com/malbarbo/RustPython.git", branch = "spython-0.4", default-features = false, features = ["freeze-stdlib", "stdio", "importlib", "host_env", "host_env_extras"] }
+rustpython = { git = "https://github.com/malbarbo/RustPython.git", branch = "spython-0.4", optional = true, default-features = false, features = ["freeze-stdlib", "stdio", "importlib", "host_env", "host_env_extras"] }
 
 # On wasm32, drop features that don't work (host_env, threading, ssl).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # The interpreter that runs a program and answers the REPL, in the browser.
-rustpython = { git = "https://github.com/malbarbo/RustPython.git", branch = "spython-0.4", default-features = false, features = ["freeze-stdlib", "stdio", "importlib"] }
+rustpython = { git = "https://github.com/malbarbo/RustPython.git", branch = "spython-0.4", optional = true, default-features = false, features = ["freeze-stdlib", "stdio", "importlib"] }
 # The image model of spython, with its svg, and the pixmap that compares
 # two images by their pixels.
-sinteract = { git = "https://github.com/malbarbo/sinteract.git", branch = "master", default-features = false, features = ["image", "pixmap"] }
+sinteract = { git = "https://github.com/malbarbo/sinteract.git", branch = "master", optional = true, default-features = false, features = ["image", "pixmap"] }
 
 [lints]
 workspace = true
@@ -46,7 +52,7 @@ workspace = true
 # The Python of the builtins of the compiler, which the checker reads.
 prelude = { path = "../compiler/prelude" }
 # The macros of the modules that build a scene and hold the display.
-rustpython-vm = { git = "https://github.com/malbarbo/RustPython.git", branch = "spython-0.4", default-features = false }
+rustpython-vm = { git = "https://github.com/malbarbo/RustPython.git", branch = "spython-0.4", optional = true, default-features = false }
 # The classes of characters of the str of the interpreter, which the
 # reading of a docstring follows as the runner does.
 rustpython-unicode = { git = "https://github.com/malbarbo/RustPython.git", branch = "spython-0.4" }
@@ -80,9 +86,9 @@ ruff_python_stdlib = { git = "https://github.com/malbarbo/ruff.git", branch = "s
 ruff_python_parser = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
 # The setter of a field of a file, the one way to tell ty that a file of the
 # REPL changed. The version is the one ty uses.
-salsa = { version = "0.28.2", default-features = false }
+salsa = { version = "0.28.2", default-features = false, optional = true }
 # The sign of a Python int, which RustPython keeps as a BigInt.
-num-traits = "0.2.19"
+num-traits = { version = "0.2.19", optional = true }
 
 [dev-dependencies]
 # The programs that the tests check, indented with the test.

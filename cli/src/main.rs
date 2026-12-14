@@ -2,22 +2,20 @@
 compile_error!("spython CLI cannot be compiled for wasm32; use spython-wasm instead");
 
 use bpaf::{Bpaf, Parser};
+#[cfg(feature = "interpreter")]
 mod config;
+#[cfg(feature = "interpreter")]
+mod interactive;
+#[cfg(feature = "interpreter")]
 mod repl_reader;
 mod wasmgc;
 
-use repl_reader::{ReplReader, Theme};
-
-use engine::shell::welcome_message;
-use engine::{
-    Backend, Failed, Level, Loaded, Repl, Shell, SpythonError, Status, check, format, run,
-    show_error,
-};
-use std::cell::{Cell, RefCell};
+#[cfg(feature = "interpreter")]
+use engine::run;
+use engine::{Backend, Level, SpythonError, check, format, show_error};
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
-use std::rc::Rc;
 
 /// Teaching level (0-5). The parser turns down a level nobody teaches, where
 /// it turns down every other bad argument.
@@ -40,13 +38,21 @@ fn backend_arg() -> impl bpaf::Parser<String> {
     bpaf::long("backend")
         .help("Backend the program is for: rustpython or wasmgc")
         .argument::<String>("BACKEND")
-        .fallback("rustpython".to_owned())
+        .fallback(
+            match Backend::DEFAULT {
+                #[cfg(feature = "interpreter")]
+                Backend::RustPython => "rustpython",
+                Backend::WasmGc => "wasmgc",
+            }
+            .to_owned(),
+        )
         .hide()
 }
 
 #[derive(Debug, Clone, Bpaf)]
 enum Command {
     /// Start an interactive Python REPL (default)
+    #[cfg(feature = "interpreter")]
     #[bpaf(command)]
     Repl {
         #[bpaf(external(level_arg), fallback(Level::Full))]
@@ -116,7 +122,13 @@ enum Command {
 /// The backend that `name`, from [`backend_arg`], names.
 fn backend_of(name: &str) -> Result<Backend, SpythonError> {
     match name {
+        #[cfg(feature = "interpreter")]
         "rustpython" => Ok(Backend::RustPython),
+        #[cfg(not(feature = "interpreter"))]
+        "rustpython" => Err(SpythonError::Other(
+            "this spython has no rustpython backend, which the feature `interpreter` of cargo adds"
+                .into(),
+        )),
         "wasmgc" => Ok(Backend::WasmGc),
         _ => Err(SpythonError::Other(
             format!("invalid backend {name}: must be rustpython or wasmgc").into(),
@@ -126,8 +138,9 @@ fn backend_of(name: &str) -> Result<Backend, SpythonError> {
 
 /// The parser, with the two shorthands the students use most as alternatives
 /// to a named subcommand: a leading `FILE` is a `run`, and bare options with
-/// no file are a `repl`. The `optional` only puts brackets around the usage,
-/// since the bare options already take an empty command line.
+/// no file are a `repl`, when the binary has one. The `optional` only puts
+/// brackets around the usage, since the bare options already take an empty
+/// command line.
 fn cli() -> bpaf::OptionParser<Option<Command>> {
     let level = level_arg().fallback(Level::Full);
     let backend = backend_arg();
@@ -138,11 +151,15 @@ fn cli() -> bpaf::OptionParser<Option<Command>> {
         file
     });
 
-    let level = level_arg().fallback(Level::Full);
-    let file = bpaf::pure(None);
-    let options_as_repl = bpaf::construct!(Command::Repl { level, file });
-
-    let command = bpaf::construct!([command(), file_as_run, options_as_repl]).optional();
+    #[cfg(feature = "interpreter")]
+    let command = {
+        let level = level_arg().fallback(Level::Full);
+        let file = bpaf::pure(None);
+        let options_as_repl = bpaf::construct!(Command::Repl { level, file });
+        bpaf::construct!([command(), file_as_run, options_as_repl]).optional()
+    };
+    #[cfg(not(feature = "interpreter"))]
+    let command = bpaf::construct!([command(), file_as_run]).optional();
     bpaf::construct!(command)
         .to_options()
         .version(engine::version_short().as_str())
@@ -225,28 +242,36 @@ fn main() -> ExitCode {
         }
     };
 
-    let result = match command.unwrap_or(Command::Repl {
+    #[cfg(feature = "interpreter")]
+    let command = command.unwrap_or(Command::Repl {
         level: Level::Full,
         file: None,
-    }) {
+    });
+    #[cfg(not(feature = "interpreter"))]
+    let command = command.unwrap_or(Command::Help { command: None });
+
+    let result = match command {
         Command::Help { command: None } => return show_help(cli(), &["--help"]),
         // The commands alone, without the shorthands, so that a name that is
         // not a command lists the commands and does not run as a file.
         Command::Help {
             command: Some(name),
         } => return show_help(crate::command().to_options(), &[&name, "--help"]),
+        #[cfg(feature = "interpreter")]
         Command::Repl { file, level } => {
-            run_interactive(file.as_deref(), level, config::load().theme)
+            interactive::run(file.as_deref(), level, config::load().theme)
         }
         Command::Run {
             file,
             level,
             backend,
         } => backend_of(&backend).and_then(|backend| match backend {
+            #[cfg(feature = "interpreter")]
             Backend::RustPython if !program_args.is_empty() => Err(SpythonError::Other(
                 "the rustpython backend passes no arguments to the program; use --backend wasmgc"
                     .into(),
             )),
+            #[cfg(feature = "interpreter")]
             Backend::RustPython => run::run_main(&file, level),
             Backend::WasmGc => wasmgc::run(&file, level, &program_args),
         }),
@@ -264,6 +289,7 @@ fn main() -> ExitCode {
             level,
             backend,
         } => backend_of(&backend).and_then(|backend| match backend {
+            #[cfg(feature = "interpreter")]
             Backend::RustPython => run::run_test(&files, level, verbose),
             Backend::WasmGc => wasmgc::test(&files, level, verbose),
         }),
@@ -275,78 +301,5 @@ fn main() -> ExitCode {
             show_error(&e);
             ExitCode::FAILURE
         }
-    }
-}
-
-/// Start an interactive Python REPL.
-///
-/// If `file` is given, it is type-checked and executed first so its
-/// definitions are available in the REPL (like `python -i file.py`).
-fn run_interactive(file: Option<&Path>, level: Level, theme: Theme) -> Result<(), SpythonError> {
-    // The file is read and checked before the session opens, so that a file
-    // the checker turns down leaves no banner behind.
-    let preload = match file {
-        Some(path) => Some(run::check_and_read(path, level)?),
-        None => None,
-    };
-
-    print!("{}", welcome_message(level));
-
-    let mut repl = Repl::new(level, engine::color_stderr());
-    repl.install_displayhook();
-    if let Some(script) = preload {
-        let loaded = repl.load(
-            &script.source,
-            &script.name,
-            Some(&script.dir),
-            script.modules,
-        );
-        // An `exit()` in the file ends the session, as it does at the prompt.
-        match loaded {
-            Ok(Loaded::Ran) => (),
-            Ok(Loaded::Exited(0)) => return Ok(()),
-            Ok(Loaded::Exited(_)) | Err(Failed) => return Err(SpythonError::ProgramFailed),
-        }
-    }
-
-    let theme = Rc::new(Cell::new(theme));
-    let mut shell = Shell::new(repl);
-    shell.add(
-        ":theme",
-        Some("[light|dark]"),
-        "Show or change the theme",
-        theme_action(Rc::clone(&theme)),
-    );
-    let commands = shell.command_names();
-    let shell = Rc::new(RefCell::new(shell));
-
-    let reader = ReplReader::new(Rc::clone(&shell), commands, theme)
-        .map_err(|err| SpythonError::Other(Box::new(err)))?;
-    for input in reader {
-        if shell.borrow_mut().run(&input) == Status::Quit {
-            break;
-        }
-    }
-
-    match shell.borrow().repl().exit_status() {
-        None | Some(0) => Ok(()),
-        Some(_) => Err(SpythonError::ProgramFailed),
-    }
-}
-
-/// `:theme` on its own says which theme is on; with a name it switches to it.
-fn theme_action(theme: Rc<Cell<Theme>>) -> impl FnMut(&mut Repl, &str) -> Result<(), String> {
-    move |_, arg| {
-        if arg.is_empty() {
-            println!("{}", theme.get().name());
-            return Ok(());
-        }
-        let Some(chosen) = Theme::parse(arg) else {
-            return Err("Invalid theme: use 'light' or 'dark'".to_owned());
-        };
-        theme.set(chosen);
-        println!("{}", chosen.name());
-        config::save_theme(chosen);
-        Ok(())
     }
 }

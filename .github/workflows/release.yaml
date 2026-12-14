@@ -75,8 +75,9 @@ jobs:
         if: matrix.linker != ''
         run: echo "${{ matrix.linker }}" >> $GITHUB_ENV
 
+      # What is published has the interpreter, the REPL and the images.
       - name: Build release
-        run: cargo build --release --target ${{ matrix.target }}
+        run: cargo build --release --target ${{ matrix.target }} -p spython --features interpreter
 
       - name: Build archive
         shell: bash
