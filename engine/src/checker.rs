@@ -1904,25 +1904,13 @@ impl<'a> Visitor<'a> for Checker<'_> {
                     );
                 }
                 match &*expr_stmt.value {
-                    // The `ty` gives `Unknown` to the value of `yield from` over
-                    // an `Iterator` or a list. A statement drops the value, so
-                    // only the iterable needs a type.
-                    Expr::YieldFrom(y) => {
-                        if self.level < Level::Full {
-                            self.forbidden(y.range(), "`yield from`", Level::Full);
-                        }
-                        self.visit_expr(&y.value);
-                    }
-                    // The `ty` gives `Unknown` to the value of `yield` in a
-                    // function that does not declare a `Generator`, as one of
-                    // `Iterable[int]`. A statement drops it too.
-                    Expr::Yield(y) => {
-                        if self.level < Level::Full {
-                            self.forbidden(y.range(), "`yield`", Level::Full);
-                        }
-                        if let Some(value) = &y.value {
-                            self.visit_expr(value);
-                        }
+                    // The `ty` gives `Unknown` to the value of `yield from`
+                    // over an `Iterator` or a list, and to the value of
+                    // `yield` in a function that declares no `Generator`,
+                    // as one of `Iterable[int]`. A statement drops the
+                    // value, so only its parts need a type.
+                    value @ (Expr::Yield(_) | Expr::YieldFrom(_)) => {
+                        self.visit_expr_parts(value);
                     }
                     value => self.visit_expr(value),
                 }
@@ -1983,6 +1971,12 @@ impl Checker<'_> {
     /// `true`.
     fn visit_expr_at(&mut self, expr: &Expr, callee: bool) {
         self.check_dynamic_expr(expr, callee);
+        self.visit_expr_parts(expr);
+    }
+
+    /// [`Self::visit_expr_at`] without the `dynamic-type` check of `expr`
+    /// itself, for a value that the code drops.
+    fn visit_expr_parts(&mut self, expr: &Expr) {
         self.check_unchecked_function(expr);
         // In `dict[str, int]` the tuple holds the type arguments, and in
         // `Callable[[int], int]` the list holds the parameters. Neither one is
