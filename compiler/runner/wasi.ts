@@ -26,6 +26,7 @@ const STDERR = 2;
 const WASI_ESUCCESS = 0;
 const WASI_EBADF = 8;
 const WASI_EIO = 29;
+const WASI_EISDIR = 31;
 const WASI_ENOSPC = 51;
 const WASI_FILETYPE_CHARACTER_DEVICE = 2;
 
@@ -162,12 +163,16 @@ const wasi = {
 
 /**
  * The error of WASI that wasmtime gives for `error`, of the ones the tests
- * make. It gives `ENOSPC` for a full device, and `EIO` for a pipe that the
- * reader closed.
+ * make. It gives `ENOSPC` for a full device, `EISDIR` for a read of a
+ * directory, and `EIO` for a pipe that the reader closed.
  */
 function wasiError(error: unknown): number {
-  if (error instanceof Error && "code" in error && error.code === "ENOSPC") {
+  const code = error instanceof Error && "code" in error ? error.code : null;
+  if (code === "ENOSPC") {
     return WASI_ENOSPC;
+  }
+  if (code === "EISDIR") {
+    return WASI_EISDIR;
   }
   return WASI_EIO;
 }

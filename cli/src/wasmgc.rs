@@ -1,5 +1,5 @@
 //! A run, or the doctests, of a file through the compiler to WasmGC, with
-//! the module run in the wasmtime on the `PATH`.
+//! the module run in the deno on the `PATH`.
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write as _;
@@ -124,54 +124,50 @@ fn compile_error(error: &compiler::Error) -> SpythonError {
     }
 }
 
-/// Runs `module` in the wasmtime on the `PATH`, with `argv0` and `args` as
-/// the `sys.argv` of the program. Returns `true` if the program ended with
-/// 0, `false` otherwise.
+/// Runs `module` in the deno on the `PATH`, through the runner of the
+/// compiler, with `argv0` and `args` as the `sys.argv` of the program.
+/// Returns `true` if the program ended with 0, `false` otherwise.
 fn execute(
     module: &compiler::Module,
     argv0: &OsStr,
     args: &[OsString],
 ) -> Result<bool, SpythonError> {
-    let mut wasm = tempfile::Builder::new()
+    let dir = tempfile::Builder::new()
         .prefix("spython-")
-        .suffix(".wasm")
-        .tempfile()
-        .map_err(|err| other(format!("cannot create the module file: {err}")))?;
-    wasm.write_all(&module.bytes)
-        .map_err(|err| other(format!("cannot write the module file: {err}")))?;
+        .tempdir()
+        .map_err(|err| other(format!("cannot create the directory of the module: {err}")))?;
+    let wasm = dir.path().join("module.wasm");
+    let runner = dir.path().join("wasi.ts");
+    std::fs::write(&wasm, &module.bytes)
+        .and_then(|()| std::fs::write(&runner, compiler::RUNNER))
+        .map_err(|err| other(format!("cannot write the module: {err}")))?;
 
-    // The stack of 8 MiB holds 1000 frames of the usual size, the recursion
-    // limit of CPython, and a backtrace of 2000 frames holds them too. The
-    // standard error waits for the end, because the error of a program that
-    // wasmtime stopped becomes a traceback.
-    // The `copying` collector, the default of wasmtime 48, makes some
-    // programs give a wrong result. Cranelift takes many seconds to optimize
-    // a large function with the code of `drc`, for little gain.
-    let output = Command::new("wasmtime")
-        .args([
-            "run",
-            "-W",
-            "gc=y,function-references=y,exceptions=y,max-wasm-stack=8388608",
-            "-C",
-            "collector=drc",
-            "-O",
-            "opt-level=0",
-            "-D",
-            "max-backtrace=2000",
-            "--invoke",
-            "_start",
-        ])
-        .arg("--argv0")
+    // The runner reads only the module. `--no-prompt` keeps deno from
+    // asking for a permission on a terminal, and `--no-config` from reading
+    // a `deno.json` of the directory of the program. The runner reads
+    // `WASI_TIMES`, which deno refuses without `--allow-env`. Deno keeps a
+    // copy of the runner in `DENO_DIR` for each path it runs, so the
+    // directory of the run holds it. The standard error waits for the end,
+    // because the error of a program that a trap stopped becomes a
+    // traceback.
+    let mut allow_read = OsString::from("--allow-read=");
+    allow_read.push(dir.path());
+    let output = Command::new("deno")
+        .args(["run", "--quiet", "--no-prompt", "--no-config"])
+        .arg(allow_read)
+        .arg("--allow-env=WASI_TIMES")
+        .arg(&runner)
+        .arg(&wasm)
         .arg(argv0)
-        .arg(wasm.path())
         .args(args)
+        .env("DENO_DIR", dir.path())
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::piped())
         .output()
-        .map_err(|err| other(format!("cannot run wasmtime: {err}")))?;
-    // The module wrote the traceback of a program that failed, unless
-    // wasmtime stopped it.
+        .map_err(|err| other(format!("cannot run deno: {err}")))?;
+    // The module wrote the traceback of a program that failed, unless a
+    // trap stopped it.
     let error = String::from_utf8_lossy(&output.stderr);
     let mut stderr = std::io::stderr();
     let traceback = module

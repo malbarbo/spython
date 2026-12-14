@@ -214,7 +214,7 @@ fn bare_file_shorthand_after_dashdash() {
     assert_eq!(out, "2\n");
 }
 
-/// `--backend=wasmgc` compiles the file and runs it in the wasmtime on the
+/// `--backend=wasmgc` compiles the file and runs it in the deno on the
 /// `PATH`, which writes the traceback of CPython.
 #[test]
 fn the_wasmgc_backend_runs_a_file() {
@@ -401,7 +401,7 @@ fn check_takes_the_modules_of_its_backend() {
     );
 }
 
-/// A `str` of 4.8 GB is more than the GC heap of wasmtime holds.
+/// A `str` of 4.8 GB is an array larger than V8 makes.
 #[test]
 fn the_wasmgc_backend_writes_the_traceback_of_a_memory_error() {
     let source = "print('start')\ns = 'ab' * 600_000_000\n";

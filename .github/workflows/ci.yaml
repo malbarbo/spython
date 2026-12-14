@@ -160,12 +160,16 @@ jobs:
         if: matrix.linker != ''
         run: echo "${{ matrix.linker }}" >> $GITHUB_ENV
 
+      # The tests of `--backend=wasmgc` run the module in deno.
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: "2.x"
+
       # The second run is the image tests, which are `#[ignore]` by default.
-      # The compiler has its own job, and the tests of `--backend=wasmgc`
-      # need wasmtime, which only the wasm job installs.
+      # The compiler has its own job.
       - name: Run tests
         env:
           RUST_BACKTRACE: "1"
         run: |
-          cargo test --target ${{ matrix.target }} -p engine -p spython -- --skip the_wasmgc_backend
+          cargo test --target ${{ matrix.target }} -p engine -p spython
           cargo test --target ${{ matrix.target }} -p engine -p spython -- --ignored

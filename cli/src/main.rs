@@ -33,8 +33,8 @@ fn level_arg() -> impl bpaf::Parser<Level> {
 /// name the parser turned down would get the error of the `repl`
 /// shorthand, which takes no backend, so the parser takes any name.
 ///
-/// `wasmgc` is the compiler to WasmGC, with the module run in the wasmtime
-/// on the `PATH`. It stays hidden until it covers the programs of the
+/// `wasmgc` is the compiler to WasmGC, with the module run in the deno on
+/// the `PATH`. It stays hidden until it covers the programs of the
 /// students.
 fn backend_arg() -> impl bpaf::Parser<String> {
     bpaf::long("backend")

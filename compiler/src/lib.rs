@@ -57,6 +57,12 @@ pub fn prelude_source(path: &str) -> Option<&'static str> {
     prelude_file(path.strip_prefix(::prelude::PACKAGE)?.strip_prefix('/')?)
 }
 
+/// The script that runs a compiled module in deno, `runner/wasi.ts`, with
+/// the path of the module, then the arguments of the program, the first
+/// one the path of its source. A trap of V8 ends it with a line that
+/// [`Module::memory_error`] and [`Module::recursion_error`] read.
+pub const RUNNER: &str = include_str!("../runner/wasi.ts");
+
 /// Why a program did not compile.
 #[derive(Debug)]
 pub enum Error {
