@@ -1,0 +1,19 @@
+[package]
+name = "library"
+version = "0.3.0"
+edition = "2024"
+
+[lints]
+workspace = true
+
+[dependencies]
+# The syntax trees of a file of CPython and of its stub, which the join reads.
+ruff_python_ast = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# Parses a file of CPython and its stub.
+ruff_python_parser = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+# The places in a file, which the join maps.
+ruff_text_size = { git = "https://github.com/malbarbo/ruff.git", branch = "spython-0.6" }
+
+[dev-dependencies]
+# The small files that the tests join, indented with the test.
+indoc = "2"

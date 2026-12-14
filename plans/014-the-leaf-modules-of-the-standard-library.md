@@ -464,3 +464,15 @@ On 2026-12-14:
 10. The user approved the dependencies `ty_vendored`, `ruff_python_parser`
     and `ruff_python_ast` of our fork, and the push of the changes of wave 1
     to its branch.
+
+## Notes of the work
+
+- `CHANGES` is not in the crate: no file of the plan has an entry, and code
+  for a case that nothing uses does not go in. The first entry brings it.
+- `typed` takes what the files of waves 1 and 2 have. An overload, an alias,
+  a condition or a function from another stub, in a stub, is an error of the
+  join, until the module that has it comes. The same goes for `Any`, for a
+  parameter with another name in the stub, and for an attribute with a value
+  in the class.
+- The crate also takes `ruff_text_size`, of our fork and in the build today:
+  the trees of `ruff_python_ast` give their places in its types.

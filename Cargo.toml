@@ -1,8 +1,8 @@
 [workspace]
-members = ["engine", "cli", "compiler", "compiler/prelude", "wasm"]
+members = ["engine", "cli", "compiler", "compiler/prelude", "compiler/library", "wasm"]
 # Every crate but wasm, which turns the feature `interpreter` of the engine on
 # for the crates that cargo builds in the same command.
-default-members = ["engine", "cli", "compiler", "compiler/prelude"]
+default-members = ["engine", "cli", "compiler", "compiler/prelude", "compiler/library"]
 resolver = "3"
 
 [patch.crates-io]
