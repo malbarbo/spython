@@ -14,7 +14,7 @@ mod wasmgc;
 use engine::run;
 use engine::{Backend, Level, SpythonError, check, format, show_error};
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// Teaching level (0-5). The parser turns down a level nobody teaches, where
@@ -45,8 +45,8 @@ fn backend_arg() -> impl bpaf::Parser<Option<String>> {
 #[derive(Debug, Clone, Bpaf)]
 enum Command {
     /// Start an interactive Python REPL (default)
-    #[cfg(feature = "interpreter")]
-    #[bpaf(command)]
+    #[cfg_attr(feature = "interpreter", bpaf(command))]
+    #[cfg_attr(not(feature = "interpreter"), bpaf(command, hide))]
     Repl {
         #[bpaf(external(level_arg), fallback(Level::Full))]
         level: Level,
@@ -214,6 +214,18 @@ fn die_on_a_closed_pipe() {
 #[cfg(not(unix))]
 fn die_on_a_closed_pipe() {}
 
+#[cfg(feature = "interpreter")]
+fn run_repl(file: Option<&Path>, level: Level) -> Result<(), SpythonError> {
+    interactive::run(file, level, config::load().theme)
+}
+
+#[cfg(not(feature = "interpreter"))]
+fn run_repl(_: Option<&Path>, _: Level) -> Result<(), SpythonError> {
+    Err(SpythonError::Other(
+        "this spython has no REPL, which the feature `interpreter` of cargo adds".into(),
+    ))
+}
+
 fn main() -> ExitCode {
     die_on_a_closed_pipe();
     engine::panic::add_handler();
@@ -223,15 +235,6 @@ fn main() -> ExitCode {
     // Hidden flag for testing the panic handler
     if args.iter().any(|a| a == "--test-panic") {
         panic!("test panic");
-    }
-
-    // The parser would take the name of the missing command for a file.
-    #[cfg(not(feature = "interpreter"))]
-    if args.first().is_some_and(|arg| arg == "repl") {
-        show_error(&SpythonError::Other(
-            "this spython has no REPL, which the feature `interpreter` of cargo adds".into(),
-        ));
-        return ExitCode::FAILURE;
     }
 
     // The name of the executable ends in .exe on Windows.
@@ -262,10 +265,7 @@ fn main() -> ExitCode {
         Command::Help {
             command: Some(name),
         } => return show_help(crate::command().to_options(), &[&name, "--help"]),
-        #[cfg(feature = "interpreter")]
-        Command::Repl { file, level } => {
-            interactive::run(file.as_deref(), level, config::load().theme)
-        }
+        Command::Repl { file, level } => run_repl(file.as_deref(), level),
         Command::Run {
             file,
             level,
