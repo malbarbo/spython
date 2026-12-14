@@ -23,13 +23,18 @@ impl Lowering<'_, '_> {
             return Ok(None);
         }
         let info = function_info(self.model(), def).ok_or_else(|| unsupported(def, "this def"))?;
-        // The result is an `Iterator`, an `Iterable` or a `Generator`, which
-        // hold a generator as a uniform value.
+        // The result is an `Iterator`, an `Iterable`, a `Generator` or an
+        // `object`, which hold a generator as a uniform value.
         let (item, result) = match info.ret {
             Shape::Instance(class, args) if self.is_structural(&class) => {
                 let ret = Shape::Instance(class, args);
                 let result = self.generator_result(&ret).unwrap_or(Shape::None);
                 (self.item_shape(ret), Some(result))
+            }
+            // A generator is an `object`, whose items and result may be of
+            // any type.
+            Shape::Instance(class, _) if self.is_object(&class) => {
+                (Some(Shape::Any), Some(Shape::Any))
             }
             _ => (None, None),
         };

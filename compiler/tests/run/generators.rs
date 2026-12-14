@@ -2980,3 +2980,35 @@ fn a_generator_stops_when_a_place_changes_its_type() {
         assert_eq!(String::from_utf8_lossy(&output.stdout), "1\n");
     }
 }
+
+/// A function with `yield` may give an `Iterable` or an `object`, which
+/// holds the generator as any value does.
+#[test]
+fn a_generator_may_be_an_iterable_or_an_object() {
+    same_as_cpython(
+        "a_generator_may_be_an_iterable_or_an_object",
+        indoc! {"
+            from typing import Iterable
+
+
+            def h() -> Iterable[int]:
+                x = 1
+                yield x
+                yield x + 1
+
+
+            def k() -> object:
+                print('ran')
+                yield 1
+                yield 'a'
+                return 3
+
+
+            for v in h():
+                print(v)
+            print(sum(h()))
+            g = k()
+            print(type(g).__name__, g == g)
+        "},
+    );
+}
