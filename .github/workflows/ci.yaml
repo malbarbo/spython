@@ -8,11 +8,16 @@ on:
   workflow_dispatch:
 
 jobs:
-  # The jobs of Linux run in the shell of the flake, with the tools that
-  # `flake.nix` pins; the ones of the other platforms install theirs.
+  # The jobs of Linux run each step in the shell of the flake, with the
+  # tools that `flake.nix` pins; the ones of the other platforms install
+  # theirs.
   check:
     name: Check (Linux)
     runs-on: ubuntu-24.04
+
+    defaults:
+      run:
+        shell: nix develop -i --keep HOME -c bash -e {0}
 
     steps:
       - uses: actions/checkout@v7
@@ -20,7 +25,7 @@ jobs:
       - uses: cachix/install-nix-action@v32
 
       - name: Check
-        run: nix develop -i --keep HOME -c make check
+        run: make check
 
   # The tests of the builtins compare them with the python3 of the flake,
   # and the CPython of Linux is the reference.
@@ -28,13 +33,18 @@ jobs:
     name: Test the builtins (Linux)
     runs-on: ubuntu-24.04
 
+    defaults:
+      run:
+        shell: nix develop -i --keep HOME -c bash -e {0}
+
     steps:
       - uses: actions/checkout@v7
 
       - uses: cachix/install-nix-action@v32
 
       - name: Test
-        run: nix develop -i --keep HOME -c sh -c "cd compiler/builtins && cargo test"
+        working-directory: compiler/builtins
+        run: cargo test
 
   # The tests of the compiler run each module in deno, but the ones of a
   # full heap, which run it in the wasmtime of the flake, and compare the
@@ -44,17 +54,25 @@ jobs:
     name: Test the compiler (Linux)
     runs-on: ubuntu-24.04
 
+    defaults:
+      run:
+        shell: nix develop -i --keep HOME -c bash -e {0}
+
     steps:
       - uses: actions/checkout@v7
 
       - uses: cachix/install-nix-action@v32
 
       - name: Test
-        run: nix develop -i --keep HOME -c cargo test -p compiler
+        run: cargo test -p compiler
 
   wasm:
     name: Build & Test WASM
     runs-on: ubuntu-24.04
+
+    defaults:
+      run:
+        shell: nix develop -i --keep HOME -c bash -e {0}
 
     steps:
       - uses: actions/checkout@v7
@@ -62,12 +80,12 @@ jobs:
       - uses: cachix/install-nix-action@v32
 
       - name: Build & Test
-        run: nix develop -i --keep HOME -c make test-wasm
+        run: make test-wasm
 
       # Compares the output of the native backend with the wasm one, so it
       # needs both. Only here: the other platforms would run the same wasm.
       - name: Test the CLI against both backends
-        run: nix develop -i --keep HOME -c make test-wasm-cli
+        run: make test-wasm-cli
 
   test:
     name: Test (${{ matrix.os }} / ${{ matrix.target }})
