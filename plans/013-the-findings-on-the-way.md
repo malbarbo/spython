@@ -187,8 +187,41 @@ The steps:
    the stack size is checked on Windows and macOS, where it was not
    measured.
 7. wasmtime leaves `flake.nix`, CI (the two `setup` steps) and the
-   comments that name it. `PENDING.md` loses F17 and F18, and F1 if step 1 shows the fuzz test
-   well under its limit, alone and under `make test`.
+   comments that name it. `PENDING.md` loses F17, F18 and F1.
+
+What step 1 found, on 2026-12-14, with the modules that the tests of
+`recursion.rs`, `memory.rs` and `re_module.rs` write, in the deno of the
+flake on a machine of 28 cores with `ulimit -s` of 8 MiB:
+
+- The default stack of V8, 984 KiB, is enough, and the plan passes no
+  stack flag, as in the browser, where no flag can be passed. Of every
+  module whose test is about the recursion limit, `repr` or a limit,
+  only the recursion of 900 parameters fills the stack: a `RangeError`
+  after 49 wasm frames, whose first frame has the offset
+  `wasm-function[0]:0x241f`. The others stop at the recursion limit of
+  the compiler, as CPython does; `count(998)` runs. So the constants of
+  step 2 hold the runner alone.
+- `print(s * 1073741823)`, `a_list_too_long_for_an_int` and
+  `a_list_repeated_in_place_beyond_an_int` raise the `MemoryError` of
+  the compiler, which tests the size before it allocates, in deno as in
+  wasmtime. The `MemoryError` of `a_memory_error_in_a_recursion` is a
+  `RuntimeError` of V8, "requested new array is too large", with 30
+  wasm frames, which step 3 catches.
+- Without a heap flag, `'ab' * 100_000_000` and the two programs that
+  double a `str` of 2 MB twice, in a call or in an f-string, run to the
+  end, since the heap of V8 holds them, where wasmtime with a heap of 32
+  MiB gave `MemoryError`;
+  the dataclass that grows ran 79 s before V8 ended the process with
+  exit 133. With `--max-heap-size=32`, `'ab' * 100_000_000` still runs to
+  the end, in 570 ms, so the flag does not count the array of a `str`,
+  and the other two end with exit 133 within a second. Open decision 1
+  stays open: no flag gives the `MemoryError` of a full heap with its
+  traceback.
+- The fuzz test of `re` runs in 0.75 s under deno, against its limit of
+  10 s, so F1 closes with step 7.
+- A run of a small program takes 25 ms with an empty `DENO_DIR` and 22
+  ms with the one of the user, so the cost of step 6's `DENO_DIR` is 3
+  ms.
 
 ### Wave 2: the test commands
 
