@@ -117,6 +117,9 @@ impl Lowering<'_, '_> {
             // hash of a value without one raises `TypeError` when it runs,
             // as in CPython.
             Shape::Any => return true,
+            // No value has the type `Never`, as the item of the
+            // `set[Never]` of `{i for i in ()}`.
+            Shape::Never => return true,
             Shape::Instance(class, _) if self.is_protocol(class) => return true,
             // A tuple has a `hash` when each item has one. The test reads
             // the type of each item, since the class of a tuple serves items

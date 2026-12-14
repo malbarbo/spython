@@ -23,8 +23,6 @@ against the tree on 2026-11-27, at the commit that edits this line.
   `make test` on 28 cores it failed with `"wasmtime" ... ran for more than
   10s` (`compiler/tests/run/main.rs:456`). A second run passed.
 
-- `[i for i in ()]` is refused with "a list of this type", since the
-  checker gives it the type `list[Never]`.
 - A tuple of the types of the fields of a `NamedTuple` has no conversion
   to a wider tuple, as `tuple[int | str, int]`, since it may be the
   `NamedTuple`; the compiler refuses it with the message of the place,

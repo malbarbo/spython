@@ -3336,6 +3336,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .find(|(var, _)| var == name)
                 .map(|(_, arg)| arg.clone());
         }
+        // No value has the type `Never`, so an argument of it, as the item
+        // of the `list[Never]` of `[i for i in ()]`, may take any object.
+        if shape == Shape::Never {
+            return Some(TypeArg { rep: Rep::Uniform });
+        }
         let rep = self.rep_of(Some(shape))?;
         Some(TypeArg { rep })
     }

@@ -1479,3 +1479,23 @@ fn an_iter_that_gives_other_items_is_unsupported() {
         "a comprehension over an iterator whose __iter__ gives other items"
     );
 }
+
+/// The checker gives a comprehension over an empty tuple the item
+/// `Never`, as `list[Never]`, and the item of the list takes any object.
+#[test]
+fn a_comprehension_over_an_empty_tuple_is_empty() {
+    same_as_cpython(
+        "a_comprehension_over_an_empty_tuple_is_empty",
+        indoc! {"
+            xs = [i for i in ()]
+            print(xs, len(xs), list(reversed(xs)))
+            s = {i for i in ()}
+            print(s, len(s))
+            d = {k: k for k in ()}
+            print(d, len(d))
+            for x in xs:
+                print(x)
+            print(sorted(xs), xs * 2, xs + xs)
+        "},
+    );
+}
