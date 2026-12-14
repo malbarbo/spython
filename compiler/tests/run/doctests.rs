@@ -4,8 +4,8 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-use engine::Level;
 use engine::check::check_source;
+use engine::{Backend, Level};
 use indoc::indoc;
 
 use super::{cpython_command, deno, in_debian_layout, output_within_limit, path, refused};
@@ -21,7 +21,7 @@ pub(super) fn compile_tests(
     path: &Path,
     verbose: bool,
 ) -> Result<compiler::Module, compiler::Error> {
-    let checked = match check_source(source, Level::Full, false) {
+    let checked = match check_source(source, Level::Full, Backend::WasmGc) {
         Ok(checked) => checked,
         Err(errors) => panic!("the checker rejects the program: {:?}", errors.diagnostics),
     };

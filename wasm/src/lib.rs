@@ -115,7 +115,7 @@ unsafe fn config_level(ptr: *mut u8, len: usize) -> engine::Level {
 /// Check `source` at `level`, print what the check found, and say whether the
 /// file holds. Everything that takes a whole file starts here.
 fn check_and_report(source: &str, level: engine::Level, use_color: bool) -> bool {
-    match engine::check_source(source, level, false) {
+    match engine::check_source(source, level, engine::Backend::RustPython) {
         Err(te) => {
             print_type_errors(&te.db, &te.diagnostics, use_color);
             false

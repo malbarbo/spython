@@ -14,8 +14,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use engine::Level;
 use engine::check::check_source;
+use engine::{Backend, Level};
 use indoc::{formatdoc, indoc};
 
 use super::corpus::{corpus, level};
@@ -122,7 +122,7 @@ fn measure_level_0() {
         ),
     ];
     for (prints, source) in programs {
-        let Ok(checked) = check_source(source, Level::Functions, false) else {
+        let Ok(checked) = check_source(source, Level::Functions, Backend::WasmGc) else {
             panic!("the checker rejects the program of level 0 that prints {prints}");
         };
         let mut size = 0;

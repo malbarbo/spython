@@ -15,7 +15,7 @@ use ty_python_semantic::Db as _;
 use ty_python_semantic::types::Type;
 use ty_python_semantic::{HasType, SemanticModel};
 
-use crate::Level;
+use crate::{Backend, Level};
 
 use super::{USER_FILE, check_project, in_memory_project, print_type_errors};
 
@@ -38,7 +38,7 @@ impl ReplProject {
     /// A project with `modules`, the first-party files the session started
     /// from, each a path relative to the directory it came from and its text.
     pub(crate) fn new(modules: &[(String, String)]) -> ReplProject {
-        let (db, user_file) = in_memory_project("", modules);
+        let (db, user_file) = in_memory_project("", modules, Backend::RustPython);
         ReplProject {
             db,
             user_file,
@@ -100,7 +100,13 @@ pub(crate) fn type_check_repl_input(
     let input_start = TextSize::try_from(input_offset).unwrap_or(TextSize::new(u32::MAX));
 
     project.write(USER_FILE, &combined);
-    let (diagnostics, _) = check_project(&project.db, project.user_file, level, Some(input_start));
+    let (diagnostics, _) = check_project(
+        &project.db,
+        project.user_file,
+        level,
+        Some(input_start),
+        Backend::RustPython,
+    );
     // Warnings don't block execution.
     if !diagnostics
         .iter()
@@ -336,7 +342,7 @@ mod tests {
                 "{import}"
             );
             assert!(
-                check_source(import, Level::Full, false).is_err(),
+                check_source(import, Level::Full, Backend::RustPython).is_err(),
                 "{import}"
             );
         }

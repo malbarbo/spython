@@ -2278,8 +2278,8 @@ fn machine_literal(arg: &ast::Expr, bits: u32) -> Option<Option<i64>> {
 
 #[cfg(test)]
 mod tests {
-    use engine::Level;
     use engine::check::check_source;
+    use engine::{Backend, Level};
     use indoc::indoc;
     use ty_python_semantic::types::lowering::Shape;
 
@@ -2307,7 +2307,7 @@ mod tests {
 
     /// The program of `source`.
     fn program(source: &str) -> crate::ir::Program {
-        let Ok(checked) = check_source(source, Level::Full, false) else {
+        let Ok(checked) = check_source(source, Level::Full, Backend::WasmGc) else {
             panic!("the checker rejects the program");
         };
         let main = crate::MainFile {
@@ -2501,8 +2501,8 @@ mod tests {
 
 #[cfg(test)]
 mod stubs {
-    use engine::Level;
     use engine::check::check_source;
+    use engine::{Backend, Level};
     use ruff_db::Db as _;
     use ruff_python_ast as ast;
 
@@ -2516,7 +2516,7 @@ mod stubs {
     /// `self` that a keyword argument can name, by place. A parameter that
     /// takes only a position has no name.
     fn stub_functions(class: Option<&str>) -> Vec<(String, Vec<Option<String>>)> {
-        let Ok(checked) = check_source("", Level::Full, false) else {
+        let Ok(checked) = check_source("", Level::Full, Backend::WasmGc) else {
             panic!("the checker rejects an empty program");
         };
         let stub = checked

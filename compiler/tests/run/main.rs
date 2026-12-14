@@ -9,7 +9,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use engine::check::{TypeErrors, check_file_keeping_db, check_source};
-use engine::{Level, SpythonError};
+use engine::{Backend, Level, SpythonError};
 use ruff_db::diagnostic::Severity;
 use ruff_db::files::File;
 use ty_python_semantic::Db;
@@ -77,7 +77,7 @@ mod with;
 /// A traceback names the file by `path`.
 fn compile(source: &str, path: &Path) -> Result<compiler::Module, compiler::Error> {
     let path = path.to_str().expect("a path in utf-8");
-    match check_source(source, Level::Full, false) {
+    match check_source(source, Level::Full, Backend::WasmGc) {
         Ok(checked) => compile_main(
             &checked.db,
             (checked.file, path, ""),

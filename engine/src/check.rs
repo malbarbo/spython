@@ -158,13 +158,12 @@ where
 /// resolves if `helpers.py` is among them. They go under a root of their
 /// own, out of reach of the source's own path, and are not included, so the
 /// checker reads them to resolve names and reports nothing about them.
-fn in_memory_project(source: &str, modules: &[(String, String)]) -> (ProjectDatabase, File) {
-    in_memory_project_at(
-        SystemPath::new(USER_FILE),
-        source,
-        modules,
-        Backend::DEFAULT,
-    )
+fn in_memory_project(
+    source: &str,
+    modules: &[(String, String)],
+    backend: Backend,
+) -> (ProjectDatabase, File) {
+    in_memory_project_at(SystemPath::new(USER_FILE), source, modules, backend)
 }
 /// The [`in_memory_project`] that holds `source` at `file_path`. A path under
 /// [`MODULE_ROOT`] makes `source` one of the modules, so its imports resolve
@@ -223,27 +222,18 @@ pub(crate) fn in_memory_project_at(
         .set_included_paths(&mut db, vec![file_path.to_path_buf()]);
     (db, user_file)
 }
-/// Type-check `source` entirely in memory (no OS filesystem access).
+/// Type-check `source`, a program of `backend`, entirely in memory (no OS
+/// filesystem access).
 ///
-/// Used by the WASM shim, which has one file and nothing to import.
+/// Used by the WASM shim, which has one file and nothing to import, and by
+/// the tests of the compiler.
 pub fn check_source(
     source: &str,
     level: Level,
-    in_repl: bool,
+    backend: Backend,
 ) -> Result<Warnings, Box<TypeErrors>> {
-    check_in_memory(source, level, in_repl.then_some(TextSize::default()), &[])
-}
-/// Type-check `source` against `modules`, the first-party files it imports.
-/// `repl_input` is where the REPL input starts in `source`, and `None` for a
-/// file.
-fn check_in_memory(
-    source: &str,
-    level: Level,
-    repl_input: Option<TextSize>,
-    modules: &[(String, String)],
-) -> Result<Warnings, Box<TypeErrors>> {
-    let (db, user_file) = in_memory_project(source, modules);
-    let (diagnostics, doctests) = check_project(&db, user_file, level, repl_input);
+    let (db, user_file) = in_memory_project(source, &[], backend);
+    let (diagnostics, doctests) = check_project(&db, user_file, level, None, backend);
     let has_errors = diagnostics
         .iter()
         .any(|d| d.severity() == ruff_db::diagnostic::Severity::Error);
@@ -270,21 +260,17 @@ fn check_project(
     user_file: File,
     level: Level,
     repl_input: Option<TextSize>,
+    backend: Backend,
 ) -> (Vec<Diagnostic>, Option<DoctestProgram>) {
-    let mut diagnostics = annotation_check(db, level, repl_input, Backend::DEFAULT);
+    let mut diagnostics = annotation_check(db, level, repl_input, backend);
     diagnostics.extend(type_check(db));
     // Doctests are code too, so validate the prompts and type-check the
     // snippets.
     // Skip in REPL context, where incremental input doesn't have docstrings.
     let mut doctests = None;
     if repl_input.is_none() {
-        let (found, program) = check_file_doctests(
-            db,
-            user_file,
-            SystemPath::new(SOURCE_DIR),
-            level,
-            Backend::DEFAULT,
-        );
+        let (found, program) =
+            check_file_doctests(db, user_file, SystemPath::new(SOURCE_DIR), level, backend);
         diagnostics.extend(found);
         doctests = program;
     }
@@ -680,13 +666,13 @@ mod reserved_name_tests {
     #[test]
     fn the_names_the_doctests_generate_are_not_reported() {
         let source = "total = 0\n\n\ndef f(x: int) -> int:\n    \"\"\"\n    >>> total = f(1)\n    >>> total\n    2\n    \"\"\"\n    return x + 1\n";
-        assert!(check_source(source, Level::Full, false).is_ok());
+        assert!(check_source(source, Level::Full, Backend::DEFAULT).is_ok());
     }
 
     #[test]
     fn a_reserved_name_in_a_doctest_is_reported() {
         let source = "total = 0\n\n\ndef f(x: int) -> int:\n    \"\"\"\n    >>> total = __spython_module_total__\n    >>> total\n    0\n    \"\"\"\n    return x + 1\n";
-        let Err(te) = check_source(source, Level::Full, false) else {
+        let Err(te) = check_source(source, Level::Full, Backend::DEFAULT) else {
             panic!("a reserved name passed the check");
         };
         assert_eq!(ids(&te), ["reserved-name"]);
@@ -705,7 +691,7 @@ mod display_tests {
             f: dict[str | int, int] = {**d, 1: 2}
             print(f)
         "};
-        assert!(check_source(source, Level::Full, false).is_ok());
+        assert!(check_source(source, Level::Full, Backend::DEFAULT).is_ok());
     }
 }
 
@@ -715,7 +701,7 @@ mod prelude_tests {
 
     #[test]
     fn the_checker_finds_nothing_in_the_prelude() {
-        let (mut db, _) = in_memory_project("", &[]);
+        let (mut db, _) = in_memory_project("", &[], Backend::DEFAULT);
         let paths: Vec<SystemPathBuf> = prelude::FILES
             .iter()
             .map(|(name, _)| {
@@ -736,7 +722,7 @@ mod prelude_tests {
     #[test]
     fn a_program_may_not_import_the_prelude() {
         let source = format!("import {}\n", prelude::PACKAGE);
-        let Err(errors) = check_source(&source, Level::Full, false) else {
+        let Err(errors) = check_source(&source, Level::Full, Backend::DEFAULT) else {
             panic!("the import of the prelude passed the check");
         };
         assert!(
