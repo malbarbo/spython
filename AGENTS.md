@@ -253,7 +253,7 @@ RustPython.
 
 RustPython, the REPL, the images and the page are off today, behind the
 feature `interpreter` of the crates `engine` and `cli`, while the work is
-on the compiler (`plans/015-the-interpreter-behind-a-feature.md`). Without
+on the compiler (`plans/done/015-the-interpreter-behind-a-feature.md`). Without
 the feature, the compiler runs every program, and what these rules say of
 the REPL, the images, the page and the rustpython backend holds only with
 it.

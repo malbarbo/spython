@@ -6,7 +6,7 @@ edition = "2024"
 [features]
 # RustPython and what runs on it: a run and the doctests of the rustpython
 # backend, the REPL, the images and the display. Off by default, because the
-# work today is on the compiler (plans/015-the-interpreter-behind-a-feature.md).
+# work today is on the compiler (plans/done/015-the-interpreter-behind-a-feature.md).
 interpreter = ["dep:num-traits", "dep:rustpython", "dep:rustpython-vm", "dep:salsa", "dep:sinteract"]
 
 # The checker over the filesystem, and the overlay that serves the embedded

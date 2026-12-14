@@ -81,7 +81,7 @@ jobs:
           deno-version: "2.x"
 
       # What is published has the interpreter, the REPL and the images, which
-      # CI does not test (plans/015-the-interpreter-behind-a-feature.md).
+      # CI does not test (plans/done/015-the-interpreter-behind-a-feature.md).
       - name: Test with the interpreter
         run: cargo test --target ${{ matrix.target }} -p engine -p spython --features interpreter
 

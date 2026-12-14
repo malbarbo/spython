@@ -7,7 +7,7 @@ against the tree on 2026-11-27, at the commit that edits this line.
 
 ## Next
 
-- **The interpreter is off** (`plans/015-the-interpreter-behind-a-feature.md`):
+- **The interpreter is off** (`plans/done/015-the-interpreter-behind-a-feature.md`):
   RustPython, the REPL, the images and the page are behind the feature
   `interpreter`, and only `make test-interpreter`, by hand, runs their
   tests. To turn them back on, make the feature a default one, remove the
@@ -30,6 +30,11 @@ against the tree on 2026-11-27, at the commit that edits this line.
   the ones of CPython. So a `copy.py` is the error `shadowed-module`, and an
   `os.py` passes the check and stops in the compiler. One list, of CPython,
   can serve both (the /simplify of plan 015).
+- The default build takes `rustpython-unicode`, and the git repository of
+  RustPython with it, for the one call of `is_alnum` in
+  `engine/src/doctests.rs`. The crate `icu_properties`, which the build
+  already has, gives the same answer in three lines, and a new direct
+  dependency waits for the user.
 - A tuple of the types of the fields of a `NamedTuple` has no conversion
   to a wider tuple, as `tuple[int | str, int]`, since it may be the
   `NamedTuple`; the compiler refuses it with the message of the place,

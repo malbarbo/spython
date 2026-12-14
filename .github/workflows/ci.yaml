@@ -67,7 +67,7 @@ jobs:
         run: cargo test -p compiler
 
   # Off while the interpreter is behind the feature `interpreter`, which the
-  # page needs (plans/015-the-interpreter-behind-a-feature.md).
+  # page needs (plans/done/015-the-interpreter-behind-a-feature.md).
   wasm:
     name: Build & Test WASM
     if: false
