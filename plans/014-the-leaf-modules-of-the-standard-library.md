@@ -532,11 +532,11 @@ can stay out of the build for wasm if the size matters.
 1. Decided by the user on 2026-12-14: the text of `AGENTS.md`, which said
    that spython is a version of Python for students, changes now, and the
    README and the help of the CLI at the next release.
-2. The lints that the checker applies to a program at level 5, as a
-   missing annotation or the style of a name. The plan leaves them as they
-   are for the code of a user, and only the library escapes the ones of
-   style; code of general use needs them split, which fits the plan of the
-   dynamic values.
+2. Decided by the user on 2026-12-14: the lints that the checker applies to
+   a program at level 5, as a missing annotation or the style of a name,
+   stay as they are for the code of a user, and only the library escapes the
+   ones of style. The plan of the dynamic values splits what the compiler
+   needs from what is style for teaching.
 3. Whether a generic function in a module of a program enters this plan.
    The library does not need it, since the overloads serve `bisect` and
    `heapq`. A language of general use does, in any module and in the
