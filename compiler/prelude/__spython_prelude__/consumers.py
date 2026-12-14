@@ -75,8 +75,7 @@ def min_of[T: Ordered](it: Iter[T]) -> T:
         raise ValueError("min() iterable argument is empty")
     found, x = it.next()
     while found:
-        # The compiler takes `min(best, x)` of no object, and T may be a class.
-        if x < best:  # noqa: PLR1730
+        if x < best:  # noqa: PLR1730 -- the compiler takes `min` of no object, and T may be a class
             best = x
         found, x = it.next()
     return best
@@ -89,8 +88,7 @@ def max_of[T: Ordered](it: Iter[T]) -> T:
         raise ValueError("max() iterable argument is empty")
     found, x = it.next()
     while found:
-        # The compiler takes `max(best, x)` of no object, and T may be a class.
-        if x > best:  # noqa: PLR1730
+        if x > best:  # noqa: PLR1730 -- the compiler takes `max` of no object, and T may be a class
             best = x
         found, x = it.next()
     return best

@@ -6,8 +6,7 @@ from __spython_prelude__.list import items_of
 
 
 def isnan(x: float) -> bool:
-    # Only NaN differs from itself.
-    return x != x  # noqa: PLR0124
+    return x != x  # noqa: PLR0124 -- only NaN differs from itself
 
 
 def isinf(x: float) -> bool:
@@ -98,7 +97,7 @@ def frexp(x: float) -> tuple[float, int]:
 
 def modf(x: float) -> tuple[float, float]:
     """The fraction and the whole part of `x`, both with the sign of `x`."""
-    if x != x or x == 0.0:  # noqa: PLR0124
+    if x != x or x == 0.0:  # noqa: PLR0124 -- only NaN differs from itself
         return (x, x)
     if x < 0.0:
         fraction, whole = modf(-x)

@@ -83,13 +83,13 @@ def decode(first: int, n: int) -> str:
             elif c == 0xF4:
                 high = 0x8F
         elif c >= 0x80:
-            raise decode_error(first, n, i, i + 1, "invalid start byte")  # ty: ignore[invalid-raise]
+            raise decode_error(first, n, i, i + 1, "invalid start byte")  # ty: ignore[invalid-raise] -- an exception of the prelude
         for k in range(1, size):
             if i + k == n:
-                raise decode_error(first, n, i, n, "unexpected end of data")  # ty: ignore[invalid-raise]
+                raise decode_error(first, n, i, n, "unexpected end of data")  # ty: ignore[invalid-raise] -- an exception of the prelude
             b = memory_byte(i + k)
             if not low <= b <= high:
-                raise decode_error(first, n, i, i + k, "invalid continuation byte")  # ty: ignore[invalid-raise]
+                raise decode_error(first, n, i, i + k, "invalid continuation byte")  # ty: ignore[invalid-raise] -- an exception of the prelude
             low, high = 0x80, 0xBF
         count += 1
         i += size

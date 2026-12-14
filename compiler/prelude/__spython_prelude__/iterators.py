@@ -703,7 +703,7 @@ class Generator[T](Iter[T]):
             self.forget()
             return False, unset()
         if self.delegated:
-            raise spython("next over a generator that a yield from runs")  # ty: ignore[invalid-raise]
+            raise spython("next over a generator that a yield from runs")  # ty: ignore[invalid-raise] -- no except catches spython
         resume = self.resume
         try:
             found = resume(self)
@@ -768,7 +768,7 @@ def result_of[T](it: Iter[T], none: bool) -> object:
     the iteration gives `None`, which stops the program unless `none` is `True`."""
     result = it.result if isinstance(it, ResultGenerator) else None
     if result is None and not none:
-        raise spython("the value of a yield from over a generator that ended before it")  # ty: ignore[invalid-raise]
+        raise spython("the value of a yield from over a generator that ended before it")  # ty: ignore[invalid-raise] -- no except catches spython
     return result
 
 
