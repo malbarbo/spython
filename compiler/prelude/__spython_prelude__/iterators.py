@@ -3,7 +3,7 @@ next item, or `False` past the last one, without an exception. The builtin `next
 default calls `__next__`, which raises `StopIteration` past the last item."""
 
 # The checker of spython takes `Callable` from `typing` alone.
-from typing import Callable  # noqa: UP035
+from typing import Callable
 
 from __spython_prelude__.exceptions import spython
 from __spython_prelude__.format import default_repr

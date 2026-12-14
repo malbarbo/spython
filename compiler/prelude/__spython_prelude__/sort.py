@@ -3,7 +3,7 @@ The port makes the same comparisons in the same order, so a `__lt__` that writes
 a total order, and a list with a NaN, give what CPython gives."""
 
 # The checker of spython takes `Callable` from `typing` alone.
-from typing import Callable  # noqa: UP035
+from typing import Callable
 
 from __spython_prelude__.arrays import reverse_items
 from __spython_prelude__.intrinsics import (

@@ -25,6 +25,9 @@ ignore = [
     # CPython does, and report it.
     "BLE001",
     "E722",
+    # A program takes `Callable` from `typing`, since `collections` is not a
+    # module it can import, and the prelude does the same.
+    "UP035",
 ]
 
 [lint.per-file-ignores]

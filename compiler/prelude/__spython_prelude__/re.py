@@ -8,7 +8,7 @@ variable of the prelude a uniform value."""
 from enum import IntFlag, global_enum
 
 # The checker of spython takes `Callable` and `Iterator` from `typing` alone.
-from typing import Callable, Iterator, Literal, overload  # noqa: UP035
+from typing import Callable, Iterator, Literal, overload
 
 from __spython_prelude__.intrinsics import (
     I32,

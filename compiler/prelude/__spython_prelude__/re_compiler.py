@@ -5,7 +5,7 @@ The code is an array of words of 32 bits, as the `CODESIZE` of CPython on Linux.
 `getwidth` are `float`s, and the code writes one in two halves of 16 bits, because `MAXCODE` does
 not fit in an `int`. The disassembler of `re.DEBUG` is out."""
 
-from typing import Callable  # noqa: UP035
+from typing import Callable
 
 from __spython_prelude__.arrays import resized
 from __spython_prelude__.intrinsics import (

@@ -2,7 +2,7 @@
 the items from an iterator as it needs them, as CPython does."""
 
 # The checker of spython takes `Callable` from `typing` alone.
-from typing import Callable  # noqa: UP035
+from typing import Callable
 
 from __spython_prelude__.intrinsics import Number, Ordered
 from __spython_prelude__.iterators import Iter
