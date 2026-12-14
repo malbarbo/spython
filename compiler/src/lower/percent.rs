@@ -79,15 +79,13 @@ impl Lowering<'_, '_> {
         let template = read(self.hold(&mut stmts, template));
         let object = self.hold(&mut stmts, right);
         let get = self.bind_method(read(object), class, method);
-        let text = self
-            .module_call_at(
-                "percent",
-                node,
-                "percent_keyed",
-                vec![template, read(object), get],
-                site,
-            )
-            .map_err(|_| refuse())?;
+        let text = self.module_call_at(
+            "percent",
+            node,
+            "percent_keyed",
+            vec![template, read(object), get],
+            site,
+        )?;
         Ok(Expr::Block {
             stmts,
             value: Box::new(text),
