@@ -16,10 +16,6 @@ against the tree on 2026-11-27, at the commit that edits this line.
   tuple[str, int]` or the items of `[(1, 'a'), (2, 3)]`, has no `len`,
   index, order or unpacking yet.
 
-## Waiting on a decision (the user's)
-
-- **Push**: `main` is 2 commits ahead of `origin/main`.
-
 ## Found on the way, not fixed
 
 - Flaky: `re_module::the_compiled_engine_matches_random_patterns_as_cpython`
