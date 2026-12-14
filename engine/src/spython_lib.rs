@@ -1,15 +1,17 @@
-//! Embedded copy of `lib/spython/*.py` so ty's resolver can see the spython
-//! package at type-check time. The frozen RustPython bytecode handles
-//! runtime; these embedded sources are only consumed by the type checker.
+//! Embedded copy of `lib/spython/*.py`, the prelude of the compiler and the
+//! stubs of the native modules, so ty's resolver can see them at type-check
+//! time. The frozen RustPython bytecode handles runtime; these embedded
+//! sources are only consumed by the type checker.
 //!
-//! The lib is written to a `_spython_lib/spython/` subtree under whatever
-//! root the caller provides, then that root is added to ty's `extra-paths`.
+//! They are written to a `_spython_lib/` directory under whatever root the
+//! caller provides, then that directory is added to ty's `extra-paths`.
 
 use ruff_db::system::{SystemPath, SystemPathBuf, WritableSystem};
 
 use crate::Backend;
 
-/// Name of the directory we add to `extra-paths`. Its sole child is `spython/`.
+/// Name of the directory we add to `extra-paths`. It holds the packages of
+/// [`packages`] and the modules of [`modules`].
 pub const LIB_DIR: &str = "_spython_lib";
 
 /// Files that make up `lib/spython/`, embedded at compile time.
@@ -89,8 +91,8 @@ pub fn write_into<S: WritableSystem>(
     lib_root
 }
 
-/// Returns `true` if `path` points inside the embedded spython lib, `false`
-/// otherwise.
+/// Returns `true` if `path` points inside the embedded `spython` package,
+/// `false` otherwise.
 pub fn is_lib_path(path: &SystemPath) -> bool {
     let s = path.as_str().replace('\\', "/");
     s.contains(&format!("/{LIB_DIR}/spython/"))
