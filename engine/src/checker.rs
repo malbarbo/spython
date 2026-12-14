@@ -2991,6 +2991,7 @@ mod tests {
     use super::*;
     use indoc::indoc;
     use ruff_db::system::SystemPath;
+    use ty_project::ProjectDatabase;
 
     /// The list is the one of the interpreter on Linux. The other systems
     /// have a few modules of their own.
@@ -3025,19 +3026,29 @@ mod tests {
         level: Level,
         backend: Backend,
     ) -> Vec<String> {
-        let modules: Vec<_> = (others.iter())
-            .map(|(name, other)| (format!("{name}.py"), (*other).to_owned()))
-            .collect();
-        let (db, file) = crate::check::in_memory_project_at(
-            SystemPath::new(crate::check::USER_FILE),
-            source,
-            &modules,
-            backend,
-        );
+        let (db, file) = project_of(source, others, backend);
         check_file_annotations(&db, file, level, None, backend)
             .into_iter()
             .map(|d| d.id().as_str().to_string())
             .collect()
+    }
+
+    /// The project of `source` for `backend`, with the modules `others`, each
+    /// a path without its `.py` and its source, in the directory of the file.
+    fn project_of(
+        source: &str,
+        others: &[(&str, &str)],
+        backend: Backend,
+    ) -> (ProjectDatabase, File) {
+        let modules: Vec<_> = (others.iter())
+            .map(|(name, other)| (format!("{name}.py"), (*other).to_owned()))
+            .collect();
+        crate::check::in_memory_project_at(
+            SystemPath::new(crate::check::USER_FILE),
+            source,
+            &modules,
+            backend,
+        )
     }
 
     fn count(diags: &[String], id: &str) -> usize {
@@ -3334,6 +3345,35 @@ mod tests {
                 "{source} {diags:?}"
             );
         }
+    }
+
+    #[test]
+    fn only_a_module_beside_the_program_hides_one_of_the_library() {
+        for (other, hides) in [
+            ("re/data", false),
+            ("re/data/__init__", false),
+            ("re", true),
+            ("re/__init__", true),
+        ] {
+            let (db, file) = project_of("import re\n", &[(other, "")], Backend::WasmGc);
+            let name = ModuleName::new_static("re").expect("a name of a module");
+            let module = resolve_module(&db, crate::check::importing_file(&db, file), &name)
+                .and_then(|module| module.file(&db))
+                .expect("the file of a module");
+            let path = module.path(&db).as_system_path().expect("a file of ours");
+            assert_eq!(!path.ends_with("_spython_lib/re.pyi"), hides, "{path}");
+        }
+    }
+
+    #[test]
+    fn the_checked_file_hides_the_module_of_the_library_with_its_name() {
+        let (db, _) = crate::check::in_memory_project_at(
+            &SystemPath::new(crate::check::MODULE_ROOT).join("re.py"),
+            "import re\n\nn = 1\nprint(re.n)\n",
+            &[],
+            Backend::WasmGc,
+        );
+        assert_eq!(crate::check::type_check(&db).len(), 0);
     }
 
     #[test]

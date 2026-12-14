@@ -47,7 +47,7 @@ pub(crate) const USER_FILE: &str = "/source/user.py";
 /// Where the modules a session started from go. A root of their own, so no
 /// file the student wrote can land on [`USER_FILE`] and quietly replace the
 /// code being checked.
-const MODULE_ROOT: &str = "/modules";
+pub(crate) const MODULE_ROOT: &str = "/modules";
 /// Where the spython library goes. It is an extra path, and the parent
 /// directory is on no search path, so `import _spython_lib` finds nothing.
 const LIB_PARENT: &str = "/";
@@ -165,6 +165,12 @@ fn in_memory_project(
 ) -> (ProjectDatabase, File) {
     in_memory_project_at(SystemPath::new(USER_FILE), source, modules, backend)
 }
+/// The files that give the module `name`, from the directory of the program.
+/// A directory with neither is a namespace package, which loses to a module
+/// of the library, as in CPython.
+pub(crate) fn module_files(name: &str) -> [String; 2] {
+    [format!("{name}/__init__.py"), format!("{name}.py")]
+}
 /// The [`in_memory_project`] that holds `source` at `file_path`. A path under
 /// [`MODULE_ROOT`] makes `source` one of the modules, so its imports resolve
 /// as they do for the file it stands for, the relative ones included. The
@@ -192,14 +198,12 @@ pub(crate) fn in_memory_project_at(
             )
             .expect("writing to in-memory filesystem should never fail");
     }
-    // A path has the separator of the system, `\` on Windows.
+    let checked = file_path.strip_prefix(MODULE_ROOT).ok();
+    // `SystemPath` compares by component: a path has `\` on Windows.
     let beside = |name: &str| {
-        (modules.iter()).any(|(path, _)| {
-            let first = SystemPath::new(path).components().next();
-            first.is_some_and(|part| {
-                let part = part.as_str();
-                part == name || part.strip_suffix(".py") == Some(name)
-            })
+        (module_files(name).iter()).any(|file| {
+            let file = SystemPath::new(file);
+            checked == Some(file) || (modules.iter()).any(|(path, _)| SystemPath::new(path) == file)
         })
     };
     let lib_root = spython_lib::write_into(
@@ -610,7 +614,7 @@ fn is_library(module: &str) -> bool {
     module == "spython" || module.starts_with("spython.")
 }
 /// Build the module-resolution key ty now requires for the importing file.
-fn importing_file<'db>(db: &'db ProjectDatabase, file: File) -> ImportingFile<'db> {
+pub(crate) fn importing_file<'db>(db: &'db ProjectDatabase, file: File) -> ImportingFile<'db> {
     ImportingFile::ResolverFile(db.program_file(file).resolver_file(db))
 }
 /// Collect the files of the module `name` and of its parent packages, which

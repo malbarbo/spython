@@ -372,6 +372,28 @@ fn the_wasmgc_backend_runs_an_import_of_re() {
     );
 }
 
+#[test]
+fn a_directory_of_data_does_not_hide_a_module_of_the_library() {
+    let dir = new_dir_with(
+        "re_data",
+        &[
+            (
+                "main.py",
+                "import re\n\nm = re.compile('(a)').match('ab')\nprint(m and m.group(1))\n",
+            ),
+            ("re/words.txt", "a\n"),
+        ],
+    );
+    let output = spython()
+        .current_dir(dir.path())
+        .args(["run", "--backend=wasmgc", "main.py"])
+        .output()
+        .expect("failed to run spython");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "a\n");
+}
+
 /// `check --backend wasmgc` checks the program for the modules of the
 /// wasmgc backend, so it takes an `import re` that `check` turns down.
 #[test]

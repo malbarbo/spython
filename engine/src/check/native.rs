@@ -13,7 +13,7 @@ use crate::{Backend, Level, SpythonError, checker};
 
 use super::{
     DoctestProgram, TypeErrors, annotation_check, check_file_doctests, collect_import_files,
-    modules_beside, print_type_errors, project_database, type_check, user_files,
+    module_files, modules_beside, print_type_errors, project_database, type_check, user_files,
 };
 
 /// The spython lib, served from memory to a checker that looks on disk for it.
@@ -147,7 +147,7 @@ fn build_db(cwd: &Path, backend: Backend) -> Result<ProjectDatabase, SpythonErro
     let cwd_sys = SystemPathBuf::from_path_buf(cwd.to_path_buf())
         .map_err(|path| SpythonError::NonUtf8Path { path })?;
 
-    let beside = |name: &str| cwd.join(format!("{name}.py")).exists() || cwd.join(name).exists();
+    let beside = |name: &str| (module_files(name).iter()).any(|file| cwd.join(file).is_file());
     let (system, lib_root) =
         overlay::OverlaySystem::new(&cwd_sys, &crate::spython_lib::modules(backend, beside));
     project_database(cwd_sys.clone(), vec![cwd_sys], vec![lib_root], system)
