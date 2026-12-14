@@ -1,6 +1,7 @@
 # Plan: the findings on the way, and V8 in place of wasmtime
 
-Status: in progress, from 04a151de.
+Status: done, on 2026-12-14, from 04a151de to 6faf2f89, with waves 5 to 7
+left out.
 
 Reviewed: a subagent checked wave 1 against the code and ran a
 probe of V8 in the deno of the flake: it completed "What runs today"
@@ -626,3 +627,24 @@ Small ones taken in the work:
 - The 7 tests of `runs_out_of_memory` still run wasmtime, with
   `wasmtime`, `wasmtime_command` and the reader of wasmtime in
   `trap.rs`.
+
+## What landed
+
+Waves 1 to 4. The tests and the CLI run a compiled module in deno, with
+the runner `compiler/runner/wasi.ts` and the trap of V8 read by
+`trap.rs`. CI runs the Linux jobs in the flake, each dependency says why
+the project needs it, and the module-wide allows are gone. F7, F15, F27
+and the `yield` of F26 run now, and the seven findings that no longer
+happened left `PENDING.md`.
+
+Left out, all in `PENDING.md`:
+
+- The 7 tests of a full heap stay in wasmtime, by the decision above.
+- F9 in wave 4 was not done: a field of a `NamedTuple` whose rep changes
+  is still refused.
+- `make test-slow` of wave 2: the slow tests are still in `make test-rs`.
+- Waves 5 to 7, with the open decisions 2 to 7. The user decided on
+  2026-12-14 to close the plan without them, since spython is now a
+  compiler of general use, and these decisions were argued for students.
+  They are weighed again when a module of the standard library meets one,
+  or after plan 014.

@@ -27,25 +27,33 @@ against the tree on 2026-11-27, at the commit that edits this line.
 
 ## Found on the way, not fixed
 
+The user closed plan 013 on 2026-12-14 with its waves 5 to 7 not done
+(`plans/done/013-the-findings-on-the-way.md`). Their findings stay here,
+marked with the label that the plan gives them, such as F25. The plan has
+the detail and the choices of each one, but it weighed them for the programs
+of students. Each one is weighed again for general use when a module of the
+standard library meets it, or after plan 014.
+
 - Two lists say which modules hide a file beside a program of the wasmgc
   backend: `OWN_PACKAGES` in `engine/src/checker.rs`, with the names of
   RustPython, and `LOADED_MODULES` in `compiler/src/cpython/names.rs`, with
   the ones of CPython. So a `copy.py` is the error `shadowed-module`, and an
   `os.py` passes the check and stops in the compiler. One list, of CPython,
   can serve both (the /simplify of plan 015).
-- A tuple of the types of the fields of a `NamedTuple` has no conversion
+- (F9) A tuple of the types of the fields of a `NamedTuple` has no conversion
   to a wider tuple, as `tuple[int | str, int]`, since it may be the
   `NamedTuple`; the compiler refuses it with the message of the place,
   as "an argument of this type".
-- The checker takes `isinstance(x, int)` for an `x` of a type variable
+- (F11) The checker takes `isinstance(x, int)` for an `x` of a type variable
   for a test that never passes, so the code under it has no types;
   `percent.py` tests the type with the intrinsic `kind_of`.
-- The checker keeps the narrowing of a field, as `self.ch == 46`, past a
+- (F21) The checker keeps the narrowing of a field, as `self.ch == 46`, past a
   call of a method that assigns the field, so a later test of the field
   looks like one that never passes; `Percent.next_ch` gives the value.
-- `c.xs += [1]` after a call that puts `None` in the narrowed field `c.xs`
-  raises the `AttributeError` of `extend`, and CPython raises `TypeError`.
-- A type variable of the prelude takes no `None`, and a function takes no
+- (F12) `c.xs += [1]` after a call that puts `None` in the narrowed field
+  `c.xs` stops the program with "the field 'xs' changed after the test that
+  narrowed its type", and CPython raises `TypeError`.
+- (F13) A type variable of the prelude takes no `None`, and a function takes no
   parameter of the type `None`; `percent.py` has `step_none` and
   `percent_none` for it.
 - `%` with an object of a class of the program whose `__getitem__` takes
@@ -55,28 +63,28 @@ against the tree on 2026-11-27, at the commit that edits this line.
 - An unpacking of a list that `unpack_items` built checks its count
   again, and a `*` target copies the middle of it, though `unpack_items`
   already checked the count (`compiler/src/lower/unpack.rs`).
-- A call in the prelude has to pass every argument, since the defaults of
-  a function of the prelude are not globals; `find(s, sep)` fails with "a
-  call with these arguments" at the call of the program.
+- (F14) A call in the prelude has to pass each argument whose default is
+  not a literal. Calls that pass a literal one by hand, as `find(s, sep,
+  None, None)` in `str.py`, may no longer need it, which nobody checked.
 - `def f(**kwargs: Unpack[K])`, with `K` a `TypedDict`, passes the check
   and ends the compiler with "internal error", at the assertion of the
   arguments in `compiler/src/lower/mod.rs:2288` (plan 014, wave 3).
 - A compiled program that fills the heap of V8 ends with the fatal error
   of V8 and exit 133, with no `MemoryError`, and its 7 tests run in
   wasmtime. The user put it off on 2026-12-14, until the wasm engine of
-  the project is chosen (plan 013, open decision 1).
-- `operator_arm` in `compiler/src/lower/special.rs` refuses a method of
+  the project is chosen (plan 013, decisions).
+- (F19) `operator_arm` in `compiler/src/lower/special.rs` refuses a method of
   an operator of a builtin type of the prelude whose parameter is a class
   with subclasses, since it tests a uniform operand with `IsExact`. No
   such method exists today. The range test of the class id, `IsInstance`
   with `Rep::Object(class)`, would take the subclasses too.
-- A file beside the program with the name of a module that `traceback`,
+- (F24) A file beside the program with the name of a module that `traceback`,
   `dataclasses` or `enum` imports, as `textwrap.py` or `copy.py`, runs in
   CPython even when the program does not import it. The compiler ignores
   the file (the second review of the plan of items 51 to 54).
-- A string with an invalid escape, as `"\d"`, writes a `SyntaxWarning` in
+- (F25) A string with an invalid escape, as `"\d"`, writes a `SyntaxWarning` in
   CPython, which the compiler does not write.
-- The checker refuses a display of generator expressions without an
+- (F26) The checker refuses a display of generator expressions without an
   annotation, as `[(x for x in xs)]`.
 - The type `Never` has two reps: `type_arg` gives an item of it `Uniform`,
   and a generator expression over a call of `NoReturn` gives its item
@@ -88,7 +96,7 @@ against the tree on 2026-11-27, at the commit that edits this line.
   in a nested target or the target of a `for` is refused with "an
   unpacking of a value of this type", as `(p, q), r = (g(), 3)` or
   `for a, b in [g()]:`, since only the node of a value gives its type.
-- A traceback of the wasmgc backend names the main file by the path that
+- (F28) A traceback of the wasmgc backend names the main file by the path that
   the user typed, and CPython by the absolute path.
 - `make test-rs` takes about 4 minutes, and the default test command
   should take under one. Its slow tests have to move behind a target of

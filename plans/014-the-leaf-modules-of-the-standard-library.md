@@ -542,9 +542,9 @@ can stay out of the build for wasm if the size matters.
    `heapq`. It gets a plan of its own, together with the generic class of
    item 39 of slice 7, because both depend on the same choice of how the
    code of a type variable is compiled.
-4. Plan 013: whether it closes after wave 4, with waves 5 to 7 and its
-   open decisions in `PENDING.md` to be weighed again for general use. The
-   plan takes that.
+4. Decided by the user on 2026-12-14: plan 013 closes after wave 4, and
+   the findings of its waves 5 to 7 stay in `PENDING.md`, to be weighed
+   again for general use.
 5. `operator`: its functions have an operator on operands of any type,
    which only dynamic values express. The recommendation is to leave the
    module for the plan of the dynamic values. The other choice is an
