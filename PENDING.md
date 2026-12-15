@@ -16,11 +16,10 @@ against the tree on 2026-11-27, at the commit that edits this line.
 - **The rest of slice 7** (`plans/009-slice-7-language.md`, "O
   que a fatia entrega"): items 39, 40, 42, 45, 28 to 31, 55 and 56, and
   the `abc` and the `__future__` of item 41.
-- **Generic functions and classes in a program**: a plan of their own,
-  with item 39 of slice 7 and the generic Protocol (decision 3 of
-  `plans/014-the-leaf-modules-of-the-standard-library.md`). The modules
-  `bisect`, `heapq`, `operator`, but its three getters, and `graphlib` come
-  right after it (decisions 3 and 5).
+- **Generic functions and classes in a program**:
+  `plans/016-generic-functions-and-classes.md`, with item 39 of slice 7, the
+  generic Protocol, and the modules `bisect`, `heapq` and `graphlib`.
+  `operator` waits for the plan of the dynamic values (its decision 4).
 - **The type `bytes`**: a plan of its own, which `json` waits for (decision
   8 of `plans/014-the-leaf-modules-of-the-standard-library.md`).
 - **Slice 7b, tuples**: items 14 to 18 are done. The probe S2 of the plan

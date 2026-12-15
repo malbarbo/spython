@@ -467,6 +467,9 @@ On 2026-12-14:
 10. The user approved the dependencies `ty_vendored`, `ruff_python_parser`
     and `ruff_python_ast` of our fork, and the push of the changes of wave 1
     to its branch.
+11. `operator` waits for the plan of the dynamic values, and not for the
+    plan of the generic functions, which changes decision 5 (decision 4 of
+    `plans/016-generic-functions-and-classes.md`).
 
 ## Notes of the work
 

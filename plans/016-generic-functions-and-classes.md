@@ -211,14 +211,15 @@ A bound that is a class of the program breaks the first sentence: erased to
 its bound, a `T: Animal` is `Rep::Object(Animal)`, and `read_as_checked`
 gives an object back as it is (`expr.rs`), so nothing narrows it to the
 `Cao` that the caller has. A list or a dict of it works, but a tuple of it
-and a `Callable` with it are refused (the table above). Open, for the user:
+and a `Callable` with it are refused (the table above). The user chose
+(a) (decision 1):
 
 - (a) A place that holds a `T`, as a parameter, a field, a result or an item
   of a tuple, is uniform whatever the bound: the erasure gives `object` in
   `function_info`, `class_info`, `call_bindings` and the declared shapes,
   and the bound in `expr_shape`, so a read in the body narrows the uniform
   value to the bound as a read in the caller narrows it to `Cao`.
-  Suggested: the first sentence then holds, and the conversions of tuples
+  The first sentence then holds, and the conversions of tuples
   and functions from a uniform value exist already.
 - (b) Erase to the bound everywhere, and teach `read_as_checked`, the
   conversion of a tuple and `adapt_func` to narrow an object to a subclass.
@@ -359,17 +360,16 @@ Each feature is a commit of its own with its tests, seen failing first.
 Wave A, generics in a program:
 
 1. `Shape::TypeVar` with its upper bound and its file, in the fork, and the
-   module of the compiler that erases it, with the rule for a class bound
-   that the user chooses.
+   module of the compiler that erases it, with every place that holds a `T`
+   uniform (decision 1).
 2. Generic functions, `TypeVar`, and the refusal of `*Ts` and `**P`.
 3. `object` as a key and as an item of a set.
 4. Generic classes, `Generic`, the base with arguments and `C[int](...)`,
    and the refusal of a value of the class for an attribute with a `T`.
    Then, in a commit of its own, an override that takes the reps of the
-   method of a generic base. Open, for the user: the same code takes an
-   override of a base without type variables, as `def get(self) -> str`
-   over `def get(self) -> object`, refused today. Suggested: take both,
-   since a rule for the `T` alone is the longer one.
+   method of a generic base. The same code takes an override of a base
+   without type variables, as `def get(self) -> str` over `def get(self) ->
+   object`, refused today (decision 2).
 5. Generic dataclasses, `NamedTuple` and `TypedDict`.
 6. Generic Protocols and aliases, and the call of an alias.
 7. An operator on a type variable with constraints.
@@ -483,10 +483,10 @@ file. Each test was read against the checker and the probes:
 
 ### `bisect` and `heapq`: the C or the Python
 
-Open, for the user. The rule of plan 014 is that the result to match is the
-one of CPython with its C.
+The user chose (a) (decision 3). The rule of plan 014 is that the result to
+match is the one of CPython with its C.
 
-- (a) The Python of CPython. Suggested: it is the file that we ship, its
+- (a) The Python of CPython. Chosen: it is the file that we ship, its
   official tests run over both versions and accept both, and the differences
   are the ones of "C and Python in CPython": the messages, the
   `RuntimeError` of a list that a comparison changes, the frames, and the
@@ -498,10 +498,10 @@ one of CPython with its C.
 
 ### `operator`
 
-Open, for the user. Decision 5 of plan 014 brings `operator` here, without its
-three getters.
+The user chose (a) (decision 4). Decision 5 of plan 014 brought `operator`
+here, without its three getters.
 
-- (a) Leave it for the plan of the dynamic values. Suggested: almost all of
+- (a) Leave it for the plan of the dynamic values. Chosen: almost all of
   its 51 functions are an operation on values with no type, as `return a +
   b`, so without dynamic operations each one needs a Protocol of its own,
   and the ones probed refused valid calls, as an object plus an `int`.
@@ -522,3 +522,17 @@ three getters.
 - `isinstance` with `int` of an `object`, which waits for its own line.
 - `C.of(3)`, whose type ty does not give.
 - `__orig_class__`, `__type_params__`, `__parameters__` and `get_args`.
+
+## Decisions of the user
+
+On 2026-12-14:
+
+1. A place that holds a `T`, as a parameter, a field, a result or an item of
+   a tuple, is uniform whatever the bound, option (a) of the class bound.
+2. The override that takes the reps of the base serves a base without type
+   variables too: a rule for the `T` alone would be the longer one.
+3. `bisect` and `heapq` give the result of the Python of CPython, without
+   `_bisect` and `_heapq`, an exception to the rule of plan 014 that the
+   result to match is the one of CPython with its C.
+4. `operator` waits for the plan of the dynamic values, which changes
+   decision 5 of plan 014.
