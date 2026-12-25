@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use super::shapes::{Shape, expr_shape, function_info};
 use ruff_db::files::File;
 use ruff_db::parsed::parsed_module;
 use ruff_python_ast as ast;
@@ -10,7 +11,6 @@ use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::{ImportingFile, ModuleName, resolve_module};
 use ty_python_semantic::types::KnownClass;
-use ty_python_semantic::types::lowering::{Shape, expr_shape, function_info};
 use ty_python_semantic::{Db, HasType, SemanticModel};
 
 use super::class::{generated_call, load_global};

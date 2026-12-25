@@ -7,6 +7,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::convert::Infallible;
 
+use super::shapes::{
+    ArgBinding, ClassId as CheckerClass, ClassInfo, Shape, call_bindings, class_info,
+    declared_shape, expr_shape, function_info,
+};
 use ruff_db::files::File;
 use ruff_python_ast as ast;
 use ruff_python_ast::helpers::ReturnStatementVisitor;
@@ -16,10 +20,6 @@ use ruff_text_size::{Ranged, TextRange, TextSize};
 use ty_module_resolver::KnownModule;
 use ty_python_semantic::SemanticModel;
 use ty_python_semantic::types::KnownClass;
-use ty_python_semantic::types::lowering::{
-    ArgBinding, ClassId as CheckerClass, ClassInfo, Shape, call_bindings, class_info,
-    declared_shape, expr_shape, function_info,
-};
 
 use super::binding::unpacks;
 use super::call::is_module;
@@ -6512,7 +6512,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // `isinstance(x, list)`, and the compiler has no shape for it.
             Shape::Any | Shape::Other(_) => true,
             Shape::Instance(class, _) => self.holds_any_class(class),
-            Shape::TypeVar(name) => self.any_type_var(name),
+            Shape::TypeVar(var) => self.any_type_var(&var.name),
             _ => false,
         }
     }

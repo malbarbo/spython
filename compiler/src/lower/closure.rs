@@ -1,10 +1,10 @@
 //! Functions as values: the name of a function of the module, a `lambda`
 //! and a `def` inside a function, with the variables that they capture.
 
+use super::shapes::{Builtin, DefId, Param as CheckerParam, Shape, expr_shape, function_info};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
-use ty_python_semantic::types::lowering::{self, Builtin, DefId, Shape, expr_shape, function_info};
 
 use super::capture::{free_names_of_def, free_names_of_lambda};
 use super::class::{Method, MethodKind, generated_call, is_special, load_global, param};
@@ -817,9 +817,7 @@ impl<'a> Lowering<'a, '_> {
         let Some(info) = function_info(&stub.model, node) else {
             return false;
         };
-        let fits = |(param, rep): (&lowering::Param, &Rep)| match &param.shape {
-            // A value of a type variable of a class is uniform.
-            Shape::TypeVar(_) => *rep == Rep::Uniform,
+        let fits = |(param, rep): (&CheckerParam, &Rep)| match &param.shape {
             Shape::Instance(class, _) if self.is_object(class) => *rep == Rep::Uniform,
             shape => primitive_rep(shape) == Some(*rep),
         };

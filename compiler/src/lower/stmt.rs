@@ -1,8 +1,8 @@
 //! Statements.
 
+use super::shapes::{Shape, declared_shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::lowering::{Shape, declared_shape, expr_shape};
 
 use super::call::is_builtins;
 use super::class_value::Copies;

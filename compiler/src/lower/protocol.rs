@@ -5,13 +5,13 @@
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
-use ruff_python_ast as ast;
-use ruff_text_size::{Ranged, TextRange};
-use ty_python_semantic::HasType;
-use ty_python_semantic::types::lowering::{
+use super::shapes::{
     Builtin, ClassId as CheckerClass, Shape, builtins_satisfying, class_info,
     class_object_satisfies, expr_shape, function_info, satisfies,
 };
+use ruff_python_ast as ast;
+use ruff_text_size::{Ranged, TextRange};
+use ty_python_semantic::HasType;
 
 use super::class::{MethodKind, param, try_switch};
 use super::special::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};

@@ -1,9 +1,9 @@
 //! The `%` of `str`, which the module `percent` of the prelude reads. The
 //! compiler picks how the right operand gives its arguments, by its type.
 
+use super::shapes::expr_shape;
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::lowering::expr_shape;
 
 use super::class::{Method, generated_call, param, try_switch};
 use super::{Lowering, read, unsupported};

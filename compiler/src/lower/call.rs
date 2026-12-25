@@ -3,13 +3,13 @@
 use std::mem::take;
 use std::ops::Range;
 
+use super::shapes::{
+    ArgBinding, CallTarget, Shape, call_bindings, call_target, expr_shape, function_info,
+};
 use ruff_db::files::File;
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::{KnownModule, Module, file_to_module};
-use ty_python_semantic::types::lowering::{
-    ArgBinding, CallTarget, Shape, call_bindings, call_target, expr_shape, function_info,
-};
 use ty_python_semantic::{Db, SemanticModel};
 
 use super::binding::unpacks;
@@ -1759,7 +1759,7 @@ pub(super) fn is_module(db: &dyn Db, file: File, known: KnownModule) -> bool {
 }
 
 /// The module of `file`, if `file` is one.
-fn module_of(db: &dyn Db, file: File) -> Option<Module<'_>> {
+pub(super) fn module_of(db: &dyn Db, file: File) -> Option<Module<'_>> {
     file_to_module(db, db.program_file(file).resolver_file(db))
 }
 

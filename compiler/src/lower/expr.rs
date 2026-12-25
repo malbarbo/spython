@@ -1,9 +1,9 @@
 //! Expressions and their operators.
 
+use super::shapes::{Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
-use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, widen};
 use super::class_value::TYPE_FIELDS;

@@ -3,12 +3,10 @@
 //! `for` over an iterator calls its method `next`, which gives `True` and
 //! the next item, or `False` past the last one.
 
+use super::shapes::{ClassId as CheckerClass, Shape, expr_shape, function_info};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_module_resolver::KnownModule;
-use ty_python_semantic::types::lowering::{
-    ClassId as CheckerClass, Shape, expr_shape, function_info,
-};
 
 use super::call::{is_builtins, is_module};
 use super::class::{generated_call, param, widen};

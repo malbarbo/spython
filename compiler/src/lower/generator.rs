@@ -1,9 +1,9 @@
 //! The generator expressions. The value of one is an object of `Generator`
 //! of the prelude, as the one of a function with `yield`.
 
+use super::shapes::{Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::capture::{Captures, free_names_of_generator, inner_reads};
 use super::class::param;

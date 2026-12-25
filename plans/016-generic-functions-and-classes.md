@@ -1,8 +1,8 @@
 # Plan: generic functions and classes
 
-Status: reviewed. The user approved it on 2026-12-14, and the work has not
-started. Two subagents checked it on 2026-12-14, with the
-prototype and over 100 probes of their own, against CPython 3.13.5.
+Status: in progress, from 8f539f18. The user approved it on 2026-12-14. Two
+subagents checked it on that day, with the prototype and over 100 probes of
+their own, against CPython 3.13.5.
 
 One read the generics of a program against the compiler and the fork. It
 found that an override with the types of a generic base is refused, that a

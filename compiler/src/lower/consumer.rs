@@ -2,9 +2,9 @@
 //! `all` and `sorted`, which the modules `consumers` and `sort` of the
 //! prelude give, and the method `sort` of a list.
 
+use super::shapes::{Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::{Lowering, read, unsupported};
 use crate::Error;

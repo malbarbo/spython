@@ -2,10 +2,10 @@
 //! `Generator` of the prelude, whose `resume` is the code of the body. The
 //! body captures what the function captures and then the parameters.
 
+use super::shapes::{Builtin, Shape, expr_shape, function_info};
 use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_arguments, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
-use ty_python_semantic::types::lowering::{Builtin, Shape, expr_shape, function_info};
 
 use super::class::{param, widen};
 use super::exceptions::except_reads;

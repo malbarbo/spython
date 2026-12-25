@@ -1,8 +1,8 @@
 //! The class, the function or the type of a module that an expression reads
 //! by its name or through the module.
 
+use super::shapes::{Shape, expr_shape};
 use ruff_python_ast as ast;
-use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::{Imported, Lowering, Namespace, Unit, unsupported};
 use crate::Error;

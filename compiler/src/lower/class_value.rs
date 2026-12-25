@@ -3,10 +3,10 @@
 
 use std::collections::HashMap;
 
+use super::shapes::{ClassId as CheckerClass, Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::HasType;
-use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
 use super::binding::{Bound, unpacks};
 use super::call::is_builtins;

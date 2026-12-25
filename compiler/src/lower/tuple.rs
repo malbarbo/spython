@@ -1,10 +1,10 @@
 //! The tuples of a fixed length, each an object of a class that the
 //! compiler makes for the reps of its items.
 
+use super::shapes::{ClassId as CheckerClass, Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::KnownClass;
-use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
 use super::class::{Kind, generated_call, if_exact, param, switch};
 use super::expr::{float_value, int_of};

@@ -1,14 +1,14 @@
 //! The functions of the prelude, which the lowering takes from the Python
 //! of the package of the prelude when a call reaches them.
 
+use super::shapes::{
+    ClassId as CheckerClass, DefId, Shape, call_bindings, expr_shape, function_info,
+};
 use ruff_db::files::File;
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::{ImportingFile, ModuleName, resolve_module};
 use ty_python_semantic::Db;
-use ty_python_semantic::types::lowering::{
-    ClassId as CheckerClass, DefId, Shape, call_bindings, expr_shape, function_info,
-};
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -1986,8 +1986,8 @@ fn type_map(
         // the function converts to the type of the copy.
         if let (Shape::Callable(shapes, ret, _), Rep::Func(_)) = (shape, rep) {
             for shape in shapes.iter().chain([&**ret]) {
-                if let Shape::TypeVar(name) = shape {
-                    bind(name, TypeArg { rep: Rep::Uniform })?;
+                if let Shape::TypeVar(var) = shape {
+                    bind(&var.name, TypeArg { rep: Rep::Uniform })?;
                 }
             }
             continue;
@@ -1998,8 +1998,8 @@ fn type_map(
         let mut inner = vec![(shape, rep)];
         while let Some((shape, rep)) = inner.pop() {
             for (shape, arg) in type_args(shape, rep, &item, &copy) {
-                if let Shape::TypeVar(name) = shape {
-                    bind(name, arg.clone())?;
+                if let Shape::TypeVar(var) = shape {
+                    bind(&var.name, arg.clone())?;
                 }
                 inner.push((shape, arg.rep));
             }
@@ -2297,10 +2297,10 @@ fn machine_literal(arg: &ast::Expr, bits: u32) -> Option<Option<i64>> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::shapes::{Shape, TypeVarShape};
     use engine::check::check_source;
     use engine::{Backend, Level};
     use indoc::indoc;
-    use ty_python_semantic::types::lowering::Shape;
 
     use super::machine_literal;
     use crate::ir::{ClassId, Rep};
@@ -2385,9 +2385,18 @@ mod tests {
         Rep::Object(ClassId::new(i))
     }
 
+    /// The type variable `T`.
+    fn type_var() -> Shape {
+        Shape::TypeVar(TypeVarShape {
+            name: "T".to_owned(),
+            file: None,
+            upper_bound: Box::new(Shape::Any),
+        })
+    }
+
     #[test]
     fn a_type_variable_takes_the_rep_of_the_items_of_a_list() {
-        let t = || Shape::TypeVar("T".to_owned());
+        let t = type_var;
         let int = Some(vec![("T".to_owned(), Rep::Int)]);
         assert_eq!(types_of(&[list_of(t()), t()], &[list(0), Rep::Bool]), int);
         assert_eq!(
@@ -2403,7 +2412,7 @@ mod tests {
 
     #[test]
     fn a_type_variable_that_no_list_has_is_uniform() {
-        let t = || Shape::TypeVar("T".to_owned());
+        let t = type_var;
         let uniform = Some(vec![("T".to_owned(), Rep::Uniform)]);
         assert_eq!(types_of(&[Shape::Int], &[Rep::Int]), uniform);
         assert_eq!(types_of(&[t()], &[Rep::Int]), uniform);

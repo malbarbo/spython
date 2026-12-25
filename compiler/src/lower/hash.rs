@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use ruff_text_size::{Ranged, TextRange};
 
-use ty_python_semantic::types::lowering::Shape;
+use super::shapes::Shape;
 
 use super::class::{Kind, Options, generated_call, param, try_switch, widen};
 use super::enums::{NAME, VALUE};

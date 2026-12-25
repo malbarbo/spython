@@ -2,9 +2,9 @@
 //! `__int__` or `__float__` where a builtin asks for an `int` or a
 //! `float`.
 
+use super::shapes::{Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, switch, widen};
 use super::expr::index_nodes;

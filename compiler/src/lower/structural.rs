@@ -5,10 +5,10 @@
 //! has an arm for each class whose objects the type takes, and the arm
 //! converts the result to the rep of the function.
 
+use super::shapes::{Builtin, ClassId as CheckerClass, Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::KnownModule;
-use ty_python_semantic::types::lowering::{Builtin, ClassId as CheckerClass, Shape, expr_shape};
 
 use super::call::is_module;
 use super::class::{generated_call, param, switch, widen};

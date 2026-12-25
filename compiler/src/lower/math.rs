@@ -1,8 +1,8 @@
 //! The names of `math`, which an import binds.
 
+use super::shapes::expr_shape;
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::lowering::expr_shape;
 
 use super::consumer::start_keyword;
 use super::expr::float_value;

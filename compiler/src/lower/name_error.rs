@@ -5,10 +5,10 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
+use super::shapes::{Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
-use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::call::is_builtins;
 use super::class::{Holder, Listed, param};

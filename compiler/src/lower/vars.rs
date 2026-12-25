@@ -1,11 +1,9 @@
 //! Reads and writes of variables, with the check that a name has a value.
 
+use super::shapes::{Shape, expr_shape, is_definitely_bound, is_implicit_global};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::HasType;
-use ty_python_semantic::types::lowering::{
-    Shape, expr_shape, is_definitely_bound, is_implicit_global,
-};
 
 use super::class::{Method, load_global};
 use super::flow::named_target;

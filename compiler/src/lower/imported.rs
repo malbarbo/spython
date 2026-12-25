@@ -1,8 +1,8 @@
 //! The names that an import binds, read as values.
 
+use super::shapes::{Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextSize};
-use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::{Imported, Lowering, params_of, unsupported};
 use crate::Error;

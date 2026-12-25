@@ -1,9 +1,9 @@
 //! The identity of an object, which `id` gives.
 
+use super::shapes::{Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::KnownClass;
-use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::call::one_arg;
 use super::{Error, Lowering, unsupported};

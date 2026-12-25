@@ -1,9 +1,9 @@
 //! The class of an `Enum` as a value, an object of `EnumType` of the
 //! prelude.
 
+use super::shapes::{ClassId as CheckerClass, Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
-use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
 use super::class::{Boundary, generated_call, param, widen};
 use super::{Error, Lowering, read, unsupported};

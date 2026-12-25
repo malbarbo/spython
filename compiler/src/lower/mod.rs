@@ -34,6 +34,7 @@ mod private;
 mod protocol;
 mod resolve;
 mod set;
+mod shapes;
 mod special;
 mod stmt;
 mod structural;
@@ -49,6 +50,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
 
+use self::shapes::{
+    DefId, Shape, class_info, declared_shape, expr_shape, function_info, named_shape, slot_shape,
+};
 use ruff_db::files::File;
 use ruff_db::parsed::{ParsedModuleRef, parsed_module};
 use ruff_db::source::{SourceText, source_text};
@@ -56,9 +60,6 @@ use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use ty_python_semantic::types::KnownClass;
-use ty_python_semantic::types::lowering::{
-    DefId, Shape, class_info, declared_shape, expr_shape, function_info, named_shape, slot_shape,
-};
 use ty_python_semantic::{Db, HasType, SemanticModel};
 
 use crate::cpython::traceback::{self, FileLines};
@@ -3299,11 +3300,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
                 self.bound_type(func).map(Rep::Func)
             }
-            Shape::TypeVar(name) => self
+            Shape::TypeVar(var) => self
                 .types
                 .borrow()
                 .iter()
-                .find(|(var, _)| *var == name)
+                .find(|(name, _)| *name == var.name)
                 .map(|(_, arg)| arg.rep),
             Shape::Union(shapes) => {
                 let reps = shapes
@@ -3371,11 +3372,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// takes `shape` for it. A type variable of the copy that the lowering
     /// is in stands for what it stands for there.
     fn type_arg(&self, shape: Shape) -> Option<TypeArg> {
-        if let Shape::TypeVar(name) = &shape {
+        if let Shape::TypeVar(var) = &shape {
             let types = self.types.borrow();
             return types
                 .iter()
-                .find(|(var, _)| var == name)
+                .find(|(name, _)| *name == var.name)
                 .map(|(_, arg)| arg.clone());
         }
         // No value has the type `Never`, so an argument of it, as the item
