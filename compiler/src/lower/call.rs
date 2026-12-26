@@ -37,12 +37,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(class) = self.enum_class_of(&call.func) {
             return self.enum_call(call, class);
         }
-        if let ast::Expr::Subscript(alias) = &*call.func {
-            if let Some(class) = self.subscripted_class(alias) {
-                return self.alias_call(call, |call| self.construct_object(call, class, true));
-            }
-            if self.type_form(&call.func) == TypeForm::DictAlias {
-                return self.alias_call(call, |call| self.dict_call(call));
+        if call.func.is_subscript_expr() {
+            // CPython evaluates the type arguments before the arguments.
+            let form = self.type_form(&call.func);
+            if form != TypeForm::Other {
+                let reads = self.type_reads(&call.func)?;
+                if let Some(object) = self.form_object(call, form)? {
+                    return Ok(Expr::block(reads, object));
+                }
             }
         }
         let ast::Expr::Name(name) = &*call.func else {
@@ -99,32 +101,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
         var: VarId,
         form: TypeForm,
     ) -> Result<Option<Expr>, Error> {
-        let value = match form {
-            TypeForm::TypedDict => self.dict_call(call)?,
-            TypeForm::DictAlias => {
-                self.with_frames(call.range(), ALIAS_CALL_FRAME, || self.dict_call(call))?
-            }
-            TypeForm::Class(class) => self.with_frames(call.range(), ALIAS_CALL_FRAME, || {
-                self.construct_object(call, class, true)
-            })?,
-            TypeForm::Mixed => return Err(unsupported(call, "a call of a name of two types")),
-            TypeForm::Other => return Ok(None),
+        let Some(value) = self.form_object(call, form)? else {
+            return Ok(None);
         };
         self.after(Binding::Global(var), &*call.func, value)
             .map(Some)
     }
 
-    /// `call` of `C[X]`, where `C` is a generic class and `construct` makes
-    /// its object from the arguments. CPython evaluates `X` before the
-    /// arguments, and `typing.py` calls the class.
-    fn alias_call(
-        &self,
-        call: &ast::ExprCall,
-        construct: impl FnOnce(&ast::ExprCall) -> Result<Expr, Error>,
-    ) -> Result<Expr, Error> {
-        let reads = self.type_reads(&call.func)?;
-        let object = self.with_frames(call.range(), ALIAS_CALL_FRAME, || construct(call))?;
-        Ok(Expr::block(reads, object))
+    /// The object that `call` of a type of `form` makes from the arguments,
+    /// and `None` for a type whose call makes none. `typing.py` calls the
+    /// class of a type with type arguments.
+    fn form_object(&self, call: &ast::ExprCall, form: TypeForm) -> Result<Option<Expr>, Error> {
+        let framed = |construct: &dyn Fn() -> Result<Expr, Error>| {
+            self.with_frames(call.range(), ALIAS_CALL_FRAME, construct)
+        };
+        Ok(Some(match form {
+            TypeForm::TypedDict => self.dict_call(call)?,
+            TypeForm::DictAlias => framed(&|| self.dict_call(call))?,
+            TypeForm::Class(class) => framed(&|| self.construct_object(call, class, true))?,
+            TypeForm::Mixed => return Err(unsupported(call, "a call of a name of two types")),
+            TypeForm::Other => return Ok(None),
+        }))
     }
 
     /// The class of the object that `call` makes, when it is a copy of a
