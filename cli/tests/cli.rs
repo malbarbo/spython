@@ -1114,29 +1114,30 @@ fn test_doctest_two_statements() {
     });
 }
 
+/// Asserts that the test of the file fails, with the snapshot of what it
+/// writes. A macro, since `insta` names the snapshot after the test.
+macro_rules! assert_failing_doctest {
+    ($file:literal) => {
+        let (out, err, success) = run_test(&[$file], &[]);
+        assert!(!success);
+        let filter = normalize_output(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/doctests/"));
+        insta::with_settings!({
+            filters => vec![(filter.as_str(), "")]
+        }, {
+            assert_snapshot!(format!("STDOUT\n{out}STDERR\n{err}"));
+        });
+    };
+}
+
 #[test]
 fn test_doctest_no_statement() {
-    let (out, err, success) = run_test(&["doctest_no_statement.py"], &[]);
-    assert!(!success);
-    let filter = normalize_output(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/doctests/"));
-    insta::with_settings!({
-        filters => vec![(filter.as_str(), "")]
-    }, {
-        assert_snapshot!(format!("STDOUT\n{out}STDERR\n{err}"));
-    });
+    assert_failing_doctest!("doctest_no_statement.py");
 }
 
 /// The second line has no indentation in the source that the checker reads.
 #[test]
 fn test_doctest_type_error_after_a_multiline_string() {
-    let (out, err, success) = run_test(&["doctest_multiline_string.py"], &[]);
-    assert!(!success);
-    let filter = normalize_output(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/doctests/"));
-    insta::with_settings!({
-        filters => vec![(filter.as_str(), "")]
-    }, {
-        assert_snapshot!(format!("STDOUT\n{out}STDERR\n{err}"));
-    });
+    assert_failing_doctest!("doctest_multiline_string.py");
 }
 
 #[test]
