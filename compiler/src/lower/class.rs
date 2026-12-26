@@ -1089,18 +1089,51 @@ impl Options {
 pub(super) struct InitParam {
     pub name: String,
     pub rep: Rep,
-    pub default: Option<VarId>,
+    pub default: InitDefault,
     pub source: InitSource,
-    /// Whether a factory gives the value that a call leaves out.
-    pub factory: bool,
 }
 
-/// What a parameter of an `__init__` is, by its place in
-/// [`Declared::fields`] or in [`Declared::init_vars`].
+/// What gives a parameter of an `__init__` the value that a call leaves out.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum InitDefault {
+    /// Nothing, so each call gives the value.
+    Required,
+    /// The global that holds the default.
+    Value(VarId),
+    /// The factory of the field. The global stands for the value that the
+    /// call leaves out, and no code reads it.
+    Factory(VarId),
+}
+
+impl InitDefault {
+    fn new(var: Option<VarId>, factory: bool) -> Self {
+        match var {
+            None => InitDefault::Required,
+            Some(var) if factory => InitDefault::Factory(var),
+            Some(var) => InitDefault::Value(var),
+        }
+    }
+
+    /// The global that a call passes in place of the value that it leaves
+    /// out.
+    fn var(self) -> Option<VarId> {
+        match self {
+            InitDefault::Required => None,
+            InitDefault::Value(var) | InitDefault::Factory(var) => Some(var),
+        }
+    }
+
+    pub fn is_factory(self) -> bool {
+        matches!(self, InitDefault::Factory(_))
+    }
+}
+
+/// What a parameter of an `__init__` is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum InitSource {
+    /// The field at the index in [`Declared::fields`].
     Field(usize),
-    InitVar(usize),
+    InitVar,
 }
 
 /// The form of a dataclass, as [`Lowering::dataclass_form`] gives it.
@@ -5687,9 +5720,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .then(|| InitParam {
                     name: name.clone(),
                     rep: *rep,
-                    default: declared.defaults.get(i).copied().flatten(),
+                    default: InitDefault::new(
+                        declared.defaults.get(i).copied().flatten(),
+                        options.is_some_and(|options| options.factory),
+                    ),
                     source: InitSource::Field(i),
-                    factory: options.is_some_and(|options| options.factory),
                 })
         };
         if !declared.kind.is_dataclass() {
@@ -5700,16 +5735,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if let Some(i) = declared.fields.iter().position(|(field, _)| field == name) {
                     return field(i);
                 }
-                let i = (declared.init_vars.iter())
-                    .position(|(init_var, _, _)| init_var == name)
+                let (name, rep, default) = (declared.init_vars.iter())
+                    .find(|(init_var, _, _)| init_var == name)
                     .expect("a field or an InitVar of the class");
-                let (name, rep, default) = declared.init_vars.get(i).expect("an InitVar");
                 Some(InitParam {
                     name: name.clone(),
                     rep: *rep,
-                    default: *default,
-                    source: InitSource::InitVar(i),
-                    factory: false,
+                    default: InitDefault::new(*default, false),
+                    source: InitSource::InitVar,
                 })
             })
             .collect()
@@ -5744,11 +5777,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The parameters of the `__init__` of `class`, a dataclass, as the
     /// rep and the default of each one, together with the value that the
     /// code of the `__init__` gives each field, where `param` gives the
-    /// parameter at an index. After the parameter of each field come the
-    /// one of each `InitVar`, and then the ones that tell whether the call
-    /// gives each field of a factory, which [`Self::fill_factories`]
-    /// writes. A field that the call leaves out,
-    /// or with `init=False`, takes a new value from its factory. The code
+    /// parameter at an index. After the parameters of [`Self::init_layout`]
+    /// come the ones that tell whether the call gives each field of a
+    /// factory, which [`Self::fill_factories`] writes. A field that the call
+    /// leaves out, or with `init=False`, takes a new value from its factory. The code
     /// leaves alone a field with `init=False` without a factory, and `None`
     /// stands for it. Such a field reads the default from the class, which
     /// an object takes as the first value.
@@ -5761,13 +5793,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .collect()
         };
         let layout = self.init_layout(class);
-        let place = |source: InitSource| layout.iter().position(|param| param.source == source);
+        let place = |i| {
+            (layout.iter())
+                .position(|param| param.source == InitSource::Field(i))
+                .expect("a parameter")
+        };
         let mut flags = Vec::new();
         let mut values = Vec::new();
         let mut line = 0;
         for (i, (rep, options)) in fields.into_iter().enumerate() {
             let site = || self.dataclass_site(class, "__init__", line);
-            let given = || param(place(InitSource::Field(i)).expect("a parameter"), rep);
+            let given = || param(place(i), rep);
             let value = match (options.init, options.factory) {
                 (true, false) => Some(given()),
                 (true, true) => {
@@ -5792,15 +5828,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             values.push(value);
         }
-        let count = self.classes.borrow().get(class).init_vars.len();
-        let init_vars = (0..count)
-            .map(|i| {
-                let at = place(InitSource::InitVar(i)).expect("a parameter");
-                param(at, layout.get(at).expect("a parameter").rep)
-            })
+        let init_vars = (layout.iter().enumerate())
+            .filter(|(_, init_var)| init_var.source == InitSource::InitVar)
+            .map(|(at, init_var)| param(at, init_var.rep))
             .collect();
         let params = (layout.iter())
-            .map(|param| (param.rep, param.default))
+            .map(|param| (param.rep, param.default.var()))
             .chain(flags)
             .collect();
         InitParams {
@@ -5888,7 +5921,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 class: exact,
             };
             let layout = self.init_layout(exact);
-            let factories = layout.iter().filter(|param| param.factory).count();
+            let factories = layout
+                .iter()
+                .filter(|param| param.default.is_factory())
+                .count();
             // `_replace` raises for a field with `init=False` and for an
             // `InitVar` without a default, and the `__init__` for any other
             // name.
@@ -5901,14 +5937,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 rep,
                 default,
                 source,
-                ..
             } in &layout
             {
                 let value = match (change(name, *rep)?, source, default) {
                     (Some(value), _, _) => value,
                     (None, InitSource::Field(i), _) => self.field_at(own(), exact, *i),
-                    (None, InitSource::InitVar(_), Some(default)) => load_global(*default, *rep),
-                    (None, InitSource::InitVar(_), None) => return Err(refuse()),
+                    (None, InitSource::InitVar, InitDefault::Value(default)) => {
+                        load_global(*default, *rep)
+                    }
+                    (None, InitSource::InitVar, _) => return Err(refuse()),
                 };
                 args.push(value);
             }
@@ -6008,7 +6045,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             })
         };
         let flags = (layout.iter().enumerate())
-            .filter(|(_, param)| param.factory)
+            .filter(|(_, param)| param.default.is_factory())
             .map(|(i, _)| i);
         for (k, param) in flags.enumerate() {
             let flag = arg(layout.len() + k);

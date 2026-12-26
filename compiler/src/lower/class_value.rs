@@ -10,7 +10,7 @@ use ty_python_semantic::HasType;
 
 use super::binding::{Bound, unpacks};
 use super::call::is_builtins;
-use super::class::{Kind, Objects, generated_call, load_global, param, widen};
+use super::class::{InitDefault, Kind, Objects, generated_call, load_global, param, widen};
 use super::{Error, HeldNode, Lowering, Param, ParamKind, params_of, read, unsupported};
 use crate::cpython::Class;
 use crate::ir::{Binding, ClassId, Expr, FuncId, Literal, Place, Rep, Site, Stmt, VarId};
@@ -576,7 +576,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let params = std::iter::once(self_param)
             .chain((fields.iter().enumerate()).map(|(i, param)| {
                 let rep = *reps.get(i).expect("a parameter of each field");
-                let default = match param.factory {
+                let default = match param.default.is_factory() {
                     true => Some(self.factory_value(rep, Site::NONE)),
                     false => fills.get(i).and_then(|fill| fill.load(rep)),
                 };
@@ -638,7 +638,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `NamedTuple`, each with whether it has a default.
     fn field_params(&self, class: ClassId) -> Vec<(String, bool)> {
         (self.init_layout(class).into_iter())
-            .map(|param| (param.name, param.default.is_some() || param.factory))
+            .map(|param| (param.name, param.default != InitDefault::Required))
             .collect()
     }
 
