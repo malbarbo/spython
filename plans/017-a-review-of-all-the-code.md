@@ -95,6 +95,20 @@ of the readers stay as they are. The merge missed two findings with one cause,
 and every bug had a high severity, so the prompts of the merge and of the check
 changed.
 
+### What the full run gave
+
+46 agents, with the 3 readers of the pilot from the cache, 8.2 million tokens and
+25 minutes. No call failed and no file was left unread. The agents wrote 272
+findings; 42 were joined to others, and of the 230 that were left 187 held, 42
+held in part and one was refuted.
+
+I ran the bugs again, 43 programs on both sides, and all are real. I read the 23
+other findings of high and medium severity, and looked at the code of 8 of low.
+Two bugs were hidden in the text of findings about design and have ids of their
+own now, R273 and R274, and one, R038, was joined to a finding about design. So
+`plans/review-findings.md` has 231 findings, 42 of them bugs. Four go against a
+recorded decision and wait for the user.
+
 ## After the workflow
 
 1. I run every bug again, read all the findings of high severity, the refuted

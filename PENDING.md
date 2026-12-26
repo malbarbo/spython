@@ -212,6 +212,96 @@ standard library meets it, or after plan 014.
   should take under one. Its slow tests have to move behind a target of
   their own.
 
+## Bugs found by the review of the code
+
+Each one has its program and a proposal in `plans/review-findings.md`, under its
+id. The other findings of the review are only there.
+
+- **R001**, high: A dataclass with an InitVar before a field binds positional
+  arguments to the wrong parameters through a class value or *args.
+- **R128**, high: A return that a finally cancels inside another finally
+  replaces the value of the outer pending return.
+- **R133**, high: The CLI ends with 1 for every exit code other than 0, so
+  `raise SystemExit(3)` and the 120 of a failed flush are lost.
+- **R180**, high: The synthetic source of the doctests adds 4 spaces inside a
+  multi-line string of an example.
+- **R260**, high: The compiler takes `except*` for `except`, so the program
+  gives another result without a message.
+- **R271**, high: A module-level comprehension that is the first to use
+  sys.argv, re or math.hypot makes the globals of the prelude module hidden
+  variables, and the program crashes.
+- **R011**, medium: `del d[k]` of an empty dict never takes the hash of the
+  key, so an unhashable key raises KeyError instead of TypeError.
+- **R012**, medium: `xs.remove(x)` raises IndexError when the `__eq__` that
+  finds the item shortens the list.
+- **R013**, medium: A StrEnum key does not turn a str-only dict into a general
+  one, so a loop over the dict sees other items than in CPython.
+- **R027**, medium: A `return` in the __init__ of an Enum hides the fields that
+  it leaves without a value.
+- **R028**, medium: A dataclass field annotated twice takes the options of
+  field() from the first annotation.
+- **R029**, medium: A member of an Enum that the body gives twice with the same
+  value is accepted, and CPython raises TypeError.
+- **R038**, medium: A substitute is keyed by the range alone, so a function of
+  the prelude lowered under it takes the value of the program.
+- **R039**, medium: `hold_after` reads a name after the arguments that follow
+  it have run, so an argument that assigns the name changes it.
+- **R052**, medium: A method that an IntEnum or a StrEnum overrides is not
+  called when the static type of the receiver is int or str.
+- **R053**, medium: `object.method(x)` on a list, dict or set runs the method
+  of the class of x and not the one of object.
+- **R064**, medium: `x in it` with a member of a Flag in an `Iterable` goes
+  over the members instead of calling Flag.__contains__.
+- **R065**, medium: `index` and `count` that a NamedTuple defines are ignored
+  when the value is a `Sequence`.
+- **R071**, medium: A nested function that calls itself does not raise
+  NameError after `del` of its name.
+- **R087**, medium: `except ():` ends the compiler with an internal error.
+- **R094**, medium: list, sorted and the other builtins that ask for a length
+  do not call __len__ of an object that comes as an Iterable or an Iterator.
+- **R095**, medium: sum(xs, start) with a str start drops the call of iter on
+  xs.
+- **R096**, medium: A def inside a function with the name of a parameter or of
+  another variable ends in an internal error.
+- **R111**, medium: `str % a` ignores a `__getitem__` that only a subclass of
+  the static class of `a` defines.
+- **R112**, medium: `&`, `|` and `^` of a `bool` or an `IntEnum` member on the
+  left and an `IntFlag` on the right give a member of the flag, not an `int`.
+- **R129**, medium: spread::widest overflows the stack on a NamedTuple whose
+  field has its own class.
+- **R143**, medium: A program that a trap stops loses all that it wrote to
+  stdout and stderr before the trap.
+- **R144**, medium: 0 << n with n of 128 or more is no constant, so a set
+  display with it has another order than in CPython.
+- **R158**, medium: `%d`, `%x`, `%c` and `%f` of an object with `__int__`,
+  `__index__` or `__float__` raise TypeError.
+- **R181**, medium: `spython test` runs the docstring of a definition that does
+  not exist, against another definition of the same name.
+- **R183**, medium: `execute` holds the standard error until the program ends,
+  for a reason that ended when the runner became ours.
+- **R254**, medium: A long expression overflows the stack of the compiler,
+  which aborts without a message.
+- **R273**, medium: A comparison in a chain whose middle operand is a call that
+  gives None ends in an internal error.
+- **R274**, medium: `print(*C)` with the class of an Enum ends in a trap of
+  wasm.
+- **R014**, low: `range.index` of a bool or of an IntEnum member that is absent
+  gives the message of an int.
+- **R054**, low: math.isclose and math.log(x, base) convert their arguments in
+  an order or at a moment other than CPython.
+- **R055**, low: math.dist asks for the iterator of q before it takes the items
+  of p.
+- **R154**, low: An uncaught ValueError or OverflowError of re.compile writes a
+  traceback without the frames of _compiler.py and _parser.py.
+- **R159**, low: The TypeError of an unknown keyword argument leaves out the
+  "Did you mean" of CPython 3.13.
+- **R168**, low: The checker never visits the expressions of `del` and `type`,
+  so every lint is off inside them.
+- **R182**, low: An example with only blank or comment lines over two lines
+  passes as a test, where CPython fails it.
+- **R253**, low: The limit of 1000 parameters is checked on a def alone, so a
+  dataclass, a NamedTuple or a function value past it gives an invalid module.
+
 ## The compiler, left for later
 
 - `None` as a common `Rep` with one join per name, and `names_in` with
