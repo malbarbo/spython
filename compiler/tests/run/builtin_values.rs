@@ -3,7 +3,9 @@
 use indoc::{formatdoc, indoc};
 
 use super::modules::write_files;
-use super::{assert_same, compile_file_with, python, run_module, same_as_cpython, unsupported_at};
+use super::{
+    assert_same, compile_file_with, python, run, run_module, same_as_cpython, unsupported_at,
+};
 
 /// Each function of the builtins is one object that takes a value of any
 /// type, with the `repr` and the class of CPython.
@@ -658,4 +660,33 @@ fn is_of_two_values_that_cpython_may_share_stops_the_program() {
             "{value}: {stderr}"
         );
     }
+}
+
+/// The class `str` in an attribute of a type of class, which a call changes
+/// to another class.
+#[test]
+fn a_call_of_str_in_an_attribute_that_changed_stops_the_program() {
+    let output = run(
+        "a_call_of_str_in_an_attribute_that_changed_stops_the_program",
+        indoc! {"
+            class C:
+                def __init__(self) -> None:
+                    self.conv: type[object] = int
+
+                def troca(self) -> None:
+                    self.conv = int
+
+
+            c = C()
+            c.conv = str
+            print(c.conv(1) + '!')
+            c.conv = str
+            c.troca()
+            print(c.conv(1))
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "1!\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let end = "spython: the function of the call changed after the test that narrowed its type\n";
+    assert!(stderr.ends_with(end), "{stderr}");
 }

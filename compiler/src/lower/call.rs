@@ -369,12 +369,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let func = self.method_slot(class, method);
             return self.call_with(call, callee, method, func);
         }
-        // The class `str` in an item or an attribute.
-        if let Some(Shape::Class(class)) = expr_shape(self.model(), &*call.func)
+        // The class `str` in an item or an attribute, which a call may have
+        // changed after the assignment that narrows its type. A place of a
+        // type of function holds the class as a function.
+        if callee.rep().func().is_none()
+            && let Some(Shape::Class(class)) = expr_shape(self.model(), &*call.func)
             && self.is_builtin_class(&class)
             && class.name == "str"
         {
-            return Ok(Expr::after(callee, self.str(call)?));
+            let is_str = Expr::Is(Box::new(callee), Box::new(self.builtin_object("str")));
+            let changed = "the function of the call changed after the test that narrowed its type";
+            let check = Stmt::If {
+                cond: Expr::Not(Box::new(is_str)),
+                then: vec![self.raise_stmt(
+                    Class::Limit,
+                    Some(Expr::Str(changed.to_owned())),
+                    self.site(call.range()),
+                )],
+                else_: Vec::new(),
+            };
+            return Ok(Expr::block(vec![check], self.str(call)?));
         }
         let Rep::Func(id) = callee.rep() else {
             return Err(unsupported(&*call.func, "a call of a value of this type"));
