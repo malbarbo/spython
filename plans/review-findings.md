@@ -442,26 +442,6 @@ is the rest.
   f(e, 100000000, 10 ** 8)
   print(e)
   ```
-- **R253**, low, `compiler/src/lower/mod.rs:2330`: The limit of 1000 parameters
-  is checked on a def alone, so a dataclass, a NamedTuple or a function value
-  past it gives an invalid module.
-  Also: `compiler/src/lower/mod.rs:3180`, `compiler/src/lower/mod.rs:3877`,
-  `compiler/src/lower/class.rs:6313`, `compiler/src/lower/class.rs:5613` and 3
-  more.
-  Seen: Ran the three programs. A dataclass of 1001 fields, a NamedTuple of
-  1100 and `g = f; g()` with 1000 parameters all end in "the compiler made an
-  invalid module: function params size is out of bounds", where CPython prints
-  7, 7 and 999. Only `signature_of` tests MAX_PARAMS for a refusal, and
-  call.rs:759 uses it to choose the general path of `*args`. It is a failure
-  with a message and never a wrong result, and only for a function of a
-  thousand parameters.
-  Proposal: Refuse with a range where the node is known: the number of fields
-  in the declaration of a dataclass or a NamedTuple (`class_init` and
-  `reinit`), and `MAX_PARAMS - 1` where a def becomes a function value or an
-  inner function, since its code takes the struct as one more parameter. Making
-  `reserve_with` return a Result would reach about 50 callers with few
-  parameters; an assertion there that names the count is enough. Extend the
-  test in functions.rs with the three cases.
 
 ## Interfaces
 

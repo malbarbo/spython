@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{same_as_cpython, unsupported};
+use super::{same_as_cpython, succeeds_as_cpython, unsupported};
 
 #[test]
 fn a_function_takes_its_arguments_and_returns_its_result() {
@@ -1647,4 +1647,67 @@ fn a_call_in_a_function_finds_a_function_with_args_after_its_def() {
             print(count(1, 2, 3))
         "},
     );
+}
+
+/// An engine takes 1000 parameters in a function, and the code of a value
+/// takes the value as one more.
+#[test]
+fn a_class_or_a_function_value_over_the_limit_of_parameters_is_unsupported() {
+    let list = |count: usize, item: fn(usize) -> String, sep: &str| {
+        (0..count).map(item).collect::<Vec<_>>().join(sep)
+    };
+    let fields = |count| list(count, |i| format!("    f{i}: int"), "\n");
+    let factories = |count| {
+        let field = |i| format!("    f{i}: list[int] = field(default_factory=list)");
+        list(count, field, "\n")
+    };
+    let params = |count| list(count, |i| format!("p{i}: int"), ", ");
+    let args = |count| list(count, |i| i.to_string(), ", ");
+    let init = "a class whose __init__ has more than 1000 parameters";
+    let dataclass = "from dataclasses import dataclass, field\n\n\n@dataclass\nclass D:\n";
+    let named = "from typing import NamedTuple\n\n\nclass D(NamedTuple):\n";
+    assert_eq!(unsupported(&format!("{dataclass}{}\n", fields(1001))), init);
+    assert_eq!(
+        unsupported(&format!("{dataclass}{}\n", factories(501))),
+        init
+    );
+    assert_eq!(unsupported(&format!("{named}{}\n", fields(1001))), init);
+
+    let value = "a function with more than 999 parameters as a value";
+    let def = |count| format!("def f({}) -> int:\n    return p7\n", params(count));
+    assert_eq!(unsupported(&format!("{}\n\ng = f\n", def(1000))), value);
+    let inner = format!(
+        "def o() -> int:\n    def f({}) -> int:\n        return p7\n\n    return 1\n",
+        params(1000)
+    );
+    assert_eq!(unsupported(&inner), value);
+
+    for (name, program) in [
+        (
+            "dataclass",
+            format!(
+                "{dataclass}{}\n\n\nprint(D({}).f7)\n",
+                fields(1000),
+                args(1000)
+            ),
+        ),
+        (
+            "factories",
+            format!("{dataclass}{}\n\n\nprint(D().f7)\n", factories(500)),
+        ),
+        (
+            "named_tuple",
+            format!("{named}{}\n\n\nprint(D({}).f7)\n", fields(1000), args(1000)),
+        ),
+        (
+            "value",
+            format!("{}\n\ng = f\nprint(g({}))\n", def(999), args(999)),
+        ),
+        (
+            "call",
+            format!("{}\n\nprint(f({}))\n", def(1000), args(1000)),
+        ),
+    ] {
+        succeeds_as_cpython(&format!("at_the_limit_of_parameters_{name}"), &program);
+    }
 }

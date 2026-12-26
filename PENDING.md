@@ -248,8 +248,6 @@ id. The other findings of the review are only there.
   "Did you mean" of CPython 3.13.
 - **R168**, low: The checker never visits the expressions of `del` and `type`,
   so every lint is off inside them.
-- **R253**, low: The limit of 1000 parameters is checked on a def alone, so a
-  dataclass, a NamedTuple or a function value past it gives an invalid module.
 
 ## The compiler, left for later
 

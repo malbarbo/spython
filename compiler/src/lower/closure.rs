@@ -14,8 +14,8 @@ use super::prelude::builtin_module;
 use super::resolve::Named;
 use super::yields::qualified_name;
 use super::{
-    Loaded, Locals, Lowering, ParamKind, Scope, ScopeCapture, ValueGetter, params_of, read,
-    unsupported,
+    Loaded, Locals, Lowering, ParamKind, Scope, ScopeCapture, ValueGetter, check_value_params,
+    params_of, read, unsupported,
 };
 use crate::Error;
 use crate::cpython::Class;
@@ -391,7 +391,7 @@ impl<'a> Lowering<'a, '_> {
                 "a function with *args or **kwargs as a value",
             ));
         }
-        Ok(())
+        check_value_params(node, self.funcs.borrow().get(func).params.len())
     }
 
     /// The value of `named`, the class or the function that `read` gives.

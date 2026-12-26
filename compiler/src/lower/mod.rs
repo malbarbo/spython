@@ -2267,6 +2267,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ));
         }
         let (id, params, ret) = self.signature(def, None)?;
+        check_value_params(&def.name, params.len())?;
         let ty = self.func_type_with(params, ret, defaults);
         self.inner_defs.borrow_mut().insert(id, (def, ty));
         let local = self
@@ -3423,7 +3424,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.prelude_class(unit, "List", vec![*item])
                     .map(Rep::Object)
             }
-            Shape::Callable(params, ret, defaults) => {
+            Shape::Callable(params, ret, defaults) if params.len() < MAX_PARAMS => {
                 let params = params
                     .into_iter()
                     .map(|param| self.rep_of(Some(param)))
@@ -3907,6 +3908,16 @@ fn fill(param: Param, rep: Rep, vars: &mut Vars) -> Fill {
 
 /// The most parameters that a wasm engine accepts in a function.
 const MAX_PARAMS: usize = 1000;
+
+/// Checks that a function with `count` parameters may be a value, whose
+/// code takes the value as one more parameter.
+fn check_value_params(node: &impl Ranged, count: usize) -> Result<(), Error> {
+    if count < MAX_PARAMS {
+        return Ok(());
+    }
+    let what = "a function with more than 999 parameters as a value";
+    Err(unsupported(node, what))
+}
 
 impl Lowering<'_, '_> {
     /// `value` as an argument of a function of the compiler, for a

@@ -2009,6 +2009,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let named = self.is_named_tuple_class(class);
         let tuple = named.then(|| self.tuple_class(fields.iter().map(|(_, rep)| *rep).collect()));
         let init_vars = self.declare_init_vars(class, &fields)?;
+        // The function that makes the object takes a flag too for a field
+        // with a factory.
+        if kind.is_dataclass() || named {
+            let options = field_options.iter().filter(|options| options.init);
+            let factories = options.clone().filter(|options| options.factory).count();
+            let fields = if named { fields.len() } else { options.count() };
+            if fields + factories + init_vars.len() > super::MAX_PARAMS {
+                let what = "a class whose __init__ has more than 1000 parameters";
+                return Err(unsupported(&def.name, what));
+            }
+        }
         let has_attributes = matches!(kind, Kind::Plain | Kind::Dataclass(_));
         let mut attributes = if has_attributes {
             self.class_attributes(def, class, kind)?
@@ -5623,11 +5634,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(call, "super().__init__ of a frozen dataclass"));
         }
         let bindings = self.field_bindings(call, class, true)?;
-        self.call_self(call, object, self.reinit(class), Some(class), &bindings)
+        let init = self.reinit_at(call, class)?;
+        self.call_self(call, object, init, Some(class), &bindings)
+    }
+
+    /// The function [`Declared::reinit`] of `class` for a call at `node`.
+    pub(super) fn reinit_at(&self, node: &impl Ranged, class: ClassId) -> Result<FuncId, Error> {
+        let func = self.reinit(class);
+        if self.funcs.borrow().get(func).params.len() > super::MAX_PARAMS {
+            let what = "a call of an __init__ with 1000 parameters after self";
+            return Err(unsupported(node, what));
+        }
+        Ok(func)
     }
 
     /// The function [`Declared::reinit`] of `class`.
-    pub(super) fn reinit(&self, class: ClassId) -> FuncId {
+    fn reinit(&self, class: ClassId) -> FuncId {
         if let Some(func) = self.classes.borrow().get(class).reinit {
             return func;
         }
@@ -6319,7 +6341,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let object = self.hold(&mut stmts, Expr::Empty(class));
         stmts.extend(self.class_values(class, || read(object)));
         let bindings = self.field_bindings(call, owner, checker)?;
-        let init = self.reinit(owner);
+        let init = self.reinit_at(call, owner)?;
         stmts.push(Stmt::Expr(self.call_self(
             call,
             read(object),

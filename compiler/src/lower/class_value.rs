@@ -475,7 +475,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         Site::NONE,
                     )));
                 } else if let Some(owner) = self.writer(class, "__init__") {
-                    let init = self.reinit(owner);
+                    let init = self.reinit_at(call, owner)?;
                     let owner_name = self.classes.borrow().get(owner).name().to_owned();
                     let qualified = format!("{owner_name}.__init__");
                     let values =
