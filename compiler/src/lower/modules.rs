@@ -693,7 +693,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     "{missing}consider renaming {path}{rest}"
                 )));
             }
-            let path = self.repr_at(Expr::Str(path.to_owned()), site, from.range())?;
+            let path = self.repr_at(Expr::Str(path.to_owned()), site)?;
             Ok::<_, Error>(Expr::Join {
                 parts: vec![
                     Expr::Str(format!("{missing}consider renaming ")),

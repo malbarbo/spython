@@ -1914,8 +1914,10 @@ impl<'a> Lowering<'a, '_> {
                 self.prelude_call_at("str", "str_or_none", vec![value], self.site(range))
             }
             Rep::I64 | Rep::I32 | Rep::Array(_) => Err(unsupported(node, "str of this type")),
-            Rep::Func(_) => (self.static_func_repr(lowered, node))
-                .ok_or_else(|| unsupported(node, "str of a function")),
+            Rep::Func(_) if !self.is_builtin_func(node) => {
+                Err(unsupported(node, "str of a function"))
+            }
+            Rep::Func(_) => self.repr_at(lowered, self.site(range)),
             Rep::Uniform => {
                 let shape = self.uniform_shape(node, range)?;
                 for class in self.str_classes_in(shape) {

@@ -264,12 +264,11 @@ impl<'a> Lowering<'a, '_> {
         );
     }
 
-    /// The `repr` of `value`, the function that `node` gives, when the
-    /// checker knows that it is a function of the builtins, and `None` for
-    /// another function.
-    pub(super) fn static_func_repr(&self, value: Expr, node: &ast::Expr) -> Option<Expr> {
-        let builtin = self.builtin_func_in(&expr_shape(self.model(), node)?)?;
-        Some(Expr::after(value, Expr::Str(builtin.repr())))
+    /// Returns `true` if the checker gives `node` the type of a function of
+    /// the builtins, `false` otherwise. A place that a call changed may hold
+    /// another one, so the value tells which.
+    pub(super) fn is_builtin_func(&self, node: &ast::Expr) -> bool {
+        expr_shape(self.model(), node).is_some_and(|shape| self.builtin_func_in(&shape).is_some())
     }
 
     /// The function of the builtins whose value is the one value of `shape`,

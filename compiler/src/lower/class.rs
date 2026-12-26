@@ -4560,8 +4560,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 right: Box::new(member),
                 site: Site::NONE,
             };
-            let def = self.classes.borrow().get(class).def();
-            let value = self.repr_at(self.own_field(class, VALUE), Site::NONE, def.range())?;
+            let value = self.repr_at(self.own_field(class, VALUE), Site::NONE)?;
             self.by_name(class, named, || Expr::Join {
                 parts: vec![
                     Expr::Str(format!("{name}(")),
@@ -4738,8 +4737,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if kind == Kind::Plain {
             return true;
         }
+        // The class of a tuple of a function of the builtins is the one of a
+        // tuple of another function, which stops the program at its `repr`.
         let fields: Vec<Rep> = if kind == Kind::Tuple {
-            self.field_reps(class)
+            let mut reps = self.field_reps(class);
+            reps.retain(|rep| rep.func().is_none());
+            reps
         } else {
             let classes = self.classes.borrow();
             classes
@@ -4815,7 +4818,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         // The local after the object holds the `repr` of the value, which
         // both texts write.
-        let value = self.repr_at(self.own_field(class, VALUE), Site::NONE, def.range())?;
+        let value = self.repr_at(self.own_field(class, VALUE), Site::NONE)?;
         let held = (Place::Local(VarId::new(1)), value.rep());
         let named = |member: Expr| Expr::Join {
             parts: vec![
@@ -4883,11 +4886,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// the module `dataclasses` writes, and each one has a frame in a
     /// traceback.
     fn dataclass_repr(&self, class: ClassId, owner: ClassId) -> Result<FuncId, Error> {
-        let (name, def, fields) = {
+        let (name, fields) = {
             let classes = self.classes.borrow();
             let declared = classes.get(owner);
             let name = classes.get(class).def().name.to_string();
-            (name, declared.def(), declared.fields.clone())
+            (name, declared.fields.clone())
         };
         let params = vec![Rep::Object(class)];
         let wrapper = self.reserve(params.clone(), Rep::Str);
@@ -4919,9 +4922,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let name = &fields.get(i).expect("a field").0;
             parts.push(Expr::Str(format!("{name}=")));
             let field = u32::try_from(i).expect("fewer than 2^32 fields");
-            // A field of a base class has no declaration in `def`.
-            let range = field_declaration(def, name).unwrap_or(def.range());
-            parts.push(self.repr_at(self.own_field(class, field), repr_site, range)?);
+            parts.push(self.repr_at(self.own_field(class, field), repr_site)?);
         }
         parts.push(Expr::Str(")".to_owned()));
         self.define(
@@ -4964,8 +4965,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let separator = if i > 0 { ", " } else { "" };
             parts.push(Expr::Str(format!("{separator}{name}=")));
             let field = u32::try_from(i).expect("fewer than 2^32 fields");
-            let range = field_declaration(def, name).unwrap_or(def.range());
-            parts.push(self.repr_at(self.own_field(class, field), site, range)?);
+            parts.push(self.repr_at(self.own_field(class, field), site)?);
         }
         parts.push(Expr::Str(")".to_owned()));
         self.define(
@@ -4991,11 +4991,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     parts.push(Expr::Str(", ".to_owned()));
                 }
                 let field = u32::try_from(field).expect("fewer than 2^32 items");
-                parts.push(self.repr_at(
-                    self.own_field(class, field),
-                    Site::NONE,
-                    TextRange::default(),
-                )?);
+                parts.push(self.repr_at(self.own_field(class, field), Site::NONE)?);
             }
             let end = if count == 1 { ",)" } else { ")" };
             parts.push(Expr::Str(end.to_owned()));

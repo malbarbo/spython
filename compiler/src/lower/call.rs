@@ -983,9 +983,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // CPython writes the address of the function too, which
             // changes from one run to the next.
             Rep::Func(_) => {
-                return self
-                    .static_func_repr(value, arg)
-                    .ok_or_else(|| unsupported(arg, "print of a function"));
+                if !self.is_builtin_func(arg) {
+                    return Err(unsupported(arg, "print of a function"));
+                }
+                return self.repr_at(value, self.site(call.range()));
             }
             _ => {}
         }
@@ -1625,11 +1626,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let site = self.site(range);
         let lowered = self.as_seen(lowered);
-        if lowered.rep().func().is_some() {
-            return (self.static_func_repr(lowered, node))
-                .ok_or_else(|| unsupported(&range, "the repr of a function"));
+        if lowered.rep().func().is_some() && !self.is_builtin_func(node) {
+            return Err(unsupported(&range, "the repr of a function"));
         }
-        self.repr_at(lowered, site, range)
+        self.repr_at(lowered, site)
     }
 
     /// The type that the checker gives `node`, and an error for the `str`
@@ -1691,8 +1691,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// The `repr` of `value` at `site`, for the code at `range`.
-    pub(super) fn repr_at(&self, value: Expr, site: Site, range: TextRange) -> Result<Expr, Error> {
+    /// The `repr` of `value` at `site`.
+    pub(super) fn repr_at(&self, value: Expr, site: Site) -> Result<Expr, Error> {
         Ok(match value.rep() {
             Rep::Int | Rep::Float | Rep::Bool => Expr::StrOf {
                 operand: Box::new(value),
@@ -1711,8 +1711,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let value = self.coerce(value, Rep::StrOrNone).expect("a str or None");
                 self.prelude_call_at("str", "repr_or_none", vec![value], site)?
             }
-            // The `repr` of a uniform value tests its type when it runs.
-            Rep::Uniform => {
+            // The `repr` of a uniform value tests its type when it runs, and
+            // finds the function of the builtins that a place holds. CPython
+            // writes another function with its address, which changes from
+            // one run to the next, so it stops the program.
+            Rep::Uniform | Rep::Func(_) => {
                 self.uniform_repr.set(true);
                 Expr::UniformRepr {
                     value: Box::new(self.coerce(value, Rep::Uniform).expect("a uniform value")),
@@ -1721,11 +1724,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             Rep::I64 | Rep::I32 | Rep::Array(_) => {
                 unreachable!("the prelude writes no {:?}", value.rep())
-            }
-            // CPython writes the address of the function too, which changes
-            // from one run to the next.
-            Rep::Func(_) => {
-                return Err(unsupported(&range, "the repr of a function"));
             }
         })
     }

@@ -662,6 +662,48 @@ fn is_of_two_values_that_cpython_may_share_stops_the_program() {
     }
 }
 
+/// A call may change an attribute after the assignment that narrows its
+/// type, and the value of the attribute tells what `str`, `repr` and a call
+/// give.
+#[test]
+fn an_attribute_that_a_call_changes_gives_its_new_builtin() {
+    same_as_cpython(
+        "an_attribute_that_a_call_changes_gives_its_new_builtin",
+        indoc! {r#"
+            from typing import Callable
+
+
+            class C:
+                def __init__(self) -> None:
+                    self.conv: Callable[[object], str] = repr
+                    self.tam: Callable[[str], int] = len
+
+                def troca(self) -> None:
+                    self.conv = repr
+                    self.tam = ord
+
+                def classe(self) -> None:
+                    self.conv = str
+
+
+            c = C()
+            c.conv = str
+            print(c.conv("a"))
+            c.troca()
+            print(c.conv("a"))
+            c.tam = len
+            print(c.tam, c.tam("a"))
+            c.troca()
+            print(c.tam, repr(c.tam), f"{c.tam}", str(c.tam), c.tam("a"))
+            c.conv = repr
+            print(c.conv("a"))
+            c.classe()
+            print(c.conv("a"))
+            print(c.conv, repr(c.conv), f"{c.conv!r}", str(c.conv))
+        "#},
+    );
+}
+
 /// The class `str` in an attribute of a type of class, which a call changes
 /// to another class.
 #[test]
@@ -689,4 +731,19 @@ fn a_call_of_str_in_an_attribute_that_changed_stops_the_program() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let end = "spython: the function of the call changed after the test that narrowed its type\n";
     assert!(stderr.ends_with(end), "{stderr}");
+}
+
+/// The `repr` of a tuple writes the functions of the builtins that it holds.
+#[test]
+fn the_repr_of_a_tuple_writes_a_function_of_the_builtins() {
+    same_as_cpython(
+        "the_repr_of_a_tuple_writes_a_function_of_the_builtins",
+        indoc! {r#"
+            t = (1, len)
+            print(t, (str, len), ((abs,), None))
+            print(str(t), repr(t), f"{t}")
+            x: object = t
+            print(x)
+        "#},
+    );
 }
