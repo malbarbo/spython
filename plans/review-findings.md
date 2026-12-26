@@ -217,32 +217,6 @@ is the rest.
       A = 1
   print(E.A, len(list(E)))
   ```
-- **R039**, medium, `compiler/src/lower/mod.rs:2981`: `hold_after` reads a name
-  after the arguments that follow it have run, so an argument that assigns the
-  name changes it.
-  Also: `compiler/src/lower/mod.rs:4098`, `compiler/src/lower/prelude.rs:378`,
-  `compiler/src/lower/expr.rs:447`.
-  Seen: Ran both programs. The walrus one prints `707 77` where CPython prints
-  `107 17`, and the global one raises `ValueError: substring not found` where
-  CPython gives 1 for `'ab'`. `hold_after` filters out the plain nodes, and
-  `is_plain` takes a Name, so the read of the name happens in the arm, after
-  the held nodes. The two callers are the method call on a union
-  (prelude.rs:378) and the subscript of a union (expr.rs:447). It is a silent
-  wrong result, but it needs a union receiver, a name and a later argument that
-  assigns that name.
-  Proposal: In `hold_after`, find the last node that is not plain, and hold
-  every Name before it too, when the name reads a variable. A name of a class,
-  a builtin or a function that the conversion of the argument lowers by itself
-  stays for the arms, since it cannot be held as a value and its read has no
-  order to keep, unless the program rebinds it. The names after the last held
-  node also stay. Leave the test of prelude.rs:371 with `is_plain`, and correct
-  the doc of `is_plain`, which speaks of the size and not of the order. Add the
-  two programs and a subscript as tests.
-
-  ```python
-  class A:
-      def m(self, x: int, y: int) -> int:
-          return x * 100 + y
 
 
   class B:

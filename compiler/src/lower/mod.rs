@@ -2994,19 +2994,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The value that `split` gives for `value` and for the values of
     /// `after`, nodes that run in order after `value`. A split by type
-    /// lowers the code of each node in each arm, so a node other than a
-    /// literal, a name or a `lambda` runs once, before the split, and
-    /// `split` gets it in a hidden variable, for [`Self::substituting`].
+    /// lowers the code of each node in each arm, so a node that is not
+    /// plain, as [`is_plain`] says, runs once, before the split, and `split`
+    /// gets it in a hidden variable, for [`Self::substituting`]. A name
+    /// before such a node goes with it, as the node may change its variable.
     fn hold_after(
         &self,
         value: Expr,
         after: &[&ast::Expr],
         split: impl FnOnce(Expr, &[HeldNode]) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
-        let after: Vec<_> = (after.iter()).filter(|node| !is_plain(node)).collect();
-        if after.is_empty() {
+        let Some(last) = after.iter().rposition(|node| !is_plain(node)) else {
             return split(value, &[]);
-        }
+        };
+        let reads = |node: &ast::Expr| match node {
+            ast::Expr::Name(name) => self.is_variable(name.id.as_str()),
+            _ => false,
+        };
+        let after = (after.iter().take(last + 1)).filter(|node| !is_plain(node) || reads(node));
         let mut stmts = Vec::new();
         let value = read_held(self.hold_value(&mut stmts, value));
         let mut held = Vec::new();
@@ -4119,7 +4124,7 @@ type Constraints<'r> = Option<&'r [Vec<Rep>]>;
 type HeldNode = (TextRange, Held);
 
 /// Returns `true` if `node` is a literal, a name or a `lambda`, whose code
-/// costs nothing to lower again, `false` otherwise.
+/// is small and changes nothing, `false` otherwise.
 fn is_plain(node: &ast::Expr) -> bool {
     matches!(
         node,

@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{path, run, same_as_cpython, unsupported};
+use super::{path, run, same_as_cpython, succeeds_as_cpython, unsupported};
 
 #[test]
 fn a_str_or_none_goes_through_variables_parameters_and_results() {
@@ -1980,6 +1980,103 @@ fn the_arguments_of_a_method_and_an_index_on_a_union_run_once() {
 
             g(A(), B(), 'abc')
             g(B(), A(), ['a', 'b', 'c'])
+        "},
+    );
+}
+
+/// The split by type holds the arguments that run code before it, and also
+/// the names before them, which that code may change.
+#[test]
+fn an_argument_of_a_method_of_a_union_reads_its_name_in_order() {
+    succeeds_as_cpython(
+        "an_argument_of_a_method_of_a_union_reads_its_name_in_order",
+        indoc! {"
+            from typing import Callable
+
+
+            class A:
+                def m(self, x: int, y: int) -> int:
+                    return x * 100 + y
+
+                def call(self, f: Callable[[int], int], y: int) -> int:
+                    return f(y)
+
+
+            class B:
+                def m(self, x: int, y: int) -> int:
+                    return x * 10 + y
+
+                def call(self, f: Callable[[int], int], y: int) -> int:
+                    return f(y) * 2
+
+
+            g = 1
+
+
+            def bump() -> int:
+                global g
+                g += 5
+                return g
+
+
+            def double(x: int) -> int:
+                return x * 2
+
+
+            def show(p: A | B, n: int) -> None:
+                first = n
+                print(p.m(n, (n := 7)), n)
+                n = first
+                print(p.m(x=n, y=(n := 9)), p.m(y=n, x=(n := 3)))
+                print(p.m(g, bump()), p.m(bump(), g))
+                print(p.call(double, (n := n + 1)), p.call(abs, (n := -4)))
+                print(p.call(lambda k: k + n, (n := 7)))
+                print([p.m(k, (n := k)) for k in range(3)])
+
+                def inner() -> int:
+                    m = n + 1
+                    return p.m(m, (m := n + 2)) + p.m(n, m + bump())
+
+                print(inner(), inner())
+
+                def triple(x: int) -> int:
+                    return x * 3
+
+                print(p.call(triple, (n := 5)), p.call(triple, triple(n)))
+
+
+            def receiver(p: A | B, q: A, n: int) -> int:
+                return p.m(n, (p := q).m(1, 1))
+
+
+            def find(s: str | A, n: int) -> None:
+                if not isinstance(s, A):
+                    print(s.find('b', n, (n := 3)))
+
+
+            show(A(), 1)
+            show(B(), 1)
+            print(receiver(B(), A(), 2))
+            find('abab', 1)
+        "},
+    );
+}
+
+#[test]
+fn a_slice_of_a_union_reads_its_names_in_order() {
+    succeeds_as_cpython(
+        "a_slice_of_a_union_reads_its_names_in_order",
+        indoc! {"
+            def items(p: list[int] | tuple[int, ...], n: int) -> list[int]:
+                return list(p[n:(n := 3)]) + list(p[n - 3 : n : (n := 2)])
+
+
+            def item(p: dict[int, int] | list[int], n: int) -> int:
+                return p[(n := 1)] + p[n]
+
+
+            print(items([1, 2, 3, 4], 1), items((1, 2, 3, 4), 1))
+            print(item({1: 5}, 0), item([1, 2], 0))
         "},
     );
 }

@@ -237,8 +237,6 @@ id. The other findings of the review are only there.
   field() from the first annotation.
 - **R029**, medium: A member of an Enum that the body gives twice with the same
   value is accepted, and CPython raises TypeError.
-- **R039**, medium: `hold_after` reads a name after the arguments that follow
-  it have run, so an argument that assigns the name changes it.
 - **R052**, medium: A method that an IntEnum or a StrEnum overrides is not
   called when the static type of the receiver is int or str.
 - **R053**, medium: `object.method(x)` on a list, dict or set runs the method
