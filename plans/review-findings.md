@@ -189,39 +189,6 @@ is the rest.
 
   print(f((1, 2)))
   ```
-- **R055**, low, `compiler/src/lower/math.rs:215`: math.dist asks for the
-  iterator of q before it takes the items of p.
-  Seen: Ran it. CPython prints iter p, item p, item p, iter q, item q, item q,
-  and spython prints iter p, iter q, then the items. The comment of two_iters
-  claims the order of CPython for both functions, and it holds only for
-  sumprod. Also, PySequence_Tuple asks for the length: with a class that has
-  __iter__ and __len__, CPython prints iter p, len p, iter q, len q, and
-  spython prints only the two iters.
-  Proposal: Give `dist` its own lowering: hold the values of p and q, then make
-  the list of the items of p and then the one of q with items_list of
-  consumer.rs, which uses iter_hinted and so calls __len__ too. `dist` of
-  math.py takes the two lists. two_iters stays for sumprod, without the
-  parameter `name`. Test with a class with __len__.
-
-  ```python
-  import math
-
-  class Items:
-      def __init__(self, n: str) -> None:
-          self.n = n
-          self.i = 0
-      def __iter__(self) -> 'Items':
-          print('iter', self.n)
-          return self
-      def __next__(self) -> float:
-          if self.i == 2:
-              raise StopIteration
-          self.i += 1
-          print('item', self.n)
-          return 1.0
-
-  print(math.dist(Items('p'), Items('q')))
-  ```
 - **R159**, low, `compiler/prelude/__spython_prelude__/calls.py:12`: The
   TypeError of an unknown keyword argument leaves out the "Did you mean" of
   CPython 3.13.

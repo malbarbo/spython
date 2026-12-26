@@ -2,7 +2,6 @@
 
 from __spython_prelude__.intrinsics import Number, fma, sqrt, type_name
 from __spython_prelude__.iterators import Iter
-from __spython_prelude__.list import items_of
 
 
 def isnan(x: float) -> bool:
@@ -348,11 +347,9 @@ def as_int(x: object) -> int:
     raise TypeError("must be an int, not " + type_name(x))
 
 
-def dist(p: Iter[object], q: Iter[object]) -> float:
-    """`math.dist(p, q)` of two iterables of numbers, as `math_dist_impl` of CPython computes it.
-    It takes every item of `p` and then every item of `q`, as `PySequence_Tuple` does."""
-    ps = items_of(p)
-    qs = items_of(q)
+def dist(ps: list[object], qs: list[object]) -> float:
+    """`math.dist(p, q)` of the items of two iterables of numbers, as `math_dist_impl` of CPython
+    computes it."""
     n = len(qs)
     if len(ps) != n:
         raise ValueError("both points must have the same number of dimensions")

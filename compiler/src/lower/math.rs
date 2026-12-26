@@ -145,7 +145,8 @@ impl<'a> Lowering<'a, '_> {
             },
             ("fsum", [arg], []) => self.fsum(call, arg)?,
             ("prod", [arg], keywords) => self.prod(call, arg, keywords)?,
-            ("sumprod" | "dist", [p, q], []) => self.two_iters(call, member, p, q)?,
+            ("sumprod", [p, q], []) => self.sumprod(call, p, q)?,
+            ("dist", [p, q], []) => self.dist(call, p, q)?,
             ("isqrt", [n], []) => {
                 let args = vec![self.math_int(n)?];
                 self.prelude_call(call, "math", member, args)?
@@ -257,29 +258,48 @@ impl<'a> Lowering<'a, '_> {
         Ok(Expr::block(stmts, value))
     }
 
-    /// `math.sumprod(p, q)` or `math.dist(p, q)`, by `name`, of two
-    /// iterables of numbers. As in CPython, both arguments run first, and
-    /// then the iterator of `p` and the iterator of `q`.
-    fn two_iters(
+    /// The values of `p` and `q`, the arguments of the function `name`,
+    /// which run at the end of `stmts`.
+    fn two_iterables(
         &self,
-        call: &ast::ExprCall,
+        stmts: &mut Vec<Stmt>,
         name: &str,
-        p: &ast::Expr,
-        q: &ast::Expr,
-    ) -> Result<Expr, Error> {
+        [p, q]: [&ast::Expr; 2],
+    ) -> Result<[Expr; 2], Error> {
         for arg in [p, q] {
             if !self.is_number_shape(self.item_of(arg)) {
                 let what = format!("{name} of an iterable of this type");
                 return Err(unsupported(arg, &what));
             }
         }
+        let p = read(self.hold(stmts, self.expr(p)?));
+        let q = read(self.hold(stmts, self.expr(q)?));
+        Ok([p, q])
+    }
+
+    /// `math.dist(p, q)` of two iterables of numbers. As in CPython, both
+    /// arguments run first, and then all of `p` and all of `q`, each with
+    /// its length.
+    fn dist(&self, call: &ast::ExprCall, p: &ast::Expr, q: &ast::Expr) -> Result<Expr, Error> {
         let mut stmts = Vec::new();
-        let p_value = read(self.hold(&mut stmts, self.expr(p)?));
-        let q_value = read(self.hold(&mut stmts, self.expr(q)?));
+        let [p_value, q_value] = self.two_iterables(&mut stmts, "dist", [p, q])?;
+        let ps = self.items_list(call, p, p_value)?;
+        let ps = read(self.hold(&mut stmts, ps));
+        let qs = self.items_list(call, q, q_value)?;
+        let value = self.module_call(call, "math", "dist", vec![ps, qs])?;
+        Ok(Expr::block(stmts, value))
+    }
+
+    /// `math.sumprod(p, q)` of two iterables of numbers. As in CPython,
+    /// both arguments run first, and then the iterator of `p` and the
+    /// iterator of `q`.
+    fn sumprod(&self, call: &ast::ExprCall, p: &ast::Expr, q: &ast::Expr) -> Result<Expr, Error> {
+        let mut stmts = Vec::new();
+        let [p_value, q_value] = self.two_iterables(&mut stmts, "sumprod", [p, q])?;
         let p_it = self.iter_from(p, p_value, self.site(p.range()))?;
         let p_it = read(self.hold(&mut stmts, p_it));
         let q_it = self.iter_from(q, q_value, self.site(q.range()))?;
-        let value = self.module_call(call, "math", name, vec![p_it, q_it])?;
+        let value = self.module_call(call, "math", "sumprod", vec![p_it, q_it])?;
         Ok(Expr::block(stmts, value))
     }
 

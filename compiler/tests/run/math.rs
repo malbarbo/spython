@@ -1322,3 +1322,45 @@ fn dist_of_points_of_two_lengths_raises_value_error() {
         "},
     );
 }
+
+/// `dist` makes a tuple of each point, which asks for the length, and
+/// `sumprod` takes the two iterators first.
+#[test]
+fn dist_takes_the_items_of_p_before_the_iterator_of_q() {
+    succeeds_as_cpython(
+        "dist_takes_the_items_of_p_before_the_iterator_of_q",
+        indoc! {"
+            import math
+
+            class Items:
+                def __init__(self, n: str, m: int = 2) -> None:
+                    self.n = n
+                    self.i = 0
+                    self.m = m
+                def __iter__(self) -> 'Items':
+                    print('iter', self.n)
+                    return self
+                def __next__(self) -> float:
+                    if self.i == self.m:
+                        raise StopIteration
+                    self.i += 1
+                    print('item', self.n)
+                    return 1.0
+            class L(Items):
+                def __len__(self) -> int:
+                    print('len', self.n)
+                    return 2
+                def __iter__(self) -> 'L':
+                    print('iter', self.n)
+                    return self
+
+            print(math.dist(Items('p'), Items('q')))
+            print(math.dist(L('p'), L('q')))
+            try:
+                print(math.dist(L('p'), L('q', 3)))
+            except ValueError as e:
+                print(e)
+            print(math.sumprod(L('p'), L('q')))
+        "},
+    );
+}
