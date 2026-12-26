@@ -158,36 +158,6 @@ is the rest.
 
   print(go(A(), 1), go(B(), 1))
   ```
-- **R071**, medium, `compiler/src/lower/capture.rs:69`: A nested function that
-  calls itself does not raise NameError after `del` of its name.
-  Also: `compiler/src/lower/capture.rs:368`,
-  `compiler/src/lower/closure.rs:270`.
-  Seen: I ran both programs. The one with del f prints 0 and 0 with exit 0,
-  where CPython prints 0 and then a NameError with exit 1. With the del under
-  an if and a try, spython prints 7 where CPython prints the NameError.
-  capture.rs:69 uses !before && !own, and own (line 374) ignores self.unbound,
-  which before uses one line above. The variable is in a cell already, since
-  before is false, so only the check of the read is missing. A del of the name
-  of a recursive inner function is rare, so medium.
-  Proposal: In Walk::capture, set own: own == Some(name) &&
-  !self.unbound.contains(name), and say in the doc of Found::own that no
-  statement takes the value of the name. Add the two programs to the tests that
-  compare with CPython. The check comes only for a name in unbound, so other
-  programs keep their size.
-
-  ```python
-  def outer() -> None:
-      def f(n: int) -> int:
-          if n == 0:
-              return 0
-          return f(n - 1)
-      g = f
-      del f
-      print(g(0))
-      print(g(3))
-
-  outer()
-  ```
 
 
   print(f(1))

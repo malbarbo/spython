@@ -231,8 +231,6 @@ id. The other findings of the review are only there.
   finds the item shortens the list.
 - **R013**, medium: A StrEnum key does not turn a str-only dict into a general
   one, so a loop over the dict sees other items than in CPython.
-- **R071**, medium: A nested function that calls itself does not raise
-  NameError after `del` of its name.
 - **R096**, medium: A def inside a function with the name of a parameter or of
   another variable ends in an internal error.
 - **R111**, medium: `str % a` ignores a `__getitem__` that only a subclass of

@@ -97,7 +97,8 @@ struct Found<'a> {
     name: &'a str,
     /// Whether the variable has a value on every path to the capture.
     before: bool,
-    /// Whether the function is the `def` that binds the variable.
+    /// Whether the function is the `def` that binds the variable, and no
+    /// `del` takes its value.
     own: bool,
 }
 
@@ -365,7 +366,7 @@ impl<'a> Walk<'a, '_> {
             .map(|name| Found {
                 name,
                 before: assigned.contains(name) && !self.unbound.contains(name),
-                own: own == Some(name),
+                own: own == Some(name) && !self.unbound.contains(name),
             })
             .collect();
         self.found.push((range, found));

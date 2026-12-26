@@ -4,7 +4,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{run, same_as_cpython, unsupported, unsupported_at};
+use super::{run, same_as_cpython, succeeds_as_cpython, unsupported, unsupported_at};
 
 #[test]
 fn the_name_of_a_function_is_a_value() {
@@ -1577,6 +1577,79 @@ fn a_default_of_a_lambda_reads_the_variables_around_it() {
             print(f(3)())
             fs: list[Callable[[], Callable[[int], int]]] = [lambda: lambda a=show(x): a for x in [7, 8]]
             print(fs[0]()(5))
+        "},
+    );
+}
+
+/// A recursive function reads its own name each time, and a `del` may have
+/// taken the value.
+#[test]
+fn a_call_of_itself_after_a_del_of_its_name_raises() {
+    succeeds_as_cpython(
+        "a_call_of_itself_after_a_del_of_its_name_raises",
+        indoc! {"
+            def first() -> None:
+                def f(n: int) -> int:
+                    return 0 if n == 0 else f(n - 1)
+
+                g = f
+                del f
+                try:
+                    print(g(0))
+                    print(g(3))
+                except NameError as e:
+                    print(e)
+
+
+            def some(c: bool) -> None:
+                def f(n: int) -> int:
+                    return 7 if n == 0 else f(n - 1)
+
+                g = f
+                if c:
+                    del f
+                try:
+                    print(g(3))
+                except NameError as e:
+                    print(e)
+
+
+            def mutual() -> None:
+                def a(n: int) -> int:
+                    return 0 if n == 0 else b(n - 1)
+
+                def b(n: int) -> int:
+                    return 1 if n == 0 else a(n - 1)
+
+                print(a(3))
+                k = a
+                del b
+                try:
+                    print(k(3))
+                except NameError as e:
+                    print(e)
+
+
+            def loop() -> None:
+                for i in range(2):
+
+                    def f(n: int) -> int:
+                        return i if n == 0 else f(n - 1)
+
+                    g = f
+                    del f
+                    try:
+                        print(g(0))
+                        print(g(1))
+                    except NameError as e:
+                        print(e)
+
+
+            first()
+            some(False)
+            some(True)
+            mutual()
+            loop()
         "},
     );
 }
