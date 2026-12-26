@@ -4,7 +4,7 @@ use std::path::Path;
 
 use indoc::indoc;
 
-use super::{compile, same_as_cpython, stops_at_the_int_limit};
+use super::{compile, same_as_cpython, stops_at_the_int_limit, succeeds_as_cpython};
 
 #[test]
 fn a_tuple_gives_its_items_and_its_length() {
@@ -1108,5 +1108,24 @@ fn the_hash_of_a_tuple_has_the_bits_of_cpython() {
         1,
         "    print(hash((1, -2, (3,), ())))\n          ~~~~^^^^^^^^^^^^^^^^^^^\n",
         "-643364825431311379",
+    );
+}
+
+#[test]
+fn a_chain_of_comparisons_of_a_tuple_takes_a_call_that_gives_none() {
+    succeeds_as_cpython(
+        "a_chain_of_comparisons_of_a_tuple_takes_a_call_that_gives_none",
+        indoc! {"
+            def n() -> None:
+                print('n')
+
+
+            def show(u: tuple[int, int], v: tuple[int, int] | None) -> None:
+                print(u != n() != u, n() != u != n(), u == u != n(), v == n() == v)
+
+
+            show((1, 2), None)
+            show((1, 2), (1, 2))
+        "},
     );
 }

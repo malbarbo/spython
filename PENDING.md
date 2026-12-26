@@ -241,8 +241,6 @@ id. The other findings of the review are only there.
   `__index__` or `__float__` raise TypeError.
 - **R254**, medium: A long expression overflows the stack of the compiler,
   which aborts without a message.
-- **R273**, medium: A comparison in a chain whose middle operand is a call that
-  gives None ends in an internal error.
 - **R014**, low: `range.index` of a bool or of an IntEnum member that is absent
   gives the message of an int.
 - **R054**, low: math.isclose and math.log(x, base) convert their arguments in

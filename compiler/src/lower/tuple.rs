@@ -1070,9 +1070,14 @@ impl Lowering<'_, '_> {
         operands: Vec<(Expr, &ast::Expr)>,
     ) -> Result<Expr, Error> {
         let site = self.site(c.range());
-        let mut operands = operands
-            .into_iter()
-            .map(|(lowered, node)| (lowered, expr_shape(self.model(), node)));
+        let chain = ops.len() > 1;
+        let mut operands = operands.into_iter().map(|(lowered, node)| {
+            let lowered = match lowered.rep() {
+                Rep::None if chain => self.uniform(lowered),
+                _ => lowered,
+            };
+            (lowered, expr_shape(self.model(), node))
+        });
         let (first, mut shape) = operands.next().expect("a comparison has a first operand");
         if let [op] = *ops {
             let right = operands.next().expect("a comparison has a second operand");

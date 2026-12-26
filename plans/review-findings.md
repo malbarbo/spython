@@ -348,19 +348,6 @@ is the rest.
   covers the emit, which recurses over the same `Expr`, and the drop of the
   tree. Add tests with 1000 terms and 400 chained calls, and one over the limit
   that is refused.
-- **R273**, medium, `compiler/src/lower/tuple.rs`: A comparison in a chain
-  whose middle operand is a call that gives None ends in an internal error.
-  Also: `compiler/src/emit/mod.rs:2650`.
-  Seen: spython panics at emit/mod.rs:2650, "an operand has a value", with exit
-  101, where CPython prints n and True. Only `special_compare` turns an operand
-  of None into a uniform value; the loops of `tuple_compare` and `union_chain`
-  do not. Found while checking R048.
-  Proposal: The one `chain` of R048, which owns the coercion of an operand of
-  None.
-
-  ```python
-  def n() -> None:
-      print('n')
 
 
   def f(u: tuple[int, int]) -> bool:
