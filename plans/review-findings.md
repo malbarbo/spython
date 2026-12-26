@@ -1590,30 +1590,12 @@ is the rest.
   reserved ids without code, and an `assert!` at the end names the ones left.
   Joined: R233, late_state lists by hand what the late functions read, says
   that they read nothing else, and leaves out four things that they read.
-- **R048**, medium, `compiler/src/lower/expr.rs:2607`: The shape of a
-  comparison is built by hand in each branch: four Expr::Compare tails and
-  three loops of Expr::Chain.
-  Also: `compiler/src/lower/expr.rs:2633`, `compiler/src/lower/expr.rs:2661`,
-  `compiler/src/lower/expr.rs:2673`, `compiler/src/lower/expr.rs:2465` and 3
-  more.
-  Seen: The four Compare tails (expr.rs 2596-2690) and the three Chain loops
-  (expr.rs union_chain, tuple.rs tuple_compare, special.rs special_compare) are
-  as described, and no `list_compare` exists. The copies already diverged into
-  a bug. Only special_compare turns an operand of None into a uniform value.
-  With `def n() -> None: print('n')` and `def f(u: tuple[int, int]) -> bool:
-  return u != n() != u`, `print(f((1, 2)))` gives n / True in CPython, and
-  spython ends with an internal error, exit 101, panic at
-  compiler/src/emit/mod.rs:2650 'an operand has a value'. The same chain over
-  `int | str` values works. The checker refuses a literal `== None`, so the
-  program needs a call that gives None.
-  Proposal: First commit, with the program above as a failing test: one `chain`
-  method that owns the loop, the coercion of an operand of None to Uniform and
-  the update of the left side, used by tuple_compare, special_compare and
-  union_chain. union_chain carries (reps, node) and the others carry a shape,
-  so make the data beside each operand generic: `chain<T: Clone>(first: (Expr,
-  T), rest: Vec<(CmpOp, (Expr, T))>, test: impl FnMut(CmpOp, (Expr, T), (Expr,
-  T)) -> Result<Expr, Error>)`. Keep the check of union_chain that each test is
-  a bool. Second commit: a helper that coerces the operands to a rep and builds
+- **R048**, medium, `compiler/src/lower/expr.rs`: The shape of a comparison is
+  built by hand in each branch: four Expr::Compare tails in one function.
+  Seen: The tails, all in `compare_lowered`, differ in the rep that the
+  operands take, and one expect names a `list_compare` that does not exist. The
+  three loops of a chain are one now, `Lowering::chain`.
+  Proposal: A helper that coerces the operands to a rep and builds
   Expr::Compare, for the four tails, with a correct text in the expect.
 - **R134**, medium, `compiler/src/emit/layout.rs:85`: The order of the types of
   the rec group is decided once in `Layout` and again in `Reprs::new`, joined

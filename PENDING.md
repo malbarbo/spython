@@ -88,6 +88,17 @@ standard library meets it, or after plan 014.
 - The compile is quadratic in the levels of an expression: 9990 terms of `+`
   took 344 s in a debug build beside other work, and 2500 `if` expressions, one
   in the `else` of the other, took 78 s.
+- An expression of 300000 levels overflows the stack of the check in a debug
+  build before `engine/src/depth.rs` refuses it, and one of 100000 does not.
+- `__len__` and `__contains__` that only a subclass has go through an `if` for
+  each class at each call site (`by_own_class` in
+  `compiler/src/lower/prelude.rs`). A slot with a `Key` of its own, as
+  `Key::Truth`, would share the code. The one of `__contains__` needs the rep
+  of the item in the key (the /simplify of wave B of plan 018).
+- Which classes of the program replace a method of an `int`, a `str` or a tuple
+  is asked in four functions of `compiler/src/lower/prelude.rs`: `enums_with`,
+  `str_enums_with`, `named_tuples_with` and `replaces_tuple_method`. One query
+  would do (the /simplify of wave B of plan 018).
 - CPython keeps one object for the equal sets of constants of a module, so the
   second of two equal set displays has the order of the first, and the
   compiler gives each its own order.
