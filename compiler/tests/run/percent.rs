@@ -3,7 +3,7 @@
 use indoc::indoc;
 
 use super::doctests::same_as_the_runner;
-use super::{path, run, same_as_cpython, unsupported};
+use super::{path, run, same_as_cpython, succeeds_as_cpython, unsupported};
 
 #[test]
 fn a_tuple_gives_the_arguments() {
@@ -547,6 +547,59 @@ fn a_range_takes_a_key_in_percent() {
         indoc! {"
             r: range = range(3)
             print('%(a)s' % r)
+        "},
+    );
+}
+
+/// The static type of the argument may be a base without the method.
+#[test]
+fn percent_takes_the_getitem_of_a_subclass() {
+    succeeds_as_cpython(
+        "percent_takes_the_getitem_of_a_subclass",
+        indoc! {"
+            class A:
+                pass
+
+
+            class B(A):
+                def __getitem__(self, k: str) -> int:
+                    return len(k)
+
+
+            class C(B):
+                def __getitem__(self, k: str) -> int:
+                    return 100
+
+
+            def base(a: A, t: str) -> None:
+                try:
+                    print(t % a)
+                except TypeError as e:
+                    print(e)
+
+
+            def optional(a: A | None, t: str) -> None:
+                try:
+                    print(t % a)
+                except TypeError as e:
+                    print(e)
+
+
+            def own(a: B | None, t: str) -> None:
+                try:
+                    print(t % a)
+                except TypeError as e:
+                    print(e)
+
+
+            for t in ['%(abc)s', 'x', '%%', '%(a)s %(bb)d']:
+                for x in [A(), B(), C()]:
+                    base(x, t)
+                    optional(x, t)
+                optional(None, t)
+                own(B(), t)
+                own(C(), t)
+                own(None, t)
         "},
     );
 }

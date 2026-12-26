@@ -231,8 +231,6 @@ id. The other findings of the review are only there.
   finds the item shortens the list.
 - **R013**, medium: A StrEnum key does not turn a str-only dict into a general
   one, so a loop over the dict sees other items than in CPython.
-- **R111**, medium: `str % a` ignores a `__getitem__` that only a subclass of
-  the static class of `a` defines.
 - **R129**, medium: spread::widest overflows the stack on a NamedTuple whose
   field has its own class.
 - **R144**, medium: 0 << n with n of 128 or more is no constant, so a set

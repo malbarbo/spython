@@ -197,28 +197,6 @@ is the rest.
 
   print(f(1))
   ```
-- **R111**, medium, `compiler/src/lower/percent.rs:39`: `str % a` ignores a
-  `__getitem__` that only a subclass of the static class of `a` defines.
-  Also: `compiler/src/lower/percent.rs:136`,
-  `compiler/src/lower/percent.rs:208`.
-  Seen: Ran it: `h(B())` with `a: A` raises `TypeError: format requires a
-  mapping`, and so does `a: A | None`, where CPython prints 3 and `a: A | int`
-  works. `percent` computes `own` with the descendants, and the arm of
-  `Rep::Object(class)` ignores it. `percent_union_body` for
-  `ObjectOrNone(class)` also goes to `percent_object` with the static class,
-  which asks `program_method` of the base alone. It is a wrong result, in a
-  program where only a subclass has `__getitem__` and the object is the right
-  side of a `%`.
-  Proposal: In `percent`, keep the direct arm of `Rep::Object(class)` when
-  `class` is in `own` or `own` is empty, and send the rest to `percent_union`.
-  In `percent_union_body`, for `ObjectOrNone(class)`, keep the test of None
-  first, then use the direct call under the same condition and otherwise the
-  `try_switch` over `own` that ends in `percent_one`. Test `A`, `A | None`, a
-  template with `%(key)s` and one without a key.
-
-  ```python
-  class A:
-      pass
 
 
   class B(A):
