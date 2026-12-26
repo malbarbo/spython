@@ -1261,6 +1261,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if self.namespace().borrow().type_forms.contains_key(name) {
             return Err(unsupported(&def.name, "a name of a class and of a type"));
         }
+        if let Some(params) = &def.type_params {
+            check_type_params(params)?;
+        }
         // A decorator other than `dataclass` may make the class something
         // else, which the checker does not describe.
         let options = self.dataclass_decorator(def)?;
@@ -3118,19 +3121,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .ok_or_else(|| unsupported(base, "a base with two `class` statements"))?;
             stmts.extend(self.name_check(Binding::Class(id), base)?);
         }
-        for base in def.bases().iter().filter_map(ast::Expr::as_subscript_expr) {
-            stmts.extend(self.type_reads(&base.slice)?);
-        }
-        // CPython runs the bases and the body of a class with type parameters
-        // in a function of their own.
-        if let Some(params) = def.type_params.as_deref()
-            && !stmts.is_empty()
-        {
-            return Err(unsupported(
-                params,
-                "a class with type parameters and a base that may have no value",
-            ));
-        }
+        stmts = self.base_reads(def, stmts)?;
         if !body.is_empty() {
             let func = self.reserve(Vec::new(), Rep::None);
             // The variables of the body are the hidden ones that hold a
@@ -3161,6 +3152,29 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         stmts.extend(self.unique_raise(def, class));
         Ok(stmts)
+    }
+
+    /// `reads`, the checks of the names of the bases of `def`, and then the
+    /// ones of their type arguments.
+    fn base_reads(
+        &self,
+        def: &ast::StmtClassDef,
+        mut reads: Vec<Stmt>,
+    ) -> Result<Vec<Stmt>, Error> {
+        for base in def.bases().iter().filter_map(ast::Expr::as_subscript_expr) {
+            reads.extend(self.type_reads(&base.slice)?);
+        }
+        // CPython runs the bases and the body of a class with type parameters
+        // in a function of their own.
+        if let Some(params) = def.type_params.as_deref()
+            && !reads.is_empty()
+        {
+            return Err(unsupported(
+                params,
+                "a class with type parameters and a base that may have no value",
+            ));
+        }
+        Ok(reads)
     }
 
     /// The range of `def` that CPython shows for the statement, from the
@@ -5801,6 +5815,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let values = (call.arguments.keywords.iter())
             .map(|keyword| self.expr(&keyword.value))
             .collect::<Result<Vec<_>, _>>()?;
+        let changed: Vec<Rep> = values.iter().map(Expr::rep).collect();
+        let values: Vec<Expr> = (values.into_iter())
+            .map(|value| self.as_arg(value))
+            .collect();
         let reps: Vec<Rep> = std::iter::once(Rep::Object(class))
             .chain(values.iter().map(Expr::rep))
             .collect();
@@ -5818,10 +5836,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let [outer_site, inner_site] = REPLACE_FRAMES
             .map(|(name, line, code)| self.library_site(DATACLASSES, name, line, code));
         let object = || param(0, Rep::Object(class));
-        let changed: Vec<Rep> = values.iter().map(Expr::rep).collect();
-        let values: Vec<Expr> = (values.into_iter())
-            .map(|value| self.as_arg(value))
-            .collect();
         let arms = (self.descendants(class).into_iter()).map(|exact| (exact, exact));
         let switch = try_switch(object, arms, |exact, _| {
             let own = || Expr::AsExact {
@@ -7311,7 +7325,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         base: Option<ClassId>,
         options: Options,
     ) -> Result<DataclassForm<'a>, Error> {
-        if def.type_params.is_some() || (base.is_none() && !self.has_no_base(def, info)) {
+        if base.is_none() && !self.has_no_base(def, info) {
             return Err(unsupported(def, "a dataclass with a base"));
         }
         let Some(checked) = &info.dataclass_fields else {
@@ -7537,10 +7551,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// through a name that an import binds before `def`, `false`
     /// otherwise.
     fn is_named_tuple(&self, def: &ast::StmtClassDef) -> bool {
-        let Some(arguments) = def.arguments.as_deref() else {
-            return false;
-        };
-        let ([base], []) = (&*arguments.args, &*arguments.keywords) else {
+        let ([base], []) = (&*self.bases(def), def.keywords()) else {
             return false;
         };
         self.member_before("typing", base, def.start()).as_deref() == Some("NamedTuple")
@@ -7550,11 +7561,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `false` otherwise. Each base is `TypedDict` or a `TypedDict` that
     /// comes before.
     pub(super) fn is_typed_dict(&self, def: &ast::StmtClassDef) -> bool {
-        let Some(arguments) = def.arguments.as_deref() else {
-            return false;
-        };
-        !arguments.args.is_empty()
-            && arguments.args.iter().all(|base| {
+        let bases = self.bases(def);
+        !bases.is_empty()
+            && bases.iter().all(|base| {
                 self.member_before("typing", base, def.start()).as_deref() == Some("TypedDict")
                     || base
                         .as_name_expr()
@@ -7572,8 +7581,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares the global of `def`, a `TypedDict`, which is a type form.
     /// Its body has the annotations of the keys alone, and a docstring.
     pub(super) fn declare_typed_dict(&self, def: &'a ast::StmtClassDef) -> Result<(), Error> {
-        if def.type_params.is_some() {
-            return Err(unsupported(def, "a generic TypedDict"));
+        if let Some(params) = &def.type_params {
+            check_type_params(params)?;
         }
         if let Some(decorator) = def.decorator_list.first() {
             return Err(unsupported(decorator, "this decorator of a class"));
@@ -7605,7 +7614,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if self.scope.borrow().is_some() {
             return Err(unsupported(def, "a class in a function"));
         }
-        for base in def.bases().iter().filter_map(ast::Expr::as_name_expr) {
+        let bases = self.bases(def);
+        for base in bases.into_iter().filter_map(ast::Expr::as_name_expr) {
             if matches!(self.resolve(base), Some(Named::Type { .. }))
                 && self.global_check(base)?.is_some()
             {
@@ -7615,6 +7625,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ));
             }
         }
+        let reads = self.base_reads(def, Vec::new())?;
         let name = def.name.as_str();
         let type_rep = Rep::Object(self.type_class());
         let place = match self.find_var(name) {
@@ -7633,7 +7644,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let value = self.new_copy(class, args.into(), Site::NONE);
         Ok(Some(Stmt::Assign {
             targets: vec![place],
-            value: widen(value, type_rep),
+            value: Expr::block(reads, widen(value, type_rep)),
         }))
     }
 
@@ -7646,9 +7657,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         &self,
         def: &'a ast::StmtClassDef,
     ) -> Result<(Checked, Vec<Method<'a>>), Error> {
-        if def.type_params.is_some() {
-            return Err(unsupported(def, "a generic NamedTuple"));
-        }
         let mut fields = Vec::new();
         let mut methods = Vec::new();
         for (i, stmt) in def.body.iter().enumerate() {
@@ -7774,9 +7782,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         info: &ClassInfo,
         base: Option<ClassId>,
     ) -> Result<PlainForm<'a>, Error> {
-        if let Some(params) = &def.type_params {
-            check_type_params(params)?;
-        }
         let mut checked = Vec::new();
         let mut methods: Vec<Method> = Vec::new();
         for (i, stmt) in def.body.iter().enumerate() {

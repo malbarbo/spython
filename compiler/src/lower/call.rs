@@ -37,10 +37,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(class) = self.enum_class_of(&call.func) {
             return self.enum_call(call, class);
         }
-        if let ast::Expr::Subscript(alias) = &*call.func
-            && let Some(class) = self.subscripted_class(alias)
-        {
-            return self.alias_call(call, class);
+        if let ast::Expr::Subscript(alias) = &*call.func {
+            if let Some(class) = self.subscripted_class(alias) {
+                return self.alias_call(call, |call| self.construct_object(call, class, true));
+            }
+            if let Some(Named::Type {
+                typed_dict: true, ..
+            }) = self.resolve(&*alias.value)
+            {
+                return self.alias_call(call, |call| self.dict_call(call));
+            }
         }
         let ast::Expr::Name(name) = &*call.func else {
             return self.call_value(call);
@@ -79,14 +85,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (self.class_read(&*sub.value)).filter(|class| !self.is_enum(*class))
     }
 
-    /// `call` of `C[X]`, where `C` is the generic class `class`, which makes
-    /// an object of `C`. CPython evaluates `X` before the arguments, and
-    /// `typing.py` calls the class.
-    fn alias_call(&self, call: &ast::ExprCall, class: ClassId) -> Result<Expr, Error> {
+    /// `call` of `C[X]`, where `C` is a generic class and `construct` makes
+    /// its object from the arguments. CPython evaluates `X` before the
+    /// arguments, and `typing.py` calls the class.
+    fn alias_call(
+        &self,
+        call: &ast::ExprCall,
+        construct: impl FnOnce(&ast::ExprCall) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
         let reads = self.type_reads(&call.func)?;
-        let object = self.with_frames(call.range(), ALIAS_CALL_FRAME, || {
-            self.construct_object(call, class, true)
-        })?;
+        let object = self.with_frames(call.range(), ALIAS_CALL_FRAME, || construct(call))?;
         Ok(Expr::block(reads, object))
     }
 

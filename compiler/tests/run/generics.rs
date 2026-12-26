@@ -1516,9 +1516,41 @@ fn a_class_with_type_arguments_as_a_value_is_unsupported() {
 /// A type parameter of a class that stands for many types.
 #[test]
 fn a_class_of_many_type_variables_is_unsupported() {
+    for program in [
+        "class C[*Ts]:\n    pass\n",
+        "from dataclasses import dataclass\n\n@dataclass\nclass C[*Ts]:\n    x: int\n",
+        "from typing import NamedTuple\n\nclass C[*Ts](NamedTuple):\n    x: int\n",
+        "from typing import TypedDict\n\nclass C[*Ts](TypedDict):\n    x: int\n",
+    ] {
+        assert_eq!(
+            unsupported_at(program),
+            ("a TypeVarTuple".to_owned(), "*Ts")
+        );
+    }
+}
+
+/// A tuple of the types of the fields has a class of its own, which the
+/// tuple of a generic `NamedTuple` does not descend from.
+#[test]
+fn a_generic_named_tuple_as_a_tuple_of_other_types_is_unsupported() {
+    let program = indoc! {"
+        from typing import NamedTuple
+
+
+        class P[A, B](NamedTuple):
+            a: A
+            b: B
+
+
+        def f(t: tuple[int, str]) -> int:
+            return t[0]
+
+
+        print(f(P(1, 'a')))
+    "};
     assert_eq!(
-        unsupported_at("class C[*Ts]:\n    pass\n"),
-        ("a TypeVarTuple".to_owned(), "*Ts")
+        unsupported_at(program),
+        ("an argument of this type".to_owned(), "P(1, 'a')")
     );
 }
 
@@ -1595,6 +1627,361 @@ fn a_named_tuple_keeps_its_class_in_a_tuple_of_type_variables() {
 
             print(segundo((1, 'a')).upper(), mesma((1, 'a'))[1].upper())
             print(segundo(P(1, 'a')), mesma(P(1, 'a')))
+        "},
+    );
+}
+
+/// A dataclass with type parameters has the methods and the options of any
+/// other.
+#[test]
+fn a_generic_dataclass_keeps_the_type_of_the_caller() {
+    same_as_cpython(
+        "a_generic_dataclass_keeps_the_type_of_the_caller",
+        indoc! {"
+            from dataclasses import InitVar, dataclass, field, replace
+            from typing import Generic, Self, TypeVar
+
+            T = TypeVar('T')
+
+
+            @dataclass
+            class No[U]:
+                valor: U
+                prox: 'No[U] | None' = None
+
+
+            @dataclass
+            class Par[A, B]:
+                a: A
+                b: B
+
+                def troca(self) -> 'Par[B, A]':
+                    return Par(self.b, self.a)
+
+                def com(self, a: A) -> Self:
+                    return replace(self, a=a)
+
+
+            @dataclass(frozen=True, order=True)
+            class Caixa(Generic[T]):
+                x: T
+                n: int = 0
+
+
+            @dataclass
+            class Pilha[U]:
+                itens: list[U] = field(default_factory=list)
+                nome: str = field(default='p', kw_only=True)
+
+                def tira(self) -> U:
+                    return self.itens.pop()
+
+
+            @dataclass
+            class Um[U: int]:
+                x: U
+                i: InitVar[U | None] = None
+
+                def __post_init__(self, i: U | None) -> None:
+                    print('post', i)
+
+                def soma(self, o: 'Um[U]') -> int:
+                    return self.x + o.x
+
+
+            n = No(1, No(2))
+            print(n)
+            if n.prox is not None:
+                print(n.prox.valor + 1)
+            p = Par('a', 2.5)
+            print(p.troca(), p.troca().b.upper(), p == Par('a', 2.5), p.com('z').a.upper())
+            c = Caixa((1, 'a'))
+            print(c, c == Caixa((1, 'a')), Caixa(1) < Caixa(2), Caixa('b') > Caixa('a', 3))
+            print(replace(c, x=(2, 'b')).x[1].upper(), {Caixa('a'): 1}[Caixa('a')])
+            print(max([Caixa(3), Caixa(1)]).x + 1)
+            s: Pilha[int] = Pilha()
+            s.itens.append(3)
+            print(s, s.tira() + 1, Pilha[str](['x'], nome='q').tira().upper())
+            print(Um(1).soma(Um(2, 3)))
+            print(type(p) is Par, isinstance(c, Caixa), type(p))
+            try:
+                print({Caixa([1])})
+            except TypeError as e:
+                print(e)
+        "},
+    );
+}
+
+/// A dataclass extends a generic one with type arguments.
+#[test]
+fn a_dataclass_extends_a_generic_dataclass() {
+    same_as_cpython(
+        "a_dataclass_extends_a_generic_dataclass",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import Generic, TypeVar
+
+            T = TypeVar('T')
+
+
+            @dataclass
+            class A[U]:
+                x: U
+
+                def m(self) -> U:
+                    return self.x
+
+
+            @dataclass
+            class B(A[str]):
+                y: int = 0
+
+                def m(self) -> str:
+                    return self.x + '!'
+
+
+            @dataclass
+            class C(Generic[T], A[T]):
+                z: T | None = None
+
+
+            @dataclass
+            class D[U](A[list[U]]):
+                w: U
+
+
+            def f(a: A[str]) -> str:
+                return a.m().upper()
+
+
+            b = B('q')
+            print(b, f(b), f(A('k')), b.x.upper())
+            a: A[str] = b
+            a.x = 'w'
+            print(b.x.upper(), C(1, 2), C(1).z, D([1], 2).x[0] + 1)
+            print(A(1) == A(True), A('w') == b)
+        "},
+    );
+}
+
+/// A `NamedTuple` with type parameters is a tuple whose items have the type
+/// of the caller.
+#[test]
+fn a_generic_named_tuple_keeps_the_type_of_the_caller() {
+    same_as_cpython(
+        "a_generic_named_tuple_keeps_the_type_of_the_caller",
+        indoc! {"
+            from typing import Callable, Generic, NamedTuple, TypeVar
+
+            T = TypeVar('T')
+
+
+            class P[A, B](NamedTuple):
+                a: A
+                b: B
+
+                def troca(self) -> 'P[B, A]':
+                    return P(self.b, self.a)
+
+
+            class Q(NamedTuple, Generic[T]):
+                x: T
+                y: list[T]
+                z: T | None = None
+
+
+            class No[U](NamedTuple):
+                v: U
+                esq: 'No[U] | None' = None
+                dir: 'No[U] | None' = None
+
+                def soma(self, f: Callable[[U], int]) -> int:
+                    r = f(self.v)
+                    if self.esq is not None:
+                        r += self.esq.soma(f)
+                    if self.dir is not None:
+                        r += self.dir.soma(f)
+                    return r
+
+                @property
+                def dois(self) -> tuple[U, U]:
+                    return (self.v, self.v)
+
+
+            def f[X, Y](p: P[X, Y], g: Callable[[X], Y]) -> tuple[Y, X]:
+                x, y = p
+                return g(x), x
+
+
+            p = P(1, 'a')
+            print(p, p.a + 1, p.b.upper(), p[0] + 1, p[1].upper())
+            a, b = p
+            print(a + 1, b.upper(), p.troca().a.upper(), len(p), p == (1, 'a'), p < P(2, 'a'))
+            print({p: 3}[P(1, 'a')], [x for x in p], p + (3,), 1 in p)
+            q = Q(1.5, [2.5])
+            print(q, q.x * 2, q.y[0] + 1, q.z, P[int, float](1, 2.5).b + 1)
+            x, y = f(p, lambda n: 'z' * n)
+            print(x.upper(), y + 1)
+            print(sorted([P(2, 'b'), P(1, 'c')]), [m + 1 for m, _ in [p]], P(P(1, 2), 'x').a.b + 1)
+            print(isinstance(p, tuple), isinstance(p, P), type(p))
+            n = No('a', No('bb'), No('ccc'))
+            print(n, n.soma(lambda s: len(s)), n.dois[0].upper(), {No(1), No(1)})
+            if n.esq:
+                print(n.esq.v.upper())
+        "},
+    );
+}
+
+/// A `TypedDict` with type parameters is a `dict` whose values have the type
+/// of the caller.
+#[test]
+fn a_generic_typed_dict_keeps_the_type_of_the_caller() {
+    same_as_cpython(
+        "a_generic_typed_dict_keeps_the_type_of_the_caller",
+        indoc! {"
+            from typing import Generic, NotRequired, TypedDict, TypeVar
+
+            T = TypeVar('T')
+
+
+            def cedo() -> None:
+                d = D[int](x=1, n=2)
+                print(d['x'] + 1)
+
+
+            try:
+                cedo()
+            except NameError as e:
+                print(e)
+
+
+            class D[U](TypedDict):
+                x: U
+                n: int
+
+
+            class E(TypedDict, Generic[T]):
+                y: T
+                z: NotRequired[list[T]]
+
+
+            class F(D[str]):
+                w: bool
+
+
+            class G[U](D[U], total=False):
+                k: U
+
+
+            def valor[V](d: D[V]) -> V:
+                return d['x']
+
+
+            cedo()
+            d: D[int] = {'x': 1, 'n': 2}
+            d['x'] = 5
+            print(d, d['x'] + d['n'])
+            e = E(y='a', z=['b'])
+            print(e, e['y'].upper())
+            if 'z' in e:
+                print(e['z'][0].upper())
+            f: F = {'x': 's', 'n': 1, 'w': True}
+            g: G[str] = {'x': 'a', 'n': 1}
+            print(f['x'].upper(), f, g, D[float](x=1.5, n=3)['x'] * 2)
+            print(valor(d) + 1, valor(f).upper(), [k for k in d])
+            print(D, type(D))
+        "},
+    );
+}
+
+/// `typing.py` calls a generic dataclass with type arguments, and the call
+/// of its `__init__` comes after.
+#[test]
+fn a_call_of_a_generic_dataclass_has_a_frame_of_typing() {
+    same_as_cpython(
+        "a_call_of_a_generic_dataclass_has_a_frame_of_typing",
+        indoc! {"
+            from dataclasses import dataclass
+
+
+            @dataclass
+            class C[T]:
+                x: T
+
+                def __post_init__(self) -> None:
+                    raise ValueError('ops')
+
+
+            C[int](1)
+        "},
+    );
+}
+
+/// The default of a field runs in the function of the type parameters.
+#[test]
+fn a_default_of_a_generic_dataclass_has_a_frame_of_its_parameters() {
+    same_as_cpython(
+        "a_default_of_a_generic_dataclass_has_a_frame_of_its_parameters",
+        indoc! {"
+            from dataclasses import dataclass
+
+
+            def g() -> int:
+                raise ValueError('ops')
+
+
+            @dataclass
+            class C[T]:
+                x: T
+                y: int = g()
+        "},
+    );
+}
+
+/// The default of a field runs in the function of the type parameters.
+#[test]
+fn a_default_of_a_generic_named_tuple_has_a_frame_of_its_parameters() {
+    same_as_cpython(
+        "a_default_of_a_generic_named_tuple_has_a_frame_of_its_parameters",
+        indoc! {"
+            from typing import NamedTuple
+
+
+            def g() -> int:
+                raise ValueError('ops')
+
+
+            class C[T](NamedTuple):
+                x: T
+                y: int = g()
+        "},
+    );
+}
+
+/// A generic `NamedTuple` goes through a place of a tuple of type variables
+/// with its class.
+#[test]
+fn a_generic_named_tuple_keeps_its_class_in_a_tuple() {
+    same_as_cpython(
+        "a_generic_named_tuple_keeps_its_class_in_a_tuple",
+        indoc! {"
+            from typing import NamedTuple
+
+
+            class Q[A, B](NamedTuple):
+                a: A
+                b: B
+
+
+            def segundo[X, Y](t: tuple[X, Y]) -> Y:
+                return t[1]
+
+
+            def mesma[X, Y](t: tuple[X, Y]) -> tuple[X, Y]:
+                return t
+
+
+            print(segundo(Q(1, 'a')).upper(), mesma(Q(1, 'a')), mesma(Q(1, 'a'))[1].upper())
         "},
     );
 }

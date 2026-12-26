@@ -49,7 +49,8 @@ standard library meets it, or after plan 014.
 - (F9) A tuple of the types of the fields of a `NamedTuple` has no conversion
   to a wider tuple, as `tuple[int | str, int]`, since it may be the
   `NamedTuple`; the compiler refuses it with the message of the place,
-  as "an argument of this type".
+  as "an argument of this type". A `P[int, str]` of a generic `NamedTuple`
+  has none to `tuple[int, str]` either, since its fields are uniform values.
 - (F11) The checker takes `isinstance(x, int)` for an `x` of a type variable
   for a test that never passes, so the code under it has no types;
   `percent.py` tests the type with the intrinsic `kind_of`.
