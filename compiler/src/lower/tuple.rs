@@ -526,14 +526,20 @@ impl Lowering<'_, '_> {
 
     /// A value of `rep` that no read sees. A tuple is a new tuple of such
     /// values, so that it spreads as any other new tuple does.
+    /// A field whose class is around it stays without a tuple.
     pub(super) fn unset(&self, rep: Rep) -> Expr {
+        self.unset_in(rep, &mut Vec::new())
+    }
+
+    fn unset_in(&self, rep: Rep, around: &mut Vec<ClassId>) -> Expr {
         match rep {
-            Rep::Object(class) if self.is_tuple(class) => {
-                let fields = self
-                    .field_reps(class)
-                    .into_iter()
-                    .map(|rep| self.unset(rep));
-                self.new_tuple(class, fields.collect())
+            Rep::Object(class) if self.is_tuple(class) && !around.contains(&class) => {
+                around.push(class);
+                let fields = (self.field_reps(class).into_iter())
+                    .map(|rep| self.unset_in(rep, around))
+                    .collect();
+                around.pop();
+                self.new_tuple(class, fields)
             }
             rep => Expr::Unset(rep),
         }
@@ -1225,6 +1231,9 @@ impl Lowering<'_, '_> {
         if let Some(&func) = self.classes.borrow().tuple_orders.get(&key) {
             return Ok(func);
         }
+        // An item may have the class of its tuple.
+        let func = self.reserve(vec![Rep::Object(class), Rep::Object(other)], Rep::Bool);
+        self.classes.borrow_mut().tuple_orders.insert(key, func);
         let (ours, theirs) = (self.field_reps(class), self.field_reps(other));
         let mut body = Vec::new();
         for field in 0..ours.len().min(theirs.len()) {
@@ -1242,9 +1251,7 @@ impl Lowering<'_, '_> {
             Box::new(length(ours.len())),
             vec![(op, length(theirs.len()))],
         ))));
-        let params = vec![Rep::Object(class), Rep::Object(other)];
-        let func = self.generated(params, Rep::Bool, body);
-        self.classes.borrow_mut().tuple_orders.insert(key, func);
+        self.define(func, false, body);
         Ok(func)
     }
 

@@ -223,26 +223,6 @@ is the rest.
 
   print(repr(True & P.X), repr(False ^ P.X), repr(N.ONE | P.R))
   ```
-- **R129**, medium, `compiler/src/spread.rs:100`: spread::widest overflows the
-  stack on a NamedTuple whose field has its own class.
-  Also: `compiler/src/spread.rs:27`, `compiler/src/spread.rs:310`,
-  `compiler/src/spread.rs:361`.
-  Seen: Run again: the program with n: "N" aborts with 'has overflowed its
-  stack', exit 134, and CPython prints ok. The mutual case A/B aborts too, and
-  so does a program whose function has a local or a loop variable of N, through
-  tuple_vars. widest recurses with no test of the path. With n: "N | None" the
-  rep is ObjectOrNone, which tuple_class does not take, and the program runs
-  right. A NamedTuple with a direct field of its own class can have no finite
-  value, so only a rare program has one, but the abort has no message.
-  Proposal: Give widest the path of the classes that it is inside and give None
-  for a field whose class is in the path, in all three callers: spread,
-  tuple_vars and Reads::form. meet already handles a None on either side. Check
-  Lowering::unset (tuple.rs:526) as well, which recurses over the fields of a
-  fixed tuple in the same way. Add the direct, the mutual and the
-  local-variable case as tests.
-
-  ```python
-  from typing import NamedTuple
 
 
   class N(NamedTuple):

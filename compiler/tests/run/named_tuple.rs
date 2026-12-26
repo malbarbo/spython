@@ -451,3 +451,92 @@ fn index_and_count_of_a_named_tuple_replace_the_ones_of_tuple() {
         "},
     );
 }
+
+/// No finite object of `N` exists, and the program may still name the class.
+#[test]
+fn a_named_tuple_may_have_a_field_of_its_own_class() {
+    succeeds_as_cpython(
+        "a_named_tuple_may_have_a_field_of_its_own_class",
+        indoc! {r#"
+            from typing import Iterator, NamedTuple
+
+
+            class N(NamedTuple):
+                v: int
+                n: "N"
+
+
+            class A(NamedTuple):
+                v: int
+                b: "B"
+
+
+            class B(NamedTuple):
+                a: A
+                t: tuple[int, int]
+
+
+            class T(NamedTuple):
+                v: int
+                kids: "tuple[T, ...]"
+                pair: "tuple[int, T] | None"
+
+
+            def same(n: N) -> N:
+                return n
+
+
+            def through(n: A) -> A:
+                m = n
+                k = m.b
+                return k.a
+
+
+            def total(xs: list[A]) -> int:
+                s = 0
+                for x in xs:
+                    v, b = x
+                    s += v + b.t[0]
+                return s
+
+
+            def show(c: bool, xs: list[N]) -> None:
+                if c:
+                    y = xs[0]
+                    z = y.n.n.v
+                    print(y == y, z, repr(y), hash(y), y < y)
+                try:
+                    for x in xs:
+                        print(x)
+                finally:
+                    print('end')
+
+
+            def first(xs: list[N]) -> N:
+                try:
+                    return xs[0]
+                finally:
+                    print('first')
+
+
+            def items(xs: list[N]) -> Iterator[N]:
+                y = xs[0]
+                yield y
+                yield y
+
+
+            print(total([]))
+            show(False, [])
+            try:
+                first([])
+            except IndexError as e:
+                print(e)
+            try:
+                print(list(items([])))
+            except IndexError as e:
+                print(e)
+            t = T(1, (T(2, (), None),), (1, T(4, (), None)))
+            print(t, t.kids[0].v, t == t)
+        "#},
+    );
+}

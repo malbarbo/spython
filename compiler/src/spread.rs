@@ -97,14 +97,22 @@ fn tuple_class(classes: &[UserClass], rep: Rep) -> Option<ClassId> {
 }
 
 /// The form of `class` where each field that holds a tuple spreads.
+/// A field whose class is around it stays whole.
 fn widest(classes: &[UserClass], class: ClassId) -> Spread {
+    widest_in(classes, class, &mut Vec::new())
+}
+
+fn widest_in(classes: &[UserClass], class: ClassId, around: &mut Vec<ClassId>) -> Spread {
     let fields = &classes.get(class.index()).expect("a class").fields;
-    Spread {
-        class,
-        fields: (fields.iter())
-            .map(|rep| tuple_class(classes, *rep).map(|class| widest(classes, class)))
-            .collect(),
-    }
+    around.push(class);
+    let fields = (fields.iter())
+        .map(|rep| {
+            let class = tuple_class(classes, *rep).filter(|class| !around.contains(class))?;
+            Some(widest_in(classes, class, around))
+        })
+        .collect();
+    around.pop();
+    Spread { class, fields }
 }
 
 /// The form that spreads the fields that both `a` and `b` spread, two
