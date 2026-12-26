@@ -208,11 +208,6 @@ standard library meets it, or after plan 014.
   `for a, b in [g()]:`, since only the node of a value gives its type.
 - (F28) A traceback of the wasmgc backend names the main file by the path that
   the user typed, and CPython by the absolute path.
-- A test of `compiler/tests/run` fails when the machine has more work than
-  cores: `each_probe_has_its_outcome` ended with "ran for more than 10s" for
-  `probe_recursion_err.py` with a load of 65 in 20 cores, and the same module
-  runs alone in 0.06 s. The limit of `output_within_limit` counts the time of
-  the clock, not of the CPU.
 - `make test-rs` takes about 4 minutes, and the default test command
   should take under one. Its slow tests have to move behind a target of
   their own.

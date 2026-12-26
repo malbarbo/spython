@@ -670,12 +670,15 @@ fn deno_program() -> String {
 }
 
 /// The command that runs the module in `wasm` in deno, as [`deno`] says,
-/// with `argv0` as the first argument of the program.
+/// with `argv0` as the first argument of the program. The tests have a
+/// cache of their own, since a run waits for seconds when another deno of
+/// the machine has the common one.
 fn deno_command_of(wasm: &Path, argv0: &Path) -> Command {
     let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("runner/wasi.ts");
     let mut command = Command::new(deno_program());
     command
         .args(["run", "--quiet", "--allow-read", "--allow-env=WASI_TIMES"])
+        .env("DENO_DIR", path("deno", "cache"))
         .arg(runner)
         .arg(wasm)
         .arg(argv0);
