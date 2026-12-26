@@ -1,14 +1,14 @@
 # Plan: a review of all the code
 
-Status: reviewed. Three subagents checked it on 2026-12-26, against 4d95f03e.
+Status: in progress, from 1c533ad1. The user approved it on 2026-12-26, with
+the limit of 65 agents. Three subagents checked it on 2026-12-26, against 4d95f03e.
 One tested the script with fake agents that fail in 19 ways: it found that a
 repeated id or an extra field lost findings in silence, made a call that fails
 run again, and cut the batches from 30 to 20. One tried the prompts on
 `modules.rs` and on the names: it cut `class.rs` by subject, where the draft
 cut inside a function, wrote what is not a bug, and widened four themes. One
 read plans 003 to 007 of gleam: it corrected the numbers, and wrote how a
-finding is closed, how the bytes are compared and when the plan is done. The
-user has not approved it yet.
+finding is closed, how the bytes are compared and when the plan is done.
 
 The compiler grew to about 67 thousand lines of Rust and 15 thousand of
 Python in small steps, each with a review of its own diff. No review has read
@@ -123,10 +123,10 @@ run at the same time, since both change `lower/`. The branch has over 150
 commits that were not pushed, so CI has not run on them: whether to push before
 the first front that moves code is a decision of the user too.
 
-## Open decision
+## The limit of agents
 
 The limit of 49 agents leaves 11 for the checks, so over 220 findings the
-batches grow, to about 44 at 480. The proposal is to raise `MOST_AGENTS` as
+batches grow, to about 44 at 480. The user agreed to raise `MOST_AGENTS` as
 far as batches of 20 need, up to 65, if the pilot shows that many findings. The
 cost of a check follows its findings, so the tokens should be near the same.
 
