@@ -7451,6 +7451,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
                 ast::Stmt::FunctionDef(method) => self.push_method(&mut methods, method)?,
                 _ if is_filler(i, stmt) => {}
+                // CPython keeps the last annotation of a name, with the
+                // value of the last assignment.
+                ast::Stmt::AnnAssign(node)
+                    if let Some(name) = node.target.as_name_expr()
+                        && !std::ptr::eq(annotation_of(def, &name.id), node) =>
+                {
+                    return Err(unsupported(stmt, "a dataclass field annotated twice"));
+                }
                 // A `ClassVar` gives the class an attribute, not a field, and
                 // `KW_ONLY` makes the fields after it keyword-only, which the
                 // checker reads.

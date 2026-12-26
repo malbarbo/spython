@@ -2807,3 +2807,34 @@ fn replace_takes_none() {
         "},
     );
 }
+
+/// CPython takes the last annotation of a name with the value of the last
+/// assignment.
+#[test]
+fn a_field_annotated_twice_is_unsupported() {
+    for (first, second) in [
+        ("x: int = 1", "x: int = field(default=2, repr=False)"),
+        ("x: ClassVar[int] = 1", "x: int = 2"),
+        ("x: int = 1", "x: ClassVar[int] = 2"),
+        ("x: InitVar[int] = 1", "x: int = 2"),
+    ] {
+        assert_eq!(
+            unsupported(&formatdoc! {"
+                from dataclasses import InitVar, dataclass, field
+                from typing import ClassVar
+
+
+                @dataclass
+                class A:
+                    {first}
+                    y: int = 5
+                    {second}
+
+
+                print(A(), field, InitVar, ClassVar)
+            "}),
+            "a dataclass field annotated twice",
+            "{first}, {second}"
+        );
+    }
+}

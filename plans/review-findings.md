@@ -145,35 +145,6 @@ is the rest.
   print(Planet.EARTH.label)
   print(len(Planet.SUN.label))
   ```
-- **R028**, medium, `compiler/src/lower/class.rs:1864`: A dataclass field
-  annotated twice takes the options of field() from the first annotation.
-  Also: `compiler/src/lower/class.rs:1872`, `compiler/src/lower/class.rs:8488`,
-  `compiler/src/lower/class.rs:8498`, `compiler/src/lower/class.rs:7379`.
-  Seen: I ran both programs again. spython prints `A(x=2, y=5)` and `True`, and
-  CPython prints `A(y=5)` and `False`, with exit 0 on both sides.
-  dataclass_form pushes `fields` once for each annotation, `checked` repeats
-  the name, and declare_class_fields (class.rs:1864) and declare_init_vars
-  (6062) look the node up with annotation_of, which gives the first one. Only
-  options that change between the two annotations are wrong. `x: int = 1`
-  followed by a bare `x: int` is already refused by the comparison with the
-  checker (run), and a NamedTuple with a name annotated twice gives the result
-  of CPython (run).
-  Proposal: Refuse the second annotation of a name in dataclass_form, for
-  example with "a dataclass field annotated twice". It is one test over
-  `fields`. Keeping the node with each field would also work, but replacing the
-  entry by the last annotation alone is not the rule of CPython: a later
-  annotation without a value keeps the earlier default. annotation_of also
-  serves the plain form and NamedTuple, so it does not simply go away.
-
-  ```python
-  from dataclasses import dataclass, field
-  @dataclass
-  class A:
-      x: int = 1
-      y: int = 5
-      x: int = field(default=2, repr=False)
-  print(A())
-  ```
 
 
   class B:
