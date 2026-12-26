@@ -8,6 +8,7 @@ use ruff_text_size::Ranged;
 
 use super::class::{generated_call, switch, widen};
 use super::expr::index_nodes;
+use super::prelude::arg_values;
 use super::{Error, Lowering, read};
 use crate::cpython::constants::is_constant;
 use crate::ir::{Expr, Rep, Site, Stmt};
@@ -204,10 +205,7 @@ impl Lowering<'_, '_> {
                     ast::Expr::Attribute(attr) if self.is_value(&attr.value) => Some(&*attr.value),
                     _ => None,
                 };
-                receiver
-                    .into_iter()
-                    .chain(call.arguments.iter_source_order().map(|arg| arg.value()))
-                    .collect()
+                receiver.into_iter().chain(arg_values(call)).collect()
             }
             ast::Expr::Subscript(sub) => std::iter::once(&*sub.value)
                 .chain(index_nodes(sub))

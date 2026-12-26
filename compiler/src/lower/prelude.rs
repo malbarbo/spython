@@ -2185,7 +2185,7 @@ pub(super) fn if_rep(value: Expr, rep: Rep, then: Vec<Stmt>) -> Stmt {
 }
 
 /// The arguments of `call` in the order of the source.
-fn arg_values(call: &ast::ExprCall) -> Vec<&ast::Expr> {
+pub(super) fn arg_values(call: &ast::ExprCall) -> Vec<&ast::Expr> {
     (call.arguments.iter_source_order())
         .map(|arg| arg.value())
         .collect()

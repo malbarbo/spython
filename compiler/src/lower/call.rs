@@ -18,6 +18,7 @@ use super::binding::unpacks;
 use super::class::{MethodKind, generated_call, param};
 use super::expr::float_value;
 use super::iterators::builtin_collection;
+use super::prelude::arg_values;
 use super::resolve::{Named, TypeForm};
 use super::structural::Method;
 use super::{Fill, Lowering, Sig, Unit, bound_param, params_of, read, read_held, unsupported};
@@ -489,10 +490,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         current: VarId,
         defs: &[FuncId],
     ) -> Result<Expr, Error> {
-        let values = call
-            .arguments
-            .iter_source_order()
-            .map(|arg| self.expr(arg.value()))
+        let values = (arg_values(call).into_iter())
+            .map(|arg| self.expr(arg))
             .collect::<Result<Vec<_>, Error>>()?;
         let reps: Vec<Rep> = values.iter().map(Expr::rep).collect();
         let value = |i: usize, _: &ast::Expr| {
