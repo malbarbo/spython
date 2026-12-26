@@ -3599,8 +3599,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(site) = self.known_sites.borrow().get(&key) {
             return *site;
         }
-        let text = self.frame_text(&key, number);
-        let site = self.add_site(key.0.clone(), number, text);
+        let site = self.new_site(&key, number, "");
         self.known_sites.borrow_mut().insert(key, site);
         site
     }
@@ -3610,8 +3609,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// of the standard library between a call and the function that it runs.
     fn with_frames<T>(&self, range: TextRange, after: &str, f: impl FnOnce() -> T) -> T {
         let (key, number) = self.site_key(range);
-        let text = self.frame_text(&key, number) + after;
-        let site = self.add_site(key.0.clone(), number, text);
+        let site = self.new_site(&key, number, after);
         let known = self.known_sites.borrow_mut().insert(key.clone(), site);
         let value = f();
         let mut sites = self.known_sites.borrow_mut();
@@ -3647,13 +3645,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ),
             Some(scope) => (unit.path.to_owned(), scope.name.clone(), number),
         };
-        ((format!("{path}\n{name}"), range), number)
+        (SiteKey { path, name, range }, number)
     }
 
-    /// The frame of `key`, which [`Self::site_key`] gives with `number`.
-    fn frame_text(&self, (place, range): &SiteKey, number: usize) -> String {
-        let (path, name) = place.rsplit_once('\n').expect("a file and a function");
-        traceback::frame(path, name, number, &self.unit.get().lines, *range)
+    /// A new site for `key`, which [`Self::site_key`] gives with `number`,
+    /// whose frame comes with the frames `after`.
+    fn new_site(&self, key: &SiteKey, number: usize, after: &str) -> Site {
+        let SiteKey { path, name, range } = key;
+        let text = traceback::frame(path, name, number, &self.unit.get().lines, *range);
+        self.add_site(format!("{path}\n{name}"), number, text + after)
     }
 
     /// A new site for the instruction at `range` in the code of the module,
@@ -3679,9 +3679,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 }
 
-/// The file and the function of a site, with a new line between them, and
-/// its range.
-type SiteKey = (String, TextRange);
+/// The file, the function and the range of a site.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct SiteKey {
+    path: String,
+    name: String,
+    range: TextRange,
+}
 
 /// The kind of a parameter of a `def`, in the order of the checker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
