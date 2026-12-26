@@ -60,27 +60,6 @@ is the rest.
   xs.remove(A())
   print(len(xs))
   ```
-- **R013**, medium, `compiler/prelude/__spython_prelude__/dict.py:445`: A
-  StrEnum key does not turn a str-only dict into a general one, so a loop over
-  the dict sees other items than in CPython.
-  Also: `compiler/prelude/__spython_prelude__/dict.py:434`,
-  `compiler/prelude/__spython_prelude__/dict.py:443`,
-  `compiler/prelude/__spython_prelude__/dict.py:345`.
-  Seen: Ran both sides: `d[C.A] = 10` in the loop gives ['y', 'a', 'b', 'c']
-  against ['y', 'b', 'c'] of CPython. `d.setdefault(C.A, 3)` differs the same
-  way. So does a dict[object, int] whose `insert` finds the key and returns. It
-  takes a StrEnum key in a dict of plain str, a removed entry and an insertion
-  in the middle of a loop, so it is rare.
-  Proposal: Add `is_exact_str(key)`, `isinstance(key, str) and member_repr(key)
-  is None`, and use it in `done`, `insert_new` and for the table of an empty
-  dict. `insert` and `setdefault` move a table with `unicode` to a general one,
-  by `resize(self.used * 3, False)`, before `find`, when the table is not
-  empty. Test `self.unicode` first, so that a dict of other keys pays nothing.
-  A dict of str pays one test at each insertion, so measure a loop of
-  insertions.
-
-  ```python
-  from enum import StrEnum
 
 
   class C(StrEnum):

@@ -22,6 +22,7 @@ from __spython_prelude__.intrinsics import (
     i64,
     i64_shr_u,
     in_repr,
+    member_repr,
     same,
     stop,
     type_name,
@@ -35,6 +36,12 @@ from __spython_prelude__.set import FrozenSet, Set, probe_next, probe_start
 def unhashable(x: object) -> I64:
     """The `hash` of `x`, an object of a class without one, which raises as in CPython."""
     raise TypeError("unhashable type: '" + type_name(x) + "'")
+
+
+def is_exact_str(key: object) -> bool:
+    """Returns `True` if `key` is a `str` and no member of a `StrEnum`, `False` otherwise, as
+    `PyUnicode_CheckExact` tells the keys of a table of `str` alone."""
+    return isinstance(key, str) and member_repr(key) is None
 
 
 class Dict[K, V]:
@@ -169,6 +176,7 @@ class Dict[K, V]:
 
     def setdefault(self, key: K, default: V) -> V:
         h = hash_of(key)
+        self.admit(key)
         ix = self.find(key, h)
         if ix >= 0:
             return array_get(self.value_array, ix)
@@ -343,7 +351,7 @@ class Dict[K, V]:
         if n > 5:
             unicode = True
             for i in range(n):
-                if not isinstance(array_get(keys, i), str):
+                if not is_exact_str(array_get(keys, i)):
                     unicode = False
                     break
             self.resize(min((n * 3 + 1) // 2, 131072), unicode)
@@ -432,21 +440,26 @@ class Dict[K, V]:
     def insert(self, key: K, h: I64, value: V) -> None:
         """Puts `value` under `key`, whose `hash` is `h`. A key that the `dict` has keeps its first
         object."""
+        self.admit(key)
         ix = self.find(key, h)
         if ix >= 0:
             array_set(self.value_array, ix, value)
             return
         self.insert_new(key, h, value)
 
+    def admit(self, key: K) -> None:
+        """Moves the entries of a table of `str` alone to a new one when `key`, which goes in the
+        `dict`, is no exact `str`. CPython does it before it looks for the key."""
+        if self.unicode and not is_exact_str(key) and array_len(self.indices) > 0:
+            self.resize(self.used * 3, False)
+
     def insert_new(self, key: K, h: I64, value: V) -> None:
-        """Puts `value` under `key`, whose `hash` is `h` and which the `dict` does not have."""
+        """Puts `value` under `key`, whose `hash` is `h` and which the `dict` does not have, after
+        `admit`."""
         if array_len(self.indices) == 0:
-            self.new_table(8, isinstance(key, str))
-        else:
-            if self.unicode and not isinstance(key, str):
-                self.resize(self.used * 3, False)
-            if self.usable <= 0:
-                self.resize(self.used * 3, True)
+            self.new_table(8, is_exact_str(key))
+        elif self.usable <= 0:
+            self.resize(self.used * 3, True)
         n = self.entries
         array_set(self.indices, self.empty_slot(h), n + 1)
         array_set(self.hashes, n, h)

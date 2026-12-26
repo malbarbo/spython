@@ -163,9 +163,9 @@ Wave C, the prelude, the checker, and the crashes of `PENDING.md`:
 
 16. Containers:
     - R011, `del d[k]` of an empty dict, and R012, `xs.remove`.
-    - R013, a StrEnum key in a dict of `str`. The test runs only when the key
-      is found, and the new index comes from the count of the live entries
-      before it, since a second `find` would call `__eq__` again.
+    - R013, a StrEnum key in a dict of `str`. The entries move to a
+      table of any keys before the search, as in `insertdict` of CPython, so
+      `find` runs once and the index needs no count.
     - R014, the message of `range.index`, after a commit for `prelude_arg`,
       which turns a `bool` into an `int` for a parameter of the type `object`.
       `Range.index` takes an `object` and picks the message. To send every

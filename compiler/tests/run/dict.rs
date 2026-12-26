@@ -2550,3 +2550,90 @@ fn an_object_without_a_hash_raises_type_error() {
         );
     }
 }
+
+/// A key that is no exact `str` moves the entries of a table of `str` alone
+/// to a new one, even when the `dict` has the key, which a loop sees.
+#[test]
+fn a_member_of_a_str_enum_moves_the_items_of_a_dict_of_str() {
+    succeeds_as_cpython(
+        "a_member_of_a_str_enum_moves_the_items_of_a_dict_of_str",
+        indoc! {"
+            from enum import IntEnum, StrEnum
+
+
+            class C(StrEnum):
+                A = 'a'
+                Z = 'z'
+
+
+            class N(IntEnum):
+                ONE = 1
+
+
+            def items() -> dict[str, int]:
+                d = {'x': 1, 'y': 2, 'a': 3, 'b': 4, 'c': 5}
+                del d['x']
+                return d
+
+
+            def assign(key: str) -> None:
+                d = items()
+                seen: list[str] = []
+                for k in d:
+                    seen.append(k)
+                    if k == 'y':
+                        d[key] = 10
+                print(seen, d)
+
+
+            def default(key: str) -> None:
+                d = items()
+                seen: list[str] = []
+                for k in d:
+                    seen.append(k)
+                    if k == 'y':
+                        print(d.setdefault(key, 7))
+                print(seen, d)
+
+
+            def update(key: str) -> None:
+                d = items()
+                seen: list[str] = []
+                for k in d:
+                    seen.append(k)
+                    if k == 'y':
+                        d.update({key: 6})
+                print(seen, d)
+
+
+            def objects(key: object) -> None:
+                d: dict[object, int] = {'x': 1, 'y': 2, 'a': 3, 'b': 4, 'c': 5}
+                del d['x']
+                seen: list[object] = []
+                for k in d:
+                    seen.append(k)
+                    if k == 'y':
+                        d[key] = 10
+                print(seen, d)
+
+
+            def general() -> None:
+                d: dict[str, int] = {C.Z: 1, 'y': 2, 'a': 3, 'b': 4, 'c': 5}
+                del d['z']
+                seen: list[str] = []
+                for k in d:
+                    seen.append(k)
+                    if k == 'y':
+                        d[C.A] = 10
+                print(seen, d)
+
+
+            for key in ('a', C.A):
+                assign(key)
+                default(key)
+                update(key)
+                objects(key)
+            general()
+        "},
+    );
+}
