@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use ::library::RESERVED_PREFIX;
 use ruff_python_ast as ast;
 use ruff_python_ast::visitor::source_order::{self, SourceOrderVisitor};
 use ruff_text_size::{Ranged, TextRange};
@@ -25,10 +26,11 @@ pub(super) fn check_names(suite: &[ast::Stmt]) -> Result<(), Error> {
 
 /// Returns `true` if a class changes `name`, `false` otherwise. CPython
 /// takes the dots of an `import` for a part of the name, and binds the
-/// name before the first one.
+/// name before the first one. It never reads a name of the join of a file
+/// of the library, which only the types have.
 fn is_private(name: &str) -> bool {
     let bound = name.split('.').next().unwrap_or(name);
-    bound.starts_with("__") && !bound.ends_with("__")
+    bound.starts_with("__") && !bound.ends_with("__") && !bound.starts_with(RESERVED_PREFIX)
 }
 
 /// `name` as CPython reads it in the code of the class `class`.
@@ -350,5 +352,29 @@ impl<'a> SourceOrderVisitor<'a> for Names {
 
     fn visit_identifier(&mut self, identifier: &'a ast::Identifier) {
         self.check(identifier, identifier);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use indoc::indoc;
+
+    fn check(source: &str) -> Result<(), Error> {
+        let module = ruff_python_parser::parse_module(source).expect("a module");
+        check_names(module.suite())
+    }
+
+    #[test]
+    fn a_name_of_the_join_in_a_class_is_not_private() {
+        let source = indoc! {"
+            class C[__spython_T]:
+                a: __spython_T
+
+                def f(self, x: __spython_re.Match[str]) -> __spython_T: ...
+        "};
+        assert!(check(source).is_ok());
+        assert!(check(&source.replace("__spython_re", "__re")).is_err());
+        assert!(check(&source.replace("__spython_T", "__T")).is_err());
     }
 }
