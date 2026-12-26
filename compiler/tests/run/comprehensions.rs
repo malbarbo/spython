@@ -3,7 +3,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, stops_at_the_int_limit, unsupported};
+use super::{same_as_cpython, stops_at_the_int_limit, succeeds_as_cpython, unsupported};
 
 #[test]
 fn a_list_comprehension_makes_a_list() {
@@ -1638,5 +1638,72 @@ fn a_comprehension_over_an_empty_tuple_is_empty() {
                 print(x)
             print(sorted(xs), xs * 2, xs + xs)
         "},
+    );
+}
+
+/// The first use of `sys.argv`, of `re` or of a function of `math` with
+/// globals loads a module of the prelude in the middle of the expression.
+/// The module has no comprehension around it. Each program has one use.
+#[test]
+fn a_comprehension_of_the_module_loads_the_prelude() {
+    let programs = [
+        "import sys\nprint([a.upper() for a in sys.argv[1:]])\n",
+        "import sys\nprint([len(a) > 0 for a in sys.argv])\n",
+        "import math\nprint([math.hypot(x, 1.0, 2.0) for x in [1.0]])\n",
+        "import math\nprint({x: math.hypot(x, 1.0, 2.0) for x in [1.0]})\n",
+        "import re\nprint([x for x in re.findall('a', 'aa')])\n",
+        "import re\nprint({re.escape(x) for x in ['a.b']})\n",
+        "import re\nprint([s for s in ['a', 'b'] if re.match('a', s)])\n",
+        "import re\nprint([sorted([s], key=lambda y: re.sub('a', 'z', y)) for s in ['ab']])\n",
+        "import re\nprint([[re.sub(b, 'z', a) for a in ['xab']] for b in ['a', 'b']])\n",
+        indoc! {"
+            import re
+
+
+            class C:
+                xs: list[str] = [re.escape(x) for x in ['a.b']]
+
+
+            print(C.xs)
+        "},
+        indoc! {"
+            import re
+
+
+            def f(s: str = [re.escape(x) for x in ['a.b']][0]) -> str:
+                return s
+
+
+            print(f())
+        "},
+    ];
+    for (i, program) in programs.iter().enumerate() {
+        succeeds_as_cpython(&format!("comprehension_loads_prelude_{i}"), program);
+    }
+}
+
+/// `x` of `repr(x)`, which has a value of the arm of a union, is at the
+/// offset that the `s` of `len(s)` has in the `repr_of` of the prelude.
+#[test]
+fn a_node_of_the_prelude_takes_no_value_of_the_program() {
+    let prelude = include_str!("../../prelude/__spython_prelude__/str.py");
+    let repr_of = prelude.find("def repr_of").expect("repr_of in str.py");
+    let len = prelude[repr_of..]
+        .find("len(s)")
+        .expect("len(s) in repr_of");
+    let theirs = repr_of + len + "len(".len();
+    let program = indoc! {"
+        def f(k: str, *xs: int | str) -> None:
+            for x in xs:
+                print(repr(x))
+
+
+        f('a', 'b', 1, 'it\\'s')
+    "};
+    let ours = program.find("repr(x)").expect("repr(x)") + "repr(".len();
+    let comment = "x".repeat(theirs - ours - "#\n".len());
+    succeeds_as_cpython(
+        "a_node_of_the_prelude_takes_no_value_of_the_program",
+        &format!("#{comment}\n{program}"),
     );
 }

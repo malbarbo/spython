@@ -188,48 +188,6 @@ is the rest.
   except Exception:
       print('a group')
   ```
-- **R271**, high, `compiler/src/lower/prelude.rs:2738`: A module-level
-  comprehension that is the first to use sys.argv, re or math.hypot makes the
-  globals of the prelude module hidden variables, and the program crashes.
-  Also: `compiler/src/lower/comprehension.rs:268`,
-  `compiler/src/lower/comprehension.rs:300`,
-  `compiler/prelude/__spython_prelude__/sys.py:163`,
-  `compiler/prelude/__spython_prelude__/math.py:60` and 4 more.
-  Seen: Reproduced on both sides with the current binary. `print([a.upper() for
-  a in sys.argv[1:]])` as the first use gives AttributeError 'NoneType' object
-  has no attribute 'length', exit 1, and CPython prints []. `[math.hypot(x,
-  1.0, 2.0) for x in [1.0]]` traps, a dict comprehension with it traps, `[x for
-  x in re.findall('a', 'aa')]` gives AttributeError ... 'get', `{re.escape(x)
-  for x in ['a.b']}` traps, and a module of the program with such a
-  comprehension traps. With `print(len(sys.argv))` before, the result is right,
-  and a generator expression is right. The cause is in the code:
-  `load_prelude_globals` (prelude.rs:2738) takes only `scope`. With no scope,
-  `with_comprehension` (comprehension.rs:268) falls back to
-  `self.comprehension`, still open for the module-level code, so
-  `comprehension_target` gives each global that the prelude module assigns a
-  hidden variable. Neither PENDING.md nor plans/ records it. `module_handlers`
-  stays in the same way, but only a bare `raise` reads it, so it has no effect
-  today.
-  Proposal: In `load_prelude_globals`, set aside `self.comprehension` (replace
-  it with the default) and `self.module_handlers` (0) beside
-  `self.scope.take()`, and put them back after the body. To keep the two from
-  being missed again, join them in one struct for the state of module-level
-  code, for example `ModuleCode { comprehension, handlers }`, taken and put
-  back by one function that `load_prelude_globals` calls. `lower_modules` does
-  not need it: it runs after the main body, with no scope, comprehension or
-  handler open. Write the failing tests first, each the first use in its
-  program: `sys.argv` as the iterable, `re.escape` as the element, `re.match`
-  in the `if`, `math.hypot`, a set and a dict comprehension, a lambda inside a
-  comprehension, and a module of the program with the comprehension.
-  Joined: R037, The first call of `re` inside a comprehension of the module
-  leaves the globals of the prelude without a value; R230, A comprehension of
-  the module that is the first to use re or sys.argv leaves the globals of the
-  prelude without a value.
-
-  ```python
-  import sys
-  print([a.upper() for a in sys.argv[1:]])
-  ```
 
 
   class C(Enum):
@@ -406,29 +364,6 @@ is the rest.
       A = 1
   print(E.A, len(list(E)))
   ```
-- **R038**, medium, `compiler/src/lower/mod.rs:757`: A substitute is keyed by
-  the range alone, so a function of the prelude lowered under it takes the
-  value of the program.
-  Also: `compiler/src/lower/mod.rs:3025`, `compiler/src/lower/mod.rs:3009`,
-  `compiler/src/lower/prelude.rs:1421`, `compiler/src/lower/stmt.rs:581`.
-  Seen: The table `substitutes` finds a node by its range, with no file.
-  `prelude_copy` and `load_prelude_globals` lower code of another file in the
-  middle of an expression of the program and leave the table as it is, so a
-  node of the prelude at the same offset takes the value of the program. A
-  comment long enough puts the two at one offset: the program ends in a trap of
-  wasm ("dereferencing a null pointer") or in "the compiler made an invalid
-  module", and one more character in the comment makes it right. The script
-  that builds a program is: take the offset of the `s` of `len(s)` in `repr_of`
-  of str.py, and pad a comment until the `x` of `repr(x)`, in `def f(k: str,
-  *xs: int | str) -> None: for x in xs: print(repr(x))`, is at that offset.
-  Proposal: Set the table aside in `prelude_copy` and in
-  `load_prelude_globals`, as they do with `scope`. The key (File, TextRange)
-  alone is not enough, since a generic function of the prelude can be lowered
-  again inside itself. The struct Context of R232 closes it for good.
-  Joined: R231, The table substitutes finds a node by its range without its
-  file, so a function of the prelude takes a value of the program; R272, The
-  table of substitutes finds a node by its range alone, so an expression of
-  another file with the same range matches.
 - **R039**, medium, `compiler/src/lower/mod.rs:2981`: `hold_after` reads a name
   after the arguments that follow it have run, so an argument that assigns the
   name changes it.

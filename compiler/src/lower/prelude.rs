@@ -1418,11 +1418,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.prelude_funcs.borrow_mut().insert(key, func);
         // The body comes now, so the call knows whether the function may
         // raise. A call of the function in its own body takes that it may.
-        let scope = self.scope.take();
         let raises = self.raises.replace(false);
-        let lowered = self.func(func);
+        let lowered = self.away(|| self.func(func));
         let raises = self.raises.replace(raises);
-        *self.scope.borrow_mut() = scope;
         if let Some(flag) = self.funcs.borrow_mut().raises.get_mut(func.index()) {
             *flag = raises;
         }
@@ -2735,8 +2733,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let func = self.reserve(Vec::new(), Rep::None);
         self.prelude_loads.borrow_mut().push((place, func));
-        let scope = self.scope.take();
-        let body = self.in_unit(unit, || {
+        let load = || {
             let nones = self.declare_bound(&Bindings::of(unit.suite), |_| true)?;
             self.declare_nones(nones)?;
             let mut body = Vec::new();
@@ -2752,8 +2749,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             }
             Ok(body)
-        });
-        *self.scope.borrow_mut() = scope;
+        };
+        let body = self.away(|| self.in_unit(unit, load));
         self.define(func, false, self.mark_prelude_error(body)?);
         Ok(())
     }

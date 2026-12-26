@@ -227,9 +227,6 @@ id. The other findings of the review are only there.
   multi-line string of an example.
 - **R260**, high: The compiler takes `except*` for `except`, so the program
   gives another result without a message.
-- **R271**, high: A module-level comprehension that is the first to use
-  sys.argv, re or math.hypot makes the globals of the prelude module hidden
-  variables, and the program crashes.
 - **R011**, medium: `del d[k]` of an empty dict never takes the hash of the
   key, so an unhashable key raises KeyError instead of TypeError.
 - **R012**, medium: `xs.remove(x)` raises IndexError when the `__eq__` that
@@ -242,8 +239,6 @@ id. The other findings of the review are only there.
   field() from the first annotation.
 - **R029**, medium: A member of an Enum that the body gives twice with the same
   value is accepted, and CPython raises TypeError.
-- **R038**, medium: A substitute is keyed by the range alone, so a function of
-  the prelude lowered under it takes the value of the program.
 - **R039**, medium: `hold_after` reads a name after the arguments that follow
   it have run, so an argument that assigns the name changes it.
 - **R052**, medium: A method that an IntEnum or a StrEnum overrides is not

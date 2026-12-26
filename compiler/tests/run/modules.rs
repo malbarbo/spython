@@ -5,7 +5,10 @@ use std::process::Output;
 
 use indoc::{formatdoc, indoc};
 
-use crate::{assert_same, compile_file, path, python, python_314, refused, run_file, run_module};
+use crate::{
+    assert_runs_to_the_end, assert_same, compile_file, path, python, python_314, refused, run_file,
+    run_module,
+};
 
 /// Writes `files`, each a path and its text, to an empty directory of the
 /// test `name`, and returns the path of the first one, the main file.
@@ -9626,4 +9629,21 @@ fn a_call_through_a_name_of_a_module_takes_a_keyword() {
             ),
         ],
     );
+}
+
+/// The comprehension is the first use of `re` in the program, and the
+/// module of the prelude loads while the module of the program does.
+#[test]
+fn a_comprehension_of_an_imported_module_loads_the_prelude() {
+    let theirs = same_as_cpython_files(
+        "comprehension_of_module_loads_prelude",
+        &[
+            ("main.py", "import m\nprint(m.xs)\n"),
+            (
+                "m.py",
+                "import re\nxs = [re.sub('a', 'z', s) for s in ['banana']]\n",
+            ),
+        ],
+    );
+    assert_runs_to_the_end(&theirs);
 }

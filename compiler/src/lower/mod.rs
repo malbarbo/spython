@@ -2466,6 +2466,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
         sig.unit.name_file(func)
     }
 
+    /// Runs `f`, which lowers code of another file in the middle of an
+    /// expression, without what the lowering knows of the code around the
+    /// expression.
+    fn away<T>(&self, f: impl FnOnce() -> T) -> T {
+        let scope = self.scope.take();
+        let comprehension = self.comprehension.take();
+        let handlers = self.module_handlers.take();
+        let substitutes = self.substitutes.take();
+        let set_use = self.set_use.take();
+        let converting = self.converting.take();
+        let value = f();
+        self.converting.set(converting);
+        self.set_use.set(set_use);
+        self.substitutes.replace(substitutes);
+        self.module_handlers.set(handlers);
+        self.comprehension.replace(comprehension);
+        self.scope.replace(scope);
+        value
+    }
+
     /// Runs `f` in the file `unit`, a module of the program.
     fn in_unit<T>(
         &self,
