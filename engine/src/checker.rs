@@ -1326,6 +1326,23 @@ impl Checker<'_> {
         }
     }
 
+    /// [`Self::check_annotation`] of the bound, of the constraints and of the
+    /// default of each of `params`.
+    fn check_type_params(&mut self, params: Option<&ruff_python_ast::TypeParams>) {
+        use ruff_python_ast::TypeParam;
+        for param in params.into_iter().flat_map(|params| params.iter()) {
+            let (bound, default) = match param {
+                TypeParam::TypeVar(param) => (param.bound.as_deref(), param.default.as_deref()),
+                TypeParam::TypeVarTuple(param) => (None, param.default.as_deref()),
+                TypeParam::ParamSpec(param) => (None, param.default.as_deref()),
+            };
+            for annotation in bound.into_iter().chain(default) {
+                self.check_annotation(annotation);
+                self.check_dynamic_annotation(annotation);
+            }
+        }
+    }
+
     fn check_param_default(&mut self, pwd: &ruff_python_ast::ParameterWithDefault) {
         if self.level >= Level::Classes {
             return;
@@ -1776,6 +1793,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                     self.forbidden(func.range(), "`async def`", Level::Full);
                 }
                 self.check_function(func);
+                self.check_type_params(func.type_params.as_deref());
                 // A default runs where the `def` is, not inside the function.
                 for parameter in &func.parameters {
                     if let Some(default) = parameter.default() {
@@ -1816,6 +1834,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
             }
             Stmt::ClassDef(cls) => {
                 self.check_class_name(cls);
+                self.check_type_params(cls.type_params.as_deref());
                 if self.level < Level::UserTypes {
                     self.push(
                         &FORBIDDEN_CLASS,
@@ -1969,6 +1988,16 @@ impl<'a> Visitor<'a> for Checker<'_> {
             Stmt::Delete(s) if self.level < Level::Full => {
                 self.forbidden(s.range(), "`del`", Level::Full);
             }
+            Stmt::Delete(s) => {
+                for target in &s.targets {
+                    self.visit_assign_target_subexprs(target);
+                }
+            }
+            Stmt::TypeAlias(alias) => {
+                self.check_type_params(alias.type_params.as_deref());
+                self.check_annotation(&alias.value);
+                self.check_dynamic_annotation(&alias.value);
+            }
             Stmt::AugAssign(aug) => {
                 if self.level < Level::Repetition {
                     self.push(
@@ -2092,11 +2121,9 @@ impl<'a> Visitor<'a> for Checker<'_> {
             Stmt::Pass(_)
             | Stmt::Break(_)
             | Stmt::Continue(_)
-            | Stmt::TypeAlias(_)
             | Stmt::IpyEscapeCommand(_)
             | Stmt::Global(_)
-            | Stmt::Nonlocal(_)
-            | Stmt::Delete(_) => {}
+            | Stmt::Nonlocal(_) => {}
         }
     }
 
@@ -3986,5 +4013,73 @@ C = Callable[[int], int]\n";
             Level::Functions,
         );
         assert_eq!(count(&diags, "redefined-function-or-class"), 2, "{diags:?}");
+    }
+
+    #[test]
+    fn a_del_has_the_lints_of_its_expressions() {
+        let source = indoc! {"
+            def f(d: dict[bool, int], e: dict[float, int], a: int, x: float) -> None:
+                del d[a is 3]
+                del (e[1.0], e[x ** x])
+                del d[True], a
+        "};
+        assert_eq!(
+            check(source, Level::Full),
+            ["is-comparison", "float-exponent"]
+        );
+    }
+
+    #[test]
+    fn an_alias_and_a_type_variable_need_the_items_of_a_list() {
+        let source = indoc! {"
+            type A = list
+            type B[T: list] = int
+
+
+            def f[T: list]() -> None:
+                pass
+
+
+            class C[T = dict[str, list]]:
+                pass
+        "};
+        let diags = check(source, Level::Full);
+        assert_eq!(count(&diags, "missing-type-parameter"), 4, "{diags:?}");
+    }
+
+    #[test]
+    fn an_alias_and_a_type_variable_take_no_dynamic_type() {
+        let source = indoc! {"
+            from typing import Any
+
+            type A = dict[str, Any]
+            type B[T: Any] = int
+
+
+            def f[T = Any]() -> None:
+                pass
+
+
+            class C[T: dict]:
+                pass
+        "};
+        assert_eq!(check(source, Level::Full), ["dynamic-type"; 4]);
+    }
+
+    #[test]
+    fn an_alias_and_a_type_variable_of_known_types_have_no_error() {
+        let source = indoc! {"
+            type Json = dict[str, Json] | list[Json] | int
+            type Pair[T] = tuple[T, T]
+
+
+            def f[T: (int, str), U: list[int] = list[int]](x: T, y: U) -> T:
+                return x
+
+
+            class C[T: int]:
+                pass
+        "};
+        assert!(check(source, Level::Full).is_empty());
     }
 }

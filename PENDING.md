@@ -242,8 +242,6 @@ standard library meets it, or after plan 014.
 Each one has its program and a proposal in `plans/review-findings.md`, under its
 id. The other findings of the review are only there.
 
-- **R168**, low: The checker never visits the expressions of `del` and `type`,
-  so every lint is off inside them.
 
 ## The compiler, left for later
 

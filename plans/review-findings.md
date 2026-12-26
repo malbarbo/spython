@@ -189,29 +189,6 @@ is the rest.
 
   print(f((1, 2)))
   ```
-- **R168**, low, `engine/src/checker.rs:2090`: The checker never visits the
-  expressions of `del` and `type`, so every lint is off inside them.
-  Also: `engine/src/checker.rs:2095`, `engine/src/checker.rs:2099`,
-  `engine/src/checker.rs:1969`.
-  Seen: The last arm of visit_stmt has Delete and TypeAlias under "no
-  sub-expressions to recurse into". In runs, `del d[a is b]` passes the check
-  and stops when it runs with "is between two values that CPython may share".
-  `del d[x ** y]` passes float-exponent and stops with the message about a
-  complex. `type L = list` and `def f[T: list]` pass, where the same `list` in
-  a parameter is an error. In the runs the compiler ended with a message that
-  says why, or with the right result, so nothing is silently wrong. A read of
-  an item of the alias is still caught, as dynamic-type far from its line.
-  Proposal: Give Stmt::Delete an arm that reports the level under 5 and then
-  calls visit_assign_target_subexprs on each target. Give Stmt::TypeAlias an
-  arm that checks its value as an annotation, and check the bounds, the
-  constraints and the defaults of the type_params of a function, a class and an
-  alias the same way. Leave in the last arm only the statements without
-  expressions. Test `del d[a is b]`, `type L = list`, `def f[T: list]` and a
-  recursive alias.
-
-  ```python
-  def f(d: dict[bool, int], a: int, b: int) -> None:
-      del d[a is b]
 
 
   e: dict[bool, int] = {True: 1, False: 2}
