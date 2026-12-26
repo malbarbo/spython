@@ -546,7 +546,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// `raise`, a statement that raises, as a value of `ret` that never
     /// comes.
-    fn raising(&self, raise: Stmt, ret: Rep) -> Expr {
+    pub(super) fn raising(&self, raise: Stmt, ret: Rep) -> Expr {
         Expr::block(vec![raise], self.as_rep(self.uniform(Expr::None), ret))
     }
 

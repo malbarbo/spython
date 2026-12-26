@@ -568,3 +568,79 @@ fn a_call_of_a_field_with_the_name_of_a_method_of_tuple_calls_its_function() {
         "},
     );
 }
+
+/// The call finds the field in place of the method only when the object is
+/// of the class, so a program where none is runs.
+#[test]
+fn a_field_named_index_of_any_type_lets_the_method_of_a_tuple_run() {
+    succeeds_as_cpython(
+        "a_field_named_index_of_any_type_lets_the_method_of_a_tuple_run",
+        indoc! {"
+            from enum import Enum
+            from typing import Callable, NamedTuple, Sequence
+
+
+            class Color(Enum):
+                RED = 1
+
+
+            class A(NamedTuple):
+                name: str
+                index: int | None
+
+
+            class B(NamedTuple):
+                index: Color
+
+
+            class C(NamedTuple):
+                index: list[int]
+
+
+            class D(NamedTuple):
+                index: tuple[int, str] | dict[str, int]
+
+
+            class E(NamedTuple):
+                index: Callable[[int], int]
+
+
+            def optional(t: tuple[str, int | None]) -> int:
+                return t.index(None)
+
+
+            def member(t: tuple[Color]) -> int:
+                return t.index(Color.RED)
+
+
+            def callable_item(t: tuple[Callable[[int], int]], f: Callable[[int], int]) -> int:
+                return t.index(f)
+
+
+            def sequence(t: Sequence[object]) -> int:
+                return t.index(1)
+
+
+            def double(x: int) -> int:
+                return 2 * x
+
+
+            print(optional(('a', None)), member((Color.RED,)), sequence((0, 1)))
+            print(callable_item((double,), double), E(double).index(4))
+            for show in [
+                lambda: optional(A('a', None)),
+                lambda: optional(A('a', 1)),
+                lambda: member(B(Color.RED)),
+                lambda: sequence(A('a', None)),
+                lambda: sequence(B(Color.RED)),
+                lambda: sequence(C([1])),
+                lambda: sequence(D((1, 'a'))),
+                lambda: sequence(D({'a': 1})),
+            ]:
+                try:
+                    print(show())
+                except TypeError as e:
+                    print(e)
+        "},
+    );
+}

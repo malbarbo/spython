@@ -307,7 +307,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                                 self.expr(arg)?;
                             }
                             let field = (object, class, &*attr.attr);
-                            self.call_of_field(attr, field, self.site(call.range()))
+                            Ok(self.call_of_field(field, self.site(call.range())))
                         }
                     })
                 },
@@ -457,28 +457,45 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The call of the field `name` of `object`, an object of `class`, a
-    /// `NamedTuple`, in place of the method of `tuple`, at `node`. CPython
-    /// refuses the call of a number or of a `str`.
+    /// `NamedTuple`, in place of the method of `tuple`. CPython refuses the
+    /// call of a value that is not callable, and the program stops with a
+    /// limit at a value that may be, since the checker read the call as the
+    /// one of the method.
     pub(super) fn call_of_field(
         &self,
-        node: &impl Ranged,
         (object, class, name): (Expr, ClassId, &str),
         site: Site,
-    ) -> Result<Expr, Error> {
+    ) -> Expr {
         let (index, shape) = {
             let classes = self.classes.borrow();
             let index = classes.field_index(class, name).expect("a field") as usize;
             (index, classes.get(class).shapes.get(index).cloned())
         };
-        let value = self.field_at(object, class, index);
-        if !self.is_number_shape(shape.clone()) && shape != Some(Shape::Str) {
-            let what = "a call of a field of a NamedTuple with the name of a method of tuple";
-            return Err(unsupported(node, what));
+        if !shape.is_some_and(|shape| self.is_never_callable(shape)) {
+            let text = "a call of a field of a NamedTuple with the name of a method of tuple";
+            return self.raising(self.limit(text, site), Rep::Int);
         }
+        let value = self.field_at(object, class, index);
         let args = vec![self.uniform(value)];
-        Ok(self
-            .prelude_call_at("sequence", "not_callable", args, site)
-            .expect("a function of the prelude"))
+        self.prelude_call_at("sequence", "not_callable", args, site)
+            .expect("a function of the prelude")
+    }
+
+    /// Returns `true` if no value of the type `shape` is callable, `false`
+    /// when one may be.
+    fn is_never_callable(&self, shape: Shape) -> bool {
+        if let Shape::Union(shapes) = shape {
+            return (shapes.into_iter()).all(|shape| self.is_never_callable(shape));
+        }
+        let number = self.is_number_shape(Some(shape.clone()));
+        match self.value_rep(Some(shape)) {
+            Some(Rep::Object(class) | Rep::ObjectOrNone(class)) => (self.descendants(class))
+                .into_iter()
+                .all(|class| self.method(class, "__call__").is_none()),
+            Some(Rep::Uniform) => number,
+            Some(Rep::Func(_)) | None => false,
+            Some(_) => true,
+        }
     }
 
     /// [`Self::method_call_on`] for a receiver whose class adds no method

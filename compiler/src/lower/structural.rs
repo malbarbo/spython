@@ -646,7 +646,7 @@ impl Lowering<'_, '_> {
         }
         Some(match self.method(class, name) {
             Some(_) => method_call(object(), class),
-            None => self.call_of_field(&node, (object(), class, name), Site::NONE),
+            None => Ok(self.call_of_field((object(), class, name), Site::NONE)),
         })
     }
 
