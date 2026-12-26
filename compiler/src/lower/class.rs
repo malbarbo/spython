@@ -2009,17 +2009,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let named = self.is_named_tuple_class(class);
         let tuple = named.then(|| self.tuple_class(fields.iter().map(|(_, rep)| *rep).collect()));
         let init_vars = self.declare_init_vars(class, &fields)?;
-        // The function that makes the object takes a flag too for a field
-        // with a factory.
-        if kind.is_dataclass() || named {
-            let options = field_options.iter().filter(|options| options.init);
-            let factories = options.clone().filter(|options| options.factory).count();
-            let fields = if named { fields.len() } else { options.count() };
-            if fields + factories + init_vars.len() > super::MAX_PARAMS {
-                let what = "a class whose __init__ has more than 1000 parameters";
-                return Err(unsupported(&def.name, what));
-            }
-        }
         let has_attributes = matches!(kind, Kind::Plain | Kind::Dataclass(_));
         let mut attributes = if has_attributes {
             self.class_attributes(def, class, kind)?
@@ -2071,6 +2060,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         declared.attributes = attributes;
         if tuple.is_some() {
             declared.base = tuple;
+        }
+        drop(classes);
+        if (kind.is_dataclass() || named) && self.init_param_count(class) > super::MAX_PARAMS {
+            let what = "a class whose __init__ has more than 1000 parameters";
+            return Err(unsupported(&def.name, what));
         }
         Ok(())
     }
@@ -5640,12 +5634,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The function [`Declared::reinit`] of `class` for a call at `node`.
     pub(super) fn reinit_at(&self, node: &impl Ranged, class: ClassId) -> Result<FuncId, Error> {
-        let func = self.reinit(class);
-        if self.funcs.borrow().get(func).params.len() > super::MAX_PARAMS {
+        // The object is one more parameter.
+        if self.init_param_count(class) >= super::MAX_PARAMS {
             let what = "a call of an __init__ with 1000 parameters after self";
             return Err(unsupported(node, what));
         }
-        Ok(func)
+        Ok(self.reinit(class))
+    }
+
+    /// The count of the parameters of [`Self::init_params`] for `class`,
+    /// with a flag for each field with a factory.
+    fn init_param_count(&self, class: ClassId) -> usize {
+        let layout = self.init_layout(class);
+        let factories = layout.iter().filter(|param| param.default.is_factory());
+        layout.len() + factories.count()
     }
 
     /// The function [`Declared::reinit`] of `class`.
