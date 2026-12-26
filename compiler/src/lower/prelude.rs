@@ -332,7 +332,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Vec::new();
         }
         let mut classes = match self.tuple_object(value.rep()) {
-            Some(class) if self.method(class, name).is_none() => self.descendants(class),
+            Some(class) if !self.replaces_tuple_method(class, name) => self.descendants(class),
             None if value.rep() == Rep::Uniform => {
                 let types = self.types_of(&attr.value);
                 let takes = |class: ClassId| {
@@ -491,9 +491,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         let name = attr.attr.as_str();
         let missing = || format!("'NoneType' object has no attribute '{name}'");
-        // A method of a `NamedTuple` comes before the methods of `tuple`.
+        // A method or a field of a `NamedTuple` comes before the methods of
+        // `tuple`.
         if let Some(class) = self.tuple_object(receiver.rep())
-            && self.method(class, name).is_none()
+            && !self.replaces_tuple_method(class, name)
         {
             return self.tuple_method(call, attr, self.not_none(receiver, missing(), attr));
         }

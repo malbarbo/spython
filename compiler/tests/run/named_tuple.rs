@@ -540,3 +540,31 @@ fn a_named_tuple_may_have_a_field_of_its_own_class() {
         "#},
     );
 }
+
+#[test]
+fn a_call_of_a_field_with_the_name_of_a_method_of_tuple_calls_its_function() {
+    succeeds_as_cpython(
+        "a_call_of_a_field_with_the_name_of_a_method_of_tuple_calls_its_function",
+        indoc! {"
+            from typing import Callable, NamedTuple
+
+
+            class E(NamedTuple):
+                index: Callable[[int], int]
+                count: Callable[[str, int], str]
+                other: Callable[[int], int]
+
+
+            def double(x: int) -> int:
+                return 2 * x
+
+
+            def repeat(s: str, n: int) -> str:
+                return s * n
+
+
+            e = E(double, repeat, lambda x: x + 1)
+            print(e.index(4), e.count('ab', 2), e.other(1))
+        "},
+    );
+}
