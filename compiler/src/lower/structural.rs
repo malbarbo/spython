@@ -11,7 +11,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::KnownModule;
 
 use super::call::is_module;
-use super::class::{Method as ClassMethod, MethodKind, generated_call, param, switch, widen};
+use super::class::{MethodKind, generated_call, param, switch, widen};
 use super::enums::VALUE;
 use super::{Lowering, TypeArg, read, unsupported};
 use crate::Error;
@@ -606,20 +606,10 @@ impl Lowering<'_, '_> {
             _ => "count",
         };
         let method_call = |object: Expr, class: ClassId| -> Result<Expr, Error> {
-            let func = self.method_func(class, name).expect("a method");
-            let args = {
-                let funcs = self.funcs.borrow();
-                let sig = funcs.get(func);
-                let defaults = (sig.fills.iter().zip(&sig.params))
-                    .skip(1 + call.args.len())
-                    .map_while(|(fill, rep)| fill.load(*rep));
-                let args = (0..call.args.len()).map(|i| arg(call, i)).chain(defaults);
-                let args: Vec<Expr> = args.collect();
-                (args.len() + 1 == sig.params.len()).then_some(args)
-            };
-            let instance = |method: ClassMethod<'_>| method.kind == MethodKind::Instance;
-            (args.filter(|_| self.method(class, name).is_some_and(instance)))
-                .and_then(|args| self.arm_call(func, object, args))
+            let args = (0..call.args.len()).map(|i| arg(call, i)).collect();
+            (self.method(class, name))
+                .filter(|method| method.kind == MethodKind::Instance)
+                .and_then(|method| self.arm_call(method.func(), object, args))
                 .ok_or_else(|| unsupported(&node, "a method index or count with these parameters"))
         };
         if object().rep() == Rep::Str {
@@ -950,13 +940,21 @@ impl Lowering<'_, '_> {
         self.arm_call(self.method_func(class, name)?, object, args)
     }
 
-    /// The call of `func`, a method of a class of the prelude, on `object`,
-    /// with `args`, and `None` when a parameter does not hold its argument.
-    fn arm_call(&self, func: FuncId, object: Expr, args: Vec<Expr>) -> Option<Expr> {
-        let params = self.funcs.borrow().get(func).params.clone();
-        let args = args
-            .into_iter()
-            .zip(params.get(1..)?)
+    /// The call of `func`, a method, on `object`, with `args` and the
+    /// defaults of the parameters after them, and `None` when a parameter
+    /// has no argument or does not hold it.
+    fn arm_call(&self, func: FuncId, object: Expr, mut args: Vec<Expr>) -> Option<Expr> {
+        let params = {
+            let funcs = self.funcs.borrow();
+            let sig = funcs.get(func);
+            let missing = (sig.fills.iter().zip(&sig.params)).skip(1 + args.len());
+            args.extend(missing.map_while(|(fill, rep)| fill.load(*rep)));
+            sig.params.clone()
+        };
+        if params.len() != 1 + args.len() {
+            return None;
+        }
+        let args = (args.into_iter().zip(params.iter().skip(1)))
             .map(|(arg, rep)| self.coerce(arg, *rep))
             .collect::<Option<Vec<_>>>()?;
         Some(self.call_own(func, object, args, Site::NONE))
