@@ -405,6 +405,8 @@ struct Unit<'a, 'db> {
     /// The end of the first statement that binds each name in the code of
     /// the module.
     bound: HashMap<&'a str, TextSize>,
+    /// The names of the type parameters in the module.
+    type_params: HashSet<&'a str>,
     /// The range that CPython gives to each attribute and method call that
     /// spans lines, by the range of the node.
     attr_ranges: HashMap<TextRange, TextRange>,
@@ -464,11 +466,18 @@ impl<'a, 'db> Unit<'a, 'db> {
             classes,
             imported,
             bound,
+            type_params: flow::type_param_names(loaded.module.suite()),
             attr_ranges,
             private,
             annotates,
             names: RefCell::default(),
         }
+    }
+
+    /// Returns `true` if `name` is the name of a type parameter of a `def`
+    /// or of a `class` around it, `false` otherwise.
+    fn names_type_param(&self, name: &ast::ExprName) -> bool {
+        self.type_params.contains(name.id.as_str()) && flow::names_type_param(self.suite, name)
     }
 
     /// `result`, the lowering of code of the file. An error without a path

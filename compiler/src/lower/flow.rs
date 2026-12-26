@@ -469,6 +469,32 @@ pub(super) fn reads_in<'a>(
     reads.found
 }
 
+/// The names of the type parameters of each `def` and `class` of `body`.
+pub(super) fn type_param_names(body: &[ast::Stmt]) -> HashSet<&str> {
+    struct Names<'a>(HashSet<&'a str>);
+    impl<'a> StatementVisitor<'a> for Names<'a> {
+        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+            let names = type_params(stmt).map(|param| param.name().id.as_str());
+            self.0.extend(names);
+            statement_visitor::walk_stmt(self, stmt);
+        }
+    }
+    let mut names = Names(HashSet::new());
+    names.visit_body(body);
+    names.0
+}
+
+/// The type parameters of `stmt`, a `def` or a `class`, and none of another
+/// statement.
+fn type_params(stmt: &ast::Stmt) -> impl Iterator<Item = &ast::TypeParam> {
+    let params = match stmt {
+        ast::Stmt::FunctionDef(def) => def.type_params.as_deref(),
+        ast::Stmt::ClassDef(def) => def.type_params.as_deref(),
+        _ => None,
+    };
+    params.into_iter().flat_map(|params| params.iter())
+}
+
 /// Returns `true` if `name`, in `body`, reads a type parameter of a `def` or
 /// of a `class` around it, `false` otherwise.
 pub(super) fn names_type_param(body: &[ast::Stmt], name: &ast::ExprName) -> bool {
@@ -481,14 +507,7 @@ pub(super) fn names_type_param(body: &[ast::Stmt], name: &ast::ExprName) -> bool
             if !stmt.range().contains_range(self.name.range()) {
                 return;
             }
-            let params = match stmt {
-                ast::Stmt::FunctionDef(def) => def.type_params.as_deref(),
-                ast::Stmt::ClassDef(def) => def.type_params.as_deref(),
-                _ => None,
-            };
-            self.found |= (params.into_iter())
-                .flat_map(|params| params.iter())
-                .any(|param| param.name().id == self.name.id);
+            self.found |= type_params(stmt).any(|param| param.name().id == self.name.id);
             statement_visitor::walk_stmt(self, stmt);
         }
     }

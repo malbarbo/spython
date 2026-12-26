@@ -28,7 +28,7 @@ use super::class_value::{TYPE_FIELDS, object_literals};
 use super::closure::return_body;
 use super::enums::{NAME, StrTest, VALUE};
 use super::expr::int_literal;
-use super::flow::{imported_name, names_in, names_type_param, reads_in};
+use super::flow::{imported_name, names_in, reads_in};
 use super::imported::LibraryRead;
 use super::init::{
     Base, Init, SetterCall, check_enum_init, check_init, check_post_init, may_override,
@@ -6926,7 +6926,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             };
             let id = name.id.as_str();
-            if names_type_param(self.unit.get().suite, name) {
+            if self.unit.get().names_type_param(name) {
                 continue;
             }
             let local = self.local_import(id);
