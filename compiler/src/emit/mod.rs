@@ -2013,15 +2013,6 @@ impl<'a> Emitter<'a> {
                 self.expr(f, i);
                 self.at(f, *site, |e, f| e.reprs.ldexp(&mut e.m, f));
             }
-            Expr::LogBase {
-                operand,
-                base,
-                site,
-            } => {
-                self.expr(f, operand);
-                self.expr(f, base);
-                self.at(f, *site, |e, f| e.reprs.log_base(&mut e.m, f));
-            }
             Expr::IntGcd { args, site } => {
                 self.reprs.gcd_start(f);
                 for arg in args {

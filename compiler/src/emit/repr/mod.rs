@@ -2124,12 +2124,6 @@ impl Reprs {
         self.float.ldexp(m, f, &mut self.str, &self.exc);
     }
 
-    /// Pops `x` and a base and pushes `math.log(x, base)`, or raises the
-    /// error of CPython.
-    pub fn log_base(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        self.float.log_base(m, f, &mut self.str, &self.exc);
-    }
-
     /// Pops `x` and `y` and pushes `math.fmod(x, y)`, or raises the error
     /// of CPython.
     pub fn fmod(&mut self, m: &mut ModuleState, f: &mut FuncState) {

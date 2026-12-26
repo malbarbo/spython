@@ -949,14 +949,6 @@ pub(crate) enum Expr {
         i: Box<Expr>,
         site: Site,
     },
-    /// `math.log(x, base)` of two `float`s, which raises at the site as
-    /// `math.log` does for each of them, or `ZeroDivisionError` for a base
-    /// of 1.
-    LogBase {
-        operand: Box<Expr>,
-        base: Box<Expr>,
-        site: Site,
-    },
     /// `math.gcd` of any number of `int`s. A result that does not fit in an
     /// `int` stops the program at the site.
     IntGcd {
@@ -1969,7 +1961,6 @@ impl Expr {
             | Expr::Fma { .. }
             | Expr::Ldexp { .. }
             | Expr::Fmod { .. }
-            | Expr::LogBase { .. }
             | Expr::FloatCeil(_)
             | Expr::FloatRoundDigits { .. }
             | Expr::Div { .. }
@@ -2343,11 +2334,6 @@ impl Expr {
             }
             | Expr::Ldexp {
                 x: left, i: right, ..
-            }
-            | Expr::LogBase {
-                operand: left,
-                base: right,
-                ..
             }
             | Expr::IntPow {
                 base: left,

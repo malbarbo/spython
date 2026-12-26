@@ -41,9 +41,6 @@ pub(super) enum FloatRepr {
         /// `(func (param f64 f64) (result f64))` for each function of
         /// `math` of two `float`s, which the module gets at the first use.
         maths2: BTreeMap<MathFunc2, FuncIdx>,
-        /// `(func (param f64 f64) (result f64))` for `math.log(x, base)`,
-        /// which the module gets at the first use.
-        log_base: Option<FuncIdx>,
         /// `(func (param f64 f64) (result f64))` for `math.fmod`, which the
         /// module gets at the first use.
         fmod: Option<FuncIdx>,
@@ -75,7 +72,6 @@ impl FloatRepr {
             round_digits: None,
             maths: BTreeMap::new(),
             maths2: BTreeMap::new(),
-            log_base: None,
             fmod: None,
             ldexp: None,
             fma: None,
@@ -312,28 +308,6 @@ impl FloatRepr {
             FloatRepr::F64 { .. } => {
                 let builtin = m.builtin(&format!("f64_{}", func.name()));
                 f.ins().call(builtin);
-            }
-        }
-    }
-
-    /// Pops `x` and a base and pushes `math.log(x, base)`, or raises the
-    /// error of CPython.
-    pub fn log_base(
-        &mut self,
-        m: &mut ModuleState,
-        f: &mut FuncState,
-        str: &mut StrRepr,
-        exc: &Exceptions,
-    ) {
-        let log = match self {
-            FloatRepr::F64 { maths, .. } => *maths
-                .entry(MathFunc::Log)
-                .or_insert_with(|| add_math(m, str, exc, MathFunc::Log)),
-        };
-        match self {
-            FloatRepr::F64 { log_base, .. } => {
-                let index = *log_base.get_or_insert_with(|| add_log_base(m, str, exc, log));
-                f.ins().call(index);
             }
         }
     }
@@ -775,29 +749,6 @@ fn add_ldexp(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions) -> FuncId
     exc.raise(m, str, &mut f, &MATH_RANGE_ERROR);
     f.end();
     f.ins().local_get(r);
-    m.add_func(ty, f.finish())
-}
-
-/// The function of `math.log(x, base)`, which is `log(x) / log(base)`, with
-/// `log` the function of `math.log`. A base of 1 raises
-/// `ZeroDivisionError`.
-fn add_log_base(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions, log: FuncIdx) -> FuncIdx {
-    let ty = m.func_type(&[ValType::F64, ValType::F64], &[ValType::F64]);
-    let mut f = FuncState::new(2);
-    let (x, base) = (f.param(0), f.param(1));
-    let den = f.local(ValType::F64);
-    f.ins()
-        .local_get(x)
-        .call(log)
-        .local_get(base)
-        .call(log)
-        .local_tee(den)
-        .f64_const(0.0.into())
-        .f64_eq();
-    f.if_(BlockType::Empty);
-    exc.raise(m, str, &mut f, &FLOAT_TRUE_DIVISION_BY_ZERO);
-    f.end();
-    f.ins().local_get(den).f64_div();
     m.add_func(ty, f.finish())
 }
 

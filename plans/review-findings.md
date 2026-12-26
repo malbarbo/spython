@@ -189,36 +189,6 @@ is the rest.
 
   print(f((1, 2)))
   ```
-- **R054**, low, `compiler/src/lower/math.rs:100`: math.isclose and math.log(x,
-  base) convert their arguments in an order or at a moment other than CPython.
-  Also: `compiler/src/lower/math.rs:160`.
-  Seen: Ran it. isclose with abs_tol before rel_tol prints 'float abs', 'float
-  rel' in spython and 'float rel', 'float abs' in CPython. math.log(0.0,
-  P('base')) prints 'float base' before the error, and CPython never converts
-  the base. With a __float__ that raises KeyError, math.log(-1.0, P()) ends in
-  KeyError in spython and in ValueError in CPython.
-  Proposal: IsClose: hold the values of the keywords in the order of the
-  source, and convert them as two fields, rel and abs. A swap of the two
-  expressions alone is wrong, since after_operands holds the operands only when
-  one before the last converts, so it would change the order in which plain
-  arguments run. log: hold the values of x and of base, then convert x and take
-  its log, and only then convert base and take its log, as a division of two
-  calls of log with the ZeroDivisionError of CPython. Tests with the programs
-  above.
-
-  ```python
-  import math
-
-  class P:
-      def __init__(self, n: str) -> None:
-          self.n = n
-
-      def __float__(self) -> float:
-          print('float', self.n)
-          return 1.0
-
-  print(math.isclose(1.0, 1.0, abs_tol=P('abs'), rel_tol=P('rel')))
-  ```
 - **R055**, low, `compiler/src/lower/math.rs:215`: math.dist asks for the
   iterator of q before it takes the items of p.
   Seen: Ran it. CPython prints iter p, item p, item p, iter q, item q, item q,

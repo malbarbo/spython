@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{path, run, same_as_cpython, stops_at_the_int_limit, unsupported};
+use super::{path, run, same_as_cpython, stops_at_the_int_limit, succeeds_as_cpython, unsupported};
 
 #[test]
 fn floor_ceil_and_trunc_follow_python() {
@@ -780,6 +780,47 @@ fn isclose_evaluates_the_tolerances_in_order() {
                 return value
 
             print(math.isclose(1.0, 1.5, abs_tol=tolerance('abs', 0.0), rel_tol=tolerance('rel', 0.5)))
+        "},
+    );
+}
+
+/// `isclose` converts `rel_tol` before `abs_tol`, and `log` takes the
+/// logarithm of `x` before it converts the base.
+#[test]
+fn isclose_and_log_convert_their_arguments_as_cpython() {
+    succeeds_as_cpython(
+        "isclose_and_log_convert_their_arguments_as_cpython",
+        indoc! {"
+            import math
+
+            class P:
+                def __init__(self, n: str, v: float = 1.0) -> None:
+                    self.n = n
+                    self.v = v
+
+                def __float__(self) -> float:
+                    print('float', self.n)
+                    return self.v
+            class K:
+                def __float__(self) -> float:
+                    raise KeyError('k')
+            def arg(s: str) -> float:
+                print('arg', s)
+                return 1.0
+            print(math.isclose(1.0, 1.0, abs_tol=P('abs'), rel_tol=P('rel')))
+            print(math.isclose(P('a'), P('b'), rel_tol=P('rel'), abs_tol=P('abs')))
+            print(math.isclose(P('a'), P('b'), abs_tol=P('abs')))
+            print(1)
+            print(math.isclose(arg('a'), 1.0, abs_tol=arg('abs'), rel_tol=arg('rel')))
+            for a, b in ((P('x', 0.0), P('base')), (P('x', 4.0), P('base', 2.0)), (P('x', 4.0), P('base', 1.0)), (P('x', 4.0), P('base', -1.0))):
+                try:
+                    print(math.log(a, b))
+                except (ValueError, ZeroDivisionError) as e:
+                    print(type(e).__name__, e)
+            try:
+                print(math.log(-1.0, K()))
+            except (ValueError, KeyError) as e:
+                print(type(e).__name__, e)
         "},
     );
 }

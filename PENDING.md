@@ -242,8 +242,6 @@ standard library meets it, or after plan 014.
 Each one has its program and a proposal in `plans/review-findings.md`, under its
 id. The other findings of the review are only there.
 
-- **R054**, low: math.isclose and math.log(x, base) convert their arguments in
-  an order or at a moment other than CPython.
 - **R055**, low: math.dist asks for the iterator of q before it takes the items
   of p.
 - **R159**, low: The TypeError of an unknown keyword argument leaves out the

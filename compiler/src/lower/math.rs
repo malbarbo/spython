@@ -9,7 +9,7 @@ use super::expr::float_value;
 use super::imported::LibraryRead;
 use super::{Lowering, read, unsupported};
 use crate::Error;
-use crate::ir::{Choice, Expr, FloatFunc2, MathFunc, MathFunc2, Rep, Tolerance};
+use crate::ir::{Choice, DivOp, Expr, FloatFunc2, MathFunc, MathFunc2, Rep, Stmt, Tolerance};
 
 impl<'a> Lowering<'a, '_> {
     /// The value of `member`, a constant of `math`, through `imported`.
@@ -97,22 +97,35 @@ impl<'a> Lowering<'a, '_> {
                     .collect::<Result<_, _>>()?,
                 site: self.site(call.range()),
             },
-            ("isclose", [a, b], keywords) => Expr::IsClose {
-                a: Box::new(self.math_float(a)?),
-                b: Box::new(self.math_float(b)?),
-                tolerances: keywords
-                    .iter()
-                    .map(|keyword| {
-                        let tolerance = match keyword.arg.as_ref().map(|arg| arg.as_str()) {
-                            Some("rel_tol") => Tolerance::Rel,
-                            Some("abs_tol") => Tolerance::Abs,
-                            _ => return Err(unsupported(call, "this call of a function of math")),
-                        };
-                        Ok((tolerance, self.math_float(&keyword.value)?))
+            // CPython converts `rel_tol` before `abs_tol` in any order of the
+            // call.
+            ("isclose", [a, b], keywords) => {
+                let mut tolerances = Vec::new();
+                for keyword in keywords {
+                    let tolerance = match keyword.arg.as_ref().map(|arg| arg.as_str()) {
+                        Some("rel_tol") => Tolerance::Rel,
+                        Some("abs_tol") => Tolerance::Abs,
+                        _ => return Err(unsupported(call, "this call of a function of math")),
+                    };
+                    tolerances.push((tolerance, &keyword.value));
+                }
+                tolerances.sort_by_key(|(tolerance, _)| matches!(tolerance, Tolerance::Abs));
+                let operands: Vec<_> = [a, b]
+                    .into_iter()
+                    .chain(keywords.iter().map(|keyword| &keyword.value))
+                    .collect();
+                self.held_math(call, &operands, |_| {
+                    Ok(Expr::IsClose {
+                        a: Box::new(self.math_float(a)?),
+                        b: Box::new(self.math_float(b)?),
+                        tolerances: tolerances
+                            .iter()
+                            .map(|(tolerance, value)| Ok((*tolerance, self.math_float(value)?)))
+                            .collect::<Result<_, Error>>()?,
+                        site: self.site(call.range()),
                     })
-                    .collect::<Result<_, _>>()?,
-                site: self.site(call.range()),
-            },
+                })?
+            }
             ("fma", [x, y, z], []) => Expr::Fma {
                 x: Box::new(self.math_float(x)?),
                 y: Box::new(self.math_float(y)?),
@@ -157,11 +170,23 @@ impl<'a> Lowering<'a, '_> {
                 y: Box::new(self.math_float(y)?),
                 site: self.site(call.range()),
             },
-            ("log", [x, base], []) => Expr::LogBase {
-                operand: Box::new(self.math_float(x)?),
-                base: Box::new(self.math_float(base)?),
-                site: self.site(call.range()),
-            },
+            // CPython takes the logarithm of `x` before it converts `base`.
+            ("log", [x, base], []) => self.held_math(call, &[x, base], |stmts| {
+                let log = |arg| {
+                    Ok::<_, Error>(Expr::MathCall {
+                        func: MathFunc::of("log").expect("a function of math"),
+                        operand: Box::new(self.math_float(arg)?),
+                        site: self.site(call.range()),
+                    })
+                };
+                let left = super::read(self.hold(stmts, log(x)?));
+                Ok(Expr::Div {
+                    op: DivOp::True { ints: false },
+                    left: Box::new(left),
+                    right: Box::new(log(base)?),
+                    site: self.site(call.range()),
+                })
+            })?,
             (_, [arg], []) => match self.math_unary(call, member, arg)? {
                 Some(value) => value,
                 None => return Err(unsupported(call, "this call of a function of math")),
@@ -169,6 +194,26 @@ impl<'a> Lowering<'a, '_> {
             _ => return Err(unsupported(call, "this call of a function of math")),
         };
         self.after_member(read, value)
+    }
+
+    /// What `lower` gives for `call`, a call of a function of `math`, after
+    /// `operands`, its arguments in the order of the call, ran.
+    fn held_math(
+        &self,
+        call: &ast::ExprCall,
+        operands: &[&ast::Expr],
+        lower: impl FnOnce(&mut Vec<Stmt>) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        let mut stmts = Vec::new();
+        let mut held = Vec::new();
+        for operand in operands {
+            let value = self.expr(operand)?;
+            held.push((operand.range(), self.hold_value(&mut stmts, value)));
+        }
+        let mut converted = Vec::new();
+        let value = self.substituting(call, &held, || lower(&mut converted))?;
+        stmts.extend(converted);
+        Ok(Expr::block(stmts, value))
     }
 
     /// `math.fsum(xs)` of `arg`, an iterable of numbers.
