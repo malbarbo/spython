@@ -435,6 +435,22 @@ Wave C, the modules:
 13. The join, with the seven rules above, the test of the overloads against
     the `def`, the reserved names out of the check of private names, and the
     names under `if 0` left unbound.
+    Done: `stub.rs` reads a stub and `typed.rs` joins it. A private function
+    takes the types of our stub alone: typeshed has `_heapify_max` with a
+    `list[SupportsRichComparison]`, which refuses the calls that `heapq`
+    makes of it. ty compares the overloads with the `def` only when neither
+    has a type variable, so the test puts `Any` in place of each one, and
+    the bounds are not compared. A stub may have a condition on
+    `sys.version_info`, and any other condition is an error. The code that a
+    constant test skips binds no name in a `while` or an `elif` either.
+    With draft stubs, the three modules joined, and the errors of ty were
+    the four `len` of a value without `__len__`. `bisect_left` and `bisect`
+    of a list ran, `graphlib` stopped at `__class_getitem__`, and `heapq` at
+    the `next()` of `merge`. The test of the overloads found what steps 14
+    and 16 have to answer: `insort` of typeshed takes a `MutableSequence`
+    and ours a `list`, and the `key` of `merge`, `nsmallest` and `nlargest`
+    may give a value with `__gt__` alone. The stubs of the modules, and
+    `_bisect` and `_heapq`, go in `typeshed_allowlist.txt` with each one.
 14. `bisect`, with `test_bisect.py`, after an overloaded function as an item
     of a list of tuples, as the `(bisect_right, [1], 0, 0)` of the test ("a
     list of this type"), and a method of a class as a value, as `keyfunc =

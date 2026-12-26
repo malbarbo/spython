@@ -16,9 +16,9 @@ against the tree on 2026-11-27, at the commit that edits this line.
 - **The rest of slice 7** (`plans/009-slice-7-language.md`, "O
   que a fatia entrega"): items 40, 42, 45, 28 to 31, 55 and 56, and
   the `abc` and the `__future__` of item 41.
-- **Waves B and C of the generics**
-  (`plans/016-generic-functions-and-classes.md`): from step 13 on, the
-  join, and `bisect`, `graphlib` and `heapq`.
+- **Wave C of the generics**
+  (`plans/016-generic-functions-and-classes.md`): from step 14 on,
+  `bisect`, `graphlib` and `heapq`.
   `operator` waits for the plan of the dynamic values (its decision 4).
 - **A sentinel of `object()` in a program**: the lint `is-comparison`
   refuses `x is sentinel`, since a value of the type `object` may be an

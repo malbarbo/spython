@@ -7,6 +7,7 @@
 
 use std::sync::LazyLock;
 
+mod stub;
 mod typed;
 
 pub use typed::{Error, RESERVED_PREFIX, Typed, typed};
@@ -56,7 +57,7 @@ pub fn modules() -> &'static [Module] {
                 let typeshed = format!("stdlib/{}i", file.path);
                 let typeshed = (ty_vendored::file_system().read_to_string(&typeshed))
                     .expect("the stub of a module of the library in typeshed");
-                let typed = typed(file.source, &[file.stub, &typeshed])
+                let typed = typed(file.source, file.stub, &typeshed, &stub_of_typeshed)
                     .expect("the join of a file of the library with its stubs");
                 Module {
                     path: file.path,
@@ -67,6 +68,14 @@ pub fn modules() -> &'static [Module] {
             .collect()
     });
     &MODULES
+}
+
+/// The stub of typeshed of `module`, a module or a package.
+fn stub_of_typeshed(module: &str) -> Option<String> {
+    let path = format!("stdlib/{}", module.replace('.', "/"));
+    [format!("{path}.pyi"), format!("{path}/__init__.pyi")]
+        .iter()
+        .find_map(|path| ty_vendored::file_system().read_to_string(path).ok())
 }
 
 /// The module of the library in the file `path`, as `colorsys.py`.
