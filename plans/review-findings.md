@@ -197,33 +197,6 @@ is the rest.
 
   h(I.A)
   ```
-- **R053**, medium, `compiler/src/lower/prelude.rs:151`: `object.method(x)` on
-  a list, dict or set runs the method of the class of x and not the one of
-  object.
-  Seen: Ran it: `object.__eq__(xs, ys)` and `object.__repr__(xs) == repr(xs)`
-  print True and True, where CPython prints NotImplemented and False, and
-  `object.__repr__` of a dict does the same. The problem is wider than
-  `object`: `Exception.__str__(KeyError('a'))`,
-  `LookupError.__str__(KeyError('b'))` and `BaseException.__str__(e)` with a
-  KeyError print the text with quotes, where CPython prints it without, since
-  the branch takes the copy of the argument and never looks at the class that
-  was written. `range.__len__(r)` and `range.index(r, 1)` use the same branch
-  and are right.
-  Proposal: Take the branch only when the written class is the builtin type of
-  `copy`: list, dict, set, frozenset, tuple, range and the iterators by their
-  own names, not only the five of the finding. For an exception, look the
-  method up from the class that was written and call that function directly, or
-  refuse it when the class of the value may have a method of its own. Any other
-  pair falls to `unsupported(call, "a call of this method")`. Test
-  `object.__eq__`, `object.__repr__`, `Exception.__str__` of a KeyError and
-  `range.index`.
-
-  ```python
-  def f(xs: list[int], ys: list[int]) -> None:
-      print(object.__eq__(xs, ys))
-      print(object.__repr__(xs) == repr(xs))
-  f([1], [1])
-  ```
 - **R065**, medium, `compiler/src/lower/structural.rs:568`: `index` and `count`
   that a NamedTuple defines are ignored when the value is a `Sequence`.
   Also: `compiler/src/lower/structural.rs:741`,

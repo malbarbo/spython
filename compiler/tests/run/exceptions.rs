@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, unsupported};
+use super::{same_as_cpython, succeeds_as_cpython, unsupported};
 
 /// A builtin class of exception is a type that a parameter, a list and
 /// `isinstance` take.
@@ -542,4 +542,48 @@ fn a_program_exception_refuses_these_uses() {
         "}),
         "a call of an exception class of the program with these arguments"
     );
+}
+
+/// The class of the object may have a method of its own.
+#[test]
+fn a_method_through_a_builtin_exception_is_the_one_of_that_class() {
+    succeeds_as_cpython(
+        "a_method_through_a_builtin_exception_is_the_one_of_that_class",
+        indoc! {"
+            class E(ValueError):
+                def __str__(self) -> str:
+                    return 'mine ' + ValueError.__str__(self)
+
+
+            class K(KeyError):
+                pass
+
+
+            def show(e: Exception) -> None:
+                print(Exception.__str__(e), BaseException.__repr__(e), str(e))
+
+
+            def key(e: KeyError) -> None:
+                print(LookupError.__str__(e), KeyError.__str__(e), Exception.__str__(e))
+
+
+            show(E('a'))
+            show(KeyError('k'))
+            show(ValueError(1, 'b'))
+            key(K('z'))
+            key(KeyError('k'))
+            print(E.__repr__(E('b')), LookupError.__str__(KeyError('c')))
+        "},
+    );
+}
+
+#[test]
+fn a_method_through_object_is_unsupported() {
+    for call in ["object.__eq__(xs, xs)", "object.__repr__(xs)"] {
+        assert_eq!(
+            unsupported(&format!("xs = [1]\nprint({call})\n")),
+            "a call of this method",
+            "{call}"
+        );
+    }
 }

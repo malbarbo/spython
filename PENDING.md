@@ -233,8 +233,6 @@ id. The other findings of the review are only there.
   one, so a loop over the dict sees other items than in CPython.
 - **R052**, medium: A method that an IntEnum or a StrEnum overrides is not
   called when the static type of the receiver is int or str.
-- **R053**, medium: `object.method(x)` on a list, dict or set runs the method
-  of the class of x and not the one of object.
 - **R065**, medium: `index` and `count` that a NamedTuple defines are ignored
   when the value is a `Sequence`.
 - **R071**, medium: A nested function that calls itself does not raise

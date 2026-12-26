@@ -143,6 +143,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let ast::Expr::Name(_) = &*attr.value
             && let Some(class) = self.builtin_name(&attr.value)
         {
+            if let Some(exception) = self.exception_named(&class) {
+                return self.exception_method_call(call, exception, name);
+            }
+            // The methods of `object` are not the ones of the class of the
+            // argument.
+            if class == "object" {
+                return Err(unsupported(call, "a call of this method"));
+            }
             if class == "dict" && name == "fromkeys" {
                 return self.dict_fromkeys(call);
             }
@@ -207,6 +215,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
             receiver = self.member_object(receiver, class, site);
         }
         self.method_call_on(call, attr, receiver)
+    }
+
+    /// `call`, a call of the method `name` through `class`, a builtin class
+    /// of exceptions, as `Exception.__str__(e)`, which runs the method of
+    /// `class` and not the one of the class of the object.
+    fn exception_method_call(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+        name: &str,
+    ) -> Result<Expr, Error> {
+        // The `__init__` of the prelude takes the tuple of the arguments.
+        let method = (self.method(class, name))
+            .filter(|method| method.kind == MethodKind::Instance && name != "__init__")
+            .ok_or_else(|| unsupported(call, "a call of this method"))?;
+        self.check_not_implemented(call, method)?;
+        self.class_call(call, (method, class), false)
     }
 
     /// The method `name` of `class` when the compiler lowers its calls
