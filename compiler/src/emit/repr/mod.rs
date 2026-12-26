@@ -797,25 +797,26 @@ impl Reprs {
             on(self, m, f, Rep::Object(class));
             f.ins().return_();
         });
-        // CPython writes a function with its address, which spython does
-        // not give it.
+        // A function of the builtins has a `repr` without an address.
+        if let Some(repr) = self.func_repr {
+            let found = f.local(self.str.val_type(true));
+            f.ins().local_get(value).call(repr).local_tee(found);
+            f.ins().ref_is_null().i32_eqz();
+            f.if_(BlockType::Empty);
+            f.ins().local_get(found).ref_as_non_null();
+            if results.is_empty() {
+                self.str.write(&mut f);
+            }
+            f.ins().return_();
+            f.end();
+        }
+        // CPython writes another function with its address, which spython
+        // does not give it.
         for i in 0..self.layout.funcs() {
             f.ins()
                 .local_get(value)
                 .ref_test(self.func_value(FuncTypeId::new(i)).heap_type());
             f.if_(BlockType::Empty);
-            if let Some(repr) = self.func_repr {
-                let found = f.local(self.str.val_type(true));
-                f.ins().local_get(value).call(repr).local_tee(found);
-                f.ins().ref_is_null().i32_eqz();
-                f.if_(BlockType::Empty);
-                f.ins().local_get(found).ref_as_non_null();
-                if results.is_empty() {
-                    self.str.write(&mut f);
-                }
-                f.ins().return_();
-                f.end();
-            }
             self.str.literal(m, &mut f, FUNCTION_REPR);
             self.raise_text(m, &mut f, Class::Limit);
             f.end();
