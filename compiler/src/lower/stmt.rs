@@ -1064,6 +1064,7 @@ impl<'a> Lowering<'a, '_> {
                         "NamedTuple",
                         "NewType",
                         "Protocol",
+                        "TypeVar",
                         "TypedDict",
                         "assert_never",
                         "final",

@@ -2273,13 +2273,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .filter(|(_, kind)| kind.takes_self())
             .map(|(class, _)| class);
         let kind = method.map(|(_, kind)| kind);
-        // Only the prelude has generic functions, whose copy has a rep for
-        // each type variable.
-        let generic = def.type_params.is_some() && !self.in_prelude();
+        if let Some(params) = &def.type_params {
+            check_type_params(params)?;
+        }
         // `Lowering::method_kind` checks the decorators of a method.
         let decorated = kind.is_none()
             && (def.decorator_list.iter()).any(|decorator| !self.is_marker(decorator));
-        if def.is_async || decorated || generic {
+        if def.is_async || decorated {
             return Err(unsupported(def, "this def"));
         }
         let parameters = &def.parameters;
@@ -3612,6 +3612,19 @@ impl Ranged for Param<'_> {
     fn range(&self) -> TextRange {
         self.param.range()
     }
+}
+
+/// Refuses a type parameter that stands for many types.
+fn check_type_params(params: &ast::TypeParams) -> Result<(), Error> {
+    for param in params.iter() {
+        let what = match param {
+            ast::TypeParam::TypeVar(_) => continue,
+            ast::TypeParam::TypeVarTuple(_) => "a TypeVarTuple",
+            ast::TypeParam::ParamSpec(_) => "a ParamSpec",
+        };
+        return Err(unsupported(param, what));
+    }
+    Ok(())
 }
 
 /// The parameters of `def` in the order of the checker, which is the order

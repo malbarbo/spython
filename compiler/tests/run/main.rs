@@ -31,6 +31,7 @@ mod format;
 mod functions;
 mod generator_expressions;
 mod generators;
+mod generics;
 mod imports;
 mod int;
 mod isinstance;

@@ -248,6 +248,12 @@ variables. The variables of typeshed are erased too, as in the prototype:
 rep of `object`, and a method of a stub with a bound or constrained one, as
 `AnyStr`, no longer fits there.
 
+A test narrows a variable to `T & str` or `T & ~str`, for which the fork had
+no shape or the one of the whole `T`. It gives the variable with the bound
+that is left after the test, and `object` when only a negative part is left.
+The items of a container, as `list[T]`, are uniform whatever their type, so
+they keep the bound in a parameter or a field too.
+
 What is erased is not checked at run time, as in CPython. `cast` and `Any` are
 refused in a program, so a value that is not of the type that ty gives can
 only come from a hole of ty, which `read_as_checked` already stops.
