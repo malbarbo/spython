@@ -598,6 +598,58 @@ fn the_code_that_a_constant_test_leaves_out_does_not_run() {
     );
 }
 
+/// The code that never runs gives no value and no type to a name.
+#[test]
+fn the_code_of_a_test_that_is_always_false_binds_no_name() {
+    same_as_cpython(
+        "the_code_of_a_test_that_is_always_false_binds_no_name",
+        indoc! {"
+            def f() -> int:
+                return 1
+
+
+            def g() -> int:
+                return 2
+
+
+            def h() -> int:
+                return 3
+
+
+            try:
+                if 0:
+                    from math import floor as f
+            except ImportError:
+                pass
+            if 1:
+                n = 1
+            elif __name__:
+                import math as g
+            else:
+                import math as g
+            while 0:
+                import math as h
+            if 0 and __name__ == '__main__':
+                n = 'a'
+            print(f(), g(), h(), n)
+
+
+            def local(s: str) -> int:
+                if 0:
+                    m = s
+                    global total
+                    total = s
+                m = len(s)
+                total = m + 1
+                return m
+
+
+            total = 0
+            print(local('abc'), total)
+        "},
+    );
+}
+
 /// `True` and `False` are one object each.
 #[test]
 fn is_with_a_bool_compares_the_object() {

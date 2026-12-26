@@ -120,19 +120,28 @@ impl<'a> Bindings<'a> {
                     self.assign(&a.target);
                 }
                 ast::Stmt::If(i) => {
-                    self.visit(&i.test);
-                    self.add(&i.body);
-                    for clause in &i.elif_else_clauses {
-                        if let Some(test) = &clause.test {
-                            self.visit(test);
-                        }
-                        self.add(&clause.body);
+                    let mut runs = true;
+                    let first = std::iter::once((Some(&*i.test), &i.body));
+                    let others = i.elif_else_clauses.iter();
+                    let others = others.map(|clause| (clause.test.as_ref(), &clause.body));
+                    for (test, body) in first.chain(others) {
+                        // A clause after a test that is always true never
+                        // runs, not even its test.
+                        self.add_when(runs, |bindings| {
+                            test.into_iter().for_each(|test| bindings.visit(test));
+                        });
+                        let truth = test.map_or(Some(true), constant_truth);
+                        self.add_when(runs && truth != Some(false), |bindings| {
+                            bindings.add(body);
+                        });
+                        runs &= truth != Some(true);
                     }
                 }
                 ast::Stmt::While(w) => {
                     self.visit(&w.test);
-                    self.add(&w.body);
-                    self.add(&w.orelse);
+                    let truth = constant_truth(&w.test);
+                    self.add_when(truth != Some(false), |bindings| bindings.add(&w.body));
+                    self.add_when(truth != Some(true), |bindings| bindings.add(&w.orelse));
                 }
                 ast::Stmt::For(f) => {
                     self.visit(&f.iter);
@@ -233,6 +242,20 @@ impl<'a> Bindings<'a> {
                 _ => {}
             }
         }
+    }
+
+    /// Adds what `add` adds when `runs`, whether a constant test lets the
+    /// code run. Code that never runs binds nothing, but a name that it
+    /// assigns is a local of the function, as in CPython.
+    fn add_when(&mut self, runs: bool, add: impl FnOnce(&mut Self)) {
+        if runs {
+            return add(self);
+        }
+        let mut dead = Bindings::default();
+        add(&mut dead);
+        self.globals.extend(dead.globals);
+        self.assigned.extend(dead.assigned);
+        self.order.extend(dead.order);
     }
 
     /// Adds each name of `expr` to the order, and each `:=` of `expr` to the
