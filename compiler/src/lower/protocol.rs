@@ -55,11 +55,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Returns `true` if `def` names `Protocol` of `typing` among its
     /// bases, `false` otherwise.
     pub(super) fn is_protocol_def(&self, def: &ast::StmtClassDef) -> bool {
-        def.bases().iter().any(|base| {
-            let base = match base {
-                ast::Expr::Subscript(subscript) => &*subscript.value,
-                base => base,
-            };
+        self.bases(def).iter().any(|base| {
             self.member_before("typing", base, def.start()).as_deref() == Some("Protocol")
         })
     }
@@ -390,10 +386,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         lower: &dyn Fn(&Self, Expr, Expr) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
         let site = self.site(range);
-        let limit = |text: &str| {
-            let raise = self.raise_stmt(Class::Limit, Some(Expr::Str(text.to_owned())), site);
-            self.raising(raise, ret)
-        };
+        let limit = |text| self.raising(self.limit(text, site), ret);
         let types = [left.rep(), right.rep()].map(|rep| self.builtin_type(rep));
         if let [Some(x), Some(y)] = types {
             if builtins_have(op, augmented, x, y) {
@@ -439,7 +432,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     false => [left, other],
                 };
                 let arm = self.arith_arm(range, (op, augmented), operands, ret, lower)?;
-                let arm = (self.converted(arm, ret, true))
+                let arm = (self.converted(arm, ret))
                     .ok_or_else(|| unsupported(&range, "results of two types"))?;
                 value = Expr::IfElse {
                     cond: Box::new(test),
@@ -481,6 +474,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         };
         Ok(Expr::block(stmts, value))
+    }
+
+    /// The `raise` that stops the program at `site` with the limit `text`.
+    fn limit(&self, text: &str, site: Site) -> Stmt {
+        self.raise_stmt(Class::Limit, Some(Expr::Str(text.to_owned())), site)
     }
 
     /// `raise`, a statement that raises, as a value of `ret` that never
@@ -583,10 +581,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         lower: impl FnOnce(Expr) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
         let Some(params) = self.arm_params(protocol, name, object.rep(), nodes.len()) else {
-            let (stmts, held) = match ["__getitem__", "__setitem__", "__delitem__"].contains(&name)
-            {
-                true => self.index_in_arm(object.rep(), &nodes, held),
-                false => (Vec::new(), held.to_vec()),
+            let (stmts, held) = match (name, nodes.first()) {
+                ("__getitem__" | "__setitem__" | "__delitem__", Some(index)) => {
+                    self.index_in_arm(object.rep(), index, held)
+                }
+                _ => (Vec::new(), held.to_vec()),
             };
             let value = self.substituting(node, &held, || lower(object))?;
             return Ok(Expr::block(stmts, value));
@@ -599,7 +598,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 None => self.expr(operand)?,
             };
             let value = match rep {
-                Some(rep) => (self.converted(value, rep, true))
+                Some(rep) => (self.converted(value, rep))
                     .ok_or_else(|| unsupported(operand, "an argument of this type"))?,
                 None => value,
             };
@@ -609,13 +608,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(Expr::block(stmts, value))
     }
 
-    /// `held`, the values of `nodes`, which has the index of an item of a
-    /// value of `object`, with the statements that hold the new ones. An
+    /// `held`, which has the value of `index`, the index of an item of a
+    /// value of `object`, with the statements that hold the new value. An
     /// index of a type variable is an `int` for a builtin sequence.
     fn index_in_arm(
         &self,
         object: Rep,
-        nodes: &[&ast::Expr],
+        index: &ast::Expr,
         held: &[HeldNode],
     ) -> (Vec<Stmt>, Vec<HeldNode>) {
         let sequence = match self.builtin_type(object) {
@@ -625,29 +624,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             _ => false,
         };
+        // A node of `int` has a conversion of its own.
+        if !sequence || self.is_int_only(index) {
+            return (Vec::new(), held.to_vec());
+        }
         let mut stmts = Vec::new();
         let held = (held.iter())
             .map(|&(range, held)| {
-                // A node of `int` has a conversion of its own.
-                let variable =
-                    (nodes.iter()).any(|node| node.range() == range && !self.is_int_only(*node));
-                if !sequence || !variable {
+                if range != index.range() {
                     return (range, held);
                 }
-                let read = || self.uniform(read_held(held));
+                let value = self.uniform(read_held(held));
                 let text = "the compiler does not take an index of this type".to_owned();
-                let raise = self.raise_stmt(Class::Limit, Some(Expr::Str(text)), self.site(range));
-                // The test finds a `bool` too.
-                let index = Expr::IfElse {
-                    cond: Box::new(Expr::IsInstance {
-                        value: Box::new(read()),
-                        rep: Some(Rep::Int),
-                        check: None,
-                    }),
-                    then: Box::new(self.narrow(read(), Rep::Int, Site::NONE)),
-                    else_: Box::new(self.raising(raise, Rep::Int)),
-                };
-                (range, self.hold_value(&mut stmts, index))
+                let value = self.expect_numbers(value, vec![Rep::Int], text, self.site(range));
+                let value = self.narrow(value, Rep::Int, Site::NONE);
+                (range, self.hold_value(&mut stmts, value))
             })
             .collect();
         (stmts, held)
@@ -696,18 +687,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Option<Expr> {
         let params = self.arm_params(protocol, "__setitem__", object, 2);
         match params.as_deref() {
-            Some([_, Some(rep)]) => self.converted(value, *rep, true),
+            Some([_, Some(rep)]) => self.converted(value, *rep),
             _ => Some(value),
         }
     }
 
-    /// `value` as a value of `rep` in the arm of a type of a protocol, and
-    /// `None` when no conversion gives it. In the arm of a `generic` one,
-    /// whose code may never run, a value of any other rep goes through a
-    /// uniform value.
-    fn converted(&self, value: Expr, rep: Rep, generic: bool) -> Option<Expr> {
+    /// `value` as a value of `rep` in the arm of a type of a generic
+    /// protocol, and
+    /// `None` when no conversion gives it. The code of the arm of a generic
+    /// one may never run, so a value of any other rep goes through a uniform
+    /// value.
+    fn converted(&self, value: Expr, rep: Rep) -> Option<Expr> {
         let from = value.rep();
-        if !generic || from == Rep::Uniform || self.holds(rep, from) {
+        if from == Rep::Uniform || self.holds(rep, from) {
             return self.convert(value, rep, Site::NONE);
         }
         if rep == Rep::None {
@@ -842,10 +834,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Vec<Stmt>, Error> {
         let value = || param(at, Rep::Uniform);
         let failed = Cell::new(false);
+        let site = self.site(node);
         let limit = || {
             let text = "the compiler does not take this operation of a Protocol on a value of this builtin type";
-            let text = Some(Expr::Str(text.to_owned()));
-            self.raise_stmt(Class::Limit, text, self.site(node))
+            self.limit(text, site)
         };
         let give = |object: Expr, program: bool| {
             // A tuple of a fixed length goes as a tuple of the copy of
@@ -877,9 +869,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     return Ok(Vec::new());
                 }
             };
-            let value = self
-                .converted(value, ret, generic)
-                .ok_or_else(|| unsupported(&node, "results of two types"))?;
+            let value = match generic {
+                true => self.converted(value, ret),
+                false => self.convert(value, ret, Site::NONE),
+            };
+            let value = value.ok_or_else(|| unsupported(&node, "results of two types"))?;
             Ok::<_, Error>(vec![Stmt::Return(Some(value))])
         };
         let test = |rep, then| Stmt::If {
@@ -900,12 +894,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let then = give(self.as_rep(value(), rep), false).unwrap_or_else(|_| {
                 let text =
                     "the function takes arguments of types that the compiler does not give it here";
-                let raise = self.raise_stmt(
-                    Class::Limit,
-                    Some(Expr::Str(text.to_owned())),
-                    self.site(node),
-                );
-                vec![raise]
+                vec![self.limit(text, site)]
             });
             body.push(test(rep, then));
         }
