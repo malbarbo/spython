@@ -75,6 +75,34 @@ impl Lowering<'_, '_> {
         Stmt::Return(Some(Expr::block(vec![set], Expr::Bool(false))))
     }
 
+    /// `cleanup`, the code of a `finally`. In a function with `yield`, the
+    /// value of a `return` is in the generator while the cleanup runs, so
+    /// a cleanup that ends gives the generator its value back, which a
+    /// `return` that the cleanup drops may have changed.
+    pub(super) fn keeping_result(&self, cleanup: Vec<Stmt>) -> Vec<Stmt> {
+        let yields = (self.scope.borrow().as_ref()).and_then(|scope| scope.yields);
+        let Some(yields) = yields.filter(|yields| yields.result != Rep::None) else {
+            return cleanup;
+        };
+        let class = self.class_of_generator(yields);
+        let (field, rep) = self.named_field(class, "result");
+        let saved = self.hidden_var(rep);
+        let save = Stmt::Assign {
+            targets: vec![saved],
+            value: self.field_at(Expr::Generator(class), class, field as usize),
+        };
+        let restore = Stmt::SetField {
+            object: Expr::Generator(class),
+            class,
+            field,
+            value: read((saved, rep)),
+        };
+        std::iter::once(save)
+            .chain(cleanup)
+            .chain([restore])
+            .collect()
+    }
+
     /// `r` in a function with `yield`.
     pub(super) fn return_of_generator(
         &self,

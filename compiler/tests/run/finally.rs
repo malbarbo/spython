@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::same_as_cpython;
+use super::{same_as_cpython, succeeds_as_cpython};
 
 /// The `finally` runs at the end of the body, after a handler that catches
 /// the exception, and after an `else`.
@@ -639,6 +639,111 @@ fn a_break_runs_only_the_finally_it_leaves() {
 
 
             print(f(4))
+        "},
+    );
+}
+
+/// The cleanup of a `finally` runs a `return` of its own and drops it, by a
+/// `break`, a `continue` or an exception, and the `return` that waits for
+/// the cleanup keeps its value.
+#[test]
+fn a_dropped_return_leaves_the_value_of_the_outer_one() {
+    succeeds_as_cpython(
+        "a_dropped_return_leaves_the_value_of_the_outer_one",
+        indoc! {"
+            def by_break() -> int:
+                try:
+                    return 1
+                finally:
+                    while True:
+                        try:
+                            return 2
+                        finally:
+                            break
+
+
+            def by_continue() -> tuple[int, str]:
+                try:
+                    return (1, 'one')
+                finally:
+                    for i in range(2):
+                        try:
+                            return (2, 'two')
+                        finally:
+                            continue
+
+
+            def by_exception() -> int | None:
+                try:
+                    return 1
+                finally:
+                    try:
+                        try:
+                            return None
+                        finally:
+                            raise ValueError('x')
+                    except ValueError:
+                        pass
+
+
+            class M:
+                def __enter__(self) -> int:
+                    return 1
+
+                def __exit__(self, a: object, b: object, c: object) -> bool:
+                    return True
+
+
+            def by_with() -> int:
+                try:
+                    return 1
+                finally:
+                    with M():
+                        try:
+                            return 2
+                        finally:
+                            raise ValueError('x')
+
+
+            def deep(n: int) -> str:
+                try:
+                    try:
+                        return 'a' * n
+                    finally:
+                        for i in range(3):
+                            try:
+                                try:
+                                    if i < 2:
+                                        return 'b'
+                                finally:
+                                    print('deep', i)
+                                    while True:
+                                        try:
+                                            return 'c'
+                                        finally:
+                                            break
+                                    if i < 1:
+                                        continue
+                                    break
+                            finally:
+                                print('mid', i)
+                finally:
+                    print('out')
+
+
+            def taken() -> int:
+                try:
+                    return 1
+                finally:
+                    try:
+                        return 2
+                    finally:
+                        print('taken')
+
+
+            print(by_break(), by_continue(), by_exception(), by_with(), deep(3), taken())
+            a, b = by_continue()
+            print(a, b)
         "},
     );
 }

@@ -72,36 +72,6 @@ is the rest.
 
   print(make(P))
   ```
-- **R128**, high, `compiler/src/emit/mod.rs:839`: A return that a finally
-  cancels inside another finally replaces the value of the outer pending
-  return.
-  Also: `compiler/src/emit/mod.rs:325`, `compiler/src/emit/mod.rs:615`,
-  `compiler/src/emit/mod.rs:862`.
-  Seen: I ran three programs: a break in the inner finally, an exception of the
-  inner finally that the outer cleanup catches, and a continue with a tuple.
-  CPython prints 1, 1 and (1, 'one'), and spython prints 2, 2 and (2, 'two'),
-  all with exit 0 and no message. The cause is as described: Code::returned is
-  one set of locals for the function, and a return inside the cleanup of the
-  outer finally stores over the value that is still pending. No plan or line of
-  PENDING.md records it.
-  Proposal: Move the locals to Cleanup as `returned: Option<Vec<(Rep,
-  LocalIdx)>>`. A Stmt::Return under a finally stores into the locals of the
-  innermost cleanup. After a cleanup, finally passes the locals of the state it
-  popped to leave_function, which runs the exits and then either copies them to
-  the locals of the next outer cleanup and jumps to it, or loads them and
-  returns. Add the three programs to compiler/tests/run/finally.rs, compared
-  with CPython.
-
-  ```python
-  def f() -> int:
-      try:
-          return 1
-      finally:
-          while True:
-              try:
-                  return 2
-              finally:
-                  break
 
 
   print(f())

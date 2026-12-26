@@ -213,7 +213,7 @@ impl<'a> Lowering<'a, '_> {
         self.change_handlers(|count| *count = handlers);
         Ok(Stmt::Finally {
             body,
-            cleanup: cleanup?,
+            cleanup: self.keeping_result(cleanup?),
         })
     }
 

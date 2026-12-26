@@ -219,8 +219,6 @@ id. The other findings of the review are only there.
 
 - **R001**, high: A dataclass with an InitVar before a field binds positional
   arguments to the wrong parameters through a class value or *args.
-- **R128**, high: A return that a finally cancels inside another finally
-  replaces the value of the outer pending return.
 - **R133**, high: The CLI ends with 1 for every exit code other than 0, so
   `raise SystemExit(3)` and the 120 of a failed flush are lost.
 - **R180**, high: The synthetic source of the doctests adds 4 spaces inside a

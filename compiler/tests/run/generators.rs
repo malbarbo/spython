@@ -4,7 +4,7 @@ use std::fmt::Write;
 
 use indoc::{formatdoc, indoc};
 
-use super::{path, run, same_as_cpython, unsupported_at};
+use super::{path, run, same_as_cpython, succeeds_as_cpython, unsupported_at};
 
 #[test]
 fn a_function_with_yield_gives_its_items() {
@@ -3035,6 +3035,68 @@ fn a_generator_may_be_the_object_of_a_protocol() {
             for v in h():
                 print(v)
             print(sum(h()))
+        "},
+    );
+}
+
+/// A generator keeps the value of a `return` that waits for the cleanup of a
+/// `finally`, whatever `return` the cleanup drops.
+#[test]
+fn a_dropped_return_leaves_the_result_of_a_generator() {
+    succeeds_as_cpython(
+        "a_dropped_return_leaves_the_result_of_a_generator",
+        indoc! {"
+            from typing import Generator, Iterator
+
+
+            def by_break() -> Generator[int, None, int]:
+                yield 0
+                try:
+                    return 1
+                finally:
+                    while True:
+                        try:
+                            return 2
+                        finally:
+                            break
+
+
+            def by_exception() -> Generator[int, None, str | None]:
+                yield 0
+                try:
+                    return None
+                finally:
+                    try:
+                        try:
+                            return 'b'
+                        finally:
+                            raise ValueError('x')
+                    except ValueError:
+                        pass
+
+
+            def taken() -> Generator[int, None, str]:
+                yield 0
+                try:
+                    return 'a'
+                finally:
+                    try:
+                        print('body')
+                    finally:
+                        return 'b'
+
+
+            def h() -> Iterator[int]:
+                x = yield from by_break()
+                print('got', x)
+                y = yield from by_exception()
+                print('got', y)
+                z = yield from taken()
+                print('got', z)
+
+
+            for i in h():
+                print(i)
         "},
     );
 }
