@@ -37,6 +37,9 @@ the detail and the choices of each one, but it weighed them for the programs
 of students. Each one is weighed again for general use when a module of the
 standard library meets it, or after plan 014.
 
+- `C[int].of(x)`, a static or a class method through a class with type
+  arguments, is refused as "a class with type arguments as a value". ty gives
+  its type, where `C.of(x)` has `Unknown` in it.
 - Two lists say which modules hide a file beside a program of the wasmgc
   backend: `OWN_PACKAGES` in `engine/src/checker.rs`, with the names of
   RustPython, and `LOADED_MODULES` in `compiler/src/cpython/names.rs`, with
