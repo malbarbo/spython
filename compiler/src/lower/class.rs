@@ -1085,6 +1085,24 @@ impl Options {
     }
 }
 
+/// A parameter of the `__init__` of a dataclass or of a `NamedTuple`.
+pub(super) struct InitParam {
+    pub name: String,
+    pub rep: Rep,
+    pub default: Option<VarId>,
+    pub source: InitSource,
+    /// Whether a factory gives the value that a call leaves out.
+    pub factory: bool,
+}
+
+/// What a parameter of an `__init__` is, by its place in
+/// [`Declared::fields`] or in [`Declared::init_vars`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum InitSource {
+    Field(usize),
+    InitVar(usize),
+}
+
 /// The form of a dataclass, as [`Lowering::dataclass_form`] gives it.
 struct DataclassForm<'a> {
     /// The name and the type of each field of the body.
@@ -5649,18 +5667,42 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: ClassId,
         checker: bool,
     ) -> Result<Vec<ArgBinding>, Error> {
-        let names: Vec<String> = {
-            let classes = self.classes.borrow();
-            let declared = classes.get(class);
-            (self.fields_where(class, |options| options.init).into_iter())
-                .map(|i| declared.fields.get(i).expect("a field").0.clone())
-                .chain(declared.init_vars.iter().map(|(name, _, _)| name.clone()))
-                .collect()
-        };
-        let params: Vec<(&str, ParamKind)> = (names.iter())
-            .map(|name| (name.as_str(), ParamKind::Positional))
+        let layout = self.init_layout(class);
+        let params: Vec<(&str, ParamKind)> = (layout.iter())
+            .map(|param| (param.name.as_str(), ParamKind::Positional))
             .collect();
         self.bindings_by_name(call, &params, checker)
+    }
+
+    /// The parameters of the `__init__` of `class`, a dataclass or a
+    /// `NamedTuple`, without `self`: the fields and then the `InitVar`s.
+    pub(super) fn init_layout(&self, class: ClassId) -> Vec<InitParam> {
+        let classes = self.classes.borrow();
+        let declared = classes.get(class);
+        let field = |i: usize| {
+            let (name, rep) = declared.fields.get(i).expect("a field");
+            let options = declared.field_options.get(i);
+            options
+                .is_none_or(|options| options.init)
+                .then(|| InitParam {
+                    name: name.clone(),
+                    rep: *rep,
+                    default: declared.defaults.get(i).copied().flatten(),
+                    source: InitSource::Field(i),
+                    factory: options.is_some_and(|options| options.factory),
+                })
+        };
+        let init_vars =
+            (declared.init_vars.iter().enumerate()).map(|(i, (name, rep, default))| InitParam {
+                name: name.clone(),
+                rep: *rep,
+                default: *default,
+                source: InitSource::InitVar(i),
+                factory: false,
+            });
+        ((0..declared.fields.len()).filter_map(field))
+            .chain(init_vars)
+            .collect()
     }
 
     /// The index of each field of `class`, a dataclass, whose options
@@ -5701,29 +5743,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// stands for it. Such a field reads the default from the class, which
     /// an object takes as the first value.
     fn init_params(&self, class: ClassId, param: impl Fn(usize, Rep) -> Expr) -> InitParams {
-        let fields: Vec<(Rep, Option<VarId>, FieldOptions)> = {
+        let fields: Vec<(Rep, FieldOptions)> = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
-            (declared.fields.iter().zip(&declared.defaults))
-                .zip(&declared.field_options)
-                .map(|(((_, rep), default), options)| (*rep, *default, *options))
+            (declared.fields.iter().zip(&declared.field_options))
+                .map(|((_, rep), options)| (*rep, *options))
                 .collect()
         };
-        let init_vars: Vec<(Rep, Option<VarId>)> =
-            (self.classes.borrow().get(class).init_vars.iter())
-                .map(|(_, rep, default)| (*rep, *default))
-                .collect();
-        let count = fields.iter().filter(|(_, _, options)| options.init).count() + init_vars.len();
-        let mut params = Vec::new();
+        let layout = self.init_layout(class);
+        let place = |source: InitSource| layout.iter().position(|param| param.source == source);
         let mut flags = Vec::new();
         let mut values = Vec::new();
         let mut line = 0;
-        for (rep, default, options) in fields {
+        for (i, (rep, options)) in fields.into_iter().enumerate() {
             let site = || self.dataclass_site(class, "__init__", line);
+            let given = || param(place(InitSource::Field(i)).expect("a parameter"), rep);
             let value = match (options.init, options.factory) {
-                (true, false) => Some(param(params.len(), rep)),
+                (true, false) => Some(given()),
                 (true, true) => {
-                    let given = param(count + flags.len(), Rep::Bool);
+                    let flag = param(layout.len() + flags.len(), Rep::Bool);
                     // The call writes each flag, and no code reads this
                     // variable.
                     flags.push((
@@ -5731,29 +5769,30 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         Some(self.vars.borrow_mut().add_unnamed(Rep::Bool)),
                     ));
                     Some(Expr::IfElse {
-                        cond: Box::new(given),
-                        then: Box::new(param(params.len(), rep)),
+                        cond: Box::new(flag),
+                        then: Box::new(given()),
                         else_: Box::new(self.factory_value(rep, site())),
                     })
                 }
                 (false, true) => Some(self.factory_value(rep, site())),
                 (false, false) => None,
             };
-            if options.init {
-                params.push((rep, default));
-            }
             if value.is_some() {
                 line += 1;
             }
             values.push(value);
         }
-        let init_vars = (init_vars.into_iter())
-            .map(|(rep, default)| {
-                params.push((rep, default));
-                param(params.len() - 1, rep)
+        let count = self.classes.borrow().get(class).init_vars.len();
+        let init_vars = (0..count)
+            .map(|i| {
+                let at = place(InitSource::InitVar(i)).expect("a parameter");
+                param(at, layout.get(at).expect("a parameter").rep)
             })
             .collect();
-        params.extend(flags);
+        let params = (layout.iter())
+            .map(|param| (param.rep, param.default))
+            .chain(flags)
+            .collect();
         InitParams {
             params,
             values,
@@ -5838,46 +5877,28 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 value: Box::new(object()),
                 class: exact,
             };
-            let init = self.fields_where(exact, |options| options.init);
-            let factories = self
-                .fields_where(exact, |options| options.init && options.factory)
-                .len();
-            let (fields, init_vars) = {
-                let classes = self.classes.borrow();
-                let declared = classes.get(exact);
-                let fields: Vec<(usize, String, Rep)> = (init.into_iter())
-                    .map(|i| {
-                        let (name, rep) = declared.fields.get(i).expect("a field");
-                        (i, name.clone(), *rep)
-                    })
-                    .collect();
-                (fields, declared.init_vars.clone())
-            };
-            let known = |name: &&str| {
-                fields.iter().any(|(_, field, _)| field == name)
-                    || init_vars.iter().any(|(init_var, _, _)| init_var == name)
-            };
+            let layout = self.init_layout(exact);
+            let factories = layout.iter().filter(|param| param.factory).count();
             // `_replace` raises for a field with `init=False` and for an
             // `InitVar` without a default, and the `__init__` for any other
             // name.
-            if !names.iter().all(known)
-                || (init_vars.iter())
-                    .any(|(name, _, default)| default.is_none() && !names.contains(&name.as_str()))
-            {
+            if !(names.iter()).all(|name| layout.iter().any(|param| param.name == *name)) {
                 return Err(refuse());
             }
             let mut args = Vec::new();
-            for (i, name, rep) in &fields {
-                let value = match change(name, *rep)? {
-                    Some(value) => value,
-                    None => self.field_at(own(), exact, *i),
-                };
-                args.push(value);
-            }
-            for (name, rep, default) in &init_vars {
-                let value = match change(name, *rep)? {
-                    Some(value) => value,
-                    None => load_global(default.expect("an InitVar with a default"), *rep),
+            for InitParam {
+                name,
+                rep,
+                default,
+                source,
+                ..
+            } in &layout
+            {
+                let value = match (change(name, *rep)?, source, default) {
+                    (Some(value), _, _) => value,
+                    (None, InitSource::Field(i), _) => self.field_at(own(), exact, *i),
+                    (None, InitSource::InitVar(_), Some(default)) => load_global(*default, *rep),
+                    (None, InitSource::InitVar(_), None) => return Err(refuse()),
                 };
                 args.push(value);
             }
@@ -5970,25 +5991,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         order: Option<&[u32]>,
     ) {
         let given = call.arguments.len();
-        let (factories, init_vars): (Vec<bool>, usize) = {
-            let classes = self.classes.borrow();
-            let declared = classes.get(class);
-            let factories = (declared.field_options.iter())
-                .filter(|options| options.init)
-                .map(|options| options.factory)
-                .collect();
-            (factories, declared.init_vars.len())
-        };
+        let layout = self.init_layout(class);
         let arg = |param: usize| {
             order.map_or(param, |order| {
                 *order.get(param).expect("an argument of each parameter") as usize
             })
         };
-        let flags = (factories.iter().enumerate())
-            .filter(|(_, factory)| **factory)
-            .map(|(param, _)| param);
+        let flags = (layout.iter().enumerate())
+            .filter(|(_, param)| param.factory)
+            .map(|(i, _)| i);
         for (k, param) in flags.enumerate() {
-            let flag = arg(factories.len() + init_vars + k);
+            let flag = arg(layout.len() + k);
             *args.get_mut(flag).expect("an argument") = Expr::Bool(arg(param) < given);
         }
     }

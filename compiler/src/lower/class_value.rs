@@ -564,15 +564,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let (lists, dicts) = self.binder_lists();
         let sig = self.funcs.borrow().get(init).clone();
-        let fields = self.field_params(owner);
-        let factories: Vec<bool> = {
-            let classes = self.classes.borrow();
-            let declared = classes.get(owner);
-            (declared.field_options.iter())
-                .filter(|options| options.init)
-                .map(|options| options.factory)
-                .collect()
-        };
+        let fields = self.init_layout(owner);
         let reps = sig.params.get(skip..).unwrap_or_default();
         let fills = sig.fills.get(skip..).unwrap_or_default();
         let self_param = Bound {
@@ -582,14 +574,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             rep: Rep::Uniform,
         };
         let params = std::iter::once(self_param)
-            .chain((fields.iter().enumerate()).map(|(i, (name, _))| {
+            .chain((fields.iter().enumerate()).map(|(i, param)| {
                 let rep = *reps.get(i).expect("a parameter of each field");
-                let default = match factories.get(i) {
-                    Some(true) => Some(self.factory_value(rep, Site::NONE)),
-                    _ => fills.get(i).and_then(|fill| fill.load(rep)),
+                let default = match param.factory {
+                    true => Some(self.factory_value(rep, Site::NONE)),
+                    false => fills.get(i).and_then(|fill| fill.load(rep)),
                 };
                 Bound {
-                    name: name.clone(),
+                    name: param.name.clone(),
                     kind: ParamKind::Positional,
                     default,
                     rep,
@@ -645,23 +637,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The parameters of the `__init__` of `class`, a dataclass or a
     /// `NamedTuple`, each with whether it has a default.
     fn field_params(&self, class: ClassId) -> Vec<(String, bool)> {
-        let fields = self.fields_where(class, |options| options.init);
-        let classes = self.classes.borrow();
-        let declared = classes.get(class);
-        let field = |i: usize| {
-            let (name, _) = declared.fields.get(i).expect("a field");
-            let default = declared.defaults.get(i).is_some_and(Option::is_some);
-            let factory = declared
-                .field_options
-                .get(i)
-                .is_some_and(|options| options.factory);
-            (name.clone(), default || factory)
-        };
-        (fields.into_iter().map(field))
-            .chain(
-                (declared.init_vars.iter())
-                    .map(|(name, _, default)| (name.clone(), default.is_some())),
-            )
+        (self.init_layout(class).into_iter())
+            .map(|param| (param.name, param.default.is_some() || param.factory))
             .collect()
     }
 
