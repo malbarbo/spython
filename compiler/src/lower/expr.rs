@@ -2415,10 +2415,11 @@ impl<'a> Lowering<'a, '_> {
                     else {
                         unreachable!("a comparison has two operands");
                     };
-                    let values = [(left, left_reps), (right, right_reps)];
-                    let constraints = self.constraint_reps(left_node, right_node);
-                    let site = self.site(c.range());
-                    return self.by_constraints(site, values, constraints.as_deref(), &|[l, r]| {
+                    let pair = [
+                        ((left, left_reps), left_node),
+                        ((right, right_reps), right_node),
+                    ];
+                    return self.by_pair(self.site(c.range()), pair, &|[l, r]| {
                         self.compare_lowered(c, vec![op], vec![(l, left_node), (r, right_node)])
                     });
                 }
@@ -2445,16 +2446,13 @@ impl<'a> Lowering<'a, '_> {
         let mut left_rep = first.rep();
         let mut links = Vec::new();
         for (op, ((operand, node), reps)) in ops.into_iter().zip(operands) {
-            let values = [
-                (Expr::ChainLeft(left_rep), left_reps),
-                (Expr::ChainRight(operand.rep()), reps.clone()),
+            let pair = [
+                ((Expr::ChainLeft(left_rep), left_reps), left_node),
+                ((Expr::ChainRight(operand.rep()), reps.clone()), node),
             ];
-            let constraints = self.constraint_reps(left_node, node);
-            let site = self.site(c.range());
-            let test =
-                self.by_constraints(site, values, constraints.as_deref(), &|[left, right]| {
-                    self.compare_lowered(c, vec![op], vec![(left, left_node), (right, node)])
-                })?;
+            let test = self.by_pair(self.site(c.range()), pair, &|[left, right]| {
+                self.compare_lowered(c, vec![op], vec![(left, left_node), (right, node)])
+            })?;
             if test.rep() != Rep::Bool {
                 return Err(unsupported(c, "a chain of comparisons of this type"));
             }

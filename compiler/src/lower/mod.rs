@@ -2884,6 +2884,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
+    /// [`Self::by_reps`] for the two operands of a comparison, each beside
+    /// its node, where two operands of one type variable with constraints
+    /// get an arm for each pair that [`Self::constraint_reps`] gives.
+    fn by_pair(
+        &self,
+        site: Site,
+        [(left, left_node), (right, right_node)]: [((Expr, Vec<Rep>), &ast::Expr); 2],
+        arm: &dyn Fn([Expr; 2]) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        let constraints = self.constraint_reps(left_node, right_node);
+        self.by_constraints(site, [left, right], constraints.as_deref(), arm)
+    }
+
     /// The value that `arm` gives for `operands`, each lowered beside its
     /// node, where `node` is the operation. An operand that
     /// [`Self::union_reps`] takes apart gives an arm for each of its types,
@@ -2901,14 +2914,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             reps.push(self.union_reps(value, operand));
         }
         let nodes = operands.each_ref().map(|(_, operand)| *operand);
-        let constraints = match nodes.as_slice() {
-            [left, right] => self.constraint_reps(left, right),
-            _ => None,
-        };
         let values = operands.map(|(value, _)| value);
         if reps.iter().all(Option::is_none) {
             return arm(values);
         }
+        let constraints = match nodes.as_slice() {
+            [left, right] => self.constraint_reps(left, right),
+            _ => None,
+        };
         let mut reps = reps.into_iter();
         let values = values.map(|value| {
             let reps = reps.next().flatten().unwrap_or_else(|| vec![value.rep()]);
