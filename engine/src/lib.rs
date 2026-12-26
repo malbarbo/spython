@@ -2,6 +2,7 @@ pub mod check;
 pub mod checker;
 #[cfg(feature = "interpreter")]
 pub mod completion;
+pub mod depth;
 #[cfg(feature = "interpreter")]
 mod display;
 pub mod doctests;

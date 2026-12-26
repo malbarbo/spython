@@ -25,6 +25,7 @@ use ty_python_core::{global_scope, place_table};
 use ty_python_semantic::Db as _;
 use ty_python_semantic::lint::Level as TyLevel;
 
+use crate::depth::deep_expressions;
 use crate::{Backend, Level, checker, doctests, spython_lib};
 
 /// The check of an input of the REPL.
@@ -391,8 +392,11 @@ pub fn check_file_doctests(
     let (scratch, syn_file, syn_source, syn_map) =
         synthetic_project(db, file, root, &extraction.snippets, backend);
 
-    let mut raw = annotation_check(&scratch, level, None, backend);
-    raw.extend(type_check(&scratch));
+    let mut raw = deep_expressions(&scratch, &[syn_file]);
+    if raw.is_empty() {
+        raw = annotation_check(&scratch, level, None, backend);
+        raw.extend(type_check(&scratch));
+    }
 
     let remapped = doctests::remap_diagnostics(
         raw,

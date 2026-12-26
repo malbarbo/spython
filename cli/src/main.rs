@@ -226,7 +226,19 @@ fn run_repl(_: Option<&Path>, _: Level) -> Result<(), SpythonError> {
     ))
 }
 
+/// Runs the command in a thread, whose stack does not depend on the shell
+/// or on the platform.
 fn main() -> ExitCode {
+    let run = std::thread::Builder::new()
+        .name("main".to_owned())
+        .stack_size(engine::depth::STACK_SIZE)
+        .spawn(run_command)
+        .expect("a thread for the command");
+    // The panic handler has told of a panic.
+    run.join().unwrap_or(ExitCode::from(101))
+}
+
+fn run_command() -> ExitCode {
     die_on_a_closed_pipe();
     engine::panic::add_handler();
 

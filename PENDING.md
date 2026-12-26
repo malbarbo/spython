@@ -85,6 +85,9 @@ standard library meets it, or after plan 014.
   a function builds the hint of its `NameError` from the list of all of them
   (`name_error_with` in `compiler/src/lower/name_error.rs`). A module of 200
   functions took 2.6 s in a debug build, and one of 1500 took 36 s.
+- The compile is quadratic in the levels of an expression: 9990 terms of `+`
+  took 344 s in a debug build beside other work, and 2500 `if` expressions, one
+  in the `else` of the other, took 78 s.
 - A program that hashes a uniform value, as any with a `dict`, and has a bound
   method as a value gives every object the field of the identity, even when no
   function is ever a key. The field is needed only when a function becomes a
@@ -235,8 +238,6 @@ id. The other findings of the review are only there.
   display with it has another order than in CPython.
 - **R158**, medium: `%d`, `%x`, `%c` and `%f` of an object with `__int__`,
   `__index__` or `__float__` raise TypeError.
-- **R254**, medium: A long expression overflows the stack of the compiler,
-  which aborts without a message.
 - **R014**, low: `range.index` of a bool or of an IntEnum member that is absent
   gives the message of an int.
 - **R054**, low: math.isclose and math.log(x, base) convert their arguments in

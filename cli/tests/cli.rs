@@ -4486,3 +4486,40 @@ fn level5_drops_the_dynamic_types_when_there_is_another_error() {
     );
     assert!(!err.contains("dynamic-type"), "stderr: {err}");
 }
+
+/// The stack of the command does not depend on the shell, and an expression
+/// over the limit is an error, not an overflow.
+#[test]
+fn the_wasmgc_backend_takes_a_long_expression() {
+    let sum = |terms: usize| format!("print({})\n", vec!["1"; terms].join(" + "));
+    let dir = new_dir_with(
+        "wasmgc_long_expression",
+        &[
+            ("sum.py", &sum(1000)),
+            (
+                "calls.py",
+                &format!("print(' a '{})\n", ".strip()".repeat(400)),
+            ),
+            ("over.py", &sum(10_001)),
+            ("imports.py", "import over\n"),
+            (
+                "doctest.py",
+                &format!("'''\n>>> {}\n1\n'''\n", vec!["1"; 10_001].join(" + ")),
+            ),
+        ],
+    );
+    let run = |file: &str| run_spython_native(&["--backend=wasmgc", file], dir.path());
+    assert_eq!(run("sum.py"), ("1000\n".to_owned(), String::new(), true));
+    assert_eq!(run("calls.py"), ("a\n".to_owned(), String::new(), true));
+    for file in ["over.py", "imports.py", "doctest.py"] {
+        let (out, err, success) = run(file);
+        assert!(!success);
+        assert_eq!(out, "");
+        assert!(
+            err.starts_with("error[deep-expression]: ")
+                && err.contains("This expression has more than 10000 levels"),
+            "{}",
+            err.get(..500).unwrap_or(&err)
+        );
+    }
+}

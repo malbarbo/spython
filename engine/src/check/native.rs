@@ -8,6 +8,7 @@ use ruff_db::files::{File, system_path_to_file};
 use ruff_db::system::SystemPathBuf;
 use ty_project::{Db as _, ProjectDatabase};
 
+use crate::depth::deep_expressions;
 use crate::error::color_stderr;
 use crate::{Backend, Level, SpythonError, checker};
 
@@ -92,6 +93,15 @@ pub fn check_file_keeping_db(
         .filter_map(|f| f.path(&db).as_system_path().map(|p| p.to_path_buf()))
         .collect();
     db.project().set_included_paths(&mut db, sys_files);
+
+    let deep = deep_expressions(&db, &user_files(&db, files.iter().copied()));
+    if !deep.is_empty() {
+        return Err(SpythonError::TypeErrors(Box::new(TypeErrors {
+            db,
+            file: main_file,
+            diagnostics: deep,
+        })));
+    }
 
     let mut diagnostics = annotation_check(&db, level, None, backend);
     diagnostics.extend(type_check(&db));

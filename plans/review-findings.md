@@ -288,24 +288,6 @@ is the rest.
   print("%d" % I())
   print("%f" % F())
   ```
-- **R254**, medium, `compiler/src/lower/expr.rs:195`: A long expression
-  overflows the stack of the compiler, which aborts without a message.
-  Also: `compiler/src/lower/expr.rs:371`, `cli/src/main.rs:229`.
-  Seen: I ran it again. With 1000 terms spython overflows its stack and aborts
-  with exit 134, and CPython prints 1000. 1500 `str` literals joined with `+`
-  abort too. The thresholds depend on the stack of the shell: here `ulimit -s`
-  is 16 MB, so 600 terms and 400 chained calls pass, which fits the finding's
-  failures at 8 MB. Nothing in cli/, engine/ or compiler/ sets the size of a
-  stack. PENDING.md has only the recursive type alias, which is another cause.
-  An abort with no message breaks the rule that a failure says what failed.
-  Only the debug binary was tested.
-  Proposal: Run the check and the compile of the CLI in a thread with a fixed
-  large stack, so the limit does not depend on `ulimit` or on the platform.
-  Count the depth in `Lowering::expr` and refuse over a limit with
-  `unsupported`. Choose the limit from a measure of the debug build that also
-  covers the emit, which recurses over the same `Expr`, and the drop of the
-  tree. Add tests with 1000 terms and 400 chained calls, and one over the limit
-  that is refused.
 
 
   def f(u: tuple[int, int]) -> bool:

@@ -198,6 +198,26 @@ declare_lint! {
 
 declare_lint! {
     /// ## What it does
+    /// Rejects an expression with more than 10000 levels, one inside the
+    /// other.
+    ///
+    /// ## Why is this bad?
+    /// The checker and the compiler recurse over the levels, and CPython
+    /// refuses such an expression too.
+    ///
+    /// ## Example
+    /// ```python
+    /// x = 1 + 1 + 1  # and 9998 more terms: error
+    /// ```
+    pub(crate) static DEEP_EXPRESSION = {
+        summary: "expression with too many levels",
+        status: LintStatus::stable("0.0.0"),
+        default_level: Level::Error,
+    }
+}
+
+declare_lint! {
+    /// ## What it does
     /// Rejects a use of `sys` other than `sys.argv`, `sys.stdin.read()`,
     /// `sys.stdout.write(s)` and `sys.stderr.write(s)`, with the wasmgc
     /// backend.
