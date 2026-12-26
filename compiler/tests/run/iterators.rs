@@ -1628,6 +1628,71 @@ fn a_sequence_raises_as_a_range_in_index() {
     );
 }
 
+/// `index` of a range has a message for an `int` or a `bool` and another for
+/// a member of an `IntEnum`.
+#[test]
+fn index_of_a_range_tells_an_int_from_a_bool_and_a_member() {
+    succeeds_as_cpython(
+        "index_of_a_range_tells_an_int_from_a_bool_and_a_member",
+        indoc! {"
+            from typing import Sequence
+            from enum import IntEnum
+
+
+            class E(IntEnum):
+                A = 9
+                B = 3
+
+
+            def direct(r: range, x: int) -> None:
+                try:
+                    print(r.index(x))
+                except ValueError as e:
+                    print(e)
+
+
+            def sequence(r: Sequence[int], x: int) -> None:
+                try:
+                    print(r.index(x))
+                except ValueError as e:
+                    print(e)
+
+
+            def anything(r: Sequence[object], x: object) -> None:
+                try:
+                    print(r.index(x))
+                except ValueError as e:
+                    print(e)
+
+
+            def flag() -> bool:
+                return True
+
+
+            for r in (range(2, 5), range(0, 9, 3), range(5, 0, -1), range(0)):
+                for x in (3, 7, True, False, E.A, E.B):
+                    direct(r, x)
+                    sequence(r, x)
+                    anything(r, x)
+                for y in (3.0, 'a', None):
+                    anything(r, y)
+            try:
+                print(range(2, 5).index(True))
+            except ValueError as e:
+                print(e)
+            try:
+                print(range(2, 5).index(flag()))
+            except ValueError as e:
+                print(e)
+            try:
+                print(range(2, 5).index(E.A))
+            except ValueError as e:
+                print(e)
+            print(range(2, 5).index(E.B), range(2, 5).index(4))
+        "},
+    );
+}
+
 /// `index` of a range takes no start.
 #[test]
 fn a_sequence_raises_as_a_range_with_a_start() {

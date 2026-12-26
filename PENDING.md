@@ -244,8 +244,6 @@ id. The other findings of the review are only there.
 
 - **R158**, medium: `%d`, `%x`, `%c` and `%f` of an object with `__int__`,
   `__index__` or `__float__` raise TypeError.
-- **R014**, low: `range.index` of a bool or of an IntEnum member that is absent
-  gives the message of an int.
 - **R054**, low: math.isclose and math.log(x, base) convert their arguments in
   an order or at a moment other than CPython.
 - **R055**, low: math.dist asks for the iterator of q before it takes the items

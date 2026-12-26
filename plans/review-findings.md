@@ -225,30 +225,6 @@ is the rest.
 
   print(f((1, 2)))
   ```
-- **R014**, low, `compiler/prelude/__spython_prelude__/range.py:51`:
-  `range.index` of a bool or of an IntEnum member that is absent gives the
-  message of an int.
-  Also: `compiler/prelude/__spython_prelude__/range.py:70`.
-  Seen: Ran both sides: `range(2, 5).index(True)` says '1 is not in range'
-  against 'True is not in range', and an absent IntEnum member gives '9 is not
-  in range', or '<E.A: 9> is not in range' through a Sequence, against
-  'sequence.index(x): x not in sequence'. The same happens inside a function
-  with `x: int` that gets a bool or a member. The exception and every value
-  found are the same; only the message differs.
-  Proposal: In `index_object`, send a value with `is_int_member(x)` to the
-  generic search and message. Have the lowering of `r.index(x)` call
-  `index_object` with the argument as a uniform value, unless the argument is
-  known to be a plain int, as a literal or an arithmetic result: a parameter
-  `x: int` may hold a bool or a member, so the static type `int` is not enough.
-  Correct the docstring of `contains_object` to say 'an exact `int` or a
-  `bool`'.
-
-  ```python
-  try:
-      print(range(2, 5).index(True))
-  except ValueError as e:
-      print(e)
-  ```
 - **R054**, low, `compiler/src/lower/math.rs:100`: math.isclose and math.log(x,
   base) convert their arguments in an order or at a moment other than CPython.
   Also: `compiler/src/lower/math.rs:160`.

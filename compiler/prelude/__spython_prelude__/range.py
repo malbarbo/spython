@@ -7,6 +7,7 @@ from __spython_prelude__.intrinsics import (
     as_int,
     exact,
     hash_of,
+    is_int_member,
     kind_of,
 )
 from __spython_prelude__.iterators import Iter
@@ -46,10 +47,18 @@ class Range:
             return False
         return x % self.step == self.start % self.step
 
-    def index(self, x: int) -> int:
-        if x not in self:
-            raise ValueError(str(x) + " is not in range")
-        return x // self.step - self.start // self.step
+    def index(self, x: object) -> int:
+        """`index` of an `int`, a `bool` or a member of an `IntEnum`, which the messages of CPython
+        tell apart."""
+        n = int_of(x)
+        if n in self:
+            return n // self.step - self.start // self.step
+        if is_int_member(x):
+            raise ValueError("sequence.index(x): x not in sequence")
+        text = str(n)
+        if kind_of(x) == 1:
+            text = str(as_bool(x))
+        raise ValueError(text + " is not in range")
 
     def count(self, x: int) -> int:
         if x in self:
@@ -69,9 +78,7 @@ class Range:
         """`index`, for an `x` that may not be an `int`, which a `Sequence` gives."""
         k = kind_of(x)
         if k == 1 or k == 2:
-            if int_of(x) in self:
-                return self.index(int_of(x))
-            raise ValueError(repr(x) + " is not in range")
+            return self.index(x)
         i = self.find_object(x)
         if i < 0:
             raise ValueError("sequence.index(x): x not in sequence")

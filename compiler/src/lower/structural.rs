@@ -855,7 +855,8 @@ impl Lowering<'_, '_> {
             let given = Expr::Int(i32::try_from(given).expect("few arguments"));
             return Some(self.sequence_prelude("sequence", "range_index_arguments", vec![given]));
         }
-        self.object_method(object, call, names, Vec::new)
+        // `index` of a range takes an `int` alone, as a value of any type.
+        self.object_method(object, call, ("index_object", "index_object"), Vec::new)
     }
 
     /// `object.count(x)`, with the `x` of `call`, where `object` is a `str`
