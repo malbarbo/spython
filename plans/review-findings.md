@@ -929,30 +929,6 @@ is the rest.
   f(e, 100000000, 10 ** 8)
   print(e)
   ```
-- **R182**, low, `engine/src/doctests.rs:747`: An example with only blank or
-  comment lines over two lines passes as a test, where CPython fails it.
-  Also: `engine/src/doctests.rs:823`, `engine/src/doctests.rs:1065`.
-  Seen: I ran `>>> # a` followed by `... # b`, and an empty `>>>` followed by
-  two lines `...`. CPython fails each with a SyntaxError and exits 1, and
-  spython counts each one as a success and exits 0. is_blank_or_comment takes
-  only a source of one line, as the regular expression of the stdlib, so the
-  source stays an example, and the body of the function has nothing to run.
-  Proposal: In parse_doc, when every line of a source of more than one line is
-  blank or a comment, report it: EmptyPrompt when all are blank, and a kind of
-  its own for comments, whose message says that the example has no statement.
-  Take the branch with `pass` out of build_synthetic_source after a check that
-  no snippet can then be empty, and change the tests that give it one.
-
-  ```python
-  def f() -> int:
-      """
-      >>> # a
-      ... # b
-      >>> f()
-      1
-      """
-      return 1
-  ```
 - **R253**, low, `compiler/src/lower/mod.rs:2330`: The limit of 1000 parameters
   is checked on a def alone, so a dataclass, a NamedTuple or a function value
   past it gives an invalid module.

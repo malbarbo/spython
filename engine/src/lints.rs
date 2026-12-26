@@ -964,10 +964,12 @@ declare_lint! {
 declare_lint! {
     /// ## What it does
     /// Rejects docstring lines that start with `>>>` or `...` but are not
-    /// followed by a single space (e.g. `>>>foo`), and a `>>>` with nothing
-    /// after it. The doctest runner refuses a docstring with the first, as
-    /// the stdlib `doctest` module does, and skips the second, which is
-    /// almost always a test the student forgot to write.
+    /// followed by a single space (e.g. `>>>foo`), a `>>>` with nothing
+    /// after it, and a `>>>` with a `...` that have only comments and blank
+    /// lines. The doctest runner refuses a docstring with the first, as the
+    /// stdlib `doctest` module does, and skips the second, which is almost
+    /// always a test the student forgot to write. The third fails as a
+    /// `SyntaxError` in the stdlib, since it has no statement to run.
     ///
     /// ## Example
     /// ```python

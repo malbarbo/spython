@@ -212,7 +212,10 @@ fn the_checker_refuses_a_second_statement_as_the_compiler_does() {
         if parse_module(&source).is_err() {
             continue;
         }
-        let refused = second_statement_line(&example).is_some();
+        let refused = matches!(
+            statement_count_error(&example),
+            Some((_, MalformedKind::SecondStatement))
+        );
         cases.push_str(&format!(
             "    ({}, {}),\n",
             py_literal(&format!("{source}\n")),

@@ -190,6 +190,9 @@ pub enum MalformedKind {
     /// A second statement on a later line of the same example, which the
     /// runner refuses.
     SecondStatement,
+    /// A `>>>` with a `...` whose lines are only comments or blank, which the
+    /// runner refuses.
+    NoStatement,
 }
 
 /// A line that makes the runner refuse its docstring, or a `>>>` with no
@@ -456,7 +459,7 @@ fn scan_docstring(
     owner: &str,
     out: &mut DoctestExtraction,
 ) {
-    let parsed = parse_doc(doc);
+    let mut parsed = parse_doc(doc);
     let lines = raw_lines(s, source);
     let range_of = |line: usize| {
         lines
@@ -472,6 +475,18 @@ fn scan_docstring(
         });
     }
 
+    // An example without a statement leaves nothing to check.
+    parsed.examples.retain(|example| {
+        let error = statement_count_error(&example.code);
+        if let Some((line, kind)) = error {
+            out.malformed.push(Malformed {
+                range: range_of(line),
+                kind,
+            });
+        }
+        !matches!(error, Some((_, MalformedKind::NoStatement)))
+    });
+
     let code_lines: Vec<&(usize, String)> = parsed
         .examples
         .iter()
@@ -482,14 +497,6 @@ fn scan_docstring(
             out.malformed.push(Malformed {
                 range: range_of(*line),
                 kind: MalformedKind::Directive,
-            });
-        }
-    }
-    for example in &parsed.examples {
-        if let Some(line) = second_statement_line(&example.code) {
-            out.malformed.push(Malformed {
-                range: range_of(line),
-                kind: MalformedKind::SecondStatement,
             });
         }
     }
@@ -762,12 +769,14 @@ fn parse_doc(doc: &str) -> ParsedDoc {
     parsed
 }
 
-/// The line of the docstring where a second statement of `example` starts,
-/// if one starts on a line after the first statement does. The runner
-/// compiles an example in single mode, and RustPython refuses that, as
+/// What is wrong with the number of statements of `example`, with the line of
+/// the docstring where it is: the first line of an example without a
+/// statement, or the line where a second one starts, after the line of the
+/// first. The runner compiles an example in single mode, which takes one
+/// statement, and RustPython refuses the second one, as
 /// `single_mode_body_error` in its compiler says. A source that does not
 /// parse is left to the type check.
-fn second_statement_line(example: &[(usize, String)]) -> Option<usize> {
+fn statement_count_error(example: &[(usize, String)]) -> Option<(usize, MalformedKind)> {
     let source = example
         .iter()
         .map(|(_, code)| code.as_str())
@@ -775,7 +784,10 @@ fn second_statement_line(example: &[(usize, String)]) -> Option<usize> {
         .join("\n");
     let parsed = parse_module(&source).ok()?;
     let body = &parsed.syntax().body;
-    let first = usize::from(body.first()?.start());
+    let Some(first) = body.first() else {
+        return (example.first()).map(|(line, _)| (*line, MalformedKind::NoStatement));
+    };
+    let first = usize::from(first.start());
     body.iter().skip(1).find_map(|stmt| {
         let start = usize::from(stmt.start());
         let between = source.get(first..start)?;
@@ -783,7 +795,7 @@ fn second_statement_line(example: &[(usize, String)]) -> Option<usize> {
             return None;
         }
         let line = source.get(..start)?.matches('\n').count();
-        example.get(line).map(|(line, _)| *line)
+        (example.get(line)).map(|(line, _)| (*line, MalformedKind::SecondStatement))
     })
 }
 
@@ -917,6 +929,10 @@ pub fn malformed_diagnostics(file: File, malformed: &[Malformed]) -> Vec<Diagnos
                 MalformedKind::SecondStatement => (
                     &DOCTEST_MULTIPLE_STATEMENTS,
                     "A doctest example holds one statement: start this one with its own `>>>`",
+                ),
+                MalformedKind::NoStatement => (
+                    &DOCTEST_MALFORMED_PROMPT,
+                    "A doctest example holds one statement: this one has only comments and blank lines",
                 ),
             };
             make_lint_diagnostic(lint, file, m.range, msg.to_string())
@@ -1544,21 +1560,28 @@ mod tests {
     }
 
     #[test]
-    fn a_second_statement_on_a_later_line_is_malformed() {
+    fn an_example_holds_one_statement() {
+        use MalformedKind::{NoStatement, SecondStatement};
         let line = |code: &str| {
             let example: Vec<(usize, String)> = code
                 .split('\n')
                 .enumerate()
                 .map(|(i, code)| (i + 10, code.to_owned()))
                 .collect();
-            second_statement_line(&example)
+            statement_count_error(&example)
         };
         assert_eq!(line("x = 1; y = 2"), None);
         assert_eq!(line("if True:\n    pass\n"), None);
         assert_eq!(line("x = 1\n# c"), None);
-        assert_eq!(line("x = 1\ny = 2"), Some(11));
-        assert_eq!(line("x = (1,\n2); y = 3"), Some(11));
-        assert_eq!(line("if True:\n    pass\nx = 1"), Some(12));
+        assert_eq!(line("x = 1\ny = 2"), Some((11, SecondStatement)));
+        assert_eq!(line("x = (1,\n2); y = 3"), Some((11, SecondStatement)));
+        assert_eq!(
+            line("if True:\n    pass\nx = 1"),
+            Some((12, SecondStatement))
+        );
+        assert_eq!(line("# a\n# b"), Some((10, NoStatement)));
+        assert_eq!(line("\n"), Some((10, NoStatement)));
+        assert_eq!(line("'''\n# a\n'''"), None);
     }
 
     #[test]

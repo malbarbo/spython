@@ -275,8 +275,6 @@ id. The other findings of the review are only there.
   "Did you mean" of CPython 3.13.
 - **R168**, low: The checker never visits the expressions of `del` and `type`,
   so every lint is off inside them.
-- **R182**, low: An example with only blank or comment lines over two lines
-  passes as a test, where CPython fails it.
 - **R253**, low: The limit of 1000 parameters is checked on a def alone, so a
   dataclass, a NamedTuple or a function value past it gives an invalid module.
 
