@@ -421,6 +421,16 @@ before and after, which must not change, and the time of a generic function
 against the same one with its types written. Wave C measures the time of
 `spython check` and the size of the binary.
 
+Wave A ended on 2026-12-25, at `512509f1`. The 80 programs of the corpus went
+from 1465562 to 1464010 bytes. For 10^8 turns of a loop in V8, the shortest of
+six runs, without the time of a run with no turns:
+
+| Program | Generic | Types written |
+|---|---|---|
+| The larger of two values of `T: (int, float)` | 419 ms | 321 ms |
+| One of two values of `T` | 810 ms | 782 ms |
+| `Box(i).get()` of a `Box[T]` | 835 ms | 883 ms |
+
 The official tests are 420 lines for `bisect`, 252 for `graphlib` and 476 for
 `heapq`. They have no `random`, `UserList`, `chain` or `itemgetter` here, so
 small ones go beside `unittest.py`, which gets `assertRaisesRegex`, an
