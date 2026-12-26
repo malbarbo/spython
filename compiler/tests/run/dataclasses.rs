@@ -3,7 +3,8 @@
 use indoc::{formatdoc, indoc};
 
 use super::{
-    run, same_as_cpython, same_as_cpython_314, stops_at_the_int_limit, unsupported, unsupported_at,
+    run, same_as_cpython, same_as_cpython_314, stops_at_the_int_limit, succeeds_as_cpython,
+    unsupported, unsupported_at,
 };
 
 #[test]
@@ -1560,6 +1561,105 @@ fn an_init_var_goes_to_post_init() {
     );
 }
 
+/// The `__init__` takes the fields and the `InitVar`s in the order of the
+/// class, those of the base first, for a call through a class value, with
+/// a `*args`, by name, by `super()` and by `replace`.
+#[test]
+fn an_init_var_keeps_its_place_among_the_fields() {
+    succeeds_as_cpython(
+        "an_init_var_keeps_its_place_among_the_fields",
+        indoc! {"
+            from dataclasses import InitVar, dataclass, field, replace
+
+
+            @dataclass
+            class P:
+                x: int
+                scale: InitVar[int]
+                y: int
+
+                def __post_init__(self, scale: int) -> None:
+                    self.x *= scale
+
+
+            def p(c: type[P]) -> P:
+                return c(1, 10, 3)
+
+
+            print(p(P), P(1, 10, 3), P(1, y=3, scale=4))
+            xs = [1, 10, 3]
+            print(P(*xs), P(1, *[10, 3]), P(**{'scale': 2, 'y': 3, 'x': 4}))
+            for n in [0, 1, 2, 4]:
+                try:
+                    P(*[1, 2, 3, 4][:n])
+                except TypeError as e:
+                    print(e)
+
+
+            @dataclass
+            class F:
+                x: int
+                scale: InitVar[int]
+                y: list[int] = field(default_factory=list)
+                h: int = field(init=False, default=9)
+                z: InitVar[int] = 5
+                w: dict[str, int] = field(default_factory=dict)
+
+                def __post_init__(self, scale: int, z: int) -> None:
+                    self.x *= scale * z
+
+
+            def f(c: type[F]) -> None:
+                print(c(2, 10, [4]), c(2, 10), c(2, 10, w={'a': 1}))
+                print(c(2, 10, [1], 1), c(2, z=2, scale=3))
+
+
+            f(F)
+            print(F(2, 10, [4]), F(2, 10), F(2, 10, [1], 1, {'b': 1}))
+            print(replace(F(1, 1), scale=3, x=4), replace(F(1, 1, [3]), scale=1, z=0))
+
+
+            @dataclass
+            class A:
+                s: InitVar[int]
+                a: int
+
+                def __post_init__(self, s: int) -> None:
+                    self.a += s
+
+
+            @dataclass
+            class B(A):
+                b: int
+                t: InitVar[int]
+                c: int = 0
+
+                def __post_init__(self, s: int, t: int = 0) -> None:
+                    super().__post_init__(s)
+                    self.b += t
+
+                def again(self) -> None:
+                    super().__init__(7, 8)
+
+
+            class C(B):
+                pass
+
+
+            def b(c: type[B]) -> B:
+                return c(1, 2, 3, 4, 5)
+
+
+            print(b(B), b(C), C(1, 2, 3, 4), B(1, 2, 3, 4, 5))
+            xs = [1, 2, 3, 4]
+            print(B(*xs), C(*xs))
+            x = C(*xs)
+            x.again()
+            print(x)
+        "},
+    );
+}
+
 /// A string annotation that starts with `InitVar`, `KW_ONLY` or
 /// `ClassVar` marks the field as the name without quotes does, as
 /// `dataclasses.py` reads it.
@@ -1930,6 +2030,21 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
                     k: InitVar[int] = 0
             "},
             "a dataclass whose __post_init__ does not take its InitVars",
+        ),
+        (
+            indoc! {"
+                from dataclasses import dataclass, InitVar
+
+                @dataclass
+                class P:
+                    x: int
+                    k: InitVar[int] = 1
+
+                @dataclass
+                class Q(P):
+                    k: int = 0
+            "},
+            "a field of the name of an InitVar of the base",
         ),
         (
             indoc! {"

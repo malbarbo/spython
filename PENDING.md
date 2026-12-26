@@ -217,8 +217,6 @@ standard library meets it, or after plan 014.
 Each one has its program and a proposal in `plans/review-findings.md`, under its
 id. The other findings of the review are only there.
 
-- **R001**, high: A dataclass with an InitVar before a field binds positional
-  arguments to the wrong parameters through a class value or *args.
 - **R133**, high: The CLI ends with 1 for every exit code other than 0, so
   `raise SystemExit(3)` and the 120 of a failed flush are lost.
 - **R180**, high: The synthetic source of the doctests adds 4 spaces inside a

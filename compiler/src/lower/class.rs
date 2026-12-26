@@ -5675,7 +5675,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The parameters of the `__init__` of `class`, a dataclass or a
-    /// `NamedTuple`, without `self`: the fields and then the `InitVar`s.
+    /// `NamedTuple`, in the order of CPython, without `self`.
     pub(super) fn init_layout(&self, class: ClassId) -> Vec<InitParam> {
         let classes = self.classes.borrow();
         let declared = classes.get(class);
@@ -5692,16 +5692,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     factory: options.is_some_and(|options| options.factory),
                 })
         };
-        let init_vars =
-            (declared.init_vars.iter().enumerate()).map(|(i, (name, rep, default))| InitParam {
-                name: name.clone(),
-                rep: *rep,
-                default: *default,
-                source: InitSource::InitVar(i),
-                factory: false,
-            });
-        ((0..declared.fields.len()).filter_map(field))
-            .chain(init_vars)
+        if !declared.kind.is_dataclass() {
+            return (0..declared.fields.len()).filter_map(field).collect();
+        }
+        (declared.init_order.iter())
+            .filter_map(|(name, _)| {
+                if let Some(i) = declared.fields.iter().position(|(field, _)| field == name) {
+                    return field(i);
+                }
+                let i = (declared.init_vars.iter())
+                    .position(|(init_var, _, _)| init_var == name)
+                    .expect("a field or an InitVar of the class");
+                let (name, rep, default) = declared.init_vars.get(i).expect("an InitVar");
+                Some(InitParam {
+                    name: name.clone(),
+                    rep: *rep,
+                    default: *default,
+                    source: InitSource::InitVar(i),
+                    factory: false,
+                })
+            })
             .collect()
     }
 
@@ -6071,10 +6081,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
             (declared.def(), base, declared.own_init_vars.clone())
         };
         let mut init_vars = base.unwrap_or_default();
+        // CPython keeps the place of a name that the base declares, with
+        // the kind of the subclass.
+        for (name, _) in fields {
+            if init_vars.iter().any(|(init_var, _, _)| init_var == name) {
+                let message = "a field of the name of an InitVar of the base";
+                return Err(match find_annotation(def, name) {
+                    Some(node) => unsupported(node, message),
+                    None => unsupported(&def.name, message),
+                });
+            }
+        }
         for (name, shape) in own {
             let node = annotation_of(def, &name);
-            // CPython keeps the place of a name that the base declares,
-            // with the kind of the subclass.
             if fields.iter().any(|(field, _)| *field == name)
                 || init_vars.iter().any(|(init_var, _, _)| *init_var == name)
             {

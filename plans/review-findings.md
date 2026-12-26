@@ -19,41 +19,6 @@ is the rest.
 
 ## Bugs
 
-- **R001**, high, `compiler/src/lower/class.rs:5652`: A dataclass with an
-  InitVar before a field binds positional arguments to the wrong parameters
-  through a class value or *args.
-  Also: `compiler/src/lower/class.rs:6155`,
-  `compiler/src/lower/class_value.rs:645`, `compiler/src/lower/class.rs:782`.
-  Seen: I ran it again. `P(1, 10, 3)` is right, while `make(P)` through type[P]
-  and `P(*args)` print P(x=3, y=10) where CPython prints P(x=10, y=3), with
-  exit 0 and no message. With args = [1] the TypeError names 'y' and 'scale'
-  where CPython has 'scale' and 'y'. With a list field after the InitVar, `c(2,
-  10, [4])` through a class value is refused as "an argument of this type",
-  though CPython runs it. init_params (class.rs:5703), field_bindings (5646),
-  fill_factories (5965), dataclass_replace (5869), field_params
-  (class_value.rs:645) and field_values (568) each write fields, then
-  init_vars, then the flags. Declared::init_order has the order of CPython,
-  with the bases first, and only the merge in dataclass_form reads it. Neither
-  PENDING.md nor plans/ records it.
-  Proposal: Build one layout for each class, `init_layout(class)`: the
-  parameters in the order of Declared::init_order without the fields with
-  init=False, each with its name, rep, default and `source: Field(index) |
-  InitVar(index)`, and then the flags of the factories. init_order is empty for
-  a NamedTuple, which field_bindings and field_params also serve, so there the
-  layout is its fields in order. init_params, field_bindings, fill_factories,
-  dataclass_replace, field_params and field_values all read it. The values of
-  the fields stay in the order of the struct, and __post_init__ gets the
-  InitVars in the order of init_vars. Test first the class value, *args, a
-  class without a decorator that inherits the __init__, a base with an InitVar
-  and a subclass with fields, a factory after an InitVar, replace, and the text
-  of the missing arguments.
-  Joined: R110, A dataclass with an InitVar before a field binds positional
-  arguments to the wrong parameters when the call goes through a class value or
-  `*xs`; R002, The layout of the parameters of a dataclass __init__ (fields,
-  InitVars, factory flags) is written by hand in six functions.
-
-  ```python
-  from dataclasses import InitVar, dataclass
 
 
   @dataclass
