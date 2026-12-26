@@ -470,7 +470,27 @@ impl<'a> Lowering<'a, '_> {
             // A type without a rep, as the intersection `object & ~bool`
             // after a test that fails, or `Never`, leaves the value in the
             // rep of the variable, which holds it.
-            shape => self.rep_of(shape).unwrap_or(rep),
+            shape => (self.rep_of(shape)).map_or(rep, |to| self.in_tuple_of(rep, to)),
+        }
+    }
+
+    /// `to`, the rep of the type that the checker gives a value of `from`.
+    /// A place of a `tuple[A, B]` of type variables holds a tuple of
+    /// uniform values, whose items the reads narrow, so its class stays
+    /// where the checker gives a `tuple[int, str]`.
+    pub(super) fn in_tuple_of(&self, from: Rep, to: Rep) -> Rep {
+        match (from.class(), to.class()) {
+            (Some(class), Some(target))
+                if self.is_tuple(class)
+                    && self.is_tuple(target)
+                    && !self.descends(target, class) =>
+            {
+                match to {
+                    Rep::ObjectOrNone(_) => Rep::ObjectOrNone(class),
+                    _ => Rep::Object(class),
+                }
+            }
+            _ => to,
         }
     }
 

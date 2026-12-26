@@ -1521,3 +1521,80 @@ fn a_class_of_many_type_variables_is_unsupported() {
         ("a TypeVarTuple".to_owned(), "*Ts")
     );
 }
+
+/// A place of a tuple of type variables or `None` keeps its tuple, whose
+/// items the reads narrow.
+#[test]
+fn a_tuple_of_type_variables_or_none_keeps_its_items() {
+    same_as_cpython(
+        "a_tuple_of_type_variables_or_none_keeps_its_items",
+        indoc! {"
+            class C[K, V]:
+                def __init__(self, par: tuple[K, V] | None) -> None:
+                    self.par = par
+
+
+            def monta[K, V](k: K, v: V, ok: bool) -> tuple[K, V] | None:
+                return (k, v) if ok else None
+
+
+            def segundo[K](t: tuple[K, K] | None) -> K:
+                if t is None:
+                    raise ValueError('vazio')
+                return t[1]
+
+
+            def tamanho(t: tuple[str, int]) -> int:
+                return len(t[0]) + t[1]
+
+
+            c = C(('b', 2))
+            if c.par is not None:
+                k, v = c.par
+                print(k.upper(), v + 1, c.par[0].upper(), len(c.par))
+            r = monta('a', 1, True)
+            print(r, r == ('a', 1), r is None)
+            if r:
+                t: tuple[str, int] = r
+                print(tamanho(r), t[1] + 1, [x for x in r], r + (2,), r < ('b', 1))
+            q: tuple[str, int] | None = monta('b', 2, True)
+            if q is not None:
+                print(q[0].upper())
+            print([x[0].upper() for x in [monta('a', 1, True), monta('b', 2, False)] if x is not None])
+            if (m := monta('a', 5, True)) is not None:
+                a, b = m
+                print(a.upper(), b + 1)
+            print(segundo(('a', 'b')).upper())
+            print(segundo(None))
+        "},
+    );
+}
+
+/// A `NamedTuple` goes through a place of a tuple of type variables with its
+/// class.
+#[test]
+fn a_named_tuple_keeps_its_class_in_a_tuple_of_type_variables() {
+    same_as_cpython(
+        "a_named_tuple_keeps_its_class_in_a_tuple_of_type_variables",
+        indoc! {"
+            from typing import NamedTuple
+
+
+            class P(NamedTuple):
+                a: object
+                b: object
+
+
+            def segundo[X, Y](t: tuple[X, Y]) -> Y:
+                return t[1]
+
+
+            def mesma[X, Y](t: tuple[X, Y]) -> tuple[X, Y]:
+                return t
+
+
+            print(segundo((1, 'a')).upper(), mesma((1, 'a'))[1].upper())
+            print(segundo(P(1, 'a')), mesma(P(1, 'a')))
+        "},
+    );
+}

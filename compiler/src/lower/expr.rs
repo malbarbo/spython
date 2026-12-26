@@ -224,6 +224,7 @@ impl<'a> Lowering<'a, '_> {
         let Some(narrowed) = self.rep_of(expr_shape(self.model(), expr)) else {
             return value;
         };
+        let narrowed = self.in_tuple_of(rep, narrowed);
         let narrows = match rep {
             Rep::Uniform => self.narrows_to(narrowed),
             _ => narrowed != rep && self.holds(rep, narrowed),
