@@ -49,23 +49,22 @@ fn deep_ranges(suite: &[Stmt]) -> Vec<TextRange> {
 struct Depth {
     /// The count of the expressions around the visited one.
     around: usize,
+    /// `true` when the outer expression has one over the limit inside.
+    over: bool,
     found: Vec<TextRange>,
 }
 
 impl<'a> Visitor<'a> for Depth {
     fn visit_expr(&mut self, expr: &'a Expr) {
-        let outer = self.around == 0;
-        let before = self.found.len();
         self.around += 1;
         if self.around > MAX_DEPTH {
-            self.found.push(expr.range());
+            self.over = true;
         } else {
             walk_expr(self, expr);
         }
         self.around -= 1;
         // One error for the whole expression.
-        if outer && self.found.len() > before {
-            self.found.truncate(before);
+        if self.around == 0 && std::mem::take(&mut self.over) {
             self.found.push(expr.range());
         }
     }

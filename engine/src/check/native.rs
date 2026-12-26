@@ -8,13 +8,12 @@ use ruff_db::files::{File, system_path_to_file};
 use ruff_db::system::SystemPathBuf;
 use ty_project::{Db as _, ProjectDatabase};
 
-use crate::depth::deep_expressions;
 use crate::error::color_stderr;
 use crate::{Backend, Level, SpythonError, checker};
 
 use super::{
-    DoctestProgram, TypeErrors, annotation_check, check_file_doctests, collect_import_files,
-    module_files, modules_beside, print_type_errors, project_database, type_check, user_files,
+    DoctestProgram, TypeErrors, check_file_doctests, collect_import_files, module_files,
+    modules_beside, print_type_errors, project_database, run_checks, user_files,
 };
 
 /// The spython lib, served from memory to a checker that looks on disk for it.
@@ -94,17 +93,16 @@ pub fn check_file_keeping_db(
         .collect();
     db.project().set_included_paths(&mut db, sys_files);
 
-    let deep = deep_expressions(&db, &user_files(&db, files.iter().copied()));
-    if !deep.is_empty() {
-        return Err(SpythonError::TypeErrors(Box::new(TypeErrors {
-            db,
-            file: main_file,
-            diagnostics: deep,
-        })));
-    }
-
-    let mut diagnostics = annotation_check(&db, level, None, backend);
-    diagnostics.extend(type_check(&db));
+    let mut diagnostics = match run_checks(&db, level, None, backend) {
+        Ok(diagnostics) => diagnostics,
+        Err(deep) => {
+            return Err(SpythonError::TypeErrors(Box::new(TypeErrors {
+                db,
+                file: main_file,
+                diagnostics: deep,
+            })));
+        }
+    };
     // Validate and type-check doctests inside each user file's docstrings.
     let user_files = user_files(&db, files.iter().copied());
     let mut doctests = None;

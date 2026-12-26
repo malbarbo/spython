@@ -267,8 +267,10 @@ fn check_project(
     repl_input: Option<TextSize>,
     backend: Backend,
 ) -> (Vec<Diagnostic>, Option<DoctestProgram>) {
-    let mut diagnostics = annotation_check(db, level, repl_input, backend);
-    diagnostics.extend(type_check(db));
+    let mut diagnostics = match run_checks(db, level, repl_input, backend) {
+        Ok(diagnostics) => diagnostics,
+        Err(deep) => return (deep, None),
+    };
     // Doctests are code too, so validate the prompts and type-check the
     // snippets.
     // Skip in REPL context, where incremental input doesn't have docstrings.
@@ -287,6 +289,22 @@ pub(crate) fn type_check(db: &ProjectDatabase) -> Vec<Diagnostic> {
     let mut diagnostics = db.check();
     checker::explain_errors(db, &mut diagnostics);
     diagnostics
+}
+/// What the annotation checker and ty find in `db`, or the errors of the
+/// expressions that are too deep for them and for any later pass.
+fn run_checks(
+    db: &ProjectDatabase,
+    level: Level,
+    repl_input: Option<TextSize>,
+    backend: Backend,
+) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
+    let deep = deep_expressions(db, &user_files(db, db.project().files(db).into_iter()));
+    if !deep.is_empty() {
+        return Err(deep);
+    }
+    let mut diagnostics = annotation_check(db, level, repl_input, backend);
+    diagnostics.extend(type_check(db));
+    Ok(diagnostics)
 }
 /// Run the annotation checker on all files registered in `db`.
 pub fn annotation_check(
@@ -392,11 +410,7 @@ pub fn check_file_doctests(
     let (scratch, syn_file, syn_source, syn_map) =
         synthetic_project(db, file, root, &extraction.snippets, backend);
 
-    let mut raw = deep_expressions(&scratch, &[syn_file]);
-    if raw.is_empty() {
-        raw = annotation_check(&scratch, level, None, backend);
-        raw.extend(type_check(&scratch));
-    }
+    let raw = run_checks(&scratch, level, None, backend).unwrap_or_else(|deep| deep);
 
     let remapped = doctests::remap_diagnostics(
         raw,
