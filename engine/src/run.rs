@@ -147,7 +147,7 @@ fn run_source_with_argv(
             return Ok(());
         }
         eprintln!("Interrupted.");
-        return Err(SpythonError::ProgramFailed);
+        return Err(SpythonError::PROGRAM_FAILED);
     }
     // `finalize` writes the traceback of what `ran` raised, and kills the
     // process with SIGINT for a `KeyboardInterrupt`, so an interrupted run
@@ -155,12 +155,12 @@ fn run_source_with_argv(
     let code = crate::host::interruptible(|| interp.finalize(ran.err().filter(|_| !stopped)));
     if stopped {
         eprintln!("Interrupted.");
-        return Err(SpythonError::ProgramFailed);
+        return Err(SpythonError::PROGRAM_FAILED);
     }
     if code == 0 {
         Ok(())
     } else {
-        Err(SpythonError::ProgramFailed)
+        Err(SpythonError::PROGRAM_FAILED)
     }
 }
 

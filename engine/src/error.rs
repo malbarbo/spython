@@ -1,4 +1,5 @@
 use std::io::IsTerminal as _;
+use std::num::NonZeroU8;
 use std::path::{Path, PathBuf};
 
 use crate::check::{TypeErrors, print_type_errors};
@@ -25,8 +26,8 @@ pub enum SpythonError {
     TypeErrors(Box<TypeErrors>),
 
     /// A program that raised, and whose traceback the interpreter printed as
-    /// it did.
-    ProgramFailed,
+    /// it did, with its exit code.
+    ProgramFailed(NonZeroU8),
 
     /// Doctests that failed, and said so as they ran.
     TestsFailed,
@@ -41,6 +42,11 @@ pub enum SpythonError {
     /// A failure from outside the language, such as starting the repl reader.
     /// Shown as it came, as it already names its own subject.
     Other(Box<dyn std::error::Error>),
+}
+
+impl SpythonError {
+    /// A program that raised in the interpreter, which gives no code but 1.
+    pub const PROGRAM_FAILED: Self = Self::ProgramFailed(NonZeroU8::MIN);
 }
 
 /// Say on stderr what stopped the run.
@@ -76,7 +82,7 @@ pub fn show_error(err: &SpythonError) {
         SpythonError::Other(err) => eprintln!("spython: {err}"),
         // Whoever failed already said so: the interpreter printed the
         // traceback, and the doctest runner printed its own count.
-        SpythonError::ProgramFailed | SpythonError::TestsFailed => (),
+        SpythonError::ProgramFailed(_) | SpythonError::TestsFailed => (),
     }
 }
 

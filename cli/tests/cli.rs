@@ -413,6 +413,44 @@ fn check_takes_the_modules_of_its_backend() {
     );
 }
 
+/// The CLI ends with the code of the program, of which the system keeps the
+/// low byte. An error ends with 1, and `test` with 1 for any failure.
+#[test]
+fn the_wasmgc_backend_ends_with_the_code_of_the_program() {
+    for (source, code) in [
+        ("raise SystemExit(0)\n", 0),
+        ("raise SystemExit(3)\n", 3),
+        ("raise SystemExit(300)\n", 44),
+        ("raise SystemExit(-1)\n", 255),
+        ("raise SystemExit(256)\n", 0),
+        ("raise SystemExit('no')\n", 1),
+        ("raise ValueError('no')\n", 1),
+    ] {
+        let dir = new_dir_with("wasmgc_code", &[("main.py", source)]);
+        let output = spython()
+            .current_dir(dir.path())
+            .args(["--backend=wasmgc", "main.py"])
+            .output()
+            .expect("failed to run spython");
+        assert_eq!(output.status.code(), Some(code), "{source}");
+    }
+}
+
+/// CPython ends with 120 when the flush of the end of the program fails.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_wasmgc_backend_ends_with_120_on_a_full_disk() {
+    let dir = new_dir_with("wasmgc_full", &[("main.py", "print('a')\n")]);
+    let full = std::fs::File::create("/dev/full").expect("a full device");
+    let output = spython()
+        .current_dir(dir.path())
+        .args(["--backend=wasmgc", "main.py"])
+        .stdout(full)
+        .output()
+        .expect("failed to run spython");
+    assert_eq!(output.status.code(), Some(120));
+}
+
 /// A `str` of 4.8 GB is an array larger than V8 makes.
 #[test]
 fn the_wasmgc_backend_writes_the_traceback_of_a_memory_error() {

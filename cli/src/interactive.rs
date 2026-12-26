@@ -37,7 +37,7 @@ pub fn run(file: Option<&Path>, level: Level, theme: Theme) -> Result<(), Spytho
         match loaded {
             Ok(Loaded::Ran) => (),
             Ok(Loaded::Exited(0)) => return Ok(()),
-            Ok(Loaded::Exited(_)) | Err(Failed) => return Err(SpythonError::ProgramFailed),
+            Ok(Loaded::Exited(_)) | Err(Failed) => return Err(SpythonError::PROGRAM_FAILED),
         }
     }
 
@@ -62,7 +62,7 @@ pub fn run(file: Option<&Path>, level: Level, theme: Theme) -> Result<(), Spytho
 
     match shell.borrow().repl().exit_status() {
         None | Some(0) => Ok(()),
-        Some(_) => Err(SpythonError::ProgramFailed),
+        Some(_) => Err(SpythonError::PROGRAM_FAILED),
     }
 }
 

@@ -304,7 +304,10 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             show_error(&e);
-            ExitCode::FAILURE
+            match e {
+                SpythonError::ProgramFailed(code) => ExitCode::from(code.get()),
+                _ => ExitCode::FAILURE,
+            }
         }
     }
 }

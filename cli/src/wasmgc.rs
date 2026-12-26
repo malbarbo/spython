@@ -3,8 +3,9 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write as _;
+use std::num::NonZeroU8;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 
 use engine::check::{check_file_keeping_db, import_dir};
 use engine::{Backend, Level, SpythonError, read_file};
@@ -28,10 +29,9 @@ pub fn run(file: &Path, level: Level, args: &[OsString]) -> Result<(), SpythonEr
     };
     let module = compiler::compile(&checked.db, main, compiler::Options::default())
         .map_err(|error| compile_error(&error))?;
-    if execute(&module, file.as_os_str(), args)? {
-        Ok(())
-    } else {
-        Err(SpythonError::ProgramFailed)
+    match execute(&module, file.as_os_str(), args)? {
+        None => Ok(()),
+        Some(code) => Err(SpythonError::ProgramFailed(code)),
     }
 }
 
@@ -85,7 +85,7 @@ pub fn test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), Spytho
             compiler::Options::default(),
         )
         .map_err(|error| compile_error(&error))?;
-        passed &= execute(&module, file.as_os_str(), &[])?;
+        passed &= execute(&module, file.as_os_str(), &[])?.is_none();
     }
     if passed {
         Ok(())
@@ -129,12 +129,12 @@ fn compile_error(error: &compiler::Error) -> SpythonError {
 
 /// Runs `module` in the deno on the `PATH`, through the runner of the
 /// compiler, with `argv0` and `args` as the `sys.argv` of the program.
-/// Returns `true` if the program ended with 0, `false` otherwise.
+/// Returns the exit code of the program, and `None` for 0.
 fn execute(
     module: &compiler::Module,
     argv0: &OsStr,
     args: &[OsString],
-) -> Result<bool, SpythonError> {
+) -> Result<Option<NonZeroU8>, SpythonError> {
     let dir = tempfile::Builder::new()
         .prefix("spython-")
         .tempdir()
@@ -181,7 +181,20 @@ fn execute(
         None => stderr.write_all(&output.stderr),
     };
     written.map_err(|err| other(format!("cannot write the error: {err}")))?;
-    Ok(output.status.success())
+    Ok(NonZeroU8::new(exit_code(output.status)))
+}
+
+/// The exit code of `status`, and 128 plus the signal for a process that a
+/// signal ended, as a shell gives it.
+fn exit_code(status: ExitStatus) -> u8 {
+    #[cfg(unix)]
+    let signal = std::os::unix::process::ExitStatusExt::signal(&status);
+    #[cfg(not(unix))]
+    let signal = None;
+    let code = signal.map_or_else(|| status.code(), |signal| Some(128 + signal));
+    // The module keeps the low byte of its code, so a larger one is an error
+    // of Windows.
+    code.and_then(|code| u8::try_from(code).ok()).unwrap_or(1)
 }
 
 /// The line and the column of `offset` in `source`, both from 1, where the

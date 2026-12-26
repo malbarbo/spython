@@ -41,31 +41,6 @@ is the rest.
 
   print(f())
   ```
-- **R133**, high, `cli/src/wasmgc.rs:184`: The CLI ends with 1 for every exit
-  code other than 0, so `raise SystemExit(3)` and the 120 of a failed flush are
-  lost.
-  Also: `cli/src/wasmgc.rs:31`, `cli/src/main.rs:303`,
-  `compiler/src/emit/runtime/exc.rs:1361`.
-  Seen: Ran both: `raise SystemExit(3)` gives exit 1 in spython and 3 in
-  CPython; SystemExit(300) gives 1 and 44; with >/dev/full the texts are equal
-  and the exits are 1 and 120. wasi.ts does Deno.exit(error.code), but execute
-  returns only status.success(), run maps false to ProgramFailed, and main
-  gives ExitCode::FAILURE. Plan 009 (line 3901) says that the module passes the
-  code of CPython in every host and restricts the divergence to wasmtime.
-  Neither it nor PENDING.md records the loss in the CLI. R179 is the same
-  problem.
-  Proposal: execute returns the code of the process, with 128 + the signal for
-  one that a signal ended. run carries it as data in
-  SpythonError::ProgramFailed, with a type that has no 0, such as NonZeroU8,
-  and main maps it with ExitCode::from. The interpreter behind the feature
-  gives 1 there. `test` keeps the comparison with 0. Tests in cli/tests/cli.rs
-  with SystemExit(3) and SystemExit(300).
-  Joined: R179, The CLI turns every non-zero exit code of a compiled program
-  into 1.
-
-  ```python
-  raise SystemExit(3)
-  ```
 - **R180**, high, `engine/src/doctests.rs:1069`: The synthetic source of the
   doctests adds 4 spaces inside a multi-line string of an example.
   Also: `engine/src/doctests.rs:927`, `engine/src/check.rs:406`.
