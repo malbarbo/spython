@@ -1422,3 +1422,52 @@ fn an_overload_and_a_setter_of_a_class_run_no_example() {
         &["C.m", "C.p"],
     );
 }
+
+#[test]
+fn a_protocol_and_a_typed_dict_run_their_examples() {
+    runs_the_doctests_of(
+        "a_protocol_and_a_typed_dict_run_their_examples",
+        indoc! {r#"
+            from typing import NamedTuple, Protocol, TypedDict
+
+
+            class N(NamedTuple):
+                """
+                >>> 1
+                1
+                """
+                x: int
+
+
+            class P(Protocol):
+                """
+                >>> 1
+                1
+                """
+                def m(self) -> int:
+                    """
+                    >>> 1
+                    1
+                    """
+                    ...
+
+
+            class T(TypedDict):
+                """
+                >>> 1
+                1
+                """
+                x: int
+
+
+            if False:
+                class U(TypedDict):
+                    """
+                    >>> 1
+                    2
+                    """
+                    x: int
+        "#},
+        &["N", "P", "P.m", "T"],
+    );
+}

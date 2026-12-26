@@ -10,8 +10,9 @@ use ruff_text_size::{Ranged, TextSize};
 use super::Lowering;
 use super::class::MethodKind;
 use super::flow::Bindings;
+use super::resolve::Named;
 use crate::cpython::traceback;
-use crate::ir::{ArithOp, Binding, CmpOp, Expr, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{ArithOp, CmpOp, Expr, Place, Rep, Site, Stmt, VarId};
 use crate::{Docstring, Error, Example};
 
 /// What the lowering keeps for a program that tests its file.
@@ -114,17 +115,12 @@ impl<'a> Lowering<'a, '_> {
         let report = self.prelude_call_at("doctest", "example", args, site)?;
         // 1 is the outcome of an example that fails, and 2 of one that
         // raises.
-        let count = |counter, counted| Stmt::Assign {
-            targets: vec![Place::Global(counter)],
-            value: Expr::Arith {
-                op: ArithOp::Add,
-                left: Box::new(load_int(counter)),
-                right: Box::new(Expr::BoolAsInt(Box::new(Expr::Compare(
-                    Box::new(load_int(outcome)),
-                    vec![(CmpOp::Eq, Expr::Int(counted))],
-                )))),
-                site,
-            },
+        let count = |counter, counted| {
+            let counts = Expr::Compare(
+                Box::new(load_int(outcome)),
+                vec![(CmpOp::Eq, Expr::Int(counted))],
+            );
+            add_to(counter, Expr::BoolAsInt(Box::new(counts)), site)
         };
         Ok(vec![
             Stmt::Assign {
@@ -171,15 +167,7 @@ impl<'a> Lowering<'a, '_> {
                 .expect("the function of a docstring");
             let count = i32::try_from(docstring.examples.len()).expect("fewer than 2^31 examples");
             let run = vec![
-                Stmt::Assign {
-                    targets: vec![Place::Global(tests.total)],
-                    value: Expr::Arith {
-                        op: ArithOp::Add,
-                        left: Box::new(load_int(tests.total)),
-                        right: Box::new(Expr::Int(count)),
-                        site,
-                    },
-                },
+                add_to(tests.total, Expr::Int(count), site),
                 call("group", vec![Expr::Str(docstring.owner.clone())])?,
                 Stmt::Expr(Expr::Call {
                     func,
@@ -252,25 +240,28 @@ impl<'a> Lowering<'a, '_> {
                 false => Vec::new(),
             };
         }
-        if let Some((current, defs)) = names.redefined.get(name) {
-            let funcs = self.funcs.borrow();
-            let place = (defs.iter())
-                .position(|func| funcs.get(*func).def.map(Ranged::start) == Some(statement))
-                .and_then(|place| i32::try_from(place).ok())
-                .expect("the def of the docstring");
-            let is_current = Expr::Compare(
-                Box::new(load_int(*current)),
-                vec![(CmpOp::Eq, Expr::Int(place))],
-            );
-            return when(
-                Expr::Bound(Binding::Global(*current)),
-                when(is_current, run),
-            );
-        }
-        match names.funcs.get(name) {
-            Some(func) => when(Expr::Bound(Binding::Func(*func)), run),
-            // A decorator of the program gives the name another value.
-            None => run,
+        let named = names.named(name).expect("a def or a type of the module");
+        let then = match &named {
+            Named::Func(_) => run,
+            Named::Redefined(current, defs) => {
+                let funcs = self.funcs.borrow();
+                let place = (defs.iter())
+                    .position(|func| funcs.get(*func).def.map(Ranged::start) == Some(statement))
+                    .and_then(|place| i32::try_from(place).ok())
+                    .expect("the def of the docstring");
+                let is_current = Expr::Compare(
+                    Box::new(load_int(*current)),
+                    vec![(CmpOp::Eq, Expr::Int(place))],
+                );
+                when(is_current, run)
+            }
+            // A `Protocol` or a `TypedDict`, whose `class` runs too, and no
+            // other statement gives the name a value.
+            Named::Type { .. } | Named::Class(_) | Named::Classes => return run,
+        };
+        match named.binding() {
+            Some(binding) => when(Expr::Bound(binding), then),
+            None => then,
         }
     }
 
@@ -287,5 +278,18 @@ fn load_int(var: VarId) -> Expr {
         place: Place::Global(var),
         rep: Rep::Int,
         check: None,
+    }
+}
+
+/// The code that adds `amount` to the variable `counter` of the module.
+fn add_to(counter: VarId, amount: Expr, site: Site) -> Stmt {
+    Stmt::Assign {
+        targets: vec![Place::Global(counter)],
+        value: Expr::Arith {
+            op: ArithOp::Add,
+            left: Box::new(load_int(counter)),
+            right: Box::new(amount),
+            site,
+        },
     }
 }

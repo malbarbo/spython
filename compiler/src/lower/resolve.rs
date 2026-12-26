@@ -57,7 +57,7 @@ impl Named {
 
 impl Namespace {
     /// The function or the type that the name `name` of the module gives.
-    fn named(&self, name: &str) -> Option<Named> {
+    pub(super) fn named(&self, name: &str) -> Option<Named> {
         if let Some((current, defs)) = self.redefined.get(name) {
             return Some(Named::Redefined(*current, defs.clone()));
         }
