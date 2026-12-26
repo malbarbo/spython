@@ -103,9 +103,9 @@ impl Lowering<'_, '_> {
         self.hashable_in(shape, &mut HashSet::new())
     }
 
-    /// [`Self::hashable`], where `seen` holds the dataclasses whose fields
-    /// the test already takes, as the ones that a field of a dataclass of
-    /// its own class reaches again.
+    /// [`Self::hashable`], where `seen` holds the classes whose fields the
+    /// test already takes, as the ones that a field of a dataclass or of a
+    /// `NamedTuple` of its own class reaches again.
     fn hashable_in(&self, shape: &Shape, seen: &mut HashSet<ClassId>) -> bool {
         match shape {
             Shape::Union(shapes) => {
@@ -146,6 +146,7 @@ impl Lowering<'_, '_> {
             // The items of a copy of the prelude are uniform values, whose
             // hash raises `TypeError` when it runs for a value without one.
             Source::Method(_) | Source::Name(_) | Source::Copy(_) => true,
+            Source::Fields(owner) if !seen.insert(owner) => true,
             // The checker gives no type to the items of a class of a tuple.
             Source::Fields(owner) if self.is_tuple(owner) => self
                 .field_reps(owner)
@@ -159,7 +160,7 @@ impl Lowering<'_, '_> {
                         .map(|i| shapes.get(i).expect("a field").clone())
                         .collect()
                 };
-                !seen.insert(owner) || shapes.iter().all(|shape| self.hashable_in(shape, seen))
+                shapes.iter().all(|shape| self.hashable_in(shape, seen))
             }
             Source::Identity => true,
             Source::Unhashable => false,

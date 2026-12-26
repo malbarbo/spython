@@ -360,3 +360,30 @@ fn a_named_tuple_with_more_than_16_fields_as_a_tuple_is_unsupported() {
     );
     assert_eq!(unsupported(&source), "a variable with values of two types");
 }
+
+/// The `hash` of a tuple takes the ones of its items, which may be of its own
+/// class.
+#[test]
+fn a_named_tuple_with_a_field_of_its_class_has_a_hash() {
+    same_as_cpython(
+        "a_named_tuple_with_a_field_of_its_class_has_a_hash",
+        indoc! {"
+            from typing import NamedTuple
+
+
+            class No(NamedTuple):
+                v: int
+                prox: 'No | None' = None
+
+
+            class M(NamedTuple):
+                v: int
+                ms: 'tuple[M, ...]' = ()
+
+
+            d = {No(1, No(2)): 1, No(1): 2}
+            print(d[No(1, No(2))], No(1, No(3)) in d, {No(4, No(5))})
+            print(len({M(1, (M(2),)), M(1, (M(2),)), M(1)}))
+        "},
+    );
+}
