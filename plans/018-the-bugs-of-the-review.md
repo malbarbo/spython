@@ -257,7 +257,7 @@ the user accepted.
    decision on 2026-12-26 and chose this.
 4. R168: `type L = list`, `def f[T: list]` and an unused `type A = Any` pass
    today, and run. Refuse them, as in any other annotation, or leave the lint
-   for `del` alone. Suggested: refuse.
+   for `del` alone. The user chose to refuse them, on 2026-12-26.
 5. A recursive alias: support it, with a change in the fork, or refuse it.
    Suggested: support it.
 6. R154: 162 bytes in each program for a rare traceback, or close the finding
