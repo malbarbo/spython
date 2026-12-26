@@ -25,8 +25,8 @@ use super::{
 use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{
-    ArrayId, Binding, Case, ClassId, CodePointSet, Expr, FuncId, LogicOp, MachineOp, Rep, Site,
-    Stmt, VarId, Wasi,
+    ArrayId, Binding, Case, ClassId, CodePointSet, Expr, FuncId, MachineOp, Rep, Site, Stmt, VarId,
+    Wasi,
 };
 
 /// A method of a list, a `dict`, a `set` or a view of a `dict` whose calls
@@ -361,20 +361,29 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if self.in_prelude() || !matches!(value.rep(), Rep::Uniform | Rep::Str | Rep::StrOrNone) {
             return Vec::new();
         }
+        let is_int = names::INT_ATTRIBUTES.contains(&name);
+        let is_str = names::STR_ATTRIBUTES.contains(&name);
+        let (ints, strs) = {
+            let classes = self.classes.borrow();
+            (classes.int_member.is_some(), classes.str_member.is_some())
+        };
+        if !(is_int && ints || is_str && strs) {
+            return Vec::new();
+        }
         let types = self.types_of(&attr.value);
         let number = |shape: &Shape| self.is_number_shape(Some(shape.clone()));
         let str = |shape: &Shape| matches!(self.primitive_shape(shape.clone()), Shape::Str);
-        let int = names::INT_ATTRIBUTES.contains(&name) && types.iter().any(number);
-        let str = names::STR_ATTRIBUTES.contains(&name) && types.iter().any(str);
-        if !int && !str {
-            return Vec::new();
+        let mut classes = Vec::new();
+        if is_int && types.iter().any(number) {
+            classes
+                .extend((self.all_classes()).filter(|&class| {
+                    self.is_int_enum(class) && self.method(class, name).is_some()
+                }));
         }
-        (self.all_classes())
-            .filter(|&class| {
-                (int && self.is_int_enum(class) || str && self.is_str_enum(class))
-                    && self.method(class, name).is_some()
-            })
-            .collect()
+        if is_str && types.iter().any(str) {
+            classes.extend(self.str_enums_with(name));
+        }
+        classes
     }
 
     /// The `StrEnum`s of the program that define the method `name`.
@@ -404,21 +413,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Rep::Str => value(),
             _ => self.as_rep(self.uniform(value()), Rep::Str),
         };
-        let found = generated_call(
-            self.str_member_of(class),
-            vec![str()],
-            Rep::ObjectOrNone(class),
-            Site::NONE,
-        );
-        let mut cond = Expr::Not(Box::new(Expr::IsNone(Box::new(found))));
-        if value().rep() != Rep::Str {
-            let is_str = Expr::IsInstance {
-                value: Box::new(self.uniform(value())),
-                rep: Some(Rep::Str),
-                check: None,
-            };
-            cond = Expr::logic(LogicOp::And, is_str, cond);
-        }
+        let cond = self.str_member_test(value(), class, None, site);
         (cond, self.member_object(str(), class, site))
     }
 
