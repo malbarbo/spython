@@ -223,9 +223,7 @@ impl<'a> Lowering<'a, '_> {
                 self.type_assignment(std::slice::from_ref(&*ann.target), Some(value))
             }
             ast::Stmt::TypeAlias(t) => {
-                if let Some(params) = &t.type_params {
-                    check_type_params(params)?;
-                }
+                check_type_params(t.type_params.as_deref())?;
                 self.type_assignment(std::slice::from_ref(&*t.name), None)
             }
             ast::Stmt::Assign(a) if self.module_copy(&a.targets, &a.value).is_some() => {

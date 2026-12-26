@@ -103,9 +103,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares `def`, a protocol of the module, after the checks of its
     /// form. Its global is a type form.
     pub(super) fn declare_protocol(&self, def: &'a ast::StmtClassDef) -> Result<(), Error> {
-        if let Some(params) = &def.type_params {
-            check_type_params(params)?;
-        }
+        check_type_params(def.type_params.as_deref())?;
         if self.bases(def).len() > 1 {
             return Err(unsupported(def, "a Protocol that extends another class"));
         }

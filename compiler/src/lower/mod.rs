@@ -2292,9 +2292,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .filter(|(_, kind)| kind.takes_self())
             .map(|(class, _)| class);
         let kind = method.map(|(_, kind)| kind);
-        if let Some(params) = &def.type_params {
-            check_type_params(params)?;
-        }
+        check_type_params(def.type_params.as_deref())?;
         // `Lowering::method_kind` checks the decorators of a method.
         let decorated = kind.is_none()
             && (def.decorator_list.iter()).any(|decorator| !self.is_marker(decorator));
@@ -3750,8 +3748,8 @@ impl Ranged for Param<'_> {
 }
 
 /// Refuses a type parameter that stands for many types.
-fn check_type_params(params: &ast::TypeParams) -> Result<(), Error> {
-    for param in params.iter() {
+fn check_type_params(params: Option<&ast::TypeParams>) -> Result<(), Error> {
+    for param in params.into_iter().flat_map(|params| params.iter()) {
         let what = match param {
             ast::TypeParam::TypeVar(_) => continue,
             ast::TypeParam::TypeVarTuple(_) => "a TypeVarTuple",

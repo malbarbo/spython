@@ -1261,9 +1261,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if self.namespace().borrow().type_forms.contains_key(name) {
             return Err(unsupported(&def.name, "a name of a class and of a type"));
         }
-        if let Some(params) = &def.type_params {
-            check_type_params(params)?;
-        }
+        check_type_params(def.type_params.as_deref())?;
         // A decorator other than `dataclass` may make the class something
         // else, which the checker does not describe.
         let options = self.dataclass_decorator(def)?;
@@ -7581,9 +7579,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares the global of `def`, a `TypedDict`, which is a type form.
     /// Its body has the annotations of the keys alone, and a docstring.
     pub(super) fn declare_typed_dict(&self, def: &'a ast::StmtClassDef) -> Result<(), Error> {
-        if let Some(params) = &def.type_params {
-            check_type_params(params)?;
-        }
+        check_type_params(def.type_params.as_deref())?;
         if let Some(decorator) = def.decorator_list.first() {
             return Err(unsupported(decorator, "this decorator of a class"));
         }
