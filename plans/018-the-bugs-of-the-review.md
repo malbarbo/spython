@@ -248,7 +248,8 @@ the user accepted.
    called through a value of the type `str`. Refuse such a definition, which
    refuses programs that run right today, or find the member at run time. The
    prototype of the second is about 120 lines, and a program without such a
-   method has the same bytes; one call grew by 161. Suggested: at run time.
+   method has the same bytes; one call grew by 161. The user chose to find it
+   at run time, on 2026-12-26.
 2. R065: the same for `index` and `count` of a NamedTuple, in about 60 lines.
    Suggested: at run time.
 3. R183: write the standard error as it comes, against step 24 of plan 009,
