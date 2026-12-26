@@ -540,28 +540,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
         &self,
         class: ClassId,
         x: &dyn Fn() -> Expr,
-        object: Expr,
+        object: &dyn Fn() -> Expr,
     ) -> Expr {
         let bits = |value| self.field_at(value, class, VALUE as usize);
         let same = || Expr::AsExact {
             value: Box::new(self.uniform(x())),
             class,
         };
-        let name = self.classes.borrow().get(class).name().to_owned();
-        let raise = self
-            .prelude_call_at(
-                "enum",
-                "no_contains",
-                vec![self.uniform(x()), Expr::Str(name)],
-                Site::NONE,
-            )
+        let args = vec![self.uniform(x()), self.uniform(object())];
+        let raise = (self.prelude_call_at("enum", "no_contains", args, Site::NONE))
             .expect("a function of the prelude");
         Expr::IfElse {
             cond: Box::new(Expr::IsExact {
                 value: Box::new(self.uniform(x())),
                 class,
             }),
-            then: Box::new(holds_bits(&|| bits(same()), bits(object))),
+            then: Box::new(holds_bits(&|| bits(same()), bits(object()))),
             else_: Box::new(raise),
         }
     }

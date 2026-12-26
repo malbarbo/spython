@@ -12,10 +12,10 @@ from __spython_prelude__.intrinsics import (
     same,
     same_class,
     stop,
-    type_name,
     widen,
 )
 from __spython_prelude__.list import List, ListIter
+from __spython_prelude__.operators import unsupported
 from __spython_prelude__.type import Type
 
 
@@ -326,11 +326,9 @@ def global_flag_format(text: str, value: int, spec: str, name: str) -> str:
     return format_int_of(value, spec, name)
 
 
-def no_contains(x: object, name: str) -> bool:
-    """The `TypeError` of `Flag.__contains__` for an `x` that is no member of the flag `name`."""
-    raise TypeError(
-        f"unsupported operand type(s) for 'in': '{type_name(x)}' and '{name}'"
-    )
+def no_contains(x: object, flag: object) -> bool:
+    """The `TypeError` of `Flag.__contains__` of `flag` for an `x` of another class."""
+    raise TypeError(unsupported("'in'", x, flag))
 
 
 def exact_int(x: object) -> bool:
