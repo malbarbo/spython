@@ -13,7 +13,7 @@ use ty_module_resolver::{KnownModule, Module, file_to_module};
 use ty_python_semantic::{Db, SemanticModel};
 
 use super::binding::unpacks;
-use super::class::{generated_call, param};
+use super::class::{MethodKind, generated_call, param};
 use super::expr::float_value;
 use super::iterators::builtin_collection;
 use super::resolve::Named;
@@ -324,7 +324,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (refusal, Some(nodes.len())),
                 move |this, mut operands| {
                     let callee = operands.swap_remove(0);
-                    this.substituting(&owned, &held, || this.call_callee(&owned, callee))
+                    let method = (callee.rep().class())
+                        .and_then(|class| this.method(class, "__call__"))
+                        .filter(|method| method.kind == MethodKind::Instance);
+                    this.substituting(&owned, &held, || match method {
+                        Some(method) => this.call_positional(&owned, callee, method),
+                        None => this.call_callee(&owned, callee),
+                    })
                 },
             );
         }

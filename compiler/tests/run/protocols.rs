@@ -2220,3 +2220,23 @@ fn a_function_is_a_key_of_a_protocol() {
         "},
     );
 }
+
+/// The parameters of `__call__` of a class may have the names of the ones of
+/// the protocol in another order.
+#[test]
+fn a_call_of_a_protocol_binds_by_place() {
+    same_as_cpython(
+        "a_call_of_a_protocol_binds_by_place",
+        indoc! {"
+            from typing import Protocol
+            class Fn(Protocol):
+                def __call__(self, a: int, b: int, /) -> int: ...
+            def ap(f: Fn) -> int:
+                return f(10, 3)
+            class S:
+                def __call__(self, b: int, a: int) -> int:
+                    return b - a
+            print(ap(S()))
+        "},
+    );
+}
