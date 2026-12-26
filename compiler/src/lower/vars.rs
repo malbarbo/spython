@@ -492,7 +492,7 @@ impl<'a> Lowering<'a, '_> {
     /// A place of a `tuple[A, B]` of type variables holds a tuple of
     /// uniform values, whose items the reads narrow, so its class stays
     /// where the checker gives a `tuple[int, str]`.
-    pub(super) fn in_tuple_of(&self, from: Rep, to: Rep) -> Rep {
+    fn in_tuple_of(&self, from: Rep, to: Rep) -> Rep {
         match (from.class(), to.class()) {
             (Some(class), Some(target))
                 if self.is_tuple(class)

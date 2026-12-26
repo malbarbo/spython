@@ -218,21 +218,18 @@ impl<'a> Lowering<'a, '_> {
         if let Rep::Object(class) = rep {
             return self.member_view(value, class);
         }
-        if !matches!(rep, Rep::Uniform | Rep::StrOrNone | Rep::ObjectOrNone(_)) {
-            return value;
-        }
-        let Some(narrowed) = self.rep_of(expr_shape(self.model(), expr)) else {
-            return value;
+        let narrowed = match rep {
+            Rep::Uniform => self
+                .rep_of(expr_shape(self.model(), expr))
+                .filter(|to| self.narrows_to(*to)),
+            Rep::StrOrNone | Rep::ObjectOrNone(_) => {
+                Some(self.narrowed_rep(expr, rep)).filter(|to| *to != rep)
+            }
+            _ => None,
         };
-        let narrowed = self.in_tuple_of(rep, narrowed);
-        let narrows = match rep {
-            Rep::Uniform => self.narrows_to(narrowed),
-            _ => narrowed != rep && self.holds(rep, narrowed),
-        };
-        if narrows {
-            self.narrow(value, narrowed, self.site(expr.range()))
-        } else {
-            value
+        match narrowed {
+            Some(narrowed) => self.narrow(value, narrowed, self.site(expr.range())),
+            None => value,
         }
     }
 
