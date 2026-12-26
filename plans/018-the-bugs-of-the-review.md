@@ -153,6 +153,12 @@ Wave B, the lowering:
     own: CPython merges equal sets of constants of a module, and the compiler
     does not, which goes to `PENDING.md`.
 
+Wave B landed on 2026-12-26, in b53963dc. `/code-review` found that a field of a
+NamedTuple named `index` or `count` made the compiler refuse programs that ran,
+fixed in 133a92e2 and 430c838e, and `/simplify` gave ten commits, up to
+f98cb48e. The tests cover 95.94% of the lines, and the 80 programs of the corpus
+stay at 1,466,249 bytes.
+
 Wave C, the prelude, the checker, and the crashes of `PENDING.md`:
 
 16. Containers:
