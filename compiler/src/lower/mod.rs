@@ -3067,21 +3067,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (last, others) = reps.split_last().expect("a value has a rep");
         let mut result = narrowed(*last)?;
         for rep in others.iter().rev() {
-            let cond = match self.tuple_copy(*rep) {
-                Some(_) => self.tuple_test(self.uniform(read_held(*value))),
-                None => Expr::IsInstance {
-                    value: Box::new(read_held(*value)),
-                    rep: Some(*rep),
-                    check: None,
-                },
-            };
             result = Expr::IfElse {
-                cond: Box::new(cond),
+                cond: Box::new(self.rep_test(*value, *rep)),
                 then: Box::new(narrowed(*rep)?),
                 else_: Box::new(result),
             };
         }
         Ok(result)
+    }
+
+    /// The test of whether `value` is a value of `rep`. The one of a copy
+    /// of `Tuple` finds each tuple, whose class may be another.
+    fn rep_test(&self, value: Held, rep: Rep) -> Expr {
+        match self.tuple_copy(rep) {
+            Some(_) => self.tuple_test(self.uniform(read_held(value))),
+            None => Expr::IsInstance {
+                value: Box::new(read_held(value)),
+                rep: Some(rep),
+                check: None,
+            },
+        }
     }
 
     /// A function that the compiler writes, without a frame in a

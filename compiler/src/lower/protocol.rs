@@ -14,6 +14,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
 use super::class::{MethodKind, param, try_switch};
+use super::prelude::PRIMITIVES;
 use super::resolve::TypeForm;
 use super::special::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};
 use super::tuple::is_literal;
@@ -428,17 +429,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let own = matches!(own, Rep::Object(_)).then_some(own);
             let mut value =
                 limit("the compiler does not take this operator on an operand of this type");
-            for rep in (own.into_iter()).chain([Rep::Str, Rep::Float, Rep::Int, Rep::Bool]) {
-                let test = match own {
-                    Some(own) if own == rep && self.tuple_copy(own).is_some() => {
-                        self.tuple_test(read_held(other))
-                    }
-                    _ => Expr::IsInstance {
-                        value: Box::new(read_held(other)),
-                        rep: Some(rep),
-                        check: None,
-                    },
-                };
+            // The last test of the loop is the first that runs.
+            for rep in own.into_iter().chain(PRIMITIVES.into_iter().rev()) {
+                let test = self.rep_test(other, rep);
                 let [left, right] = operands();
                 let other = self.narrow(read_held(other), rep, site);
                 let operands = match is_left {
