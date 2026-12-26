@@ -70,9 +70,14 @@ def sum_str(start: str) -> str:
 
 def min_of[T: Ordered](it: Iter[T]) -> T:
     """`min(xs)`, the first item that no later item is less than."""
-    found, best = it.next()
+    found, first = it.next()
     if not found:
         raise ValueError("min() iterable argument is empty")
+    return min_of_from(it, first)
+
+
+def min_of_from[T: Ordered](it: Iter[T], best: T) -> T:
+    """`min(xs)` where `best` is the first item of `xs` and `it` gives the others."""
     found, x = it.next()
     while found:
         if x < best:  # noqa: PLR1730 -- the compiler takes `min` of no object, and T may be a class
@@ -83,9 +88,14 @@ def min_of[T: Ordered](it: Iter[T]) -> T:
 
 def max_of[T: Ordered](it: Iter[T]) -> T:
     """`max(xs)`, the first item that no later item is greater than."""
-    found, best = it.next()
+    found, first = it.next()
     if not found:
         raise ValueError("max() iterable argument is empty")
+    return max_of_from(it, first)
+
+
+def max_of_from[T: Ordered](it: Iter[T], best: T) -> T:
+    """`max(xs)` where `best` is the first item of `xs` and `it` gives the others."""
     found, x = it.next()
     while found:
         if x > best:  # noqa: PLR1730 -- the compiler takes `max` of no object, and T may be a class
@@ -97,9 +107,14 @@ def max_of[T: Ordered](it: Iter[T]) -> T:
 def min_key[T, K: Ordered](it: Iter[T], key: Callable[[T], K]) -> T:
     """`min(xs, key=key)`, the first item whose key no later key is less than. `key` runs once
     for each item, before the comparison of its result."""
-    found, best = it.next()
+    found, first = it.next()
     if not found:
         raise ValueError("min() iterable argument is empty")
+    return min_key_from(it, first, key)
+
+
+def min_key_from[T, K: Ordered](it: Iter[T], best: T, key: Callable[[T], K]) -> T:
+    """`min(xs, key=key)` where `best` is the first item of `xs` and `it` gives the others."""
     best_key = key(best)
     found, x = it.next()
     while found:
@@ -113,9 +128,14 @@ def min_key[T, K: Ordered](it: Iter[T], key: Callable[[T], K]) -> T:
 
 def max_key[T, K: Ordered](it: Iter[T], key: Callable[[T], K]) -> T:
     """`max(xs, key=key)`, the first item whose key no later key is greater than."""
-    found, best = it.next()
+    found, first = it.next()
     if not found:
         raise ValueError("max() iterable argument is empty")
+    return max_key_from(it, first, key)
+
+
+def max_key_from[T, K: Ordered](it: Iter[T], best: T, key: Callable[[T], K]) -> T:
+    """`max(xs, key=key)` where `best` is the first item of `xs` and `it` gives the others."""
     best_key = key(best)
     found, x = it.next()
     while found:

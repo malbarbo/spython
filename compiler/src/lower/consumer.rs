@@ -6,9 +6,20 @@ use super::shapes::{Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
-use super::{Lowering, read, unsupported};
+use super::{Lowering, read, read_held, unsupported};
 use crate::Error;
-use crate::ir::{CmpOp, Expr, MinMaxOp, Rep, Site, Stmt};
+use crate::ir::{CmpOp, Expr, MinMaxOp, Place, Rep, Site, Stmt};
+
+/// The `key` of a call, in a hidden variable.
+#[derive(Clone, Copy)]
+enum Key {
+    /// No `key`, or one of `None`.
+    Absent,
+    Func((Place, Rep)),
+    /// A uniform value that is `None` or a function of the rep, which only
+    /// the run of the program tells.
+    Maybe((Place, Rep), Rep),
+}
 
 impl Lowering<'_, '_> {
     /// `sum(xs)` or `sum(xs, start)` of an iterable of numbers, or of an
@@ -70,23 +81,12 @@ impl Lowering<'_, '_> {
     }
 
     /// `min` or `max` with a `key`, of an iterable or of two or more values
-    /// of one type, which go in a list. CPython calls `key` for each value
-    /// as it comes, and compares the result with the result of the extreme
-    /// so far, with `<` for `min` and `>` for `max`. A `key` of `None` is no
-    /// key, and then the values themselves need the order. The iterator
-    /// comes after `key`, as in CPython.
-    pub(super) fn min_max_key(&self, call: &ast::ExprCall, op: MinMaxOp) -> Result<Expr, Error> {
-        let key = match &*call.arguments.keywords {
-            [keyword]
-                if keyword
-                    .arg
-                    .as_ref()
-                    .is_some_and(|arg| arg.as_str() == "key") =>
-            {
-                &keyword.value
-            }
-            _ => return Err(unsupported(call, "min or max with these keyword arguments")),
-        };
+    /// of one type, which go in a list, or with a `default`, of an iterable.
+    /// CPython calls `key` for each value as it comes, and compares the
+    /// result with the result of the extreme so far, with `<` for `min` and
+    /// `>` for `max`. Without a `key` the values themselves need the order.
+    /// The iterator comes after the arguments by name, as in CPython.
+    pub(super) fn min_max_named(&self, call: &ast::ExprCall, op: MinMaxOp) -> Result<Expr, Error> {
         let args = &*call.arguments.args;
         if args.is_empty() {
             return Err(unsupported(call, "min or max of an iterable"));
@@ -97,27 +97,57 @@ impl Lowering<'_, '_> {
             let value = self.expr(arg)?;
             values.push(read(self.hold(&mut stmts, value)));
         }
-        let key = self.optional_key(key, self.values_item(args))?;
-        let key = key.map(|key| read(self.hold(&mut stmts, key)));
+        let mut key = Key::Absent;
+        let mut default = None;
+        for keyword in &call.arguments.keywords {
+            match keyword.arg.as_ref().map(ast::Identifier::as_str) {
+                Some("key") => {
+                    key = self.key(&mut stmts, &keyword.value, self.values_item(args))?;
+                }
+                Some("default") if args.len() == 1 => {
+                    let value = self.expr(&keyword.value)?;
+                    default = Some(self.hold_value(&mut stmts, value));
+                }
+                _ => return Err(unsupported(call, "min or max with these keyword arguments")),
+            }
+        }
+        let ordered = !matches!(key, Key::Func(_));
         let it = match args {
             [arg] => {
                 let value = values.pop().expect("one value");
                 let it = self.iter_from(arg, value, self.site(arg.range()))?;
-                match key {
-                    None => self.ordered_items(arg, &it)?,
-                    Some(_) if self.iterator_item(it.rep()).is_some() => {}
-                    Some(_) => return Err(unsupported(arg, "min or max of this iterable")),
+                if ordered {
+                    self.ordered_items(arg, &it)?;
+                } else if self.iterator_item(it.rep()).is_none() {
+                    return Err(unsupported(arg, "min or max of this iterable"));
                 }
                 it
             }
             _ => {
-                let list = self.values_list(call, values, key.is_none())?;
+                let list = self.values_list(call, values, ordered)?;
                 self.list_iter(list, self.site(call.range()))
             }
         };
-        let name = min_max_name(op, key.is_some());
-        let args = std::iter::once(it).chain(key).collect();
-        let value = self.module_call(call, "consumers", name, args)?;
+        let it = self.hold(&mut stmts, it);
+        let Some(default) = default else {
+            let value = self.by_key(call, key, |key| {
+                let name = min_max_name(op, key.is_some());
+                let args = std::iter::once(read(it)).chain(key).collect();
+                self.module_call(call, "consumers", name, args)
+            })?;
+            return Ok(Expr::block(stmts, value));
+        };
+        let site = self.site(call.range());
+        let step = self.hold(&mut stmts, self.iterator_call(read(it), "next", site));
+        let value = self.by_key(call, key, |key| {
+            let name = format!("{}_from", min_max_name(op, key.is_some()));
+            let args = [read(it), self.step_field(step, 1)];
+            let args = args.into_iter().chain(key).collect();
+            self.module_call(call, "consumers", &name, args)
+        })?;
+        let value = self
+            .either(self.step_field(step, 0), value, read_held(default))
+            .ok_or_else(|| unsupported(call, "a default of this type"))?;
         Ok(Expr::block(stmts, value))
     }
 
@@ -145,8 +175,11 @@ impl Lowering<'_, '_> {
         if !call.arguments.args.is_empty() {
             return Err(unsupported(call, "a call of sort with these arguments"));
         }
-        let (key, reverse) = self.sort_options(call, item)?;
-        self.sort_call(call, list, key, reverse, false)
+        let mut stmts = Vec::new();
+        let list = self.hold(&mut stmts, list);
+        let (key, reverse) = self.sort_options(&mut stmts, call, item)?;
+        let sorted = self.sort_call(call, list, key, reverse, false)?;
+        Ok(Expr::block(stmts, sorted))
     }
 
     /// `sorted(xs, key=key, reverse=reverse)` of a list, which sorts a copy,
@@ -158,24 +191,16 @@ impl Lowering<'_, '_> {
             return Err(unsupported(call, "a call of sorted with these arguments"));
         };
         let mut stmts = Vec::new();
-        let value = read(self.hold(&mut stmts, self.expr(arg)?));
+        let value = self.hold(&mut stmts, self.expr(arg)?);
         let item = self.item_of(arg);
-        let (key, reverse) = self.sort_options(call, item)?;
-        if self.list_class(value.rep()).is_some() {
+        let (key, reverse) = self.sort_options(&mut stmts, call, item)?;
+        if self.list_class(value.1).is_some() {
             let sorted = self.sort_call(call, value, key, reverse, true)?;
             return Ok(Expr::block(stmts, sorted));
         }
-        let items = self.items_list(call, arg, value)?;
-        let key = key.map(|key| read(self.hold(&mut stmts, key)));
-        let reverse = read(self.hold(&mut stmts, reverse));
+        let items = self.items_list(call, arg, read(value))?;
         let list = self.hold(&mut stmts, items);
-        stmts.push(Stmt::Expr(self.sort_call(
-            call,
-            read(list),
-            key,
-            reverse,
-            false,
-        )?));
+        stmts.push(Stmt::Expr(self.sort_call(call, list, key, reverse, false)?));
         Ok(Expr::block(stmts, read(list)))
     }
 
@@ -193,23 +218,25 @@ impl Lowering<'_, '_> {
     }
 
     /// The `key` and the `reverse` of `call`, a call of `sort` or of
-    /// `sorted` of items of the type `item`, in the order of the call. A
-    /// `key` of `None` is no key.
+    /// `sorted` of items of the type `item`, which run at the end of `stmts`
+    /// in the order of the call. `None` for a call without `reverse`.
     fn sort_options(
         &self,
+        stmts: &mut Vec<Stmt>,
         call: &ast::ExprCall,
         item: Option<Shape>,
-    ) -> Result<(Option<Expr>, Expr), Error> {
-        let mut key = None;
-        let mut reverse = Expr::Bool(false);
+    ) -> Result<(Key, Option<(Place, Rep)>), Error> {
+        let mut key = Key::Absent;
+        let mut reverse = None;
         for keyword in &call.arguments.keywords {
             match keyword.arg.as_ref().map(ast::Identifier::as_str) {
-                Some("key") => key = self.optional_key(&keyword.value, item.clone())?,
+                Some("key") => key = self.key(stmts, &keyword.value, item.clone())?,
                 Some("reverse") => {
-                    reverse = self.expr(&keyword.value)?;
-                    if reverse.rep() != Rep::Bool {
+                    let value = self.expr(&keyword.value)?;
+                    if value.rep() != Rep::Bool {
                         return Err(unsupported(&keyword.value, "a reverse of this type"));
                     }
+                    reverse = Some(self.hold(stmts, value));
                 }
                 _ => return Err(unsupported(keyword, "this keyword argument")),
             }
@@ -289,26 +316,74 @@ impl Lowering<'_, '_> {
     }
 
     /// The `key` of `sort`, `sorted`, `min` or `max` at `node`, for items of
-    /// the type `item`, and `None` for a `key` of `None`, which is no key.
-    fn optional_key(&self, node: &ast::Expr, item: Option<Shape>) -> Result<Option<Expr>, Error> {
+    /// the type `item`, which runs at the end of `stmts`. The prelude
+    /// compares the results of the function.
+    fn key(
+        &self,
+        stmts: &mut Vec<Stmt>,
+        node: &ast::Expr,
+        item: Option<Shape>,
+    ) -> Result<Key, Error> {
         if node.is_none_literal_expr() {
-            return Ok(None);
+            return Ok(Key::Absent);
         }
-        self.key(node, item).map(Some)
+        let value = self.func_arg(node, item)?;
+        let func = match value.rep() {
+            Rep::None => {
+                stmts.push(Stmt::Expr(value));
+                return Ok(Key::Absent);
+            }
+            Rep::Uniform => self.func_or_none(node),
+            rep => Some(rep),
+        };
+        match func {
+            Some(rep @ Rep::Func(ty)) if self.is_ordered(self.func_type_of(ty).ret) => {
+                let uniform = value.rep() == Rep::Uniform;
+                let held = self.hold(stmts, value);
+                Ok(match uniform {
+                    true => Key::Maybe(held, rep),
+                    false => Key::Func(held),
+                })
+            }
+            _ => Err(unsupported(node, "a key of this type")),
+        }
     }
 
-    /// The function of `node`, the `key` of `sort`, `sorted`, `min` or
-    /// `max` for items of the type `item`, whose results the prelude
-    /// compares.
-    fn key(&self, node: &ast::Expr, item: Option<Shape>) -> Result<Expr, Error> {
-        let value = self.func_arg(node, item)?;
-        let Rep::Func(ty) = value.rep() else {
-            return Err(unsupported(node, "a key of this type"));
+    /// The rep of the values of `node` but `None`, when the checker gives it
+    /// a union with `None`, and `None` otherwise.
+    fn func_or_none(&self, node: &ast::Expr) -> Option<Rep> {
+        let Some(Shape::Union(shapes)) = expr_shape(self.model(), node) else {
+            return None;
         };
-        if !self.is_ordered(self.func_type_of(ty).ret) {
-            return Err(unsupported(node, "a key of this type"));
+        let (nones, others): (Vec<_>, Vec<_>) =
+            (shapes.into_iter()).partition(|shape| matches!(shape, Shape::None));
+        if nones.is_empty() {
+            return None;
         }
-        Ok(value)
+        let reps = (others.into_iter())
+            .map(|shape| self.rep_of(Some(shape)))
+            .collect::<Option<Vec<_>>>()?;
+        self.join_all(reps)
+    }
+
+    /// What `value` gives for the function of `key`, or for `None` without
+    /// one. A `key` that may be `None` takes both, and a test of it.
+    fn by_key(
+        &self,
+        call: &ast::ExprCall,
+        key: Key,
+        value: impl Fn(Option<Expr>) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        match key {
+            Key::Absent => value(None),
+            Key::Func(held) => value(Some(read(held))),
+            Key::Maybe(held, rep) => {
+                let func = self.narrow(read(held), rep, self.site(call.range()));
+                let absent = Expr::IsNone(Box::new(read(held)));
+                let value = self.either(absent, value(None)?, value(Some(func))?);
+                Ok(value.expect("two values of one type"))
+            }
+        }
     }
 
     /// The call at `call` of the function of the module `sort` of the
@@ -316,25 +391,31 @@ impl Lowering<'_, '_> {
     fn sort_call(
         &self,
         call: &ast::ExprCall,
-        list: Expr,
-        key: Option<Expr>,
-        reverse: Expr,
+        list: (Place, Rep),
+        key: Key,
+        reverse: Option<(Place, Rep)>,
         copy: bool,
     ) -> Result<Expr, Error> {
         // With a key, the prelude compares the results of the key, which
         // `key` checks.
-        let item = self.list_item_of(list.rep());
-        if key.is_none() && !item.is_some_and(|item| self.is_ordered(item)) {
+        let item = self.list_item_of(list.1);
+        if !matches!(key, Key::Func(_)) && !item.is_some_and(|item| self.is_ordered(item)) {
             return Err(unsupported(call, "sorted of a list of this type"));
         }
-        let (name, args) = match key {
-            Some(key) => (
-                if copy { "sorted_key" } else { "sort_key" },
-                vec![list, key, reverse],
-            ),
-            None => (if copy { "sorted_of" } else { "sort" }, vec![list, reverse]),
-        };
-        self.module_call(call, "sort", name, args)
+        let reverse = || reverse.map_or(Expr::Bool(false), read);
+        self.by_key(call, key, |key| {
+            let (name, args) = match key {
+                Some(key) => (
+                    if copy { "sorted_key" } else { "sort_key" },
+                    vec![read(list), key, reverse()],
+                ),
+                None => (
+                    if copy { "sorted_of" } else { "sort" },
+                    vec![read(list), reverse()],
+                ),
+            };
+            self.module_call(call, "sort", name, args)
+        })
     }
 
     /// Returns `true` if the prelude compares values of `rep` with `<` and

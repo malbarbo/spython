@@ -398,16 +398,8 @@ impl<'a> Lowering<'a, '_> {
                 }
                 let then = self.expr(&i.body)?;
                 let else_ = self.expr(&i.orelse)?;
-                let rep = self
-                    .join(then.rep(), else_.rep())
-                    .ok_or_else(|| unsupported(expr, "branches of two types"))?;
-                let widen =
-                    |value| Box::new(self.coerce(value, rep).expect("the join holds both values"));
-                Ok(Expr::IfElse {
-                    cond: Box::new(cond),
-                    then: widen(then),
-                    else_: widen(else_),
-                })
+                self.either(cond, then, else_)
+                    .ok_or_else(|| unsupported(expr, "branches of two types"))
             }
             ast::Expr::Compare(c) => self.compare(c),
             ast::Expr::Lambda(lambda) => self.lambda(expr, lambda),

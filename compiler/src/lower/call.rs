@@ -1067,7 +1067,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// result keeps its type.
     pub(super) fn min_max(&self, call: &ast::ExprCall, op: MinMaxOp) -> Result<Expr, Error> {
         if !call.arguments.keywords.is_empty() {
-            return self.min_max_key(call, op);
+            return self.min_max_named(call, op);
         }
         let [first, rest @ ..] = &*call.arguments.args else {
             return Err(unsupported(call, "min or max of an iterable"));

@@ -1164,11 +1164,152 @@ fn min_of_an_empty_generator_with_a_key_raises() {
     );
 }
 
+/// The `default` of `min` and `max` is the value for no item, whatever its
+/// type, and then the `key` does not run.
 #[test]
-fn max_with_a_key_and_a_default_is_unsupported() {
+fn min_and_max_with_a_default_give_it_for_no_item() {
+    same_as_cpython(
+        "min_and_max_with_a_default_give_it_for_no_item",
+        indoc! {"
+            from typing import Iterator
+
+
+            class P:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __lt__(self, other: 'P') -> bool:
+                    print('lt', self.n, other.n)
+                    return self.n < other.n
+
+                def __repr__(self) -> str:
+                    return f'P({self.n})'
+
+
+            def tam(w: str) -> int:
+                print('tam', w)
+                return len(w)
+
+
+            def zero() -> int:
+                print('zero')
+                return 0
+
+
+            def itens(n: int) -> Iterator[int]:
+                print('itens')
+                for i in range(n):
+                    print('item', i)
+                    yield i
+
+
+            vazia: list[int] = []
+            print(max(vazia, default=0), min([3, 2], default=0), min(vazia, default=None))
+            print(max(vazia, default='nada'), max([2.5, 1], default=0), max([1, 2], default=2.5))
+            ws = ['bb', 'a', 'ccc']
+            print(max(ws, key=tam, default=''), min(ws, default=None, key=tam))
+            print(max([w for w in ws if w > 'z'], default='z', key=tam))
+            ps: list[P] = []
+            print(min(ps, default=None), min([P(2), P(1), P(3)], default=None))
+            print(min([(2, 'a'), (1, 'b')], default=(0, '')), max([[2], [3]], default=[1]))
+            print(max(itens(0), default=zero()), max(itens(3), default=zero()))
+            it = iter([4, 5])
+            print(max(it, default=None), max(it, default=None))
+            x = max(vazia, default=1) + 1
+            print(x, max(ws, default='', key=None).upper())
+            nada = min(vazia, default=None)
+            if nada is None:
+                print('nada')
+        "},
+    );
+}
+
+/// A `key` that may be `None` is a function or no `key` when the program
+/// runs, in each call that takes one.
+#[test]
+fn a_key_that_may_be_none_is_no_key_for_none() {
+    same_as_cpython(
+        "a_key_that_may_be_none_is_no_key_for_none",
+        indoc! {"
+            from typing import Callable, Iterable
+
+
+            def neg(n: int) -> int:
+                print('neg', n)
+                return -n
+
+
+            def todos(xs: list[int], key: Callable[[int], int] | None = None) -> None:
+                print(sorted(xs, key=key), sorted((x for x in xs), key=key, reverse=True))
+                ys = xs.copy()
+                ys.sort(key=key)
+                print(ys, min(xs, key=key), max(xs, key=key), min(4, 5, key=key))
+                print(max(xs, key=key, default=None), max((x for x in xs if x > 9), default=7, key=key))
+
+
+            todos([3, 1, 2])
+            todos([3, 1, 2], neg)
+            todos([3, 1, 2], key=lambda n: n % 3)
+
+
+            def ordena[T: (int, str)](xs: Iterable[T], key: Callable[[T], int] | None) -> list[T]:
+                return sorted(xs, key=key)
+
+
+            print(ordena(['bb', 'a'], len), ordena([2, 1], None), ordena(['b', 'a'], None))
+
+
+            def nenhuma() -> None:
+                print('nenhuma')
+
+
+            print(sorted([2, 1], key=nenhuma()))
+            for i in range(2):
+                print(sorted([2, 1, 3], key=neg if i == 1 else None))
+                print(sorted(['bb', 'a'], key=len if i == 1 else None))
+        "},
+    );
+}
+
+/// The arguments by name of `sorted` and of `sort` run in the order of the
+/// call, before the first call of the `key`.
+#[test]
+fn the_key_and_the_reverse_run_in_the_order_of_the_call() {
+    same_as_cpython(
+        "the_key_and_the_reverse_run_in_the_order_of_the_call",
+        indoc! {"
+            from typing import Callable
+
+
+            def chave() -> Callable[[int], int]:
+                print('chave')
+                return abs
+
+
+            def reverso() -> bool:
+                print('reverso')
+                return True
+
+
+            xs = [1, -3, 2]
+            print(sorted(xs, reverse=reverso(), key=chave()), sorted(xs, key=chave(), reverse=reverso()))
+            xs.sort(reverse=reverso(), key=chave())
+            print(xs)
+        "},
+    );
+}
+
+#[test]
+fn a_key_that_may_be_two_types_of_function_is_unsupported() {
     assert_eq!(
-        unsupported("print(max(['a'], key=len, default=''))\n"),
-        "min or max with these keyword arguments"
+        unsupported(indoc! {"
+            from typing import Callable
+
+
+            def f(xs: list[int], key: Callable[[int], int] | Callable[[int], str] | None) -> None:
+                print(sorted(xs, key=key))
+        "}),
+        "a key of this type"
     );
 }
 

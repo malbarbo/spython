@@ -3999,6 +3999,18 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// `then` when `cond` holds and `else_` otherwise, as a value of the
+    /// join of the two, and `None` when they have no join.
+    pub(super) fn either(&self, cond: Expr, then: Expr, else_: Expr) -> Option<Expr> {
+        let rep = self.join(then.rep(), else_.rep())?;
+        let widen = |value| Box::new(self.coerce(value, rep).expect("the join holds both values"));
+        Some(Expr::IfElse {
+            cond: Box::new(cond),
+            then: widen(then),
+            else_: widen(else_),
+        })
+    }
+
     /// The join of all of `reps`, and `None` when `reps` is empty or has
     /// no join.
     fn join_all(&self, reps: impl IntoIterator<Item = Rep>) -> Option<Rep> {
