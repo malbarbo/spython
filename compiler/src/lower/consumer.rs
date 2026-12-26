@@ -129,25 +129,26 @@ impl Lowering<'_, '_> {
             }
         };
         let it = self.hold(&mut stmts, it);
-        let Some(default) = default else {
-            let value = self.by_key(call, key, |key| {
-                let name = min_max_name(op, key.is_some());
-                let args = std::iter::once(read(it)).chain(key).collect();
-                self.module_call(call, "consumers", name, args)
-            })?;
-            return Ok(Expr::block(stmts, value));
-        };
-        let site = self.site(call.range());
-        let step = self.hold(&mut stmts, self.iterator_call(read(it), "next", site));
-        let value = self.by_key(call, key, |key| {
-            let name = format!("{}_from", min_max_name(op, key.is_some()));
-            let args = [read(it), self.step_field(step, 1)];
-            let args = args.into_iter().chain(key).collect();
+        // With a default, the prelude takes the first item apart, and the
+        // default is the value when there is none.
+        let step = default.map(|_| {
+            let site = self.site(call.range());
+            self.hold(&mut stmts, self.iterator_call(read(it), "next", site))
+        });
+        let mut value = self.by_key(call, key, |key| {
+            let mut name = min_max_name(op, key.is_some()).to_owned();
+            let first = step.map(|step| self.step_field(step, 1));
+            if first.is_some() {
+                name.push_str("_from");
+            }
+            let args = std::iter::once(read(it)).chain(first).chain(key).collect();
             self.module_call(call, "consumers", &name, args)
         })?;
-        let value = self
-            .either(self.step_field(step, 0), value, read_held(default))
-            .ok_or_else(|| unsupported(call, "a default of this type"))?;
+        if let Some((step, default)) = step.zip(default) {
+            value = self
+                .either(self.step_field(step, 0), value, read_held(default))
+                .ok_or_else(|| unsupported(call, "a default of this type"))?;
+        }
         Ok(Expr::block(stmts, value))
     }
 
