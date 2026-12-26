@@ -1772,3 +1772,29 @@ fn a_member_of_an_enum_with_a_long_tuple_is_unsupported() {
         "a member of an Enum with this value"
     );
 }
+
+/// A member of a `Flag` that goes to an `Iterable` gives its members with a
+/// single bit, as in a `for` over it.
+#[test]
+fn a_member_of_a_flag_is_an_iterable() {
+    same_as_cpython(
+        "a_member_of_a_flag_is_an_iterable",
+        indoc! {"
+            from enum import Flag
+            from typing import Iterable
+
+
+            class P(Flag):
+                R = 1
+                W = 2
+                X = 4
+
+
+            def todos(xs: Iterable[P]) -> list[P]:
+                return [x for x in xs]
+
+
+            print(todos(P.R | P.X), todos(P(0)), todos([P.W]))
+        "},
+    );
+}

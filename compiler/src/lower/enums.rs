@@ -550,9 +550,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (value, node): (Expr, &ast::Expr),
         site: Site,
     ) -> Result<Expr, Error> {
-        let bits = self.flag_bits(value, node)?;
+        Ok(self.flag_iter_of(class, self.flag_bits(value, node)?, site))
+    }
+
+    /// [`Self::flag_iter`] of the value whose bits are `bits`.
+    pub(super) fn flag_iter_of(&self, class: ClassId, bits: Expr, site: Site) -> Expr {
         let receiver = self.enum_value(class, site);
-        Ok(self.enum_method(receiver, "flag_iter", vec![bits], site))
+        self.enum_method(receiver, "flag_iter", vec![bits], site)
     }
 
     /// `~value` at `node`, where `value` is a value of `class`, a flag, as

@@ -12,6 +12,7 @@ use ty_module_resolver::KnownModule;
 
 use super::call::is_module;
 use super::class::{generated_call, param, switch, widen};
+use super::enums::VALUE;
 use super::{Lowering, TypeArg, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
@@ -575,6 +576,11 @@ impl Lowering<'_, '_> {
         let class = object.rep().class()?;
         if self.is_iterator(class) {
             return (call.method != Method::Reversed).then_some(object);
+        }
+        if self.classes.borrow().get(class).flag.is_some() {
+            let bits = self.field_at(object, class, VALUE as usize);
+            return (call.method != Method::Reversed)
+                .then(|| self.flag_iter_of(class, bits, Site::NONE));
         }
         // Only the second `iter` of a comprehension gets an iterator without
         // `__iter__`.
