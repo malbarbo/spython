@@ -50,23 +50,6 @@ is the rest.
 
   print(*[C.A, C.B])
   ```
-- **R011**, medium, `compiler/prelude/__spython_prelude__/dict.py:86`: `del
-  d[k]` of an empty dict never takes the hash of the key, so an unhashable key
-  raises KeyError instead of TypeError.
-  Also: `compiler/prelude/__spython_prelude__/dict.py:391`.
-  Seen: Ran both sides: `del d[[1]]` of an empty dict gives KeyError in spython
-  and TypeError in CPython, and a `__hash__` that prints runs in CPython and
-  not in spython. `d.pop(k)` and `d.pop(k, 3)` of an empty dict take no hash in
-  either, so the rule in `remove` is right for `pop` alone. It takes an empty
-  dict and an unhashable key or a `__hash__` with an effect, so it is rare.
-  Proposal: `__delitem__` calls `self.remove_hashed(key, hash_of(key))`.
-  `remove` keeps the test of `used == 0` for `pop`, `pop_or` and `pop_or_none`,
-  and its docstring names `dict.pop`. Add the test with `hash` printed for
-  `del` and for `pop`.
-
-  ```python
-  def f(d: dict[object, int], k: object) -> None:
-      del d[k]
 
 
   f({}, [1])

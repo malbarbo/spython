@@ -242,8 +242,6 @@ standard library meets it, or after plan 014.
 Each one has its program and a proposal in `plans/review-findings.md`, under its
 id. The other findings of the review are only there.
 
-- **R011**, medium: `del d[k]` of an empty dict never takes the hash of the
-  key, so an unhashable key raises KeyError instead of TypeError.
 - **R012**, medium: `xs.remove(x)` raises IndexError when the `__eq__` that
   finds the item shortens the list.
 - **R013**, medium: A StrEnum key does not turn a str-only dict into a general

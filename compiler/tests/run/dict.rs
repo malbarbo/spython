@@ -3,7 +3,8 @@
 use indoc::{formatdoc, indoc};
 
 use super::{
-    run, same_as_cpython, stops_at_the_int_limit, stops_at_the_named_tuple_limit, unsupported,
+    run, same_as_cpython, stops_at_the_int_limit, stops_at_the_named_tuple_limit,
+    succeeds_as_cpython, unsupported,
 };
 
 #[test]
@@ -2356,6 +2357,47 @@ fn a_del_removes_a_key_of_a_dict() {
             del n[1]
             print(n)
             del n[3]
+        "},
+    );
+}
+
+/// `del` takes the `hash` of the key of an empty `dict`, and `pop` does not.
+#[test]
+fn a_del_takes_the_hash_of_the_key_of_an_empty_dict() {
+    succeeds_as_cpython(
+        "a_del_takes_the_hash_of_the_key_of_an_empty_dict",
+        indoc! {"
+            class H:
+                def __hash__(self) -> int:
+                    print('hash')
+                    return 1
+
+
+            def f(d: dict[object, int], k: object) -> None:
+                try:
+                    del d[k]
+                except (KeyError, TypeError) as e:
+                    print(type(e).__name__)
+                try:
+                    d.pop(k)
+                except (KeyError, TypeError) as e:
+                    print(type(e).__name__)
+                try:
+                    print(d.pop(k, 3), d.pop(k, None))
+                except TypeError as e:
+                    print(e)
+
+
+            f({}, [1])
+            f({}, H())
+            f({1: 2}, [1])
+            f({1: 2}, H())
+            d = {'a': 1}
+            del d['a']
+            try:
+                del d['a']
+            except KeyError as e:
+                print(e)
         "},
     );
 }

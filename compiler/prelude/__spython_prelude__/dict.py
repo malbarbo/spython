@@ -84,7 +84,8 @@ class Dict[K, V]:
         self.insert(key, hash_of(key), value)
 
     def __delitem__(self, key: K) -> None:
-        if self.remove(key) < 0:
+        # Unlike `pop`, `del` takes the `hash` of the key of an empty `dict` too.
+        if self.remove_hashed(key, hash_of(key)) < 0:
             raise KeyError(key)
 
     def __eq__(self, other: object) -> bool:
@@ -391,7 +392,7 @@ class Dict[K, V]:
     def remove(self, key: K) -> int:
         """Removes the entry of `key` and gives its index, or -1 when the `dict` has no such key.
         The value of the entry stays in its place. An empty `dict` takes no `hash` of the key, as
-        in CPython."""
+        in `dict.pop` of CPython."""
         if self.used == 0:
             return -1
         return self.remove_hashed(key, hash_of(key))
