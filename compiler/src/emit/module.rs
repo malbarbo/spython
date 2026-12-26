@@ -412,13 +412,14 @@ impl ModuleState {
         }
     }
 
-    /// A global that holds a new struct of `ty`, whose one field is a
-    /// reference to `func`.
-    pub fn func_global(&mut self, ty: TypeIdx, func: FuncIdx) -> GlobalIdx {
-        let init = ConstExpr::extended([
-            wasm_encoder::Instruction::RefFunc(func.0),
-            wasm_encoder::Instruction::StructNew(ty.0),
-        ]);
+    /// A global that holds a new struct of `ty`, whose fields are a
+    /// reference to `func` and, with `identity`, a 0 for the identity.
+    pub fn func_global(&mut self, ty: TypeIdx, func: FuncIdx, identity: bool) -> GlobalIdx {
+        let init = ConstExpr::extended(
+            std::iter::once(wasm_encoder::Instruction::RefFunc(func.0))
+                .chain(identity.then_some(wasm_encoder::Instruction::I32Const(0)))
+                .chain([wasm_encoder::Instruction::StructNew(ty.0)]),
+        );
         self.global(ty.ref_to(true), &init)
     }
 

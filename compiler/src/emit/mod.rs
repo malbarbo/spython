@@ -68,6 +68,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             cells: &cells,
             int_member: program.int_member,
             identity: &program.identity,
+            func_identity: program.func_identity,
             raisable: program.raising.root,
             chained: program.raising.chained,
         },
@@ -1821,6 +1822,9 @@ impl<'a> Emitter<'a> {
                 let index = self.func_slots(*func).index;
                 self.m.declare_func(index);
                 f.ins().ref_func(index);
+                if self.reprs.func_identity() {
+                    f.ins().i32_const(0);
+                }
                 for value in defaults {
                     self.expr(f, value);
                 }
@@ -1851,7 +1855,8 @@ impl<'a> Emitter<'a> {
                 value, ty, index, ..
             } => {
                 self.expr(f, value);
-                f.ins().struct_get(self.reprs.func_value(*ty), 1 + index);
+                let field = self.reprs.first_default() + index;
+                f.ins().struct_get(self.reprs.func_value(*ty), field);
             }
             Expr::Closure {
                 func,
@@ -1863,7 +1868,8 @@ impl<'a> Emitter<'a> {
                     Some(global) => *global,
                     None => {
                         let index = self.func_slots(*func).index;
-                        let global = self.m.func_global(self.reprs.func_value(*ty), index);
+                        let ty = self.reprs.func_value(*ty);
+                        let global = self.m.func_global(ty, index, self.reprs.func_identity());
                         self.values.insert(*func, global);
                         global
                     }

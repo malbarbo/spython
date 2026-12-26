@@ -299,6 +299,14 @@ fn lower_program(
     let str_repr = str_repr.flatten();
     let generator = lowering.generator_class(&funcs);
     let int_member = lowering.classes.borrow().int_member;
+    // The `hash` of a uniform value may meet a function. The one of a bound
+    // method comes from the identity of its object, of any class.
+    let func_identity =
+        lowering.uniform_hash.get().is_some() && !lowering.func_types.borrow().list.is_empty();
+    let is_bound = |func: &Func| matches!(func.kind, ValueKind::Bound | ValueKind::BuiltinMethod);
+    if func_identity && funcs.iter().any(is_bound) {
+        lowering.identity.borrow_mut().mark(None);
+    }
     // The lowering of a later function may order an earlier one.
     for (func, ordered) in funcs.iter_mut().zip(&lowering.funcs.borrow().ordered) {
         func.ordered = *ordered;
@@ -323,6 +331,7 @@ fn lower_program(
         str_repr,
         int_member,
         identity: lowering.identity.into_inner(),
+        func_identity,
         raising: Raising {
             chained: lowering.chained.get(),
             context_written: lowering.context_written.get(),

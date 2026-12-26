@@ -6,7 +6,7 @@ mod int;
 pub(super) mod str;
 mod uniform;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use wasm_encoder::{BlockType, ConstExpr, HeapType, MemArg, MemArgTarget, StorageType, ValType};
 
@@ -156,6 +156,10 @@ pub(crate) struct Reprs {
     /// The base of each `IntEnum`, whose objects are `int`s of the uniform
     /// value.
     int_member: Option<ClassId>,
+    /// Whether the value of a function has a field for its identity.
+    func_identity: bool,
+    /// The global of the last identity that a function took.
+    func_identity_last: Option<GlobalIdx>,
     /// The type without defaults of each type of function.
     func_roots: Vec<usize>,
     /// The type of the field of each default of each type of function,
@@ -178,6 +182,8 @@ pub(crate) struct Types<'p> {
     pub int_member: Option<ClassId>,
     /// The objects that have a field for their identity.
     pub identity: &'p Identity,
+    /// Whether the value of a function has a field for its identity.
+    pub func_identity: bool,
     /// `Raisable`, the root of every exception.
     pub raisable: ClassId,
     /// Whether the program sets the cause of an exception.
@@ -199,6 +205,7 @@ impl Reprs {
             cells,
             int_member,
             identity,
+            func_identity,
             raisable,
             chained,
         } = *types;
@@ -258,6 +265,8 @@ impl Reprs {
             repr_stack: None,
             cells: cells.to_vec(),
             int_member,
+            func_identity,
+            func_identity_last: None,
             func_roots: Vec::new(),
             func_defaults: Vec::new(),
         };
@@ -1260,24 +1269,41 @@ impl Reprs {
     }
 
     /// The field of the first capture of a value of the type of function
-    /// `ty`, after the code and the defaults.
+    /// `ty`, after the defaults.
     pub fn first_capture(&self, ty: FuncTypeId) -> u32 {
         let defaults = self
             .func_defaults
             .get(ty.index())
             .expect("a type of function");
-        1 + u32::try_from(defaults.len()).expect("few defaults")
+        self.first_default() + u32::try_from(defaults.len()).expect("few defaults")
+    }
+
+    /// The field of the first default of a value of a type of function,
+    /// after the code and the identity.
+    pub fn first_default(&self) -> u32 {
+        Self::FUNC_IDENTITY + u32::from(self.func_identity)
+    }
+
+    /// The field of the identity of a function, 0 until its `hash` asks for
+    /// it.
+    const FUNC_IDENTITY: u32 = 1;
+
+    /// Whether the value of a function has the field of its identity.
+    pub fn func_identity(&self) -> bool {
+        self.func_identity
     }
 
     /// The fields of the struct of a value of the type of function `ty`,
-    /// the code and then the defaults.
+    /// the code, the identity and then the defaults.
     fn value_fields(&self, ty: FuncTypeId) -> Vec<(StorageType, bool)> {
         let code = self.func_code(ty);
         let defaults = self
             .func_defaults
             .get(ty.index())
             .expect("a type of function");
+        let identity = (StorageType::Val(ValType::I32), true);
         std::iter::once((StorageType::Val(code.ref_to(false)), false))
+            .chain(self.func_identity.then_some(identity))
             .chain(defaults.iter().map(|ty| (StorageType::Val(*ty), false)))
             .collect()
     }
@@ -2403,7 +2429,7 @@ impl Reprs {
     }
 
     /// Defines the function that gives the `hash` of a value of a union
-    /// that is `None`, a number or a `str`. The lowering tests the classes
+    /// that is `None`, a number, a `str` or a function. The lowering tests the classes
     /// of an object before it.
     fn add_hash_uniform(&mut self, m: &mut ModuleState) -> FuncIdx {
         let ty = m.func_type(&[UNIFORM], &[ValType::I64]);
@@ -2423,8 +2449,73 @@ impl Reprs {
             f.ins().return_();
             f.end();
         }
+        if self.func_identity {
+            self.hash_func(m, &mut f, value);
+        }
         f.ins().unreachable();
         m.add_func(ty, f.finish())
+    }
+
+    /// Returns the `hash` of the uniform value in `value` when it is a
+    /// function. Two functions that [`Self::add_func_eq`] says are equal
+    /// have the same `hash`: a bound method takes it from the identity of
+    /// its object and from its name, and any other function from an
+    /// identity of its own.
+    fn hash_func(&mut self, m: &mut ModuleState, f: &mut FuncState, value: LocalIdx) {
+        f.ins().local_get(value);
+        self.unwrap(m, f);
+        f.ins().local_set(value);
+        for (bound, first) in self.bound.clone() {
+            f.ins().local_get(value).ref_test(bound.heap_type());
+            f.if_(BlockType::Empty);
+            let field = |f: &mut FuncState, field| {
+                f.ins()
+                    .local_get(value)
+                    .ref_cast(bound.heap_type(), false)
+                    .struct_get(bound, field);
+            };
+            field(f, first);
+            self.identity(m, f, Rep::Uniform);
+            self.int.as_i32(f);
+            f.ins().i64_extend_i32_s().i64_const(31).i64_mul();
+            field(f, first + 1);
+            self.int.as_i32(f);
+            f.ins().i64_extend_i32_s().i64_add().return_();
+            f.end();
+        }
+        let last = *self
+            .func_identity_last
+            .get_or_insert_with(|| m.global(ValType::I32, &ConstExpr::i32_const(0)));
+        // A value of a type with defaults is one of the type without them.
+        let roots: BTreeSet<usize> = self.func_roots.iter().copied().collect();
+        for root in roots {
+            let ty = self.func_value(FuncTypeId::new(root));
+            let func = f.local(ty.ref_to(true));
+            f.ins().local_get(value).ref_test(ty.heap_type());
+            f.if_(BlockType::Empty);
+            f.ins()
+                .local_get(value)
+                .ref_cast(ty.heap_type(), false)
+                .local_tee(func)
+                .struct_get(ty, Self::FUNC_IDENTITY)
+                .i32_eqz();
+            f.if_(BlockType::Empty);
+            f.ins()
+                .global_get(last)
+                .i32_const(1)
+                .i32_add()
+                .global_set(last)
+                .local_get(func)
+                .global_get(last)
+                .struct_set(ty, Self::FUNC_IDENTITY);
+            f.end();
+            f.ins()
+                .local_get(func)
+                .struct_get(ty, Self::FUNC_IDENTITY)
+                .i64_extend_i32_u()
+                .return_();
+            f.end();
+        }
     }
 
     /// Pops an `int`, a code point, and pushes the `int` of its value as a

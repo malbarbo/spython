@@ -2150,3 +2150,73 @@ fn a_name_of_a_class_and_of_a_protocol_is_unsupported() {
         "a name of a class and of a type"
     );
 }
+
+/// A function is a key of a Protocol with `__call__`. Two bound methods of
+/// the same object are the same key, and an adapter is the function that it
+/// calls.
+#[test]
+fn a_function_is_a_key_of_a_protocol() {
+    same_as_cpython(
+        "a_function_is_a_key_of_a_protocol",
+        indoc! {"
+            from typing import Callable, Protocol
+
+
+            class Acao(Protocol):
+                def __call__(self, n: int, /) -> int: ...
+
+
+            class A:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def soma(self, n: int) -> int:
+                    return self.n + n
+
+                def __call__(self, n: int) -> int:
+                    return n
+
+
+            def dobro(n: int) -> int:
+                return 2 * n
+
+
+            def mais(n: int, k: int = 1) -> int:
+                return n + k
+
+
+            def faz(k: int) -> Callable[[int], int]:
+                def g(n: int) -> int:
+                    return n + k
+
+                return g
+
+
+            def verdade(n: int) -> bool:
+                return n > 0
+
+
+            def poe(d: dict[Acao, str], f: Acao, nome: str) -> None:
+                d[f] = nome
+
+
+            a, b = A(1), A(2)
+            f, g = faz(1), faz(1)
+            d: dict[Acao, str] = {dobro: 'dobro', mais: 'mais'}
+            poe(d, f, 'f')
+            poe(d, g, 'g')
+            poe(d, a.soma, 'a')
+            poe(d, b.soma, 'b')
+            poe(d, a, 'objeto')
+            poe(d, verdade, 'verdade')
+            print(len(d), d[dobro], d[mais], d[f], d[g], d[a.soma], d[b.soma], d[a], d[verdade])
+            poe(d, a.soma, 'outro')
+            poe(d, verdade, 'outra')
+            print(len(d), list(d.values()), faz(1) in d, A(1).soma in d, [k(3) for k in d])
+            del d[dobro]
+            print(dobro in d, mais in d)
+            muitas: set[Acao] = {faz(i) for i in range(1000)}
+            print(len(muitas), sum(k(0) for k in muitas))
+        "},
+    );
+}

@@ -40,6 +40,9 @@ pub(crate) struct Program {
     /// The objects that have a field for their identity, which the program
     /// asks for.
     pub identity: Identity,
+    /// Whether the value of a function has a field for its identity, which
+    /// the `hash` of a uniform value reads.
+    pub func_identity: bool,
     /// The classes and the functions of `exceptions.py` that the emitter
     /// uses.
     pub raising: Raising,
