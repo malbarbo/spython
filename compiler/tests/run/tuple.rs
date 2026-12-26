@@ -1124,8 +1124,14 @@ fn a_chain_of_comparisons_of_a_tuple_takes_a_call_that_gives_none() {
                 print(u != n() != u, n() != u != n(), u == u != n(), v == n() == v)
 
 
+            def union(x: int | str, y: int | str | None) -> None:
+                print(x != n() != x, y == n() == y)
+
+
             show((1, 2), None)
             show((1, 2), (1, 2))
+            union(1, None)
+            union('a', 'b')
         "},
     );
 }

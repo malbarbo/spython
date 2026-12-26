@@ -2469,28 +2469,19 @@ impl<'a> Lowering<'a, '_> {
         operands: Vec<(Expr, &ast::Expr)>,
         reps: Vec<Vec<Rep>>,
     ) -> Result<Expr, Error> {
-        let mut operands = operands.into_iter().zip(reps);
-        let ((first, mut left_node), mut left_reps) =
-            operands.next().expect("a comparison has a first operand");
-        let mut left_rep = first.rep();
-        let mut links = Vec::new();
-        for (op, ((operand, node), reps)) in ops.into_iter().zip(operands) {
-            let pair = [
-                ((Expr::ChainLeft(left_rep), left_reps), left_node),
-                ((Expr::ChainRight(operand.rep()), reps.clone()), node),
-            ];
+        let operands = (operands.into_iter().zip(reps))
+            .map(|((operand, node), reps)| (operand, (reps, node)))
+            .collect();
+        self.chain(ops, operands, |op, left, right| {
+            let ((left, (left_reps, left_node)), (right, (reps, node))) = (left, right);
+            let pair = [((left, left_reps), left_node), ((right, reps), node)];
             let test = self.by_pair(self.site(c.range()), pair, &|[left, right]| {
                 self.compare_lowered(c, vec![op], vec![(left, left_node), (right, node)])
             })?;
-            if test.rep() != Rep::Bool {
-                return Err(unsupported(c, "a chain of comparisons of this type"));
+            match test.rep() {
+                Rep::Bool => Ok(test),
+                _ => Err(unsupported(c, "a chain of comparisons of this type")),
             }
-            (left_node, left_reps, left_rep) = (node, reps, operand.rep());
-            links.push((operand, test));
-        }
-        Ok(Expr::Chain {
-            first: Box::new(first),
-            links,
         })
     }
 

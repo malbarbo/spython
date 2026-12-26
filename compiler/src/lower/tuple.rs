@@ -1076,31 +1076,11 @@ impl Lowering<'_, '_> {
         operands: Vec<(Expr, &ast::Expr)>,
     ) -> Result<Expr, Error> {
         let site = self.site(c.range());
-        let chain = ops.len() > 1;
-        let mut operands = operands.into_iter().map(|(lowered, node)| {
-            let lowered = match lowered.rep() {
-                Rep::None if chain => self.uniform(lowered),
-                _ => lowered,
-            };
-            (lowered, expr_shape(self.model(), node))
-        });
-        let (first, mut shape) = operands.next().expect("a comparison has a first operand");
-        if let [op] = *ops {
-            let right = operands.next().expect("a comparison has a second operand");
-            return self.tuple_pair_test(c, op, (first, shape), right, site);
-        }
-        let mut links = Vec::new();
-        let mut rep = first.rep();
-        for (op, (operand, operand_shape)) in ops.into_iter().zip(operands) {
-            let left = (Expr::ChainLeft(rep), shape);
-            let right = (Expr::ChainRight(operand.rep()), operand_shape.clone());
-            rep = operand.rep();
-            shape = operand_shape;
-            links.push((operand, self.tuple_pair_test(c, op, left, right, site)?));
-        }
-        Ok(Expr::Chain {
-            first: Box::new(first),
-            links,
+        let operands = (operands.into_iter())
+            .map(|(lowered, node)| (lowered, expr_shape(self.model(), node)))
+            .collect();
+        self.chain(ops, operands, |op, left, right| {
+            self.tuple_pair_test(c, op, left, right, site)
         })
     }
 

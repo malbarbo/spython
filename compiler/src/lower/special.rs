@@ -110,34 +110,46 @@ impl Lowering<'_, '_> {
         operands: Vec<(Expr, &ast::Expr)>,
     ) -> Result<Expr, Error> {
         let site = self.site(c.range());
-        // A value of `None` has no local of its own in a chain.
-        let chain = ops.len() > 1;
-        let operands: Vec<Operand> = operands
-            .into_iter()
-            .map(|(lowered, node)| {
-                let lowered = match lowered.rep() {
-                    Rep::None if chain => self
-                        .coerce(lowered, Rep::Uniform)
-                        .expect("a uniform value holds None"),
-                    _ => lowered,
-                };
-                (lowered, expr_shape(self.model(), node))
-            })
+        let operands = (operands.into_iter())
+            .map(|(lowered, node)| (lowered, expr_shape(self.model(), node)))
             .collect();
+        self.chain(ops, operands, |op, left, right| {
+            self.pair_test(c, op, left, right, site)
+        })
+    }
+
+    /// The comparison of `operands` with `ops`, where `test` gives the test
+    /// of a pair. Each operand has beside it what `test` needs to know of
+    /// it. A chain with more than one test runs an operand once, and only
+    /// when the tests before it hold.
+    pub(super) fn chain<T: Clone>(
+        &self,
+        ops: Vec<CmpOp>,
+        operands: Vec<(Expr, T)>,
+        mut test: impl FnMut(CmpOp, (Expr, T), (Expr, T)) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
         let mut operands = operands.into_iter();
-        let (first, mut shape) = operands.next().expect("a comparison has a first operand");
+        let first = operands.next().expect("a comparison has a first operand");
         if let [op] = *ops {
             let right = operands.next().expect("a comparison has a second operand");
-            return self.pair_test(c, op, (first, shape), right, site);
+            return test(op, first, right);
         }
-        let mut links = Vec::new();
+        // A value of `None` has no local of its own in a chain.
+        let held = |value: Expr| match value.rep() {
+            Rep::None => self.uniform(value),
+            _ => value,
+        };
+        let (first, mut left) = (held(first.0), first.1);
         let mut rep = first.rep();
-        for (op, (operand, operand_shape)) in ops.into_iter().zip(operands) {
-            let left = (Expr::ChainLeft(rep), shape);
-            let right = (Expr::ChainRight(operand.rep()), operand_shape.clone());
-            rep = operand.rep();
-            shape = operand_shape;
-            links.push((operand, self.pair_test(c, op, left, right, site)?));
+        let mut links = Vec::new();
+        for (op, (operand, right)) in ops.into_iter().zip(operands) {
+            let operand = held(operand);
+            let pair = (
+                (Expr::ChainLeft(rep), left),
+                (Expr::ChainRight(operand.rep()), right.clone()),
+            );
+            (rep, left) = (operand.rep(), right);
+            links.push((operand, test(op, pair.0, pair.1)?));
         }
         Ok(Expr::Chain {
             first: Box::new(first),
