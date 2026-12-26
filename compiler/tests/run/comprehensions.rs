@@ -433,6 +433,57 @@ fn sum_with_a_str_start_raises_before_it_reads_the_items() {
     );
 }
 
+#[test]
+fn sum_with_a_str_start_calls_iter_before_it_raises() {
+    succeeds_as_cpython(
+        "sum_with_a_str_start_calls_iter_before_it_raises",
+        indoc! {"
+            from typing import Iterable, Iterator
+
+
+            class Letters:
+                def __iter__(self) -> Iterator[str]:
+                    print('iter')
+                    return iter(['a'])
+
+
+            class Bad:
+                def __iter__(self) -> Iterator[str]:
+                    raise ValueError('no')
+
+
+            def show(xs: Iterable[str], start: str) -> None:
+                try:
+                    print(sum(xs, start))
+                except (TypeError, ValueError) as e:
+                    print(repr(e))
+
+
+            def number(n: int) -> int:
+                print('number', n)
+                return n
+
+
+            def text(n: int) -> str:
+                print('text', n)
+                return ''
+
+
+            show(Letters(), '')
+            show(Bad(), '')
+            show(['a'], 'b')
+            try:
+                print(sum(Letters(), text(0)))
+            except TypeError as e:
+                print(e)
+            try:
+                print(sum((str(number(i)) for i in range(number(3))), text(1)))
+            except TypeError as e:
+                print(e)
+        "},
+    );
+}
+
 /// The truth of a value of a union without objects calls no method, so
 /// `any` and `all` take a generator of it.
 #[test]

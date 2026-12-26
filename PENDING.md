@@ -249,8 +249,6 @@ id. The other findings of the review are only there.
   NameError after `del` of its name.
 - **R094**, medium: list, sorted and the other builtins that ask for a length
   do not call __len__ of an object that comes as an Iterable or an Iterator.
-- **R095**, medium: sum(xs, start) with a str start drops the call of iter on
-  xs.
 - **R096**, medium: A def inside a function with the name of a parameter or of
   another variable ends in an internal error.
 - **R111**, medium: `str % a` ignores a `__getitem__` that only a subclass of

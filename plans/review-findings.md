@@ -432,24 +432,6 @@ is the rest.
 
   print(f(A()))
   ```
-- **R095**, medium, `compiler/src/lower/consumer.rs:48`: sum(xs, start) with a
-  str start drops the call of iter on xs.
-  Also: `compiler/src/lower/consumer.rs:43`.
-  Seen: I ran the program again: CPython prints `iter` and then the TypeError,
-  and spython prints only the TypeError. With an `__iter__` that raises
-  ValueError, CPython gives the ValueError and spython gives the TypeError. In
-  consumer.rs:46 to 51 the arm of `Rep::Str` returns without using `it`. The
-  body of a generator does not run in CPython either, so the comment is right
-  on that part, and a generator expression over `range(g(3))` gives the same
-  output in both. Only an `__iter__` of the program with an effect or an
-  exception shows the bug, in a call that fails anyway, so it is rare.
-  Proposal: In the arm of `Rep::Str`, hold `start` in `stmts`, push
-  `Stmt::Expr(it)`, and then call `sum_str` with the held start. The comment
-  says that CPython calls `iter`, then looks at the start, and never runs the
-  iterator. Add both programs to the tests of the consumers.
-
-  ```python
-  from typing import Iterator
 
 
   class C:

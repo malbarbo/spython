@@ -43,8 +43,11 @@ impl Lowering<'_, '_> {
         let it = self.iter_from(arg, value, self.site(arg.range()))?;
         let numbers = || self.is_number_shape(expr_shape(self.model(), call));
         let name = match (self.iterator_item(it.rep()), start.rep()) {
-            // CPython refuses a `str` before it runs the generator.
+            // CPython refuses a `str` after it calls `iter`, and before it
+            // takes an item.
             (_, Rep::Str) => {
+                let start = read(self.hold(&mut stmts, start));
+                stmts.push(Stmt::Expr(it));
                 let value = self.module_call(call, "consumers", "sum_str", vec![start])?;
                 return Ok(Expr::block(stmts, value));
             }
