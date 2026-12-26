@@ -1,6 +1,6 @@
 //! The values of `dict` and of `set`.
 
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
 
 use super::{
     run, same_as_cpython, stops_at_the_int_limit, stops_at_the_named_tuple_limit, unsupported,
@@ -289,10 +289,6 @@ fn a_set_and_a_dict_key_without_a_hash_are_unsupported() {
                 x: int
 
             def f(s: set[int | Ponto]) -> None:
-                pass
-        "},
-        indoc! {"
-            def f(s: set[object]) -> None:
                 pass
         "},
         indoc! {"
@@ -2382,4 +2378,133 @@ fn keys_with_negative_hashes_that_collide_are_found_after_a_removal() {
             print(sorted(d.items())[:4])
         "},
     );
+}
+
+/// A key or an item of `object` has the hash and the `==` of its value.
+#[test]
+fn an_object_of_any_type_is_a_key() {
+    same_as_cpython(
+        "an_object_of_any_type_is_a_key",
+        indoc! {"
+            from dataclasses import dataclass
+            from enum import Enum
+            class A:
+                pass
+            class H:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+                def __hash__(self) -> int:
+                    print('hash')
+                    return self.n
+                def __eq__(self, o: object) -> bool:
+                    return isinstance(o, H) and self.n == o.n
+            @dataclass(frozen=True)
+            class F:
+                x: int
+            class Cor(Enum):
+                AZUL = 1
+            def f(n: int) -> int:
+                return n
+            a = A()
+            s: set[object] = {1, 1.0, True, 'a', None, (1, 'a'), 2.5, a, a, H(1), H(1), F(1), F(1), Cor.AZUL, f, f, A, int, frozenset({1}), range(3), range(3)}
+            print(len(s), a in s, 'a' in s, F(1) in s, f in s, A in s, int in s, frozenset({1}) in s, Cor.AZUL in s, 1 in s, (1, 'a') in s, range(3) in s)
+            d: dict[object, int] = {1: 1, 'a': 2, (1, 2): 3}
+            d[None] = 4
+            d[1.0] = 5
+            print(d, d['a'], d.get((1, 2)), d.get(a), list(d))
+            print(hash(a) == hash(a))
+            def unicos[T](xs: list[T]) -> set[T]:
+                return set(xs)
+            def conta[K](xs: list[K]) -> dict[K, int]:
+                r: dict[K, int] = {}
+                for x in xs:
+                    r[x] = r.get(x, 0) + 1
+                return r
+            def grupos[K, V](ps: list[tuple[K, V]]) -> dict[K, list[V]]:
+                r: dict[K, list[V]] = {}
+                for k, v in ps:
+                    r.setdefault(k, []).append(v)
+                return r
+            print(sorted(unicos([3, 1, 3])), conta(['a', 'b', 'a'])['a'] + 1, conta([1, 1]))
+            print(grupos([('a', 1), ('b', 2), ('a', 3)]))
+            for k, v in conta(['x', 'y']).items():
+                print(k.upper(), v)
+        "},
+    );
+}
+
+/// A function, also the one of a method of a list, is an item of a set of
+/// `object`.
+#[test]
+fn a_function_is_a_key_of_an_object() {
+    same_as_cpython(
+        "a_function_is_a_key_of_an_object",
+        indoc! {"
+            from typing import Callable
+            def solta(x: object) -> object:
+                return x
+            def f(n: int) -> int:
+                return n
+            xs = [1]
+            s: set[object] = {f, xs.append, 1, 'a'}
+            print(len(s), f in s, xs.append in s, [2].append in s, hash(solta(f)) == hash(solta(f)))
+            def unicos[T](xs: list[T]) -> list[T]:
+                vistos: set[T] = set()
+                r: list[T] = []
+                for x in xs:
+                    if x not in vistos:
+                        vistos.add(x)
+                        r.append(x)
+                return r
+            hs: list[Callable[[int], int]] = [f, lambda n: n + 1, f]
+            print([h(1) for h in unicos(hs)])
+        "},
+    );
+}
+
+/// A value without a hash raises `TypeError` when it becomes a key of
+/// `object` or of a type variable.
+#[test]
+fn an_object_without_a_hash_raises_type_error() {
+    let values = ["[1]", "{1: 2}", "{1}", "(1, [2])", "U()", "G([1])"];
+    for (i, value) in values.into_iter().enumerate() {
+        same_as_cpython(
+            &format!("an_object_without_a_hash_raises_type_error_{i}"),
+            &formatdoc! {"
+            from dataclasses import dataclass
+            class U:
+                def __eq__(self, o: object) -> bool:
+                    return True
+            @dataclass(frozen=True)
+            class G:
+                x: object
+            def conta[K](xs: list[K]) -> dict[K, int]:
+                r: dict[K, int] = {{}}
+                for x in xs:
+                    r[x] = r.get(x, 0) + 1
+                return r
+            s: set[object] = set()
+            try:
+                s.add({value})
+            except TypeError as e:
+                print(e)
+            def solta(x: object) -> object:
+                return x
+            o = solta({value})
+            try:
+                print(hash(o))
+            except TypeError as e:
+                print(e)
+            try:
+                print({{o}})
+            except TypeError as e:
+                print(e)
+            try:
+                print(o in s, o in {{1: 2}})
+            except TypeError as e:
+                print(e)
+            print(conta([{value}]))
+            "},
+        );
+    }
 }

@@ -98,8 +98,7 @@ impl Lowering<'_, '_> {
 
     /// Returns `true` if each value of `shape` has a `hash`, `false`
     /// otherwise. An object has one when each class that its class may be
-    /// has one, and a frozen dataclass needs one for each field. A value
-    /// of `object` may be a `dict`, a `set` or a list, which have none.
+    /// has one, and a frozen dataclass needs one for each field.
     pub(super) fn hashable(&self, shape: &Shape) -> bool {
         self.hashable_in(shape, &mut HashSet::new())
     }
@@ -113,21 +112,20 @@ impl Lowering<'_, '_> {
                 return shapes.iter().all(|shape| self.hashable_in(shape, seen));
             }
             Shape::None => return true,
-            // An unknown type and a protocol are uniform values, and the
+            // An unknown type, a protocol and `object` are uniform values, and the
             // hash of a value without one raises `TypeError` when it runs,
             // as in CPython.
             // No value has the type `Never`, as the item of the
             // `set[Never]` of `{i for i in ()}`.
             Shape::Any | Shape::Never => return true,
-            Shape::Instance(class, _) if self.is_protocol(class) => return true,
+            Shape::Instance(class, _) if self.is_protocol(class) || self.is_object(class) => {
+                return true;
+            }
             // A tuple has a `hash` when each item has one. The test reads
             // the type of each item, since the class of a tuple serves items
             // of more than one type.
             Shape::Tuple(items) => return items.iter().all(|item| self.hashable_in(item, seen)),
             Shape::TupleOf(item) => return self.hashable_in(item, seen),
-            Shape::Instance(class, _) if self.is_object(class) => {
-                return false;
-            }
             Shape::Dict(..) | Shape::Set(_) | Shape::List(_) => return false,
             _ => {}
         }
