@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, stops_at_the_int_limit, unsupported};
+use super::{same_as_cpython, stops_at_the_int_limit, succeeds_as_cpython, unsupported};
 
 /// The table grows and keeps the slots of the removed items as CPython
 /// does, so `len` and `in` agree after many changes.
@@ -1456,4 +1456,26 @@ fn the_hash_of_a_frozenset_has_the_bits_of_cpython() {
         "    print(hash(frozenset({1, -2, 3})))\n          ~~~~^^^^^^^^^^^^^^^^^^^^^^^\n",
         "-1971321016467107158",
     );
+}
+
+/// CPython folds a shift of constants, and the order of a set display of
+/// constants comes from another table. Each set has a program of its own,
+/// since CPython keeps one object for the equal sets of a module.
+#[test]
+fn a_set_display_with_a_shift_of_zero_has_the_order_of_cpython() {
+    for (i, shift) in [
+        "0 << 127",
+        "0 << 128",
+        "0 << 200",
+        "False << 200",
+        "0 >> 200",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        succeeds_as_cpython(
+            &format!("a_set_display_with_a_shift_of_zero_{i}"),
+            &format!("print({{{shift}, 40, 8, 16, 32}})\n"),
+        );
+    }
 }

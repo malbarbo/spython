@@ -236,22 +236,6 @@ is the rest.
 
   print("ok")
   ```
-- **R144**, medium, `compiler/src/cpython/constants.rs:175`: 0 << n with n of
-  128 or more is no constant, so a set display with it has another order than
-  in CPython.
-  Seen: I ran it: `{0 << 200, 40, 8, 16, 32}` prints {0, 32, 8, 40, 16} in
-  spython and {0, 32, 16, 8, 40} in CPython. With 0 << 100 and with 0 >> 200
-  both agree. The code skips the size test for a left operand of 0 and then
-  calls i128 checked_shl, which is None from 128 on. It is a wrong result that
-  only a rare program meets.
-  Proposal: In the LShift arm, return None for b < 0, then
-  Some(Constant::Int(0)) for a == 0, and only then test the bits against
-  MAX_INT_BITS and shift. Add the program to tests/run/set.rs, compared with
-  CPython.
-
-  ```python
-  print({0 << 200, 40, 8, 16, 32})
-  ```
 - **R158**, medium, `compiler/prelude/__spython_prelude__/percent.py:421`:
   `%d`, `%x`, `%c` and `%f` of an object with `__int__`, `__index__` or
   `__float__` raise TypeError.

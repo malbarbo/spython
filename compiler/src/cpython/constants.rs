@@ -163,14 +163,17 @@ fn binary(op: ast::Operator, left: Constant, right: Constant) -> Option<Constant
         ast::Operator::Pow => power(&left, &right),
         ast::Operator::LShift => {
             let (a, b) = (left.int()?, right.int()?);
-            if a != 0 && b != 0 {
+            if b < 0 {
+                return None;
+            }
+            if a == 0 {
+                return Some(Constant::Int(0));
+            }
+            if b != 0 {
                 let b = u32::try_from(b).ok()?;
                 if b > MAX_INT_BITS || bits(a) > MAX_INT_BITS - b {
                     return None;
                 }
-            }
-            if b < 0 {
-                return None;
             }
             a.checked_shl(u32::try_from(b).ok()?).map(Constant::Int)
         }

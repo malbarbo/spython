@@ -88,6 +88,9 @@ standard library meets it, or after plan 014.
 - The compile is quadratic in the levels of an expression: 9990 terms of `+`
   took 344 s in a debug build beside other work, and 2500 `if` expressions, one
   in the `else` of the other, took 78 s.
+- CPython keeps one object for the equal sets of constants of a module, so the
+  second of two equal set displays has the order of the first, and the
+  compiler gives each its own order.
 - A program that hashes a uniform value, as any with a `dict`, and has a bound
   method as a value gives every object the field of the identity, even when no
   function is ever a key. The field is needed only when a function becomes a
@@ -234,8 +237,6 @@ id. The other findings of the review are only there.
   finds the item shortens the list.
 - **R013**, medium: A StrEnum key does not turn a str-only dict into a general
   one, so a loop over the dict sees other items than in CPython.
-- **R144**, medium: 0 << n with n of 128 or more is no constant, so a set
-  display with it has another order than in CPython.
 - **R158**, medium: `%d`, `%x`, `%c` and `%f` of an object with `__int__`,
   `__index__` or `__float__` raise TypeError.
 - **R014**, low: `range.index` of a bool or of an IntEnum member that is absent
