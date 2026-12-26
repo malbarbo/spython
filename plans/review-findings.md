@@ -528,27 +528,6 @@ is the rest.
 
   outer()
   ```
-- **R087**, medium, `compiler/src/lower/exceptions.rs:296`: `except ():` ends
-  the compiler with an internal error.
-  Also: `compiler/src/lower/exceptions.rs:318`.
-  Seen: I ran it again: spython panics at exceptions.rs:296 with exit 101, and
-  CPython prints 1. The same panic comes with `except () as e` followed by
-  another `except`. `except_reads` gives the empty `elts`, so `reduce` gives
-  `None` and the `expect` fires. `isinstance` with an empty tuple already uses
-  `unwrap_or(Expr::Bool(false))` (call.rs, in `isinstance`), so the code has
-  the form to copy.
-  Proposal: Replace the `expect` with `.unwrap_or(Expr::Bool(false))`, with a
-  comment that `except ()` catches nothing. Test `except ()`, `except () as e`,
-  and `except ()` followed by an `except` that catches. For `as e`, check that
-  `bind_caught` takes the type `Never` of `e`; if it does not, skip the arm of
-  an empty tuple.
-
-  ```python
-  def f(n: int) -> int:
-      try:
-          return 1 // n
-      except ():
-          return 0
 
 
   print(f(1))

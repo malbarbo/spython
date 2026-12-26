@@ -226,6 +226,15 @@ impl<'a> Lowering<'a, '_> {
         let mut arms = Vec::new();
         for handler in &t.handlers {
             let ast::ExceptHandler::ExceptHandler(handler) = handler;
+            // `except ()` catches nothing, and the checker gives its name no
+            // type, so it has no arm.
+            if handler
+                .type_
+                .as_deref()
+                .is_some_and(|type_| except_reads(type_).is_empty())
+            {
+                continue;
+            }
             let test = match handler.type_.as_deref() {
                 Some(type_) => self.except_test(type_)?,
                 None => {

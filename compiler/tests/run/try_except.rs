@@ -3,7 +3,7 @@
 use indoc::{formatdoc, indoc};
 
 use super::doctests::same_as_the_runner;
-use super::{declared_locals, run, same_as_cpython, unsupported};
+use super::{declared_locals, run, same_as_cpython, succeeds_as_cpython, unsupported};
 
 /// An `except` takes a class, a tuple of classes or nothing, with a name or
 /// without, and the first one that has the class of the exception runs.
@@ -1104,4 +1104,53 @@ fn an_except_star_is_refused() {
         let source = format!("try:\n    raise ValueError('x')\n{arm}\n    pass\n{finally}");
         assert_eq!(unsupported(&source), "except*", "{source}");
     }
+}
+
+/// `except ()` catches nothing, and the arms after it still catch.
+#[test]
+fn an_except_of_an_empty_tuple_catches_nothing() {
+    succeeds_as_cpython(
+        "an_except_of_an_empty_tuple_catches_nothing",
+        indoc! {"
+            def f(n: int) -> int:
+                try:
+                    return 1 // n
+                except ():
+                    return 0
+
+
+            def g(n: int) -> int:
+                try:
+                    return 1 // n
+                except () as e:
+                    print(e)
+                    return 0
+                except ZeroDivisionError as z:
+                    print(z)
+                    return 5
+
+
+            def h() -> None:
+                try:
+                    print('body')
+                except ():
+                    print('no')
+                else:
+                    print('else')
+                finally:
+                    print('finally')
+
+
+            print(f(1), g(0), g(1))
+            h()
+            try:
+                f(0)
+            except ZeroDivisionError as e:
+                print(e)
+            try:
+                print(1)
+            except () as e:
+                print(2)
+        "},
+    );
 }

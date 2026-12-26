@@ -249,7 +249,6 @@ id. The other findings of the review are only there.
   when the value is a `Sequence`.
 - **R071**, medium: A nested function that calls itself does not raise
   NameError after `del` of its name.
-- **R087**, medium: `except ():` ends the compiler with an internal error.
 - **R094**, medium: list, sorted and the other builtins that ask for a length
   do not call __len__ of an object that comes as an Iterable or an Iterator.
 - **R095**, medium: sum(xs, start) with a str start drops the call of iter on
