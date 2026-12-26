@@ -74,6 +74,10 @@ pub fn is_synthetic_fn_name(name: &str) -> bool {
 /// same namespace, so they are checked as one function body.
 #[derive(Debug, Clone)]
 pub struct DoctestSnippet {
+    /// Where the statement of the module that has the docstring starts, its
+    /// own `def` or `class` or the `class` around it. `None` for the
+    /// docstring of the module.
+    pub definition: Option<TextSize>,
     /// Human-friendly name of the doctest's container: `"<module>"`, a
     /// function name, or `"Class.method"`. Used in diagnostic messages.
     pub owner: String,
@@ -230,6 +234,7 @@ pub fn extract_doctests(module: &ModModule, source: &str) -> DoctestExtraction {
     let mut visitor = DoctestVisitor {
         source,
         scope: MODULE_OWNER.to_owned(),
+        definition: None,
         reachable: true,
         under_name_check: false,
         out: DoctestExtraction::default(),
@@ -341,6 +346,8 @@ const MODULE_OWNER: &str = "<module>";
 struct DoctestVisitor<'a> {
     source: &'a str,
     scope: String,
+    /// The [`DoctestSnippet::definition`] of a docstring here.
+    definition: Option<TextSize>,
     /// Whether the runner gets the docstrings of the definitions here: at the
     /// top of the module or of a class, and not in the body of a function,
     /// whose names do not exist where the examples run.
@@ -352,10 +359,12 @@ struct DoctestVisitor<'a> {
 }
 
 impl DoctestVisitor<'_> {
-    /// Push a child name onto the scope: `<module>` → `name`, otherwise
-    /// `parent` → `parent.name`. Returns the previous scope to restore.
-    fn enter_scope(&mut self, name: &str) -> String {
+    /// Push the name of `definition`, a `def` or a `class`, onto the scope:
+    /// `<module>` → `name`, otherwise `parent` → `parent.name`. Returns the
+    /// previous scope to restore.
+    fn enter_scope(&mut self, definition: &impl Ranged, name: &str) -> String {
         let new_scope = if self.scope == MODULE_OWNER {
+            self.definition = Some(definition.start());
             name.to_owned()
         } else {
             format!("{}.{}", self.scope, name)
@@ -374,7 +383,8 @@ impl DoctestVisitor<'_> {
         };
         let doc = clean_doc(&docstring_value(s, self.source));
         if self.reachable && !self.under_name_check {
-            scan_docstring(s, &doc, self.source, &self.scope, &mut self.out);
+            let owner = (self.scope.as_str(), self.definition);
+            scan_docstring(s, &doc, self.source, owner, &mut self.out);
             self.out.docstrings.push((self.scope.clone(), doc));
             return;
         }
@@ -394,7 +404,7 @@ impl<'a> Visitor<'a> for DoctestVisitor<'_> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         match stmt {
             Stmt::FunctionDef(func) => {
-                let prev = self.enter_scope(func.name.as_str());
+                let prev = self.enter_scope(func, func.name.as_str());
                 self.docstring(&func.body);
                 let reachable = std::mem::replace(&mut self.reachable, false);
                 self.visit_body(&func.body);
@@ -402,7 +412,7 @@ impl<'a> Visitor<'a> for DoctestVisitor<'_> {
                 self.scope = prev;
             }
             Stmt::ClassDef(cls) => {
-                let prev = self.enter_scope(cls.name.as_str());
+                let prev = self.enter_scope(cls, cls.name.as_str());
                 self.docstring(&cls.body);
                 self.visit_body(&cls.body);
                 self.scope = prev;
@@ -452,12 +462,13 @@ fn mentions_name(stmt: &Stmt) -> bool {
 }
 
 /// Read the examples of the docstring `s` the way the runner does, from
-/// `doc`, the value the interpreter gives the docstring.
+/// `doc`, the value the interpreter gives the docstring. It belongs to
+/// `owner`, in `definition`, as [`DoctestSnippet`] says.
 fn scan_docstring(
     s: &ExprStringLiteral,
     doc: &str,
     source: &str,
-    owner: &str,
+    (owner, definition): (&str, Option<TextSize>),
     out: &mut DoctestExtraction,
 ) {
     let mut parsed = parse_doc(doc);
@@ -517,6 +528,7 @@ fn scan_docstring(
         return;
     };
     out.snippets.push(DoctestSnippet {
+        definition,
         owner: owner.to_owned(),
         code: code_lines
             .iter()

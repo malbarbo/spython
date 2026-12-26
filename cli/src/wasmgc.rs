@@ -58,6 +58,7 @@ pub fn test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), Spytho
             .docstrings
             .into_iter()
             .map(|docstring| compiler::Docstring {
+                definition: docstring.definition,
                 owner: docstring.owner,
                 function: docstring.name,
                 examples: docstring

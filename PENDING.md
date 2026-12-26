@@ -208,6 +208,10 @@ standard library meets it, or after plan 014.
   `for a, b in [g()]:`, since only the node of a value gives its type.
 - (F28) A traceback of the wasmgc backend names the main file by the path that
   the user typed, and CPython by the absolute path.
+- The runner of the doctests of RustPython, `engine/src/doctest_runner.py`,
+  runs the docstring of a definition that did not run, or whose name a later
+  one took. The one of the wasmgc backend does not
+  (`when_defined` in `compiler/src/lower/doctest.rs`).
 - `make test-rs` takes about 4 minutes, and the default test command
   should take under one. Its slow tests have to move behind a target of
   their own.
@@ -257,8 +261,6 @@ id. The other findings of the review are only there.
   display with it has another order than in CPython.
 - **R158**, medium: `%d`, `%x`, `%c` and `%f` of an object with `__int__`,
   `__index__` or `__float__` raise TypeError.
-- **R181**, medium: `spython test` runs the docstring of a definition that does
-  not exist, against another definition of the same name.
 - **R254**, medium: A long expression overflows the stack of the compiler,
   which aborts without a message.
 - **R273**, medium: A comparison in a chain whose middle operand is a call that

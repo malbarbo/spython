@@ -676,47 +676,6 @@ is the rest.
   print("%d" % I())
   print("%f" % F())
   ```
-- **R181**, medium, `engine/src/doctests.rs:413`: `spython test` runs the
-  docstring of a definition that does not exist, against another definition of
-  the same name.
-  Also: `engine/src/doctests.rs:372`, `engine/src/doctest_runner.py:211`.
-  Seen: I ran it again: with try/else, CPython exits 0 with no output and
-  spython reports one failure and exits 1. A single `def g` with a doctest
-  under an `if` that did not run gives `NameError: name 'g' is not defined`,
-  exit 1, where CPython exits 0. Two plain definitions of `f` in a row fail the
-  same way. The commit of the runner (50681f4c) weighs decorators without wraps
-  and the setters of a property, and no plan or item of PENDING.md has this
-  case. The smaller step of the proposal is worse. A lint for a repeated
-  qualified name refuses the getter and the setter of a property, which
-  cli/tests/doctests/doctest_lost_docstring.py covers on purpose, and it
-  refuses the module with a fallback that should pass.
-  Proposal: Decide when the module runs. For each docstring of a definition
-  under an `if`, a `try`, a loop or a `match`, or whose qualified name another
-  definition of the same scope binds again, the module of the tests sets a flag
-  when the `def` or the `class` runs. The report skips a docstring whose
-  definition did not run, and one that a later plain definition replaced. The
-  accessors of a property and the definitions that a decorator wraps keep
-  running, as the commit chose. Do not add the lint. Compare the programs with
-  `python3 -m doctest` in a test.
-
-  ```python
-  try:
-      n = int('x')
-  except ValueError:
-      def f() -> int:
-          """
-          >>> f()
-          2
-          """
-          return 2
-  else:
-      def f() -> int:
-          """
-          >>> f()
-          1
-          """
-          return 1
-  ```
 - **R254**, medium, `compiler/src/lower/expr.rs:195`: A long expression
   overflows the stack of the compiler, which aborts without a message.
   Also: `compiler/src/lower/expr.rs:371`, `cli/src/main.rs:229`.

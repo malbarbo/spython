@@ -147,6 +147,7 @@ fn lower_program(
         docstrings,
         copies,
         verbose,
+        total: vars.add_unnamed(Rep::Int),
         failed: vars.add_unnamed(Rep::Int),
         errors: vars.add_unnamed(Rep::Int),
         outcome: vars.add_unnamed(Rep::Int),

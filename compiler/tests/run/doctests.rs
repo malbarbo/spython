@@ -6,7 +6,7 @@ use std::process::{Command, Output};
 
 use engine::check::check_source;
 use engine::{Backend, Level};
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
 
 use super::{cpython_command, deno, in_debian_layout, output_within_limit, path, refused};
 
@@ -47,6 +47,7 @@ pub(super) fn docstrings(found: Vec<engine::check::DoctestFunction>) -> Vec<comp
     found
         .into_iter()
         .map(|docstring| compiler::Docstring {
+            definition: docstring.definition,
             owner: docstring.owner,
             function: docstring.name,
             examples: docstring
@@ -1139,4 +1140,116 @@ fn an_example_has_a_string_of_more_than_one_line() {
                 return len(s)
         "#},
     );
+}
+
+/// CPython finds a docstring in the value that a name has at the end of the
+/// module, so a definition that did not run, or whose name a later one took,
+/// has none. The runner of spython reads the text of the file and runs all.
+#[test]
+fn a_definition_that_the_module_does_not_have_runs_no_example() {
+    let name = "a_definition_that_the_module_does_not_have_runs_no_example";
+    let source = indoc! {r#"
+            try:
+                n = int('x')
+            except ValueError:
+                def f() -> int:
+                    """
+                    >>> 1
+                    1
+                    """
+                    return 2
+            else:
+                def f() -> int:
+                    """
+                    >>> 1
+                    2
+                    """
+                    return 1
+
+            k = len('')
+            if k:
+                def g() -> int:
+                    """
+                    >>> 1
+                    3
+                    """
+                    return 1
+            if not k:
+                def g2() -> int:
+                    """
+                    >>> 1
+                    1
+                    """
+                    return 1
+
+
+
+            def h() -> int:
+                """
+                >>> 1
+                4
+                """
+                return 1
+
+
+            def h() -> int:
+                """
+                >>> 1
+                1
+                """
+                return 2
+
+
+            class A:
+                """
+                >>> 1
+                5
+                """
+                def m(self) -> int:
+                    """
+                    >>> 1
+                    6
+                    """
+                    return 1
+
+
+            class A:
+                """
+                >>> 1
+                1
+                """
+                def n(self) -> int:
+                    """
+                    >>> 1
+                    1
+                    >>> 1
+                    1
+                    """
+                    return 1
+    "#};
+    let file = path(name, "py");
+    std::fs::write(&file, source).expect("the program written to disk");
+    let mut command = cpython_command();
+    command.args(["-m", "doctest", "-v"]).arg(&file);
+    let theirs = output_within_limit(command);
+    let stdout = String::from_utf8_lossy(&theirs.stdout);
+    assert!(theirs.status.success(), "{stdout}");
+    let passed = (stdout.lines())
+        .find_map(|line| line.strip_suffix(" passed."))
+        .expect("the number of examples that pass");
+    let module = compile_tests(source, &file, false).expect("the program to compile");
+    let ours = deno(name, &module);
+    assert_eq!(
+        String::from_utf8_lossy(&ours.stderr),
+        formatdoc! {"
+            Running tests...
+              A
+              A.n
+              f
+              g2
+              h
+            {passed} tests, {passed} successes, 0 failures and 0 errors.
+        "}
+    );
+    assert_eq!(ours.status.code(), Some(0), "exit code");
 }

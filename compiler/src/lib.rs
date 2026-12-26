@@ -25,7 +25,7 @@ mod spread;
 mod trap;
 
 use ruff_db::files::File;
-use ruff_text_size::TextRange;
+use ruff_text_size::{TextRange, TextSize};
 use ty_python_semantic::Db;
 use wasmparser::{BinaryReaderError, Validator, WasmFeatures};
 
@@ -169,6 +169,10 @@ pub fn compile(db: &dyn Db, main: MainFile, options: Options) -> Result<Module, 
 /// the file with a function for each docstring, whose body is the code of
 /// the examples.
 pub struct Docstring {
+    /// Where the statement of the module that has the docstring starts, its
+    /// own `def` or `class` or the `class` around it. `None` for the
+    /// docstring of the module.
+    pub definition: Option<TextSize>,
     /// The name of what the docstring belongs to, as the report of the
     /// tests shows it.
     pub owner: String,

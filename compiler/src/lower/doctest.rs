@@ -7,7 +7,7 @@ use ruff_text_size::Ranged;
 
 use super::Lowering;
 use crate::cpython::traceback;
-use crate::ir::{ArithOp, CmpOp, Expr, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{ArithOp, Binding, CmpOp, Expr, Place, Rep, Site, Stmt, VarId};
 use crate::{Docstring, Error, Example};
 
 /// What the lowering keeps for a program that tests its file.
@@ -17,6 +17,8 @@ pub(super) struct Tests<'a> {
     /// module for the examples.
     pub copies: &'a [String],
     pub verbose: bool,
+    /// The variable of the module that counts the examples that run.
+    pub total: VarId,
     /// The variable of the module that counts the examples that fail.
     pub failed: VarId,
     /// The variable of the module that counts the examples that raise an
@@ -148,13 +150,13 @@ impl<'a> Lowering<'a, '_> {
             value: Expr::Int(0),
         };
         let mut stmts = vec![
+            zero(tests.total),
             zero(tests.failed),
             zero(tests.errors),
             call("start", Vec::new())?,
         ];
         let mut docstrings: Vec<&Docstring> = tests.docstrings.iter().collect();
         docstrings.sort_by_key(|docstring| (docstring.owner != "<module>", &docstring.owner));
-        let mut total = 0;
         for docstring in docstrings {
             let func = *self
                 .namespace()
@@ -162,22 +164,81 @@ impl<'a> Lowering<'a, '_> {
                 .funcs
                 .get(&docstring.function)
                 .expect("the function of a docstring");
-            total += docstring.examples.len();
-            stmts.push(call("group", vec![Expr::Str(docstring.owner.clone())])?);
-            stmts.push(Stmt::Expr(Expr::Call {
-                func,
-                args: Vec::new(),
-                order: None,
-                rep: Rep::None,
-                site: Some(site),
-                check: None,
-            }));
+            let count = i32::try_from(docstring.examples.len()).expect("fewer than 2^31 examples");
+            let run = vec![
+                Stmt::Assign {
+                    targets: vec![Place::Global(tests.total)],
+                    value: Expr::Arith {
+                        op: ArithOp::Add,
+                        left: Box::new(load_int(tests.total)),
+                        right: Box::new(Expr::Int(count)),
+                        site,
+                    },
+                },
+                call("group", vec![Expr::Str(docstring.owner.clone())])?,
+                Stmt::Expr(Expr::Call {
+                    func,
+                    args: Vec::new(),
+                    order: None,
+                    rep: Rep::None,
+                    site: Some(site),
+                    check: None,
+                }),
+            ];
+            stmts.extend(self.when_defined(docstring, run));
         }
-        let total = Expr::Int(i32::try_from(total).expect("fewer than 2^31 examples"));
-        let args = vec![total, load_int(tests.failed), load_int(tests.errors)];
+        let args = [tests.total, tests.failed, tests.errors];
+        let args = args.into_iter().map(load_int).collect();
         let failures = self.prelude_call_at("doctest", "summary", args, site)?;
         stmts.push(Stmt::Exit(failures));
         Ok(stmts)
+    }
+
+    /// `run`, which runs the examples of `docstring` at the end of the
+    /// module, when the name of its definition has the value that the
+    /// definition gave it. CPython finds a docstring in that value, so a
+    /// definition that did not run, or whose name a later one took, has none.
+    fn when_defined(&self, docstring: &Docstring, run: Vec<Stmt>) -> Vec<Stmt> {
+        let Some(definition) = docstring.definition else {
+            return run;
+        };
+        let names = self.namespace().borrow();
+        let name = docstring.owner.split('.').next().unwrap_or_default();
+        let when = |cond, then| {
+            vec![Stmt::If {
+                cond,
+                then,
+                else_: Vec::new(),
+            }]
+        };
+        if let Some(class) = names.classes.get(name).and_then(|classes| classes.last()) {
+            let statement = self.classes.borrow().get(*class).statement;
+            // Each `class` runs, since none is under a condition.
+            return match statement.map(Ranged::start) == Some(definition) {
+                true => run,
+                false => Vec::new(),
+            };
+        }
+        if let Some((current, defs)) = names.redefined.get(name) {
+            let funcs = self.funcs.borrow();
+            let place = (defs.iter())
+                .position(|func| funcs.get(*func).def.map(Ranged::start) == Some(definition))
+                .and_then(|place| i32::try_from(place).ok())
+                .expect("the def of the docstring");
+            let is_current = Expr::Compare(
+                Box::new(load_int(*current)),
+                vec![(CmpOp::Eq, Expr::Int(place))],
+            );
+            return when(
+                Expr::Bound(Binding::Global(*current)),
+                when(is_current, run),
+            );
+        }
+        match names.funcs.get(name) {
+            Some(func) => when(Expr::Bound(Binding::Func(*func)), run),
+            // A decorator of the program gives the name another value.
+            None => run,
+        }
     }
 
     /// A new site whose frame a traceback does not show, for the code that

@@ -479,6 +479,8 @@ impl DoctestProgram {
 /// The function of the synthetic source that has the examples of a
 /// docstring.
 pub struct DoctestFunction {
+    /// What [`doctests::DoctestSnippet::definition`] holds.
+    pub definition: Option<TextSize>,
     /// The name of what the docstring belongs to, as the report shows it.
     pub owner: String,
     /// The name of the function.
@@ -526,6 +528,7 @@ fn doctest_program(
                 })
                 .collect();
             DoctestFunction {
+                definition: snippet.definition,
                 owner: snippet.owner.clone(),
                 name: doctests::synthetic_fn_name(index),
                 examples,
