@@ -34,6 +34,10 @@ pub(crate) struct Program {
     /// The function that gives the `repr` of a `str`, when the program
     /// gives the `repr` of a uniform value.
     pub str_repr: Option<FuncId>,
+    /// The function that gives the `repr` of a function of the builtins,
+    /// and `None` for another uniform value, when the program holds such a
+    /// function.
+    pub func_repr: Option<FuncId>,
     /// The base of each `IntEnum`, whose objects are `int`s of the uniform
     /// value with the value of their field `value`.
     pub int_member: Option<ClassId>,

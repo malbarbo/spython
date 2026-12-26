@@ -702,7 +702,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// [`Self::builtin_object`] for the name that `name` gives.
-    fn builtin_named(&self, name: Expr) -> Expr {
+    pub(super) fn builtin_named(&self, name: Expr) -> Expr {
         let builtins = self.prelude_class_named("type", "Builtins");
         let rep = Rep::Object(builtins);
         let cached = self.classes.borrow().builtins;

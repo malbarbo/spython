@@ -1,6 +1,7 @@
 //! From the syntax tree and the types of the checker to the IR.
 
 mod binding;
+mod builtin_value;
 mod call;
 mod capture;
 mod class;
@@ -71,6 +72,7 @@ use crate::ir::{
     SiteFrame, Stmt, ValueKind, Var, VarId, Wasi,
 };
 use crate::{Docstring, Error, MainFile, Options, Unsupported};
+use builtin_value::BuiltinFunc;
 use capture::Captures;
 use capture::rebound;
 use class::{Classes, MethodKind};
@@ -172,6 +174,10 @@ fn lower_program(
         func_adapters: RefCell::new(HashMap::new()),
         func_normalizers: RefCell::new(HashMap::new()),
         is_function: Cell::new(None),
+        builtin_funcs: RefCell::new(Vec::new()),
+        builtin_func_repr: Cell::new(None),
+        func_type_name: Cell::new(None),
+        str_adapters: RefCell::new(HashMap::new()),
         is_staticmethod: Cell::new(None),
         staticmethods: RefCell::new(Vec::new()),
         bound_methods: RefCell::new(HashMap::new()),
@@ -217,7 +223,7 @@ fn lower_program(
         annotation: Cell::new(None),
         uniform_hash: Cell::new(None),
         late: RefCell::new(Vec::new()),
-        late_seen: Cell::new((0, 0, 0, false)),
+        late_seen: Cell::new((0, 0, 0, 0, false)),
         reads_classes: Cell::new(false),
         program_node: Cell::new(None),
         program_iterators: Cell::new(false),
@@ -299,6 +305,7 @@ fn lower_program(
         .map(|func| Stmt::Expr(class::generated_call(func, Vec::new(), Rep::None, site)));
     body.splice(0..0, calls);
     let str_repr = str_repr.flatten();
+    let func_repr = lowering.builtin_func_repr.get();
     let generator = lowering.generator_class(&funcs);
     let int_member = lowering.classes.borrow().int_member;
     // The `hash` of a uniform value may meet a function. The one of a bound
@@ -331,6 +338,7 @@ fn lower_program(
         func_types: lowering.func_types.into_inner().list,
         sites: lowering.sites.into_inner(),
         str_repr,
+        func_repr,
         int_member,
         identity: lowering.identity.into_inner(),
         func_identity,
@@ -698,6 +706,16 @@ struct Lowering<'a, 'db> {
     func_normalizers: RefCell<HashMap<FuncTypeId, FuncId>>,
     /// The function of [`Lowering::is_function`].
     is_function: Cell<Option<FuncId>>,
+    /// Each function of the builtins that the program reads as a value,
+    /// with the function that the value calls.
+    builtin_funcs: RefCell<Vec<(BuiltinFunc, FuncId)>>,
+    /// As [`Program::func_repr`].
+    builtin_func_repr: Cell<Option<FuncId>>,
+    /// The function of [`Lowering::func_type_name`].
+    func_type_name: Cell<Option<FuncId>>,
+    /// The code of `str` as a value of each type of function that
+    /// [`Lowering::str_as_func`] made.
+    str_adapters: RefCell<HashMap<FuncTypeId, FuncId>>,
     /// The function of [`Lowering::is_staticmethod`].
     is_staticmethod: Cell<Option<FuncId>>,
     /// The function of each `staticmethod` that the body of its class reads
@@ -835,7 +853,7 @@ struct Lowering<'a, 'db> {
     /// program.
     late: RefCell<Vec<late::Late<'a, 'db>>>,
     /// What [`Lowering::define_late`] saw when it last ran.
-    late_seen: Cell<(usize, usize, usize, bool)>,
+    late_seen: Cell<(usize, usize, usize, usize, bool)>,
     /// Whether the lowering read the list of all the classes, which
     /// [`Lowering::reading_classes`] tells.
     reads_classes: Cell<bool>,
@@ -3384,6 +3402,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Shape::Function(def) if let Some(ty) = self.inner_defs.borrow().get(&def) => {
                 Some(Rep::Func(*ty))
             }
+            shape if let Some(builtin) = self.builtin_func_in(&shape) => {
+                Some(Rep::Func(self.builtin_func_type(builtin)))
+            }
             Shape::Function(def) => {
                 let func = *self.funcs.borrow().ids.get(&def)?;
                 if self.funcs.borrow().get(func).gathers() {
@@ -3871,6 +3892,9 @@ impl Lowering<'_, '_> {
         if !self.holds(rep, from) {
             if let (Rep::Func(from), Rep::Func(to)) = (from, rep) {
                 return self.adapt_func(value, from, to);
+            }
+            if let Rep::Func(to) = rep {
+                return self.str_as_func(value, to);
             }
             return self.convert_tuple(value, rep);
         }

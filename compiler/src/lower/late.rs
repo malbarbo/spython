@@ -144,11 +144,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.late_seen.get() != self.late_state()
     }
 
-    /// The count of late functions, of classes, and of classes whose
-    /// objects the program makes, together with [`Self::any_args`]. The
-    /// code of a late function depends on nothing else, each count only
-    /// grows, and the flag only turns on.
-    fn late_state(&self) -> (usize, usize, usize, bool) {
+    /// The count of late functions, of classes, of classes whose objects
+    /// the program makes, and of builtins that it reads as values, together
+    /// with [`Self::any_args`]. The code of a late function depends on
+    /// nothing else, each count only grows, and the flag only turns on.
+    fn late_state(&self) -> (usize, usize, usize, usize, bool) {
         let classes = self.classes.borrow();
         let late = self.late.borrow().len();
         let any_args = self.any_args.get();
@@ -156,6 +156,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             late,
             classes.list.len(),
             classes.instantiated.len(),
+            classes.builtin_objects.len() + self.builtin_funcs.borrow().len(),
             any_args,
         )
     }

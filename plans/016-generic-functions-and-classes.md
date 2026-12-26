@@ -396,6 +396,12 @@ Wave B, what the modules need and a program has too:
    `app(str, 1)`, it is "an argument of this type": the step converts a
    class object to a function value, and `f is str` in `app` must still be
    `True`, as it is in CPython.
+   Done: `builtin_value.rs` has one function for each of `len`, `iter`,
+   `abs`, `repr` and `ord`, which takes a uniform value, and `map`, `filter`
+   and a `key` keep the function for the type of the items when there is
+   one. `str` as a function is an adapter that holds the class, so what
+   looks at a uniform value (`is`, `hash`, `repr`, `type`, `isinstance`)
+   finds the class. Another class given to a `Callable` stays refused.
 10. A keyword argument in a call through another name of a function that is
     bound once.
 11. A method of a value of a Protocol as a value, as `it.__next__`.

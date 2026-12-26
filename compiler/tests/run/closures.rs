@@ -1259,18 +1259,14 @@ fn an_exception_in_a_builtin_as_a_value_has_the_frame_of_the_caller() {
 #[test]
 fn a_builtin_as_a_value_in_these_places_is_unsupported() {
     for (body, at) in [
-        ("f = len", "len"),
         ("print(list(map(int, ss, [10, 2])))", "int"),
         ("print(list(map(hash, ss)))", "hash"),
         ("print(list(map(int, bs)))", "int"),
-        ("print(list(map(len, us)))", "len"),
         ("print(sorted(ss, key=hash))", "hash"),
-        ("print(min('a', [1], key=len))", "len"),
     ] {
         let source = formatdoc! {"
             ss = ['1', '2']
             bs = [True]
-            us: list[str | list[int]] = ['a', [1]]
             {body}
         "};
         assert_eq!(

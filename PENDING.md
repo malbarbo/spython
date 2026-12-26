@@ -17,8 +17,8 @@ against the tree on 2026-11-27, at the commit that edits this line.
   que a fatia entrega"): items 40, 42, 45, 28 to 31, 55 and 56, and
   the `abc` and the `__future__` of item 41.
 - **Waves B and C of the generics**
-  (`plans/016-generic-functions-and-classes.md`): a builtin as a value and
-  what else the modules need, and `bisect`, `graphlib` and `heapq`.
+  (`plans/016-generic-functions-and-classes.md`): from step 10 on, what the
+  modules need, and `bisect`, `graphlib` and `heapq`.
   `operator` waits for the plan of the dynamic values (its decision 4).
 - **The type `bytes`**: a plan of its own, which `json` waits for (decision
   8 of `plans/014-the-leaf-modules-of-the-standard-library.md`).
@@ -44,6 +44,15 @@ standard library meets it, or after plan 014.
 - A `type[T]` is refused in a field ("a field of this type") and as the class
   of an `isinstance` ("isinstance with this class"), and its call, `c()`, runs
   only when `T` has a class of the program as its bound.
+- A class other than `str` given to a `Callable`, as `app(int, "3")` or
+  `app(Point, 1)`, is refused as "an argument of this type". In a container
+  of functions, as `fs: list[Callable[[str], int]] = [int]`, nothing refuses it
+  and the read stops the program with "the item changed after the test that
+  narrowed its type". `str` stops with a limit when it goes to a Protocol of
+  `__call__`.
+- `xs = [len, abs]` without an annotation is refused as "a list of this type",
+  and so is `self.f = len`, "a field of this type": the checker gives them a
+  `Callable` that takes a `Sized`, a type without a rep.
 - The compile is quadratic in the globals of a module: each read of a global in
   a function builds the hint of its `NameError` from the list of all of them
   (`name_error_with` in `compiler/src/lower/name_error.rs`). A module of 200

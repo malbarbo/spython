@@ -379,6 +379,19 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// The function that gives `iter` of a uniform value of any iterable,
+    /// which `node` asks for.
+    pub(super) fn iter_func(&self, node: &impl Ranged) -> FuncId {
+        let call = Call {
+            method: Method::IterValue,
+            kind: Kind::Iterable,
+            args: Vec::new(),
+            ret: Rep::Uniform,
+            types: Vec::new(),
+        };
+        self.structural_func(node, call)
+    }
+
     /// The function of `call`, which the lowering declares at the first
     /// call, the one of `node`.
     fn structural_func(&self, node: &impl Ranged, call: Call) -> FuncId {

@@ -5,7 +5,7 @@ value takes each item as it comes. A `float` may be an `int`, so an item of `flo
 `Number`."""
 
 from __spython_prelude__.dict import Dict
-from __spython_prelude__.intrinsics import Number
+from __spython_prelude__.intrinsics import Number, type_name
 from __spython_prelude__.list import List
 from __spython_prelude__.number import absolute, as_float, as_int
 from __spython_prelude__.set import Set
@@ -82,3 +82,13 @@ def ord_of_str_value(x: str) -> int:
 
 def chr_of_int_value(x: int) -> str:
     return chr(x)
+
+
+def no_len(x: object) -> int:
+    """The error of `len` as a value, called on a value without a length."""
+    raise TypeError("object of type '" + type_name(x) + "' has no len()")
+
+
+def no_abs(x: object) -> object:
+    """The error of `abs` as a value, called on a value without `__abs__`."""
+    raise TypeError("bad operand type for abs(): '" + type_name(x) + "'")

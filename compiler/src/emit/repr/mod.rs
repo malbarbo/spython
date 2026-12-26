@@ -139,6 +139,8 @@ pub(crate) struct Reprs {
     /// `repr` of a value of a union.
     class_reprs: Vec<Option<FuncIdx>>,
     str_repr: Option<FuncIdx>,
+    /// As [`Program::func_repr`](crate::ir::Program::func_repr).
+    func_repr: Option<FuncIdx>,
     /// The `__eq__` of each copy of a generic class of the prelude, which
     /// takes the object and a uniform value.
     copy_eqs: Vec<(ClassId, FuncIdx)>,
@@ -257,6 +259,7 @@ impl Reprs {
             class_reprs: Vec::new(),
             empty_fields: Vec::new(),
             str_repr: None,
+            func_repr: None,
             copy_eqs: Vec::new(),
             tuple_eqs: Vec::new(),
             array_items: arrays.iter().map(|array| array.item).collect(),
@@ -649,8 +652,15 @@ impl Reprs {
 
     /// Takes the function that gives the `repr` of an object of each class,
     /// and the one that gives the `repr` of a `str`, for a program that
-    /// gives the `repr` of a value of a union.
-    pub fn set_reprs(&mut self, classes: Vec<Option<FuncIdx>>, str: Option<FuncIdx>) {
+    /// gives the `repr` of a value of a union, and the one for a function
+    /// of the builtins.
+    pub fn set_reprs(
+        &mut self,
+        classes: Vec<Option<FuncIdx>>,
+        str: Option<FuncIdx>,
+        func: Option<FuncIdx>,
+    ) {
+        self.func_repr = func;
         self.class_reprs = classes;
         self.str_repr = str;
     }
@@ -736,7 +746,8 @@ impl Reprs {
     /// Defines a function that takes a value of a union, tests its type,
     /// and runs `on` with the rep of its value, which `on` finds on the
     /// stack in the form of that rep. `None` has no value on the stack. A
-    /// value of a class out of `classes` stops the program.
+    /// value of a class out of `classes` stops the program. The function
+    /// gives a `str`, or writes it when `results` is empty.
     fn add_uniform_dispatch(
         &mut self,
         m: &mut ModuleState,
@@ -768,6 +779,12 @@ impl Reprs {
             f.ins().return_();
             f.end();
         }
+        // The class `str` as a function is an adapter that holds the class.
+        if !self.adapters.is_empty() {
+            f.ins().local_get(value);
+            self.unwrap(m, &mut f);
+            f.ins().local_set(value);
+        }
         // The arm of the exact class of an object, so an object of a
         // subclass goes to its own class.
         f.ins().local_get(value);
@@ -787,6 +804,18 @@ impl Reprs {
                 .local_get(value)
                 .ref_test(self.func_value(FuncTypeId::new(i)).heap_type());
             f.if_(BlockType::Empty);
+            if let Some(repr) = self.func_repr {
+                let found = f.local(self.str.val_type(true));
+                f.ins().local_get(value).call(repr).local_tee(found);
+                f.ins().ref_is_null().i32_eqz();
+                f.if_(BlockType::Empty);
+                f.ins().local_get(found).ref_as_non_null();
+                if results.is_empty() {
+                    self.str.write(&mut f);
+                }
+                f.ins().return_();
+                f.end();
+            }
             self.str.literal(m, &mut f, FUNCTION_REPR);
             self.raise_text(m, &mut f, Class::Limit);
             f.end();

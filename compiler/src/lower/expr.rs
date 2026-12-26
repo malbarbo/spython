@@ -1901,7 +1901,8 @@ impl<'a> Lowering<'a, '_> {
                 self.prelude_call_at("str", "str_or_none", vec![value], self.site(range))
             }
             Rep::I64 | Rep::I32 | Rep::Array(_) => Err(unsupported(node, "str of this type")),
-            Rep::Func(_) => Err(unsupported(node, "str of a function")),
+            Rep::Func(_) => (self.static_func_repr(lowered, node))
+                .ok_or_else(|| unsupported(node, "str of a function")),
             Rep::Uniform => {
                 let shape = self.uniform_shape(node, range)?;
                 for class in self.str_classes_in(shape) {
@@ -2339,7 +2340,15 @@ impl<'a> Lowering<'a, '_> {
                     // checker sees one value where the code has two. A
                     // `fixed` side is no function.
                     let may_be_func = |rep: Rep| rep.func().is_some() || rep == Rep::Uniform;
-                    if !fixed && may_be_func(left.rep()) && may_be_func(right.rep()) {
+                    // The class `str` as a function is an adapter too.
+                    let may_be_class = |rep: Rep| {
+                        may_be_func(rep)
+                            || rep.class().is_some_and(|class| self.is_type_copy(class))
+                    };
+                    let (l, r) = (left.rep(), right.rep());
+                    if !fixed
+                        && (may_be_func(l) && may_be_class(r) || may_be_class(l) && may_be_func(r))
+                    {
                         let unwrap = |value| {
                             let value = self.coerce(value, Rep::Uniform).expect("a uniform value");
                             Expr::Unwrap(Box::new(value))

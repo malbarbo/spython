@@ -10,6 +10,7 @@ use ruff_db::files::File;
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::{KnownModule, Module, file_to_module};
+use ty_python_semantic::types::KnownClass;
 use ty_python_semantic::{Db, SemanticModel};
 
 use super::binding::unpacks;
@@ -366,6 +367,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             let func = self.method_slot(class, method);
             return self.call_with(call, callee, method, func);
+        }
+        // The class `str` in an item or an attribute.
+        if let Some(Shape::Class(class)) = expr_shape(self.model(), &*call.func)
+            && self.is_builtin_class(&class)
+            && class.name == "str"
+        {
+            return Ok(Expr::after(callee, self.str(call)?));
         }
         let Rep::Func(id) = callee.rep() else {
             return Err(unsupported(&*call.func, "a call of a value of this type"));
@@ -937,7 +945,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             // CPython writes the address of the function too, which
             // changes from one run to the next.
-            Rep::Func(_) => return Err(unsupported(arg, "print of a function")),
+            Rep::Func(_) => {
+                return self
+                    .static_func_repr(value, arg)
+                    .ok_or_else(|| unsupported(arg, "print of a function"));
+            }
             _ => {}
         }
         Ok(value)
@@ -1355,6 +1367,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         lowered: Expr,
         class: &ast::Expr,
     ) -> Result<Expr, Error> {
+        // The class `str` as a function is an adapter that holds the class.
+        let is_type = matches!(expr_shape(self.model(), class),
+            Some(Shape::Class(id)) if id.known == Some(KnownClass::Type));
+        let lowered = match lowered.rep() {
+            Rep::Uniform | Rep::Func(_) if is_type => Expr::Unwrap(Box::new(self.uniform(lowered))),
+            _ => lowered,
+        };
         let from = lowered.rep();
         // A name of a class tests its class without its value, as a
         // builtin class does.
@@ -1559,7 +1578,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             _ => {}
         }
         let site = self.site(range);
-        self.repr_at(self.as_seen(lowered), site, range)
+        let lowered = self.as_seen(lowered);
+        if lowered.rep().func().is_some() {
+            return (self.static_func_repr(lowered, node))
+                .ok_or_else(|| unsupported(&range, "the repr of a function"));
+        }
+        self.repr_at(lowered, site, range)
     }
 
     /// The type that the checker gives `node`, and an error for the `str`
@@ -1584,6 +1608,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `repr`. A container writes the `repr` of each item.
     fn writes_function(&self, shape: &Shape, repr: bool) -> bool {
         match shape {
+            shape if self.builtin_func_in(shape).is_some() => false,
             Shape::Function(_) | Shape::BoundMethod(..) | Shape::Callable(..) => true,
             Shape::List(item) | Shape::Set(item) | Shape::TupleOf(item) => {
                 self.writes_function(item, true)
@@ -1612,6 +1637,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         range: TextRange,
     ) -> Result<Option<Shape>, Error> {
         match expr_shape(self.model(), node) {
+            Some(shape) if self.builtin_func_in(&shape).is_some() => Ok(Some(shape)),
             Some(Shape::Function(_) | Shape::BoundMethod(..) | Shape::Callable(..)) => {
                 Err(unsupported(&range, "the repr of a function"))
             }

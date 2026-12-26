@@ -97,11 +97,13 @@ impl<'a> Lowering<'a, '_> {
 
     /// Returns `true` if a variable of `rep` takes a value of `value`,
     /// `false` otherwise. A variable of a type of function takes a function
-    /// of another type through an adapter, which the assignment looks for.
+    /// of another type, or the class `str`, through an adapter, which the
+    /// assignment looks for.
     fn variable_takes(&self, rep: Rep, value: Rep) -> bool {
         rep == value
             || self.holds(rep, value)
             || matches!((rep, value), (Rep::Func(_), Rep::Func(_)))
+            || matches!((rep, value), (Rep::Func(_), Rep::Object(class)) if self.is_type_copy(class))
             || self.converts(rep, value)
             || (value == Rep::Uniform && self.narrows_to(rep))
     }
@@ -332,6 +334,11 @@ impl<'a> Lowering<'a, '_> {
                 && self.is_builtin_class(&class)
             {
                 return Ok(self.builtin_object(&class.name));
+            }
+            if let Some(shape) = expr_shape(self.model(), name)
+                && let Some(builtin) = self.builtin_func_in(&shape)
+            {
+                return self.builtin_func_value(name, builtin);
             }
             if self.builtin_name_of(name).is_some() {
                 return Err(unsupported(name, "this builtin as a value"));

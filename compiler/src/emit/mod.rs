@@ -165,6 +165,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             .map(|class| index(class.repr))
             .collect(),
         index(program.str_repr),
+        index(program.func_repr),
     );
     reprs.set_copy_eqs(
         program

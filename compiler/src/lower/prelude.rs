@@ -1145,10 +1145,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }],
                 self.leaf_named(leaf, "method"),
             )),
-            else_: Box::new(Expr::IfElse {
-                cond: Box::new(self.is_staticmethod(func())),
-                then: Box::new(self.leaf_named(leaf, "staticmethod")),
-                else_: Box::new(self.leaf_named(leaf, "function")),
+            else_: Box::new(match leaf {
+                Leaf::Name | Leaf::Traceback => self.func_type_name(func()),
+                Leaf::Object => self.builtin_named(self.func_type_name(func())),
             }),
         }
     }

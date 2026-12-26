@@ -6,6 +6,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
+use super::builtin_value::BuiltinFunc;
 use super::capture::{free_names_of_def, free_names_of_lambda};
 use super::class::{Method, MethodKind, generated_call, is_special, load_global, param};
 use super::name_error::free_variable;
@@ -517,8 +518,8 @@ impl<'a> Lowering<'a, '_> {
         self.define_later(
             func,
             false,
-            |this| this.func_types.borrow().list.len(),
-            move |this, count| Ok(this.func_normalizer_body(to, count)),
+            |this| (this.func_types.borrow().list.len(), this.has_str_class()),
+            move |this, (count, _)| Ok(this.func_normalizer_body(to, count)),
         );
         func
     }
@@ -544,6 +545,20 @@ impl<'a> Lowering<'a, '_> {
             },
             of_to(),
         ];
+        // The class `str` in a container of functions is the class itself.
+        if self.has_str_class()
+            && let Some(adapted) = self.str_as_func(self.builtin_object("str"), to)
+        {
+            let str = self.uniform(self.builtin_object("str"));
+            body.push(Stmt::If {
+                cond: Expr::Is(Box::new(uniform()), Box::new(str)),
+                then: vec![Stmt::Return(Some(Expr::Widen {
+                    value: Box::new(adapted),
+                    rep: Rep::Uniform,
+                }))],
+                else_: Vec::new(),
+            });
+        }
         for from in (0..count).map(FuncTypeId::new) {
             if self.holds(Rep::Func(to), Rep::Func(from)) {
                 continue;
@@ -987,7 +1002,12 @@ impl<'a> Lowering<'a, '_> {
                 }
             }
         }
-        Err(unsupported(node, "this builtin as a value"))
+        // The function for the type of the items is shorter than the one
+        // that takes a value of any type.
+        match BuiltinFunc::named(&builtin) {
+            Some(_) => self.expr(node),
+            None => Err(unsupported(node, "this builtin as a value")),
+        }
     }
 
     /// The type of the items of the type `item` for the function of a

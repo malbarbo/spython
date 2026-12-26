@@ -1750,7 +1750,7 @@ fn operand_param(reps: [Rep; 2], i: usize) -> Expr {
 
 /// `value`, an `int` that may be a uniform value, as an `int`. A `bool`
 /// gives 0 or 1.
-fn as_int(value: Expr) -> Expr {
+pub(super) fn as_int(value: Expr) -> Expr {
     match value.rep() {
         Rep::Uniform => Expr::Narrow {
             value: Box::new(value),

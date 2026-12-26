@@ -15,6 +15,7 @@ use ruff_db::files::File;
 use ty_python_semantic::Db;
 
 mod attribute_error;
+mod builtin_values;
 mod classes;
 mod closures;
 mod comprehensions;

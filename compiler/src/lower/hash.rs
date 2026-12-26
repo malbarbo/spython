@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use ruff_text_size::{Ranged, TextRange};
 
+use super::builtin_value::unwrap_first;
 use super::shapes::Shape;
 
 use super::class::{Kind, Options, generated_call, param, try_switch, widen};
@@ -197,7 +198,19 @@ impl Lowering<'_, '_> {
         }
         let func = self.reserve(vec![Rep::Uniform], Rep::I64);
         self.uniform_hash.set(Some(func));
-        self.define_later(func, false, Self::made_classes, Self::uniform_hash_body);
+        self.define_later(
+            func,
+            false,
+            |this| (this.made_classes(), this.has_str_class()),
+            |this, (made, str)| {
+                let mut body = this.uniform_hash_body(made)?;
+                // The class `str` as a function has the hash of the class.
+                if str {
+                    body.insert(0, unwrap_first());
+                }
+                Ok(body)
+            },
+        );
         func
     }
 
