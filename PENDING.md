@@ -44,6 +44,15 @@ standard library meets it, or after plan 014.
 - A `type[T]` is refused in a field ("a field of this type") and as the class
   of an `isinstance` ("isinstance with this class"), and its call, `c()`, runs
   only when `T` has a class of the program as its bound.
+- The compile is quadratic in the globals of a module: each read of a global in
+  a function builds the hint of its `NameError` from the list of all of them
+  (`name_error_with` in `compiler/src/lower/name_error.rs`). A module of 200
+  functions took 2.6 s in a debug build, and one of 1500 took 36 s.
+- A program that hashes a uniform value, as any with a `dict`, and has a bound
+  method as a value gives every object the field of the identity, even when no
+  function is ever a key. The field is needed only when a function becomes a
+  uniform value, by an `Expr::Widen`, a `Stmt::Assign` or a `Stmt::Copy` (the
+  /simplify of wave A of plan 016).
 - An operation of a generic Protocol on a builtin value stops the program with
   a limit when the compiler does not take an operand of a type variable there,
   as `a | b` of two `dict`s with `a: Or[T], b: T`. A program that never runs
