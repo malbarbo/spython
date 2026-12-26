@@ -3,7 +3,7 @@
 
 use crate::Module;
 use crate::cpython::traceback::uncaught;
-use crate::cpython::{MEMORY_ERROR, RECURSION_ERROR};
+use crate::cpython::{CAST_ERROR, MEMORY_ERROR, RECURSION_ERROR};
 
 /// The kind of trap that stopped a program.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -12,6 +12,9 @@ enum Trap {
     Memory,
     /// Calls that filled the stack.
     Stack,
+    /// A value that is not of the type that the checker gives it, in a cast
+    /// that failed or in code that no value of the type reaches.
+    Cast,
 }
 
 /// What wasmtime writes for an allocation larger than the GC heap holds,
@@ -25,14 +28,16 @@ impl Module {
     /// The traceback that CPython writes for a run that a trap stopped: the
     /// one of a `MemoryError` when the program asked for more memory than its
     /// heap holds, and the one of a `RecursionError` when the calls filled
-    /// the native stack. A function with large frames fills the stack before
+    /// the native stack. A value of another type than the checker gives it
+    /// stops the program as a limit does. A function with large frames fills the stack before
     /// the recursion limit, so the traceback has fewer frames than the one
     /// of CPython. `error` is the line that the runner wrote for the trap,
     /// or the standard error of wasmtime.
     ///
     /// Returns `None` for any other error, when a frame stopped in code
     /// without a site, and when the backtrace lacks the frame of the
-    /// module. The code that passes an exception on to the caller has no
+    /// module. A cast has no site, so its frame goes without one, and the
+    /// traceback starts at the caller. The code that passes an exception on to the caller has no
     /// site, and neither has the code that builds the literals. Wasmtime
     /// keeps 20 frames of the backtrace unless `-D max-backtrace` asks for
     /// more.
@@ -41,6 +46,7 @@ impl Module {
         let message = match trap {
             Trap::Memory => &MEMORY_ERROR,
             Trap::Stack => &RECURSION_ERROR,
+            Trap::Cast => &CAST_ERROR,
         };
         let mut frames = Vec::new();
         let mut outermost = None;
@@ -54,11 +60,16 @@ impl Module {
                 .sites
                 .iter()
                 .filter(|range| range.start <= offset && offset < range.end)
-                .max_by_key(|range| range.start)?
-                .site;
+                .max_by_key(|range| range.start);
+            let innermost = outermost.replace(offset).is_none();
+            let Some(site) = site.map(|range| range.site) else {
+                if trap == Trap::Cast && innermost {
+                    continue;
+                }
+                return None;
+            };
             let frame = self.sites.get(site.index())?;
             frames.push((frame.line, frame.text.as_str()));
-            outermost = Some(offset);
         }
         if !self.map.module.contains(&outermost?) {
             return None;
@@ -80,6 +91,7 @@ fn runner_trap(line: &str) -> Option<(Trap, Vec<u32>)> {
     let trap = match words.next()? {
         "memory" => Trap::Memory,
         "stack" => Trap::Stack,
+        "cast" => Trap::Cast,
         _ => return None,
     };
     let offsets = words
@@ -133,6 +145,10 @@ mod tests {
         assert_eq!(
             runner_trap("wasm trap: memory 0xb75"),
             Some((Trap::Memory, vec![0xb75]))
+        );
+        assert_eq!(
+            runner_trap("wasm trap: cast 0xb75"),
+            Some((Trap::Cast, vec![0xb75]))
         );
     }
 

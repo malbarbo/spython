@@ -183,21 +183,24 @@ function wasiError(error: unknown): number {
 
 /**
  * The kind of trap that `error` is, for the line of a trap: `stack` for a
- * full stack and `memory` for an array too large; `null` for any other
- * error.
+ * full stack, `memory` for an array too large and `cast` for a value of
+ * another type than the checker gives it; `null` for any other error.
  */
-function trapKind(error: unknown): "stack" | "memory" | null {
+function trapKind(error: unknown): "stack" | "memory" | "cast" | null {
   if (
     error instanceof RangeError &&
     error.message === "Maximum call stack size exceeded"
   ) {
     return "stack";
   }
-  if (
-    error instanceof WebAssembly.RuntimeError &&
-    error.message === "requested new array is too large"
-  ) {
-    return "memory";
+  if (error instanceof WebAssembly.RuntimeError) {
+    switch (error.message) {
+      case "requested new array is too large":
+        return "memory";
+      case "illegal cast":
+      case "unreachable":
+        return "cast";
+    }
   }
   return null;
 }

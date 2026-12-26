@@ -107,6 +107,10 @@ pub(crate) const FLUSH_FAILED_EXIT: i32 = 120;
 pub(crate) const MEMORY_ERROR: Message = Message::new(Class::MemoryError, "");
 pub(crate) const RECURSION_ERROR: Message =
     Message::new(Class::RecursionError, "maximum recursion depth exceeded");
+pub(crate) const CAST_ERROR: Message = Message::new(
+    Class::Limit,
+    "a value is not of the type that the checker gives it",
+);
 pub(crate) const DIVISION_BY_ZERO: Message = Message::new(
     Class::ZeroDivisionError,
     "integer division or modulo by zero",

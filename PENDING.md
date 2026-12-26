@@ -164,13 +164,13 @@ standard library meets it, or after plan 014.
   `isinstance(v['xs'], list)` through a variable `n`, `len(n)` is refused
   with "len of this type", and `n['a']` of a `dict` with "a subscript of this
   type". Found in the same probes.
-- Two programs pass the check and end with "illegal cast" of V8, with no
-  traceback (the trial of plan 014). A class as the argument of a parameter
-  `p: Callable[[str], object] | None`, as `f(str)`, when `f` calls `p`;
-  without the `| None` the compiler refuses the argument. And `def f(o:
-  object)` that tests `isinstance(o, dict)` and gives `o` to a parameter
-  `dict[str, object]`, when the call is `f({1: 1})`: the keys are not `str`,
-  and the checker does not see it.
+- A class as the argument of a parameter `p: Callable[[str], object] | None`, as
+  `f(int)`, passes the check and ends with an error when `f` calls or prints `p`
+  (the trial of plan 014).
+- `def f(o: object)` that tests `isinstance(o, dict)` and gives `o` to a
+  parameter `dict[str, object]`, when the call is `f({1: 1})`, stops the program
+  with a limit, since the keys are not `str`, and the checker does not see it
+  (the trial of plan 014).
 - `def f(**kwargs: Unpack[K])`, with `K` a `TypedDict`, passes the check
   and ends the compiler with "internal error", at the assertion of the
   arguments in `compiler/src/lower/mod.rs:2288` (plan 014, wave 3).
@@ -364,7 +364,7 @@ id. The other findings of the review are only there.
   the rep tells apart, as `str | list[int]`, takes no test in
   `checked_variable`. In a cycle of imports the read may find an earlier
   value of another type, as `7` before `v = 's' if c else [1, 2]`, and
-  `len(a.v)` stops in a cast trap of wasm instead of the limit. A test
+  `len(a.v)` stops as a failed cast, without the frame of the read. A test
   of each member in `expect_type` gave false limits, since
   `member_reps` does not tell every member apart, as a tuple (step 25 of
   the pygments port).

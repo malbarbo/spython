@@ -682,3 +682,57 @@ fn a_literal_string_is_a_str() {
         "},
     );
 }
+
+/// Asserts that the compiled `source` prints `stdout`, then stops with the
+/// limit `text` and a traceback of `frames`, without the indentation that
+/// all of its lines share, where `{file}` stands for the path of the
+/// program. CPython runs the program to its end, or raises where another
+/// type has no such operation.
+fn stops_with_a_limit(name: &str, source: &str, stdout: &str, frames: &str, text: &str) {
+    let output = run(name, source);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), stdout, "stdout");
+    let file = path(name, "py").display().to_string();
+    let frames: String = (frames.lines())
+        .map(|line| format!("  {}\n", line.replace("{file}", &file)))
+        .collect();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!("Traceback (most recent call last):\n{frames}spython: {text}\n"),
+        "stderr"
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
+}
+
+/// The checker gives `dict[Unknown, Unknown]` to a `dict` that `isinstance`
+/// finds in an `object`, and takes it as a `dict` with keys of `str`. The
+/// cast has no site, so the traceback starts at the caller.
+#[test]
+fn a_failed_cast_stops_with_a_traceback() {
+    stops_with_a_limit(
+        "a_failed_cast_stops_with_a_traceback",
+        indoc! {"
+            def g(d: dict[str, object]) -> None:
+                for k in d:
+                    print(k.upper())
+
+
+            def f(o: object) -> None:
+                if isinstance(o, dict):
+                    g(o)
+
+
+            f({'a': 1})
+            f({1: 1})
+        "},
+        "A\n",
+        indoc! {r#"
+              File "{file}", line 12, in <module>
+                f({1: 1})
+                ~^^^^^^^^
+              File "{file}", line 8, in f
+                g(o)
+                ~^^^
+        "#},
+        "a value is not of the type that the checker gives it",
+    );
+}
