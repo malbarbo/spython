@@ -6,8 +6,8 @@ use std::process::Stdio;
 use indoc::{formatdoc, indoc};
 
 use super::{
-    compile, merges_as_cpython, path, same_as_cpython, stops_at_the_int_limit, unsupported,
-    writes_as_cpython,
+    compile, merges_as_cpython, path, same_as_cpython, stops_at_the_int_limit, succeeds_as_cpython,
+    unsupported, writes_as_cpython,
 };
 
 #[test]
@@ -343,4 +343,77 @@ fn print_takes_sep_end_flush_and_star_args() {
             print(o, o, P(), sep="|")
         "#},
     );
+}
+
+/// `print` writes the `str` of each item of a `*xs`, so the module has the
+/// `str` of the classes of the items. Each program has one `print`, since
+/// another one could ask for the `str` that this one needs.
+#[test]
+fn print_unpacks_objects() {
+    let head = indoc! {"
+        from enum import Enum
+
+
+        class C(Enum):
+            A = 1
+            B = 2
+
+
+        class P:
+            def __str__(self) -> str:
+                return 'p'
+
+
+    "};
+    let programs = [
+        "print(*C)\n",
+        "print(*[C.A, C.B], sep=', ', end='.\\n')\n",
+        "print(0, *[P()], *(C.A, 2))\n",
+        "xs: list[object] = [C.A, P(), (1, C.B)]\nprint(*xs)\n",
+        "print(*enumerate(C))\n",
+        "print(*reversed([C.A]), *enumerate(C))\n",
+        "print(*{C.A: 1, C.B: 2})\n",
+        "print(*{C.A: P}.keys())\n",
+        "print(*{1: C.B}.items())\n",
+        "print(*{1: C.B}.values())\n",
+        "print(*(c for c in C))\n",
+        "print(*zip([C.A], ['a']))\n",
+        indoc! {"
+            def f(*args: C) -> None:
+                print(*args)
+
+
+            f(C.A, C.B)
+        "},
+        indoc! {"
+            def f[T](*args: T) -> None:
+                print(*args)
+
+
+            f(C.A)
+            f(P(), P())
+            f((1, 'x'))
+        "},
+    ];
+    for (i, program) in programs.iter().enumerate() {
+        succeeds_as_cpython(
+            &format!("print_unpacks_objects_{i}"),
+            &format!("{head}{program}"),
+        );
+    }
+}
+
+/// The tuples that an iterator of the prelude gives are not of the class
+/// that the type of its items has.
+#[test]
+fn print_unpacks_tuples_of_the_prelude() {
+    let programs = [
+        "print(*zip([1], ['a']))\n",
+        "print(*enumerate(['a']))\n",
+        "print(*{1: 'a'}.items())\n",
+        "print(0, *zip([1], [2.5]), sep='-')\n",
+    ];
+    for (i, program) in programs.iter().enumerate() {
+        succeeds_as_cpython(&format!("print_unpacks_tuples_{i}"), program);
+    }
 }

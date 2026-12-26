@@ -230,8 +230,6 @@ id. The other findings of the review are only there.
 - **R271**, high: A module-level comprehension that is the first to use
   sys.argv, re or math.hypot makes the globals of the prelude module hidden
   variables, and the program crashes.
-- **R274**, high: `print(*xs)` ends in a trap of wasm when an item is a member
-  of an Enum, or when it is an object and the program has an Enum.
 - **R011**, medium: `del d[k]` of an empty dict never takes the hash of the
   key, so an unhashable key raises KeyError instead of TypeError.
 - **R012**, medium: `xs.remove(x)` raises IndexError when the `__eq__` that

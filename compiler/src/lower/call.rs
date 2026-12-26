@@ -901,11 +901,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         let site = self.site(call.range());
         for arg in &call.arguments.args {
-            let value = match arg {
-                ast::Expr::Starred(starred) => &*starred.value,
-                arg => arg,
+            let shape = match arg {
+                ast::Expr::Starred(starred) => {
+                    self.refuse_function_repr(&starred.value, call.range(), false)?;
+                    // The tuple of an item may be of another class than the
+                    // one of its type, as the ones that `zip` gives, and the
+                    // classes of a union have every class of a tuple.
+                    let item = self.iterated_shape(&starred.value);
+                    Some(item.map_or(Shape::Any, |item| Shape::Union(vec![item])))
+                }
+                arg => self.refuse_function_repr(arg, call.range(), false)?,
             };
-            let shape = self.refuse_function_repr(value, call.range(), false)?;
             for class in self.str_classes_in(shape) {
                 self.class_conversion(class, false);
             }

@@ -230,21 +230,6 @@ is the rest.
   import sys
   print([a.upper() for a in sys.argv[1:]])
   ```
-- **R274**, high, `compiler/src/lower/call.rs:901`: `print(*xs)` ends in a trap
-  of wasm when an item is a member of an Enum, or when it is an object and
-  the program has an Enum.
-  Seen: `print(*C)`, `print(*[C.A, C.B])`, `print(*list(C))` and `print(*xs)` of
-  a `list[object]` end in "RuntimeError: unreachable" of wasm, where CPython
-  prints the members. In a program with an Enum, `print(*[P()])` of a plain
-  class ends the same way. After a `print(C.A)` or a `str(C.A)` the result is
-  right. From reading the code, `print_unpacked` asks for the `str` of the classes in the type of the
-  iterable, which is the list and not its items, so nothing asks for the `str`
-  of the Enum. Found while checking R249.
-  Proposal: Ask for the classes in the type of the items, with
-  `iterated_shape`, which knows the class of an Enum.
-
-  ```python
-  from enum import Enum
 
 
   class C(Enum):
