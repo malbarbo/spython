@@ -158,8 +158,6 @@ pub(crate) struct Reprs {
     int_member: Option<ClassId>,
     /// Whether the value of a function has a field for its identity.
     func_identity: bool,
-    /// The global of the last identity that a function took.
-    func_identity_last: Option<GlobalIdx>,
     /// The type without defaults of each type of function.
     func_roots: Vec<usize>,
     /// The type of the field of each default of each type of function,
@@ -266,7 +264,6 @@ impl Reprs {
             cells: cells.to_vec(),
             int_member,
             func_identity,
-            func_identity_last: None,
             func_roots: Vec::new(),
             func_defaults: Vec::new(),
         };
@@ -835,7 +832,11 @@ impl Reprs {
         let func = match self.identities.get(&root) {
             Some(func) => *func,
             None => {
-                let func = self.add_identity(m, root);
+                let object = match root {
+                    Some(class) => self.layout.class(class),
+                    None => self.layout.root(),
+                };
+                let func = self.add_identity(m, object, Layout::IDENTITY);
                 self.identities.insert(root, func);
                 func
             }
@@ -843,27 +844,21 @@ impl Reprs {
         f.ins().call(func);
     }
 
-    /// The function of [`Self::identity`] for the objects of the classes
-    /// that descend from `root`, or for every object when `root` is
-    /// `None`. The global holds the last number given, which every such
+    /// The function that gives the identity in `field` of a value of the
+    /// struct `ty`, an object or a function. The global holds the last number given, which every such
     /// function shares, and the check of an `int` stops the program at a
     /// number outside 31 bits, which would not fit in the result.
-    fn add_identity(&mut self, m: &mut ModuleState, root: Option<ClassId>) -> FuncIdx {
-        let root = match root {
-            Some(class) => self.layout.class(class),
-            None => self.layout.root(),
-        };
-        let field = Layout::IDENTITY;
+    fn add_identity(&mut self, m: &mut ModuleState, object: TypeIdx, field: u32) -> FuncIdx {
         let last = *self
             .identity_last
             .get_or_insert_with(|| m.global(ValType::I32, &ConstExpr::i32_const(0)));
-        let ty = m.func_type(&[root.ref_to(true)], &[self.int_type()]);
+        let ty = m.func_type(&[object.ref_to(true)], &[self.int_type()]);
         let mut f = FuncState::new(1);
-        let object = f.param(0);
+        let value = f.param(0);
         let number = f.local(ValType::I32);
         f.ins()
-            .local_get(object)
-            .struct_get(root, field)
+            .local_get(value)
+            .struct_get(object, field)
             .local_tee(number);
         f.if_(BlockType::Empty);
         f.ins().local_get(number).return_();
@@ -877,9 +872,9 @@ impl Reprs {
         f.ins()
             .local_tee(number)
             .global_set(last)
-            .local_get(object)
+            .local_get(value)
             .local_get(number)
-            .struct_set(root, field)
+            .struct_set(object, field)
             .local_get(number);
         m.add_func(ty, f.finish())
     }
@@ -2483,37 +2478,19 @@ impl Reprs {
             f.ins().i64_extend_i32_s().i64_add().return_();
             f.end();
         }
-        let last = *self
-            .func_identity_last
-            .get_or_insert_with(|| m.global(ValType::I32, &ConstExpr::i32_const(0)));
         // A value of a type with defaults is one of the type without them.
         let roots: BTreeSet<usize> = self.func_roots.iter().copied().collect();
         for root in roots {
             let ty = self.func_value(FuncTypeId::new(root));
-            let func = f.local(ty.ref_to(true));
+            let identity = self.add_identity(m, ty, Self::FUNC_IDENTITY);
             f.ins().local_get(value).ref_test(ty.heap_type());
             f.if_(BlockType::Empty);
             f.ins()
                 .local_get(value)
                 .ref_cast(ty.heap_type(), false)
-                .local_tee(func)
-                .struct_get(ty, Self::FUNC_IDENTITY)
-                .i32_eqz();
-            f.if_(BlockType::Empty);
-            f.ins()
-                .global_get(last)
-                .i32_const(1)
-                .i32_add()
-                .global_set(last)
-                .local_get(func)
-                .global_get(last)
-                .struct_set(ty, Self::FUNC_IDENTITY);
-            f.end();
-            f.ins()
-                .local_get(func)
-                .struct_get(ty, Self::FUNC_IDENTITY)
-                .i64_extend_i32_u()
-                .return_();
+                .call(identity);
+            self.int.as_i32(f);
+            f.ins().i64_extend_i32_u().return_();
             f.end();
         }
     }
