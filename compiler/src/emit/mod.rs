@@ -809,8 +809,8 @@ impl<'a> Emitter<'a> {
         let from = (self.code.exits.iter())
             .rposition(|(_, around)| *around != loops)
             .map_or(0, |i| i + 1);
-        if let Some(at) = self.innermost_finally().filter(|at| *at >= from) {
-            self.jump_to_cleanup(f, at, which);
+        if let Some(cleanup) = self.innermost_finally().filter(|(at, _)| *at >= from) {
+            self.jump_to_cleanup(f, cleanup, which);
             return;
         }
         self.run_exits(f, from);
@@ -846,37 +846,37 @@ impl<'a> Emitter<'a> {
         })
     }
 
-    /// The place among [`Code::exits`] of the innermost [`Exit::Finally`].
-    fn innermost_finally(&self) -> Option<usize> {
-        (self.code.exits.iter()).rposition(|(exit, _)| matches!(exit, Exit::Finally(_)))
+    /// The place among [`Code::exits`] of the innermost [`Exit::Finally`],
+    /// and the one of its cleanup among [`Code::cleanups`].
+    fn innermost_finally(&self) -> Option<(usize, usize)> {
+        (self.code.exits.iter().enumerate())
+            .rev()
+            .find_map(|(at, (exit, _))| match exit {
+                Exit::Finally(index) => Some((at, *index)),
+                _ => None,
+            })
     }
 
     /// Does what each exit of a `return` whose value is on the stack does,
     /// up to the innermost cleanup, and jumps to it with the value in
     /// [`Cleanup::returned`]. Out of every cleanup, it returns the value.
     fn leave_function(&mut self, f: &mut FuncState) {
-        let Some(at) = self.innermost_finally() else {
+        let Some((at, index)) = self.innermost_finally() else {
             self.run_exits(f, 0);
             self.return_(f);
             return;
         };
-        let Some(&(Exit::Finally(index), _)) = self.code.exits.get(at) else {
-            unreachable!("a finally among the exits");
-        };
         for &(_, local) in self.returned(f, index).iter().rev() {
             f.ins().local_set(local);
         }
-        self.jump_to_cleanup(f, at, WHICH_RETURN);
+        self.jump_to_cleanup(f, (at, index), WHICH_RETURN);
     }
 
-    /// Does what each exit after the [`Exit::Finally`] at `at` among
-    /// [`Code::exits`] does, and jumps to its cleanup with `exit` in
-    /// [`Cleanup::which`].
-    fn jump_to_cleanup(&mut self, f: &mut FuncState, at: usize, exit: i32) {
+    /// Does what each exit after the one at `at` among [`Code::exits`] does,
+    /// and jumps to its cleanup, the one at `index`, with `exit` in
+    /// [`Cleanup::which`]. [`Self::innermost_finally`] gives the two places.
+    fn jump_to_cleanup(&mut self, f: &mut FuncState, (at, index): (usize, usize), exit: i32) {
         self.run_exits(f, at + 1);
-        let Some(&(Exit::Finally(index), _)) = self.code.exits.get(at) else {
-            unreachable!("a finally among the exits");
-        };
         let cleanup = (self.code.cleanups.get_mut(index)).expect("a cleanup of a finally");
         cleanup.jumps |= 1 << exit;
         let (which, start) = (cleanup.which, cleanup.start);
@@ -1043,11 +1043,10 @@ impl<'a> Emitter<'a> {
     /// The `try_table` of the body catches its exception, which the cleanup
     /// handles as a handler does. A `return`, a `break` and a `continue`
     /// from the body jump to the cleanup, the `return` with its value in
-    /// [`Cleanup::returned`]. `which` tells the exit
-    /// of the body, and the cleanup runs once for every exit. Each exit
-    /// that the body takes goes on after the cleanup. An exception of a
-    /// limit goes on at once, since a `return` in the cleanup would drop
-    /// it.
+    /// [`Cleanup::returned`]. `which` tells the exit of the body, and the
+    /// cleanup runs once for every exit. Each exit that the body takes goes
+    /// on after the cleanup. An exception of a limit goes on at once, since
+    /// a `return` in the cleanup would drop it.
     fn finally(&mut self, f: &mut FuncState, body: &[Stmt], cleanup: &[Stmt]) {
         let saved = f.temp(CAUGHT);
         self.reprs.handled(f);
