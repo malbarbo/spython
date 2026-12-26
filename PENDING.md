@@ -181,8 +181,8 @@ standard library meets it, or after plan 014.
   tests of `Lib/test/test_keyword.py` need it.
 - `same_as_cpython` of `compiler/tests/run` passes when both programs end
   with the same error, so an error that the test does not expect hides the
-  code after it. The one of `library.rs` asks for a run to the end; the
-  other files do not.
+  code after it. A test of a program that runs to its end calls
+  `succeeds_as_cpython`, and most of the older ones do not yet.
 - (F19) `operator_arm` in `compiler/src/lower/special.rs` refuses a method of
   an operator of a builtin type of the prelude whose parameter is a class
   with subclasses, since it tests a uniform operand with `IsExact`. No
