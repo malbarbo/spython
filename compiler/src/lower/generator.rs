@@ -97,7 +97,7 @@ impl Lowering<'_, '_> {
         };
         let (scope, body) = self.in_scope(scope, || {
             let site = self.site(first.iter.range());
-            let it = self.iter_again(&first.iter, param(0, it.rep()), site)?;
+            let it = self.iter_again(&first.iter, param(0, it.rep()), false, site)?;
             let body = &mut || {
                 Ok(vec![
                     self.yield_item(&*generator.elt, self.expr(&generator.elt)?)?,

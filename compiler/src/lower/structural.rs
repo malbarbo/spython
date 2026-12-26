@@ -13,7 +13,7 @@ use ty_module_resolver::KnownModule;
 use super::call::is_module;
 use super::class::{MethodKind, generated_call, param, switch, widen};
 use super::enums::VALUE;
-use super::{Lowering, TypeArg, read, unsupported};
+use super::{Lowering, TypeArg, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 
@@ -119,11 +119,12 @@ impl Structure {
 /// The method of a [`Structural`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Method {
-    /// `iter`, which gives an iterator of the rep of the function.
-    Iter,
-    /// `Iter` for a builtin that asks for the length of the iterable after
-    /// it, as [`Lowering::iter_hinted`] says.
-    IterHinted,
+    /// `iter`, which gives an iterator of the rep of the function. It has
+    /// `hinted` for a builtin that asks for the length of the iterable
+    /// after it, as [`Lowering::iter_hinted`] says.
+    Iter {
+        hinted: bool,
+    },
     /// `iter` as a value, which gives the object itself for an iterator and
     /// a new iterator for another iterable, as a uniform value.
     IterValue,
@@ -164,8 +165,7 @@ impl Method {
     fn gives_items(self) -> bool {
         matches!(
             self,
-            Method::Iter
-                | Method::IterHinted
+            Method::Iter { .. }
                 | Method::IterValue
                 | Method::AsIter
                 | Method::Next
@@ -270,14 +270,19 @@ impl Lowering<'_, '_> {
         (ret, default): (Rep, Option<TypeArg>),
         site: Site,
     ) -> Expr {
+        // Without a class to ask for the length, one function does for both.
+        let method = match method {
+            Method::Iter { hinted } => Method::Iter {
+                hinted: hinted && self.sized_iterables.get(),
+            },
+            method => method,
+        };
         // `iter` takes the classes of an `Iterable`, which the functions of
         // each structural type share, and of an `Iterator`, which has the
         // copies of `Iter` alone.
         let kind = match (method, structure.kind) {
-            (Method::Iter | Method::IterHinted | Method::IterValue, Kind::Iterator) => {
-                Kind::Iterator
-            }
-            (Method::Iter | Method::IterHinted | Method::IterValue, _) => Kind::Iterable,
+            (Method::Iter { .. } | Method::IterValue, Kind::Iterator) => Kind::Iterator,
+            (Method::Iter { .. } | Method::IterValue, _) => Kind::Iterable,
             (_, kind) => kind,
         };
         // The arm of `in` that goes over the items of an iterator takes them
@@ -540,7 +545,7 @@ impl Lowering<'_, '_> {
         let value = match own {
             Some(value) => Some(value?),
             None => match call.method {
-                Method::Iter | Method::IterHinted | Method::IterValue | Method::AsIter => {
+                Method::Iter { .. } | Method::IterValue | Method::AsIter => {
                     self.iter_arm(object(), call, ("iter", "StrIter"))
                 }
                 Method::Reversed => self.iter_arm(object(), call, ("reversed", "StrRevIter")),
@@ -572,7 +577,7 @@ impl Lowering<'_, '_> {
     ) -> Option<Result<Expr, Error>> {
         let class = object.rep().class()?;
         let name = match call.method {
-            Method::Iter | Method::IterHinted | Method::IterValue => "__iter__",
+            Method::Iter { .. } | Method::IterValue => "__iter__",
             Method::Next | Method::NextValue | Method::AsIter => "__next__",
             Method::Contains => "__contains__",
             _ => return None,
@@ -583,11 +588,10 @@ impl Lowering<'_, '_> {
             Method::NextValue => (self.check_bound(&node, class, method))
                 .map(|()| self.bind_method(object, class, method)),
             Method::Contains => self.special_contains(&node, arg(call, 0), object, Site::NONE),
-            Method::Iter => self.iter_of_class(&node, object, class),
-            Method::IterHinted if self.program_method(class, "__len__").is_some() => {
-                self.hinted_iter_of_class(&node, object, class)
+            Method::Iter { hinted: true } if self.program_method(class, "__len__").is_some() => {
+                self.hinted_iter_of_class(&node, object, class, Site::NONE)
             }
-            Method::IterHinted => self.iter_of_class(&node, object, class),
+            Method::Iter { .. } => self.iter_of_class(&node, object, class, Site::NONE),
             _ => self.special_unary_at(&node, name, object, Site::NONE),
         })
     }
@@ -638,32 +642,6 @@ impl Lowering<'_, '_> {
             Some(_) => method_call(object(), class),
             None => Ok(self.call_of_field((object(), class, name), Site::NONE)),
         })
-    }
-
-    /// The iterator that the `__iter__` of `class` gives for `object`.
-    fn iter_of_class(&self, node: &TextRange, object: Expr, class: ClassId) -> Result<Expr, Error> {
-        let it = self.special_unary_at(node, "__iter__", object, Site::NONE)?;
-        self.program_iter(node, class, it, Site::NONE)
-    }
-
-    /// [`Self::iter_of_class`], with a call of the `__len__` of `class`
-    /// after it.
-    fn hinted_iter_of_class(
-        &self,
-        node: &TextRange,
-        object: Expr,
-        class: ClassId,
-    ) -> Result<Expr, Error> {
-        let mut stmts = Vec::new();
-        let object = self.hold(&mut stmts, object);
-        let it = self.iter_of_class(node, read(object), class)?;
-        let it = self.hold(&mut stmts, it);
-        stmts.push(Stmt::Expr(self.length_hint(
-            node,
-            read(object),
-            Site::NONE,
-        )?));
-        Ok(Expr::block(stmts, read(it)))
     }
 
     /// The iterator that `method` gives for `object`, a `str` or an object
@@ -795,7 +773,7 @@ impl Lowering<'_, '_> {
         // CPython goes over the items of the iterator of the object.
         let iter = self.prelude_class_named("iterators", "Iter");
         let iter_call = Call {
-            method: Method::Iter,
+            method: Method::Iter { hinted: false },
             kind: call.kind,
             args: Vec::new(),
             ret: Rep::Object(iter),

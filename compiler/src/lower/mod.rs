@@ -228,6 +228,7 @@ fn lower_program(
         reads_classes: Cell::new(false),
         program_node: Cell::new(None),
         program_iterators: Cell::new(false),
+        sized_iterables: Cell::new(false),
     };
     lowering.declare_program()?;
     lowering.find_program_iterators();
@@ -863,6 +864,9 @@ struct Lowering<'a, 'db> {
     program_node: Cell<Option<(&'a Unit<'a, 'db>, TextRange)>>,
     /// `true` when a class of the program has a `__next__`.
     program_iterators: Cell<bool>,
+    /// `true` when a class of the program has `__iter__` and `__len__`,
+    /// whose objects a builtin asks for their length.
+    sized_iterables: Cell<bool>,
 }
 
 /// The names that the code of a module of the program binds.

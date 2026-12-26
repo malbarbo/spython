@@ -158,7 +158,7 @@ impl<'a> Lowering<'a, '_> {
         site: Site,
     ) -> Result<Expr, Error> {
         if let Some(protocol) = self.protocol_value(&value, node) {
-            return self.protocol_iter(node, (value, protocol), site, false);
+            return self.protocol_iter(node, (value, protocol), false, site);
         }
         if let Rep::Object(class) = value.rep()
             && self.is_iterator(class)
@@ -168,8 +168,7 @@ impl<'a> Lowering<'a, '_> {
         if let Rep::Object(class) = value.rep()
             && self.program_method(class, "__iter__").is_some()
         {
-            let it = self.special_unary_at(node, "__iter__", value, site)?;
-            return self.program_iter(node, class, it, site);
+            return self.iter_of_class(node, value, class, site);
         }
         if let Some(class) = self.flag_of(node) {
             return self.flag_iter(class, (value, node), site);
@@ -177,7 +176,12 @@ impl<'a> Lowering<'a, '_> {
         if value.rep() == Rep::Uniform
             && let Some(structure) = self.structure(node)
         {
-            return Ok(self.structural_iter((node, structure), value, Method::Iter, site));
+            return Ok(self.structural_iter(
+                (node, structure),
+                value,
+                Method::Iter { hinted: false },
+                site,
+            ));
         }
         self.method_iter(node, value, ("iter", "StrIter"), site)
     }
@@ -192,35 +196,38 @@ impl<'a> Lowering<'a, '_> {
         value: Expr,
         site: Site,
     ) -> Result<Expr, Error> {
-        if !twice || !self.program_iterators.get() {
-            return self.iter_from(iter, value, site);
+        match twice {
+            true => self.iter_twice(iter, value, false, site),
+            false => self.iter_from(iter, value, site),
         }
-        let it = self.iter_value(iter, value, site)?;
-        self.iter_again(iter, it, site)
     }
 
-    /// The iterator of a builtin that calls `iter` on `value`, the value of
-    /// `node`, and then makes a list of the iterator, which calls `iter`
-    /// on it and asks it for its length, as [`Self::iter_hinted`] says.
-    pub(super) fn iter_of_iter(
+    /// The iterator that `iter` gives for the iterator of `value`, the
+    /// value of `node`. A builtin that makes a list of the iterator asks it
+    /// for its length too, and has `hinted`, as [`Self::iter_hinted`] says.
+    pub(super) fn iter_twice(
         &self,
         node: &ast::Expr,
         value: Expr,
+        hinted: bool,
         site: Site,
     ) -> Result<Expr, Error> {
         if !self.program_iterators.get() {
             return self.iter_from(node, value, site);
         }
         let it = self.iter_value(node, value, site)?;
-        self.iter_again_by(node, it, Method::IterHinted, site)
+        self.iter_again(node, it, hinted, site)
     }
 
-    /// Sets [`Self::program_iterators`] after the program declared its
-    /// classes.
+    /// Sets [`Self::program_iterators`] and [`Self::sized_iterables`] after
+    /// the program declared its classes.
     pub(super) fn find_program_iterators(&self) {
-        let found =
-            (self.all_classes()).any(|class| self.program_method(class, "__next__").is_some());
-        self.program_iterators.set(found);
+        let has = |class, name| self.program_method(class, name).is_some();
+        let iterators = self.all_classes().any(|class| has(class, "__next__"));
+        self.program_iterators.set(iterators);
+        let sized =
+            (self.all_classes()).any(|class| has(class, "__iter__") && has(class, "__len__"));
+        self.sized_iterables.set(sized);
     }
 
     /// The first `iter` of the first iterable of a generator expression,
@@ -300,18 +307,13 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The iterator of the prelude that `iter` gives for `it`, which
-    /// [`Self::iter_value`] gave for the value of `node`.
-    pub(super) fn iter_again(&self, node: &ast::Expr, it: Expr, site: Site) -> Result<Expr, Error> {
-        self.iter_again_by(node, it, Method::Iter, site)
-    }
-
-    /// [`Self::iter_again`], where `method` is `IterHinted` for a builtin
-    /// that asks for the length, and `Iter` otherwise.
-    fn iter_again_by(
+    /// [`Self::iter_value`] gave for the value of `node`, with `hinted` as
+    /// [`Self::iter_by`] takes it.
+    pub(super) fn iter_again(
         &self,
         node: &ast::Expr,
         it: Expr,
-        method: Method,
+        hinted: bool,
         site: Site,
     ) -> Result<Expr, Error> {
         if let Rep::Object(class) = it.rep() {
@@ -333,10 +335,7 @@ impl<'a> Lowering<'a, '_> {
                 return Err(unsupported(node, what));
             }
             if own {
-                return match method {
-                    Method::IterHinted => self.iter_hinted(node, it, site),
-                    _ => self.iter_from(node, it, site),
-                };
+                return self.iter_by(node, it, hinted, site);
             }
         }
         // An iterator of a class without `__iter__` may be of a class that
@@ -346,7 +345,7 @@ impl<'a> Lowering<'a, '_> {
             .map(Structure::iterator)
             .ok_or_else(|| unsupported(node, "an iterable of this type"))?;
         let it = widen(it, Rep::Uniform);
-        Ok(self.structural_iter((node, structure), it, method, site))
+        Ok(self.structural_iter((node, structure), it, Method::Iter { hinted }, site))
     }
 
     /// `iter(iterable)`, of `call`, as a value of the type that the checker
@@ -421,13 +420,18 @@ impl<'a> Lowering<'a, '_> {
         site: Site,
     ) -> Result<Expr, Error> {
         if let Some(protocol) = self.protocol_value(&value, node) {
-            return self.protocol_iter(node, (value, protocol), site, true);
+            return self.protocol_iter(node, (value, protocol), true, site);
         }
         if value.rep() == Rep::Uniform
             && let Some(structure) = self.structure(node)
             && !structure.kind.has_len()
         {
-            return Ok(self.structural_iter((node, structure), value, Method::IterHinted, site));
+            return Ok(self.structural_iter(
+                (node, structure),
+                value,
+                Method::Iter { hinted: true },
+                site,
+            ));
         }
         if !self.has_program_method(&value, "__iter__") {
             return self.iter_from(node, value, site);
@@ -444,9 +448,51 @@ impl<'a> Lowering<'a, '_> {
                 &|object, _| self.iter_hinted(node, object, site),
             );
         }
+        let class = value.rep().class().expect("a class of the program");
+        self.hinted_iter_of_class(node, value, class, site)
+    }
+
+    /// [`Self::iter_hinted`] when `hinted` is `true`, and
+    /// [`Self::iter_from`] otherwise.
+    fn iter_by(
+        &self,
+        node: &ast::Expr,
+        value: Expr,
+        hinted: bool,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        match hinted {
+            true => self.iter_hinted(node, value, site),
+            false => self.iter_from(node, value, site),
+        }
+    }
+
+    /// The iterator that the `__iter__` of `class`, a class of the program,
+    /// gives for `object`.
+    pub(super) fn iter_of_class(
+        &self,
+        node: &impl Ranged,
+        object: Expr,
+        class: ClassId,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let it = self.special_unary_at(node, "__iter__", object, site)?;
+        self.program_iter(node, class, it, site)
+    }
+
+    /// [`Self::iter_of_class`], with a call of the `__len__` of `class`
+    /// after it.
+    pub(super) fn hinted_iter_of_class(
+        &self,
+        node: &impl Ranged,
+        object: Expr,
+        class: ClassId,
+        site: Site,
+    ) -> Result<Expr, Error> {
         let mut stmts = Vec::new();
-        let object = self.hold(&mut stmts, value);
-        let it = self.hold(&mut stmts, self.iter_from(node, read(object), site)?);
+        let object = self.hold(&mut stmts, object);
+        let it = self.iter_of_class(node, read(object), class, site)?;
+        let it = self.hold(&mut stmts, it);
         stmts.push(Stmt::Expr(self.length_hint(node, read(object), site)?));
         Ok(Expr::block(stmts, read(it)))
     }
@@ -456,12 +502,7 @@ impl<'a> Lowering<'a, '_> {
     /// keep. As in `PyObject_LengthHint`, a negative length raises
     /// `ValueError`, and a `TypeError` of `__len__` gives no length. The
     /// `try` goes in a function of its own, out of the loop of the caller.
-    pub(super) fn length_hint(
-        &self,
-        node: &impl Ranged,
-        object: Expr,
-        site: Site,
-    ) -> Result<Expr, Error> {
+    fn length_hint(&self, node: &impl Ranged, object: Expr, site: Site) -> Result<Expr, Error> {
         let rep = object.rep();
         let len = self.special_unary_at(node, "__len__", param(0, rep), site)?;
         let len = self
@@ -490,25 +531,18 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The iterator over `value`, a value of `protocol` at `node`, as an
-    /// object of `Iter`, which [`Self::iter_hinted`] gives when `hinted` is
-    /// `true` and [`Self::iter_from`] otherwise.
+    /// object of `Iter`, as [`Self::iter_by`] gives it.
     fn protocol_iter(
         &self,
         node: &ast::Expr,
         (value, protocol): (Expr, CheckerClass),
-        site: Site,
         hinted: bool,
+        site: Site,
     ) -> Result<Expr, Error> {
         let ret = Rep::Object(self.prelude_class_named("iterators", "Iter"));
-        self.protocol_unary(
-            node,
-            &protocol,
-            (value, ret),
-            move |this, node, object| match hinted {
-                true => this.iter_hinted(node, object, site),
-                false => this.iter_from(node, object, site),
-            },
-        )
+        self.protocol_unary(node, &protocol, (value, ret), move |this, node, object| {
+            this.iter_by(node, object, hinted, site)
+        })
     }
 
     /// The iterator of the prelude over `it`, what the `__iter__` of

@@ -787,7 +787,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     match self.list_class(items.rep()) {
                         Some(_) => items,
                         None => {
-                            let it = self.iter_of_iter(value, items, self.site(call.range()))?;
+                            let it =
+                                self.iter_twice(value, items, true, self.site(call.range()))?;
                             self.module_call(call, "list", "items_of", vec![it])?
                         }
                     }
