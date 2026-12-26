@@ -3,7 +3,7 @@
 
 use crate::Module;
 use crate::cpython::traceback::uncaught;
-use crate::cpython::{MEMORY_ERROR, Message, RECURSION_ERROR};
+use crate::cpython::{MEMORY_ERROR, RECURSION_ERROR};
 
 /// The kind of trap that stopped a program.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -22,31 +22,13 @@ const OUT_OF_MEMORY: [&str; 2] = ["GC heap out of memory", "allocation size too 
 const STACK_EXHAUSTED: [&str; 1] = ["call stack exhausted"];
 
 impl Module {
-    /// The traceback that CPython writes for a `MemoryError`, for a run that
-    /// stopped because the program asked for more memory than its heap
-    /// holds. `error` is the line that the runner wrote for the trap, or the
-    /// standard error of wasmtime.
-    ///
-    /// Returns `None` for any other error, and when the backtrace lacks a
-    /// frame that the traceback needs.
-    pub fn memory_error(&self, error: &str) -> Option<String> {
-        self.uncaught_trap(error, Trap::Memory, &MEMORY_ERROR)
-    }
-
-    /// The traceback that CPython writes for a `RecursionError`, for a run
-    /// that stopped because the calls filled the native stack, with `error`
-    /// as [`Self::memory_error`] takes it. A function with large frames fills
-    /// the stack before the recursion limit, so the traceback has fewer
-    /// frames than the one of CPython.
-    ///
-    /// Returns `None` for any other error, and when the backtrace lacks a
-    /// frame that the traceback needs.
-    pub fn recursion_error(&self, error: &str) -> Option<String> {
-        self.uncaught_trap(error, Trap::Stack, &RECURSION_ERROR)
-    }
-
-    /// The traceback of the exception of `message`, for the `error` of a run
-    /// that `kind` stopped, as [`Self::memory_error`] takes it.
+    /// The traceback that CPython writes for a run that a trap stopped: the
+    /// one of a `MemoryError` when the program asked for more memory than its
+    /// heap holds, and the one of a `RecursionError` when the calls filled
+    /// the native stack. A function with large frames fills the stack before
+    /// the recursion limit, so the traceback has fewer frames than the one
+    /// of CPython. `error` is the line that the runner wrote for the trap,
+    /// or the standard error of wasmtime.
     ///
     /// Returns `None` for any other error, when a frame stopped in code
     /// without a site, and when the backtrace lacks the frame of the
@@ -54,11 +36,12 @@ impl Module {
     /// site, and neither has the code that builds the literals. Wasmtime
     /// keeps 20 frames of the backtrace unless `-D max-backtrace` asks for
     /// more.
-    fn uncaught_trap(&self, error: &str, kind: Trap, message: &Message) -> Option<String> {
+    pub fn trap_traceback(&self, error: &str) -> Option<String> {
         let (trap, offsets) = runner_trap(error).or_else(|| wasmtime_trap(error))?;
-        if trap != kind {
-            return None;
-        }
+        let message = match trap {
+            Trap::Memory => &MEMORY_ERROR,
+            Trap::Stack => &RECURSION_ERROR,
+        };
         let mut frames = Vec::new();
         let mut outermost = None;
         for offset in offsets {

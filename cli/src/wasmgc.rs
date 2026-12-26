@@ -177,9 +177,7 @@ fn execute(
     // trap stopped it.
     match std::fs::read_to_string(&trap) {
         Ok(error) => {
-            let traceback = (module.memory_error(&error))
-                .or_else(|| module.recursion_error(&error))
-                .unwrap_or(error);
+            let traceback = module.trap_traceback(&error).unwrap_or(error);
             std::io::stderr()
                 .write_all(traceback.as_bytes())
                 .map_err(|err| other(format!("cannot write the error: {err}")))?;

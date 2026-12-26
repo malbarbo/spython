@@ -176,16 +176,11 @@ fn wasmtime(name: &str, module: &compiler::Module, heap: u32) -> Output {
 }
 
 /// `output` of a run of `module`, with the traceback of
-/// [`compiler::Module::memory_error`] in place of its standard error when
-/// a trap of the heap stopped it, and the one of
-/// [`compiler::Module::recursion_error`] when the calls filled the stack.
-/// Both exit with 1, as the CLI does.
+/// [`compiler::Module::trap_traceback`] in place of its standard error when
+/// a trap stopped it. The run exits with 1, as the CLI does.
 fn with_traceback(module: &compiler::Module, mut output: Output) -> Output {
     let stderr = String::from_utf8_lossy(&output.stderr);
-    if let Some(traceback) = module
-        .memory_error(&stderr)
-        .or_else(|| module.recursion_error(&stderr))
-    {
+    if let Some(traceback) = module.trap_traceback(&stderr) {
         output.stderr = traceback.into_bytes();
         output.status = exit_status_1();
     }
@@ -636,9 +631,7 @@ fn with_trap(name: &str, module: &compiler::Module, mut output: Output) -> Outpu
         Err(error) if error.kind() == ErrorKind::NotFound => return output,
         Err(error) => panic!("the file of the trap: {error}"),
     };
-    let traceback = (module.memory_error(&error))
-        .or_else(|| module.recursion_error(&error))
-        .unwrap_or(error);
+    let traceback = module.trap_traceback(&error).unwrap_or(error);
     output.stderr.extend(traceback.into_bytes());
     output
 }
