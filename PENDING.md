@@ -212,6 +212,10 @@ standard library meets it, or after plan 014.
   runs the docstring of a definition that did not run, or whose name a later
   one took. The one of the wasmgc backend does not
   (`when_defined` in `compiler/src/lower/doctest.rs`).
+- A program that ends with an exit code other than 0 and 1, as
+  `SystemExit(3)`, ends the CLI with 1 on RustPython and in the REPL, which
+  drop the code that `Loaded::Exited` and `finalize` give
+  (`SpythonError::PROGRAM_FAILED`). The wasmgc backend keeps it.
 - `make test-rs` takes about 4 minutes, and the default test command
   should take under one. Its slow tests have to move behind a target of
   their own.

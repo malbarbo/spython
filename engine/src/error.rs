@@ -45,7 +45,8 @@ pub enum SpythonError {
 }
 
 impl SpythonError {
-    /// A program that raised in the interpreter, which gives no code but 1.
+    /// A program that failed in the interpreter. The run does not keep the
+    /// exit code that the interpreter gives.
     pub const PROGRAM_FAILED: Self = Self::ProgramFailed(NonZeroU8::MIN);
 }
 
