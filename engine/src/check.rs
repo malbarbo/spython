@@ -718,6 +718,10 @@ fn include_in_project<'a>(
 #[cfg(test)]
 mod library_tests {
     use super::*;
+    use indoc::indoc;
+    use ruff_python_ast as ast;
+    use ruff_python_ast::visitor::{Visitor, walk_expr, walk_parameter, walk_stmt};
+    use ruff_text_size::{Ranged, TextRange};
 
     #[test]
     fn the_checker_finds_nothing_in_the_library() {
@@ -732,7 +736,8 @@ mod library_tests {
         let allowed = [
             // The compiler stops the program at the end of such a function.
             "invalid-implicit-return",
-            // The join adds one overload, for the keywords of `**kwargs`.
+            // The join adds one overload, for the keywords of `**kwargs` or for
+            // the one signature of typeshed.
             "single-overload",
             // The join adds imports with names of spython.
             "reserved-name",
@@ -744,6 +749,127 @@ mod library_tests {
         ];
         diagnostics.retain(|diag| !allowed.iter().any(|lint| diag.id().is_lint_named(lint)));
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    }
+
+    /// `text`, the one of a join, with `Any` in place of each type variable.
+    fn without_type_variables(text: &str) -> String {
+        #[derive(Default)]
+        struct Variables {
+            /// The names of the variables around the node.
+            names: Vec<String>,
+            /// Each range that changes, with its new text.
+            edits: Vec<(TextRange, &'static str)>,
+        }
+        impl<'a> Visitor<'a> for Variables {
+            fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+                let known = self.names.len();
+                // A type that names a class gives it arguments, so the class
+                // keeps its parameters.
+                let params = match stmt {
+                    ast::Stmt::FunctionDef(def) => {
+                        let params = def.type_params.as_ref();
+                        let edit = params.map(|params| (params.range(), ""));
+                        self.edits.extend(edit);
+                        params
+                    }
+                    ast::Stmt::ClassDef(def) => def.type_params.as_ref(),
+                    _ => None,
+                };
+                let names = params.into_iter().flat_map(|params| params.iter());
+                (self.names).extend(names.map(|param| param.name().to_string()));
+                walk_stmt(self, stmt);
+                self.names.truncate(known);
+            }
+            fn visit_type_params(&mut self, _: &'a ast::TypeParams) {}
+            fn visit_parameter(&mut self, parameter: &'a ast::Parameter) {
+                // The type of a `self` without one is a type variable.
+                if parameter.annotation.is_none() {
+                    let end = TextRange::empty(parameter.name.end());
+                    self.edits.push((end, ": __spython_Any"));
+                }
+                walk_parameter(self, parameter);
+            }
+            fn visit_expr(&mut self, expr: &'a ast::Expr) {
+                match expr {
+                    ast::Expr::Name(name) if self.names.iter().any(|known| name.id == *known) => {
+                        self.edits.push((name.range(), "__spython_Any"));
+                    }
+                    expr => walk_expr(self, expr),
+                }
+            }
+        }
+        let module = ruff_python_parser::parse_module(text).expect("the text of a join");
+        let mut variables = Variables::default();
+        variables.visit_body(module.suite());
+        let mut edits = variables.edits;
+        edits.sort_by_key(|(range, _)| range.start());
+        let mut result = text.to_owned();
+        for (range, new) in edits.into_iter().rev() {
+            result.replace_range(std::ops::Range::<usize>::from(range), new);
+        }
+        format!("from typing import Any as __spython_Any\n{result}")
+    }
+
+    /// The errors of the overloads of `text`, the one of a join, whose `def`
+    /// does not take what they take. The checker compares only the functions
+    /// without type variables, so the bound of one is not compared.
+    fn errors_of_overloads(text: &str) -> Vec<Diagnostic> {
+        let (db, _) = in_memory_project(&without_type_variables(text), &[], Backend::WasmGc);
+        let mut diagnostics = type_check(&db);
+        let lint = "inconsistent-overload-implementation";
+        diagnostics.retain(|diag| diag.id().is_lint_named(lint));
+        diagnostics
+    }
+
+    #[test]
+    fn the_checker_finds_an_overload_that_the_def_does_not_take() {
+        let text = indoc! {"
+            from typing import Protocol as __spython_Protocol
+            from typing import overload as __spython_overload
+            class __spython_Get[T](__spython_Protocol):
+                def __getitem__(self, key: int, /) -> T: ...
+            class __spython_LenGet[T](__spython_Protocol):
+                def __len__(self) -> int: ...
+                def __getitem__(self, key: int, /) -> T: ...
+            @__spython_overload
+            def f[T](a: __spython_LenGet[T], x: T, hi: None = None) -> int: ...
+            @__spython_overload
+            def f[T](a: __spython_Get[T], x: T, hi: int) -> int: ...
+            def f[S: float](a: __spython_Get[S], x: S, hi: int | None = None) -> int:
+                b: list[S] = []
+                return len(b)
+            class C[T]:
+                @__spython_overload
+                def f(self, a: None = None) -> None: ...
+                @__spython_overload
+                def f[S](self, a: list[T], b: S) -> None: ...
+                def f[S](self, a: list[T] | None = None, b: S | None = None) -> None: ...
+        "};
+        assert_eq!(errors_of_overloads(text), []);
+        for (from, to) in [
+            ("(a: __spython_Get[S]", "(a: __spython_LenGet[S]"),
+            ("hi: int | None", "hi: None"),
+            ("a: list[T] | None", "a: set[T] | None"),
+            (", b: S | None = None", ""),
+        ] {
+            assert_eq!(
+                errors_of_overloads(&text.replace(from, to)).len(),
+                1,
+                "{to}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_def_of_a_function_of_the_library_takes_what_its_overloads_take() {
+        for module in library::modules() {
+            assert_eq!(
+                errors_of_overloads(module.typed.text()),
+                [],
+                "{}",
+                module.path
+            );
+        }
     }
 }
 
