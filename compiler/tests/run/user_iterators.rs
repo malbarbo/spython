@@ -1020,3 +1020,76 @@ fn the_next_of_a_builtin_iterator_is_a_value() {
         "},
     );
 }
+
+/// `in` looks for `__contains__` and `list` for `__len__` in the class of the
+/// object.
+#[test]
+fn a_method_that_only_a_subclass_has_runs_through_its_base() {
+    succeeds_as_cpython(
+        "a_method_that_only_a_subclass_has_runs_through_its_base",
+        indoc! {"
+            from typing import Iterator
+
+
+            class A:
+                def __iter__(self) -> Iterator[int]:
+                    print('iter')
+                    return iter([1, 2])
+
+
+            class Has(A):
+                def __contains__(self, x: object) -> bool:
+                    print('contains')
+                    return x == 5
+
+
+            class Sized(A):
+                def __len__(self) -> int:
+                    print('len')
+                    return 2
+
+
+            class Both(Sized):
+                def __iter__(self) -> Iterator[int]:
+                    print('both')
+                    return iter([5])
+
+                def __contains__(self, x: object) -> bool:
+                    print('both contains')
+                    return False
+
+
+            class Negative(A):
+                def __len__(self) -> int:
+                    return -1
+
+
+            def item(n: int) -> int:
+                print('item', n)
+                return n
+
+
+            def total(*args: int) -> int:
+                return sum(args)
+
+
+            def show(a: A) -> None:
+                print(item(5) in a, 1 in a, 'x' not in a)
+                print(list(a), sorted(a), [*a, 3], tuple(a), total(*a))
+                xs = [0]
+                xs.extend(a)
+                xs += a
+                print(xs, set(a), sum(a))
+
+
+            show(A())
+            show(Has())
+            show(Sized())
+            show(Both())
+            try:
+                show(Negative())
+            except ValueError as e:
+                print(e)
+        "},
+    );
+}

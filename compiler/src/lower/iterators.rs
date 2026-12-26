@@ -429,10 +429,20 @@ impl<'a> Lowering<'a, '_> {
         {
             return Ok(self.structural_iter((node, structure), value, Method::IterHinted, site));
         }
-        let hinted = self.has_program_method(&value, "__iter__")
-            && self.has_program_method(&value, "__len__");
-        if !hinted {
+        if !self.has_program_method(&value, "__iter__") {
             return self.iter_from(node, value, site);
+        }
+        if !self.has_program_method(&value, "__len__") {
+            let own = self.subclasses_with(value.rep(), "__len__");
+            if own.is_empty() {
+                return self.iter_from(node, value, site);
+            }
+            return self.by_own_class(
+                (value, own),
+                (node, site),
+                &|value| self.iter_from(node, value, site),
+                &|object, _| self.iter_hinted(node, object, site),
+            );
         }
         let mut stmts = Vec::new();
         let object = self.hold(&mut stmts, value);
@@ -601,6 +611,17 @@ impl<'a> Lowering<'a, '_> {
     /// with the method `name`, `false` otherwise.
     pub(super) fn has_program_method(&self, value: &Expr, name: &str) -> bool {
         matches!(value.rep(), Rep::Object(class) if self.program_method(class, name).is_some())
+    }
+
+    /// The classes with the method `name` that descend from the class of
+    /// `rep`, a class of the program without it.
+    pub(super) fn subclasses_with(&self, rep: Rep, name: &str) -> Vec<ClassId> {
+        let Rep::Object(class) = rep else {
+            return Vec::new();
+        };
+        (self.descendants(class).into_iter())
+            .filter(|&class| self.program_method(class, name).is_some())
+            .collect()
     }
 
     /// The method `iter` of `class`, a class of the prelude that is no

@@ -2531,8 +2531,21 @@ impl<'a> Lowering<'a, '_> {
         // CPython takes the items of an object without `__contains__` from
         // its `__iter__`.
         if !self.has_program_method(&s, "__contains__") && self.has_program_method(&s, "__iter__") {
-            let it = self.iter_from(right, s, self.site(c.range()))?;
-            return self.special_contains(c, sub, it, self.site(c.range()));
+            let site = self.site(c.range());
+            let own = self.subclasses_with(s.rep(), "__contains__");
+            if own.is_empty() {
+                let it = self.iter_from(right, s, site)?;
+                return self.special_contains(c, sub, it, site);
+            }
+            let mut stmts = Vec::new();
+            let sub = self.hold(&mut stmts, sub);
+            let found = self.by_own_class(
+                (s, own),
+                (c, site),
+                &|s| self.special_contains(c, read(sub), self.iter_from(right, s, site)?, site),
+                &|object, _| self.special_contains(c, read(sub), object, site),
+            )?;
+            return Ok(Expr::block(stmts, found));
         }
         if let Some(class) = s.rep().class() {
             // `__contains__` of a class of the prelude takes an item of the
