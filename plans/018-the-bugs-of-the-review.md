@@ -20,8 +20,8 @@ from them what it checks again. The programs of the reviewers are in
 The review of all the code (`plans/017-a-review-of-all-the-code.md`) found 42
 bugs: 7 of high severity, 27 of medium and 8 of low. Each has its place, what
 was seen, a proposal and most of the time a program in
-`plans/review-findings.md`, under its id. This plan closes all of them. It is
-the first front of the review, before the ones that move code, so that a move
+`plans/review-findings.md`, under its id. This plan fixes 41 of them and
+leaves R154 as it is (decision 6). It is the first front of the review, before the ones that move code, so that a move
 changes no behavior and can be checked by the bytes of the modules.
 
 This file does not repeat the findings. It says the order, what goes together,
@@ -45,9 +45,8 @@ where the work differs from the proposal, and the choices.
   message, never run with another result. A refusal of a program that runs
   right today is a choice of the user (see "Decisions of the user").
 - A finding whose fix is a cost in speed is measured in V8 before and after:
-  R013 and R158. The size of a program is measured for R154, R158 and R159. In
-  the prototypes `%` grew a program by about 1.2 KB, `f(**kw)` by 2.5 KB, and
-  R154 every program by 162 bytes.
+  R013 and R158. The size of a program is measured for R158 and R159. In the
+  prototypes `%` grew a program by about 1.2 KB, and `f(**kw)` by 2.5 KB.
 - Each fix is the small one. The designs that would prevent the class of the
   bug, such as `struct Context` (R232), stay for the front of the types.
 - No step of plan 016 runs at the same time.
@@ -166,10 +165,7 @@ Wave C, the prelude, the checker, and the crashes of `PENDING.md`:
 19. R159, "Did you mean" for a keyword argument, with the distance of
     `suggest.rs` in the prelude.
 20. R168, the lints inside `del` and `type` (decision 4).
-21. R154, the traceback of `re.compile` (decision 6): a field with a reserved
-    name on the base exception, which `new_with_args` fills, `copy_form` lets
-    pass and an intrinsic sets.
-22. The crashes of `PENDING.md`:
+21. The crashes of `PENDING.md`:
     - A failed cast and an `unreachable` end with a traceback and a message
       that a value is not of the type that the checker gives it. The runner
       sends the offsets of these traps too, and `trap.rs` makes the traceback,
@@ -242,6 +238,8 @@ the user accepted.
 
 ## Decisions of the user
 
+None is open.
+
 1. R052: a method or a property of an IntEnum, an IntFlag or a StrEnum with the
    name of one of `int` or `str`, as `def title(self)` in a StrEnum, is not
    called through a value of the type `str`. Refuse such a definition, which
@@ -260,5 +258,9 @@ the user accepted.
    for `del` alone. The user chose to refuse them, on 2026-12-26.
 5. A recursive alias: support it, with a change in the fork, or refuse it.
    The user chose to support it, on 2026-12-26.
-6. R154: 162 bytes in each program for a rare traceback, or close the finding
-   without a change. Suggested: the mark, which plan 009 promised.
+6. R154: an uncaught `ValueError` or `OverflowError` of `re.compile` writes a
+   traceback without the frames of `_compiler.py` and `_parser.py`, where plan
+   009 has the program stop with a limit. The mark that makes it stop costs 162
+   bytes in each program. The user chose on 2026-12-26 to leave it: the
+   exception, its message and the exit code are right, and the limit would take
+   away a traceback that still helps.

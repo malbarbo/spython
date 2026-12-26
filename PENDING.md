@@ -291,8 +291,6 @@ id. The other findings of the review are only there.
   an order or at a moment other than CPython.
 - **R055**, low: math.dist asks for the iterator of q before it takes the items
   of p.
-- **R154**, low: An uncaught ValueError or OverflowError of re.compile writes a
-  traceback without the frames of _compiler.py and _parser.py.
 - **R159**, low: The TypeError of an unknown keyword argument leaves out the
   "Did you mean" of CPython 3.13.
 - **R168**, low: The checker never visits the expressions of `del` and `type`,

@@ -1,7 +1,7 @@
 # Findings of the review of the code of 2026-12-26
 
 This is not a plan: it is the input for the plans of the fronts of the review
-(`plans/017-a-review-of-all-the-code.md`). It has 231 findings, 42 of them
+(`plans/017-a-review-of-all-the-code.md`). It had 231 findings, 42 of them
 bugs: 8 of high severity, 49 of medium and 174 of low. The lines are the ones of
 fcb5db85.
 
@@ -1119,34 +1119,6 @@ is the rest.
           return 1.0
 
   print(math.dist(Items('p'), Items('q')))
-  ```
-- **R154**, low, `compiler/prelude/__spython_prelude__/re.py:303`: An uncaught
-  ValueError or OverflowError of re.compile writes a traceback without the
-  frames of _compiler.py and _parser.py.
-  Also: `compiler/prelude/__spython_prelude__/re_parser.py:1067`,
-  `compiler/prelude/__spython_prelude__/re_parser.py:1071`,
-  `compiler/prelude/__spython_prelude__/re_parser.py:430`,
-  `compiler/prelude/__spython_prelude__/re_constants.py:46`.
-  Seen: I ran the three programs. For re.A | re.U, re.L and a{4294967295},
-  spython prints the traceback without the frames of _compiler.py and
-  _parser.py, while re.compile('(') stops with the limit. The exit is 1 on both
-  sides and the last line is equal, so only the text of the traceback differs.
-  `_compiled` in re.py:303 marks only PatternError. Plan 009 (lines 6943-6956)
-  names the OverflowError and the ValueError of fix_flags as errors that must
-  stop, so the code departs from the plan. No line of PENDING.md records it.
-  Proposal: Smallest change that keeps the promise of the plan: put the mark of
-  `parsed` on the base exception of the prelude, read by `__spython_stops__`,
-  and let `_compiled` set it for PatternError, ValueError and OverflowError.
-  All three then stop with the limit, also inside a chain. The real frames for
-  the two ValueErrors (compile 748, parse 981, fix_flags 958 and 962) can come
-  after that as an improvement, since their path is fixed. Do not use a
-  subclass of OverflowError for the mark, since type(e) would show it. Add the
-  three programs beside the test at re_module.rs:282.
-
-  ```python
-  import re
-
-  re.compile("a", re.A | re.U)
   ```
 - **R159**, low, `compiler/prelude/__spython_prelude__/calls.py:12`: The
   TypeError of an unknown keyword argument leaves out the "Did you mean" of
