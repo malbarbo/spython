@@ -380,8 +380,9 @@ Wave A, generics in a program:
 5. Generic dataclasses, `NamedTuple` and `TypedDict`.
 6. Generic Protocols and aliases, and the call of an alias.
 7. An operator on a type variable with constraints.
-8. The documentation, in `docs/en/` and `docs/pt-br/`, and the lines of
-   `PENDING.md` and of slice 7 that close.
+8. The lines of `PENDING.md` and of slice 7 that close. The documentation is
+   out: `docs/` is the guide of the published version for students, and says
+   nothing of this backend until the next release (the user, on 2026-12-25).
 
 Wave B, what the modules need and a program has too:
 
@@ -525,7 +526,8 @@ here, without its three getters.
 - The dynamic operations on unknown values, but the ones listed.
 - Decorators, of item 44a, also the generic ones.
 - `TypeVarTuple` and `ParamSpec`.
-- `type[T]` as a parameter that is called, and `type(x)("3")`.
+- `type[T]` in a field, as the class of an `isinstance`, or called when `T`
+  has no class of the program as its bound, and `type(x)("3")`.
 - `isinstance` with `int` of an `object`, which waits for its own line.
 - `C.of(3)`, whose type ty does not give.
 - `__orig_class__`, `__type_params__`, `__parameters__` and `get_args`.

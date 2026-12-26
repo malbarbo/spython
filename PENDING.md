@@ -14,11 +14,11 @@ against the tree on 2026-11-27, at the commit that edits this line.
   `if: false` of the job `wasm` of CI, and put the targets back in `make
   test` and `make check`.
 - **The rest of slice 7** (`plans/009-slice-7-language.md`, "O
-  que a fatia entrega"): items 39, 40, 42, 45, 28 to 31, 55 and 56, and
+  que a fatia entrega"): items 40, 42, 45, 28 to 31, 55 and 56, and
   the `abc` and the `__future__` of item 41.
-- **Generic functions and classes in a program**:
-  `plans/016-generic-functions-and-classes.md`, with item 39 of slice 7, and
-  the modules `bisect`, `heapq` and `graphlib`.
+- **Waves B and C of the generics**
+  (`plans/016-generic-functions-and-classes.md`): a builtin as a value and
+  what else the modules need, and `bisect`, `graphlib` and `heapq`.
   `operator` waits for the plan of the dynamic values (its decision 4).
 - **The type `bytes`**: a plan of its own, which `json` waits for (decision
   8 of `plans/014-the-leaf-modules-of-the-standard-library.md`).
@@ -41,6 +41,9 @@ standard library meets it, or after plan 014.
   arguments, is refused as "a class with type arguments as a value". ty gives
   its type, where `C.of(x)` has `Unknown` in it. After `A = C[int]`, `A.of(x)`
   and `B = A` are refused as "a type as a value".
+- A `type[T]` is refused in a field ("a field of this type") and as the class
+  of an `isinstance` ("isinstance with this class"), and its call, `c()`, runs
+  only when `T` has a class of the program as its bound.
 - An operation of a generic Protocol on a builtin value stops the program with
   a limit when the compiler does not take an operand of a type variable there,
   as `a | b` of two `dict`s with `a: Or[T], b: T`. A program that never runs

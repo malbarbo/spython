@@ -319,6 +319,9 @@ aninhada só, num lexer. Ele usa dois `Protocol`, 141 `def` com
     das classes do aluno e dos iteradores do prelude, e `NotImplemented`
     nos métodos de operador.
 39. A classe genérica do aluno, com `class C[T]`, `TypeVar` e `Generic`.
+    Feito em 25/dez/2026, na onda A do
+    [plano 016](016-generic-functions-and-classes.md). O que falta do
+    `type[T]` está no `PENDING.md`.
 40. A classe dentro de função e a classe dentro de classe.
 41. O `...` como corpo de um método, de um `Protocol`, de um `overload` e
     de um método abstrato. O módulo `abc`, com `ABC`, `abstractmethod` e o
