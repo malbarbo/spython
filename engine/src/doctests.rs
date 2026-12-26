@@ -25,10 +25,12 @@ use ruff_python_ast::visitor::{
     walk_type_param,
 };
 use ruff_python_ast::{
-    Alias, ExceptHandler, Expr, ExprContext, ExprStringLiteral, Identifier, ModModule, Parameter,
-    Pattern, Stmt, TypeParam,
+    Alias, ExceptHandler, Expr, ExprContext, ExprStringLiteral, Identifier, Mod, ModModule,
+    Parameter, Pattern, Stmt, TypeParam,
 };
-use ruff_python_parser::{Mode, ParseOptions, parse_expression, parse_module, parse_unchecked};
+use ruff_python_parser::{
+    Mode, ParseOptions, Parsed, parse_expression, parse_module, parse_unchecked,
+};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use crate::checker::make_lint_diagnostic;
@@ -233,12 +235,11 @@ pub fn extract_doctests(module: &ModModule, source: &str) -> DoctestExtraction {
     let mut visitor = DoctestVisitor {
         source,
         scope: MODULE_OWNER.to_owned(),
-        definition: None,
         reachable: true,
         under_name_check: false,
         out: DoctestExtraction::default(),
     };
-    visitor.docstring(&module.body);
+    visitor.docstring(None, &module.body);
     visitor.visit_body(&module.body);
     let mut test_dict = TestDictVisitor::default();
     test_dict.visit_body(&module.body);
@@ -345,9 +346,6 @@ const MODULE_OWNER: &str = "<module>";
 struct DoctestVisitor<'a> {
     source: &'a str,
     scope: String,
-    /// The [`DoctestSnippet::definition`] of the docstring of the last
-    /// definition that the visitor entered.
-    definition: Option<TextSize>,
     /// Whether the runner gets the docstrings of the definitions here: at the
     /// top of the module or of a class, and not in the body of a function,
     /// whose names do not exist where the examples run.
@@ -359,22 +357,21 @@ struct DoctestVisitor<'a> {
 }
 
 impl DoctestVisitor<'_> {
-    /// Push the name of `definition`, a `def` or a `class`, onto the scope:
-    /// `<module>` → `name`, otherwise `parent` → `parent.name`. Returns the
-    /// previous scope to restore.
-    fn enter_scope(&mut self, definition: &impl Ranged, name: &str) -> String {
+    /// Push a child name onto the scope: `<module>` → `name`, otherwise
+    /// `parent` → `parent.name`. Returns the previous scope to restore.
+    fn enter_scope(&mut self, name: &str) -> String {
         let new_scope = if self.scope == MODULE_OWNER {
             name.to_owned()
         } else {
             format!("{}.{}", self.scope, name)
         };
-        self.definition = Some(definition.start());
         std::mem::replace(&mut self.scope, new_scope)
     }
 
     /// Read the docstring of `body`, a string as its first statement, as the
-    /// compiler takes it.
-    fn docstring(&mut self, body: &[Stmt]) {
+    /// compiler takes it. `definition` is where the `def` or the `class` of
+    /// `body` starts, and `None` for the module.
+    fn docstring(&mut self, definition: Option<TextSize>, body: &[Stmt]) {
         let Some(Stmt::Expr(expr_stmt)) = body.first() else {
             return;
         };
@@ -383,8 +380,7 @@ impl DoctestVisitor<'_> {
         };
         let doc = clean_doc(&docstring_value(s, self.source));
         if self.reachable && !self.under_name_check {
-            let owner = (self.scope.as_str(), self.definition);
-            scan_docstring(s, &doc, self.source, owner, &mut self.out);
+            scan_docstring(s, &doc, self.source, &self.scope, definition, &mut self.out);
             self.out.docstrings.push((self.scope.clone(), doc));
             return;
         }
@@ -404,16 +400,16 @@ impl<'a> Visitor<'a> for DoctestVisitor<'_> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         match stmt {
             Stmt::FunctionDef(func) => {
-                let prev = self.enter_scope(func, func.name.as_str());
-                self.docstring(&func.body);
+                let prev = self.enter_scope(func.name.as_str());
+                self.docstring(Some(func.start()), &func.body);
                 let reachable = std::mem::replace(&mut self.reachable, false);
                 self.visit_body(&func.body);
                 self.reachable = reachable;
                 self.scope = prev;
             }
             Stmt::ClassDef(cls) => {
-                let prev = self.enter_scope(cls, cls.name.as_str());
-                self.docstring(&cls.body);
+                let prev = self.enter_scope(cls.name.as_str());
+                self.docstring(Some(cls.start()), &cls.body);
                 self.visit_body(&cls.body);
                 self.scope = prev;
             }
@@ -468,7 +464,8 @@ fn scan_docstring(
     s: &ExprStringLiteral,
     doc: &str,
     source: &str,
-    (owner, definition): (&str, Option<TextSize>),
+    owner: &str,
+    definition: Option<TextSize>,
     out: &mut DoctestExtraction,
 ) {
     let mut parsed = parse_doc(doc);
@@ -961,14 +958,16 @@ pub fn malformed_diagnostics(file: File, malformed: &[Malformed]) -> Vec<Diagnos
 const SYNTHETIC_BODY_INDENT: u32 = 4;
 
 /// Remap a synthetic `prim_range` to a sub-range of `line_range` in the
-/// original source, which has no `indent` at the start of the line, preserving column information when both endpoints lie on
-/// the same synthetic body line. If the diagnostic spans multiple synthetic
-/// lines, the end is clamped to the end of `line_range`.
+/// original source, which has no `indent` at the start of the line,
+/// preserving column information when both endpoints lie on the same
+/// synthetic body line. If the diagnostic spans multiple synthetic lines,
+/// the end is clamped to the end of `line_range`.
 fn remap_range_within_line(
     prim_range: TextRange,
     line_idx: usize,
     line_starts: &[u32],
-    (line_range, indent): (TextRange, u32),
+    line_range: TextRange,
+    indent: u32,
     byte_to_line: impl Fn(u32) -> usize,
 ) -> TextRange {
     let line_start = line_starts.get(line_idx).copied().unwrap_or(0);
@@ -1068,9 +1067,11 @@ pub fn build_synthetic_source(
     let original_line_count = syn.lines().count();
     let mut line_map: Vec<SyntheticLine> = vec![SyntheticLine::Original; original_line_count];
 
-    let copies: Vec<Vec<String>> = snippets
-        .iter()
-        .map(|snippet| copied_names(&snippet.code, module_names))
+    let parsed: Vec<_> = (snippets.iter())
+        .map(|snippet| parse_unchecked(&snippet.code, ParseOptions::from(Mode::Module)))
+        .collect();
+    let copies: Vec<Vec<String>> = (parsed.iter())
+        .map(|parsed| copied_names(parsed, module_names))
         .collect();
     let all_copies: BTreeSet<&String> = copies.iter().flatten().collect();
     let mut module_copies = Vec::with_capacity(all_copies.len());
@@ -1081,7 +1082,8 @@ pub fn build_synthetic_source(
         module_copies.push(copy);
     }
 
-    for (idx, (snippet, copies)) in snippets.iter().zip(&copies).enumerate() {
+    for (idx, ((snippet, parsed), copies)) in snippets.iter().zip(&parsed).zip(&copies).enumerate()
+    {
         // Blank separator line.
         syn.push('\n');
         line_map.push(SyntheticLine::SyntheticHeader(idx));
@@ -1095,7 +1097,7 @@ pub fn build_synthetic_source(
             line_map.push(SyntheticLine::ModuleCopy);
         }
 
-        let strings = string_ranges(&snippet.code);
+        let strings = multiline_strings(&snippet.code, parsed);
         let mut start = 0;
         for (line, body_line) in snippet.code.split('\n').enumerate() {
             let at = text_size(start);
@@ -1123,13 +1125,13 @@ pub fn build_synthetic_source(
     )
 }
 
-/// The range of each string of `code`. An f-string or a t-string is one, with
-/// the expressions in it, since `{x = }` writes the text of the expression.
-fn string_ranges(code: &str) -> Vec<TextRange> {
+/// The range of each string over more than one line of `parsed`, whose source
+/// is `code`. An f-string or a t-string is one, with the expressions in it,
+/// since `{x = }` writes the text of the expression.
+fn multiline_strings(code: &str, parsed: &Parsed<Mod>) -> Vec<TextRange> {
     let mut ranges = Vec::new();
     let mut open = Vec::new();
-    let options = ParseOptions::from(Mode::Module);
-    for token in parse_unchecked(code, options).tokens() {
+    for token in parsed.tokens() {
         match token.kind() {
             TokenKind::String => ranges.push(token.range()),
             TokenKind::FStringStart | TokenKind::TStringStart => open.push(token.start()),
@@ -1139,18 +1141,25 @@ fn string_ranges(code: &str) -> Vec<TextRange> {
             _ => {}
         }
     }
+    ranges.retain(|range| {
+        code.get(range.to_std_range())
+            .is_some_and(|text| text.contains('\n'))
+    });
     ranges
 }
 
 const MODULE_COPY_PREFIX: &str = "__spython_module_";
 
-/// The names of `module_names` that `code` assigns at its top level,
-/// sorted. Code that does not parse assigns nothing.
-fn copied_names(code: &str, module_names: &HashSet<&str>) -> Vec<String> {
-    let Ok(parsed) = parse_module(code) else {
+/// The names of `module_names` that the code of `parsed` assigns at its top
+/// level, sorted. Code that does not parse assigns nothing.
+fn copied_names(parsed: &Parsed<Mod>, module_names: &HashSet<&str>) -> Vec<String> {
+    let Mod::Module(module) = parsed.syntax() else {
         return Vec::new();
     };
-    let mut names: Vec<String> = crate::checker::local_names(parsed.suite())
+    if !parsed.has_valid_syntax() {
+        return Vec::new();
+    }
+    let mut names: Vec<String> = crate::checker::local_names(&module.body)
         .into_iter()
         .filter(|name| module_names.contains(name))
         .map(str::to_owned)
@@ -1245,7 +1254,8 @@ pub fn remap_diagnostics(
                         prim_range,
                         line_idx,
                         &line_starts,
-                        (line_range, indent),
+                        line_range,
+                        indent,
                         byte_to_line,
                     )
                 } else {
@@ -1372,7 +1382,7 @@ mod tests {
         let line_starts = vec![0u32, 16];
         let line_range = TextRange::new(TextSize::new(100), TextSize::new(111)); // 11-byte original body
         let prim = TextRange::new(TextSize::new(8), TextSize::new(11));
-        let remapped = remap_range_within_line(prim, 0, &line_starts, (line_range, 4), |b| {
+        let remapped = remap_range_within_line(prim, 0, &line_starts, line_range, 4, |b| {
             line_starts.partition_point(|&s| s <= b).saturating_sub(1)
         });
         assert_eq!(u32::from(remapped.start()), 100 + 4);
@@ -1386,7 +1396,7 @@ mod tests {
         let line_starts = vec![0u32, 16, 32];
         let line_range = TextRange::new(TextSize::new(100), TextSize::new(111));
         let prim = TextRange::new(TextSize::new(8), TextSize::new(20));
-        let remapped = remap_range_within_line(prim, 0, &line_starts, (line_range, 4), |b| {
+        let remapped = remap_range_within_line(prim, 0, &line_starts, line_range, 4, |b| {
             line_starts.partition_point(|&s| s <= b).saturating_sub(1)
         });
         assert_eq!(u32::from(remapped.start()), 100 + 4);
@@ -1400,7 +1410,7 @@ mod tests {
         let line_starts = vec![0u32, 16];
         let line_range = TextRange::new(TextSize::new(100), TextSize::new(111));
         let prim = TextRange::new(TextSize::new(2), TextSize::new(6));
-        let remapped = remap_range_within_line(prim, 0, &line_starts, (line_range, 4), |b| {
+        let remapped = remap_range_within_line(prim, 0, &line_starts, line_range, 4, |b| {
             line_starts.partition_point(|&s| s <= b).saturating_sub(1)
         });
         assert_eq!(u32::from(remapped.start()), 100);
