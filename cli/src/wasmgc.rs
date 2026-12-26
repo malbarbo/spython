@@ -157,7 +157,7 @@ fn execute(
     let trap = dir.path().join("module.wasm.trap");
     let mut allow_write = OsString::from("--allow-write=");
     allow_write.push(&trap);
-    let output = Command::new("deno")
+    let status = Command::new("deno")
         .args(["run", "--quiet", "--no-prompt", "--no-config"])
         .arg(allow_read)
         .arg(allow_write)
@@ -169,27 +169,24 @@ fn execute(
         .env("DENO_DIR", dir.path())
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
-        .stderr(Stdio::piped())
-        .output()
+        .stderr(Stdio::inherit())
+        .status()
         .map_err(|err| other(format!("cannot run deno: {err}")))?;
     // The module wrote the traceback of a program that failed, unless a
     // trap stopped it.
-    let mut stderr = std::io::stderr();
-    let written = stderr.write_all(&output.stderr);
-    written.map_err(|err| other(format!("cannot write the error: {err}")))?;
     match std::fs::read_to_string(&trap) {
         Ok(error) => {
             let traceback = (module.memory_error(&error))
                 .or_else(|| module.recursion_error(&error))
                 .unwrap_or(error);
-            stderr
+            std::io::stderr()
                 .write_all(traceback.as_bytes())
                 .map_err(|err| other(format!("cannot write the error: {err}")))?;
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         Err(err) => return Err(other(format!("cannot read the trap: {err}"))),
     }
-    Ok(NonZeroU8::new(exit_code(output.status)))
+    Ok(NonZeroU8::new(exit_code(status)))
 }
 
 /// The exit code of `status`, and 128 plus the signal for a process that a

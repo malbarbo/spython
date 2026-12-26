@@ -261,8 +261,6 @@ id. The other findings of the review are only there.
   `__index__` or `__float__` raise TypeError.
 - **R181**, medium: `spython test` runs the docstring of a definition that does
   not exist, against another definition of the same name.
-- **R183**, medium: `execute` holds the standard error until the program ends,
-  for a reason that ended when the runner became ours.
 - **R254**, medium: A long expression overflows the stack of the compiler,
   which aborts without a message.
 - **R273**, medium: A comparison in a chain whose middle operand is a call that

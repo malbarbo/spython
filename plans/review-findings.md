@@ -3634,26 +3634,6 @@ Only the user reopens the decision.
   side of the pair is a `bool`. An expression without an inferred type is not
   reported. Say in the docs of both lints that they need a `bool`. Tell the
   user, since decision 2 of plan 014 touches it.
-- **R183**, medium, `cli/src/wasmgc.rs:153`: `execute` holds the standard error
-  until the program ends, for a reason that ended when the runner became ours.
-  Also: `cli/src/wasmgc.rs:169`, `cli/src/wasmgc.rs:174`,
-  `compiler/runner/wasi.ts:235`.
-  Decision: plan 009, step 24: the error of wasmtime had to be replaced. The
-  runner is now ours, and writes its error as the last line.
-  Seen: Ran `sleep 6 | timeout 4` on the program: CPython writes `reading`
-  before the kill, spython writes nothing, both exit 124. execute pipes the
-  stderr and calls .output(). Plan 009 (line 7418) accepts this because the
-  error of wasmtime had to be replaced. Since bc45b43a the program runs in
-  wasi.ts, which writes the trap as one last line, and runner_trap reads only
-  that last line, so the reason no longer holds for the rest of the stream.
-  Proposal: Spawn deno, read the pipe while it runs and forward the bytes as
-  they come, holding back only an unfinished line that is still a prefix of
-  `wasm trap: ` or starts with it. At the end give the held line to
-  memory_error and recursion_error, and write it as it is when both return
-  None. Forward bytes, not lines, so a prompt without a newline shows at once.
-  Update the comment in execute. The runner writes the trap after whatever the
-  program left on its last line, so have it start the trap on a new line or
-  send it on another channel.
 - **R172**, low, `engine/src/checker.rs:893`: `float-exponent` refuses `0 ** x`
   in the wasmgc backend for an error that only RustPython has.
   Also: `engine/src/checker.rs:900`, `engine/src/checker.rs:858`,

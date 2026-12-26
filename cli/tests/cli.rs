@@ -623,6 +623,43 @@ fn the_wasmgc_backend_passes_the_standard_input() {
     assert_eq!(err, "3\n");
 }
 
+/// The program waits for its input, and what it wrote to the standard error
+/// before the read is there already.
+#[test]
+fn the_wasmgc_backend_writes_the_standard_error_as_it_comes() {
+    use std::io::{BufRead as _, BufReader};
+    use std::process::Stdio;
+    let source = indoc! {"
+        import sys
+
+        sys.stderr.write('reading\\n')
+        sys.stdin.read()
+    "};
+    let dir = new_dir_with("wasmgc_stderr", &[("main.py", source)]);
+    let mut child = spython()
+        .current_dir(dir.path())
+        .args(["--backend=wasmgc", "main.py"])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to run spython");
+    let stderr = child.stderr.take().expect("the child stderr is a pipe");
+    let (send, line) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let mut line = String::new();
+        let read = BufReader::new(stderr).read_line(&mut line);
+        send.send(read.map(|_| line)).expect("the test waits");
+    });
+    let line = line.recv_timeout(std::time::Duration::from_secs(10));
+    // The end of the input ends the program, also when the test fails.
+    drop(child.stdin.take());
+    let status = child.wait().expect("the program to end");
+    let line = line.expect("a line before the end of the input");
+    assert_eq!(line.expect("read the line"), "reading\n");
+    reader.join().expect("the reader of the line");
+    assert!(status.success());
+}
+
 /// A read of the standard input that fails raises the `OSError` of its
 /// error, where it was the end of the input.
 #[cfg(unix)]
