@@ -45,6 +45,9 @@ standard library meets it, or after plan 014.
   a limit when the compiler does not take an operand of a type variable there,
   as `a | b` of two `dict`s with `a: Or[T], b: T`. A program that never runs
   the operation on such a value is right, so nothing refuses it.
+- The checker refuses `a += b` of two values of `T: (int, list[int])`, where it
+  takes `a + b`: it looks for `__iadd__` in each constraint with the whole `T`
+  as the operand.
 - Two lists say which modules hide a file beside a program of the wasmgc
   backend: `OWN_PACKAGES` in `engine/src/checker.rs`, with the names of
   RustPython, and `LOADED_MODULES` in `compiler/src/cpython/names.rs`, with

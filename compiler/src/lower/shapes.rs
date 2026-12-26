@@ -126,6 +126,18 @@ pub(super) fn call_bindings(
     Some(erased.collect())
 }
 
+/// [`lowering::shared_constraints`] without the type variables of the
+/// program.
+pub(super) fn shared_constraints(
+    model: &SemanticModel<'_>,
+    left: &ast::Expr,
+    right: &ast::Expr,
+) -> Option<Vec<Shape>> {
+    let constraints = lowering::shared_constraints(model, left, right)?.into_iter();
+    let erased = constraints.map(|shape| erase(model, shape, Role::Value));
+    Some(erased.collect())
+}
+
 /// Returns `true` if the annotation of `ann` has a type variable of the
 /// program, `false` otherwise.
 pub(super) fn declares_type_var(model: &SemanticModel<'_>, ann: &ast::StmtAnnAssign) -> bool {

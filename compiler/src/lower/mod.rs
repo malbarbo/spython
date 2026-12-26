@@ -51,7 +51,8 @@ use std::path::Path;
 use std::rc::Rc;
 
 use self::shapes::{
-    DefId, Shape, class_info, declared_shape, expr_shape, function_info, named_shape, slot_shape,
+    DefId, Shape, class_info, declared_shape, expr_shape, function_info, named_shape,
+    shared_constraints, slot_shape,
 };
 use ruff_db::files::File;
 use ruff_db::parsed::{ParsedModuleRef, parsed_module};
@@ -2810,6 +2811,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         values: [(Expr, Vec<Rep>); N],
         arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
+        self.by_constraints(site, values, None, arm)
+    }
+
+    /// [`Self::by_reps`], where `constraints` has the reps of each
+    /// constraint of the type variable of every value, when the values are
+    /// of one with constraints. The values have the type of the same
+    /// constraint, so only the reps of one constraint get an arm together.
+    fn by_constraints<const N: usize>(
+        &self,
+        site: Site,
+        values: [(Expr, Vec<Rep>); N],
+        constraints: Constraints<'_>,
+        arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
         let mut stmts = Vec::new();
         let held: Vec<_> = (values.into_iter())
             .map(|(value, mut reps)| {
@@ -2824,7 +2839,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (self.hold_value(&mut stmts, value), reps)
             })
             .collect();
-        let value = self.split_reps(site, &held, Vec::new(), &|values| {
+        let value = self.split_reps(site, &held, (Vec::new(), constraints), &|values| {
             let Ok(values) = values.try_into() else {
                 unreachable!("an arm takes a value of each value");
             };
@@ -2844,8 +2859,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         values: [(Expr, Vec<Rep>); N],
         arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
+        self.by_constraints_as(node, values, None, arm)
+    }
+
+    /// [`Self::by_constraints`] where each arm gives a value of the type of
+    /// `node`, in the rep of that type.
+    fn by_constraints_as<const N: usize>(
+        &self,
+        node: &(impl HasType + Ranged),
+        values: [(Expr, Vec<Rep>); N],
+        constraints: Constraints<'_>,
+        arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
         let ret = self.result_rep(node)?;
-        self.by_reps(self.site(node.range()), values, &|values| {
+        self.by_constraints(self.site(node.range()), values, constraints, &|values| {
             let value = arm(values)?;
             // The item of a tuple is a uniform value.
             if value.rep() == Rep::Uniform && ret != Rep::Uniform {
@@ -2860,7 +2887,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The value that `arm` gives for `operands`, each lowered beside its
     /// node, where `node` is the operation. An operand that
     /// [`Self::union_reps`] takes apart gives an arm for each of its types,
-    /// as [`Self::by_reps_as`] says.
+    /// as [`Self::by_reps_as`] says, and two operands of one type variable
+    /// with constraints an arm for each pair that
+    /// [`Self::constraint_reps`] gives.
     fn split_operands<const N: usize>(
         &self,
         node: &(impl HasType + Ranged),
@@ -2871,6 +2900,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for (value, operand) in &operands {
             reps.push(self.union_reps(value, operand));
         }
+        let nodes = operands.each_ref().map(|(_, operand)| *operand);
+        let constraints = match nodes.as_slice() {
+            [left, right] => self.constraint_reps(left, right),
+            _ => None,
+        };
         let values = operands.map(|(value, _)| value);
         if reps.iter().all(Option::is_none) {
             return arm(values);
@@ -2880,7 +2914,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let reps = reps.next().flatten().unwrap_or_else(|| vec![value.rep()]);
             (value, reps)
         });
-        self.by_reps_as(node, values, arm)
+        self.by_constraints_as(node, values, constraints.as_deref(), arm)
+    }
+
+    /// The reps of each constraint of the type variable of both `left` and
+    /// `right`, and `None` when the two are not of one with constraints.
+    fn constraint_reps(&self, left: &ast::Expr, right: &ast::Expr) -> Option<Vec<Vec<Rep>>> {
+        let constraints = shared_constraints(self.model(), left, right)?.into_iter();
+        constraints
+            .map(|shape| {
+                let types = self.members(shape.clone());
+                self.member_reps(types.unwrap_or_else(|| vec![shape]))
+            })
+            .collect()
     }
 
     /// The value that `split` gives for `value` and for the values of
@@ -2950,13 +2996,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Some(value)
     }
 
-    /// The code of [`Self::by_reps`] for the values of `held` after the
-    /// ones of `done`, each with the rep that its arm narrows it to.
+    /// The code of [`Self::by_constraints`] for the values of `held` after
+    /// the ones of `done`, each with the rep that its arm narrows it to.
     fn split_reps(
         &self,
         site: Site,
         held: &[(Held, Vec<Rep>)],
-        done: Vec<(Held, Rep)>,
+        (done, constraints): (Vec<(Held, Rep)>, Constraints<'_>),
         arm: &dyn Fn(Vec<Expr>) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
         let Some(((value, reps), rest)) = held.split_first() else {
@@ -2984,7 +3030,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let narrowed = |rep| {
             let mut done = done.clone();
             done.push((*value, rep));
-            self.split_reps(site, rest, done, arm)
+            let Some(constraints) = constraints else {
+                return self.split_reps(site, rest, (done, None), arm);
+            };
+            // An object of a class passes the test of the class when its
+            // constraint is a base of the class too.
+            let left: Vec<_> = (constraints.iter())
+                .filter(|reps| reps.iter().any(|of| self.holds(*of, rep)))
+                .cloned()
+                .collect();
+            let rest: Vec<_> = (rest.iter())
+                .map(|(value, reps)| {
+                    let of_one = |rep: &&Rep| left.iter().any(|reps| reps.contains(rep));
+                    (*value, reps.iter().filter(of_one).copied().collect())
+                })
+                .collect();
+            self.split_reps(site, &rest, (done, Some(&left)), arm)
         };
         let (last, others) = reps.split_last().expect("a value has a rep");
         let mut result = narrowed(*last)?;
@@ -3950,6 +4011,10 @@ fn read((place, rep): (Place, Rep)) -> Expr {
 /// A value that a hidden variable holds, and `None` for the value `None`,
 /// which needs no variable.
 type Held = Option<(Place, Rep)>;
+
+/// The reps of each constraint of the one type variable that some values are
+/// of, and `None` for values of no such variable.
+type Constraints<'r> = Option<&'r [Vec<Rep>]>;
 
 /// The value of the node at a range, which a hidden variable holds.
 type HeldNode = (TextRange, Held);

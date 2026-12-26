@@ -146,6 +146,225 @@ fn a_bound_and_a_constraint_give_their_operations() {
     );
 }
 
+/// An operator on two values of one type variable takes the pairs of each
+/// constraint alone, and `+=` does too.
+#[test]
+fn an_operator_on_a_type_variable_with_constraints() {
+    same_as_cpython(
+        "an_operator_on_a_type_variable_with_constraints",
+        indoc! {r"
+            from typing import TypeVar
+
+
+            S = TypeVar('S', str, int)
+
+
+            def soma[T: (int, str)](a: T, b: T) -> T:
+                c = a + b
+                return c + a
+
+
+            def soma_var(a: S, b: S) -> S:
+                return a + b
+
+
+            def dobra[T: (int, str, list[int])](a: T) -> T:
+                return a + a
+
+
+            def junta[T: (int, str)](xs: list[T], d: dict[str, T], ini: T) -> T:
+                r = ini
+                for x in xs:
+                    r += x
+                xs[0] += ini
+                d['k'] += r
+                return r
+
+
+            def lado[T: (int, str)](x: T) -> T:
+                print('lado', x)
+                return x
+
+
+            def ordem[T: (int, str)](a: T, b: T) -> T:
+                return lado(a) + lado(b)
+
+
+            def fecha[T: (int, str)](a: T, b: T) -> list[T]:
+                def g(x: T) -> T:
+                    return b + x
+                return [x + b for x in [a, b]] + [g(a)]
+
+
+            class Caixa[T: (int, str)]:
+                def __init__(self, v: T) -> None:
+                    self.v = v
+
+                def poe(self, o: 'Caixa[T]') -> T:
+                    self.v += o.v
+                    return self.v + o.v
+
+
+            print(soma(1, 2), soma('a', 'b'), soma(True, 2))
+            print(soma_var(1, 2), soma_var('a', 'b'))
+            print(dobra(1), dobra('b'), dobra([1, 2]))
+            xs = ['a', 'b']
+            d = {'k': 'z'}
+            print(junta(xs, d, 'q'), xs, d, junta([1, 2], {'k': 5}, 3))
+            print(ordem(1, 2), ordem('a', 'b'))
+            print(fecha(1, 2), fecha('a', 'b'))
+            i = Caixa(1)
+            s = Caixa('x')
+            print(i.poe(i), i.v, s.poe(s), s.v)
+        "},
+    );
+}
+
+/// The constraint `float` takes an `int` and a `bool` too, so its two values
+/// may be of two types, and so may the ones of a bound.
+#[test]
+fn a_constraint_of_numbers_takes_every_number() {
+    same_as_cpython(
+        "a_constraint_of_numbers_takes_every_number",
+        indoc! {r"
+            def soma[T: (float, str)](a: T, b: T) -> T:
+                return a + b
+
+
+            def ops[T: (int, float)](a: T, b: T) -> None:
+                print(a + b, a - b, a * b, a / b, a // b, a % b, -a)
+
+
+            def bits[T: (int, set[int])](a: T, b: T) -> None:
+                print(a & b, a | b, a ^ b, a - b)
+
+
+            def menor[T: int | float](a: T, b: T) -> bool:
+                return a < b
+
+
+            def divide[T: (int, float)](a: T, b: T) -> T:
+                return a // b
+
+
+            print(soma(1, 2.5), soma(1.5, True), soma(1, 2), soma('a', 'b'))
+            ops(7, 2)
+            ops(7.5, 2)
+            ops(7, 2.5)
+            ops(True, 0.5)
+            bits(6, 3)
+            bits({1, 2}, {2})
+            print(menor(1, 2.5), menor(2.5, True))
+            divide(1, 0)
+        "},
+    );
+}
+
+/// A comparison and a chain of comparisons take the pairs of each
+/// constraint alone.
+#[test]
+fn a_comparison_of_a_type_variable_with_constraints() {
+    same_as_cpython(
+        "a_comparison_of_a_type_variable_with_constraints",
+        indoc! {r"
+            def todas[T: (float, str)](a: T, b: T) -> None:
+                print(a < b, a <= b, a > b, a >= b, a == b, a != b)
+
+
+            def lado[T: (int, str)](x: T) -> T:
+                print('lado', x)
+                return x
+
+
+            def cadeia[T: (int, str)](a: T, b: T, c: T) -> bool:
+                return lado(a) < lado(b) <= lado(c)
+
+
+            def pares[T: (tuple[int, int], str)](a: T, b: T) -> bool:
+                return a < b
+
+
+            def tuplas[T: (int, str)](a: T, b: T) -> bool:
+                return (a, b) < (b, a)
+
+
+            todas(1, 2.5)
+            todas('b', 'a')
+            todas(True, 1.0)
+            print(cadeia(1, 2, 2), cadeia('b', 'a', 'c'), cadeia('a', 'c', 'b'))
+            print(pares((1, 2), (1, 3)), pares('b', 'a'))
+            print(tuplas(1, 2), tuplas('b', 'a'))
+        "},
+    );
+}
+
+/// A constraint that is a class gives the operator of its method, and an
+/// object of a class below two constraints may be a value of each.
+#[test]
+fn an_operator_on_a_constraint_of_a_class() {
+    same_as_cpython(
+        "an_operator_on_a_constraint_of_a_class",
+        indoc! {r"
+            class A:
+                def __init__(self, v: int) -> None:
+                    self.v = v
+
+                def __add__(self, o: 'A') -> 'A':
+                    if o.v == 0:
+                        raise ValueError('soma')
+                    return A(self.v + o.v)
+
+                def __lt__(self, o: 'A') -> bool:
+                    return self.v < o.v
+
+
+            class B(A):
+                pass
+
+
+            class C(B):
+                def __add__(self, o: A) -> 'C':
+                    return C(self.v * o.v)
+
+
+            class Texto:
+                def __init__(self, s: str) -> None:
+                    self.s = s
+
+                def __add__(self, o: 'Texto') -> int:
+                    return len(self.s + o.s)
+
+
+            def maior[T: (int, A)](a: T, b: T) -> T:
+                if a < b:
+                    return b + a
+                return a
+
+
+            def soma[T: (B, A)](a: T, b: T) -> A:
+                return a + b
+
+
+            def soma_str[T: (C, A, str)](a: T, b: T) -> A | str:
+                return a + b
+
+
+            def tamanho[T: (Texto, int)](a: T, b: T) -> int:
+                return (a + b) + 1
+
+
+            print(maior(1, 2), maior(A(1), A(2)).v)
+            for x in [A(2), B(3), C(4)]:
+                for y in [A(5), B(6), C(7)]:
+                    r = soma(x, y)
+                    s = soma_str(x, y)
+                    print(type(r).__name__, r.v, type(s).__name__)
+            print(soma_str('a', 'b'), tamanho(Texto('ab'), Texto('c')), tamanho(1, 2))
+            soma(A(1), A(0))
+        "},
+    );
+}
+
 /// A test of the type of a value of a type variable narrows the bound.
 #[test]
 fn a_test_narrows_the_bound_of_a_type_variable() {
