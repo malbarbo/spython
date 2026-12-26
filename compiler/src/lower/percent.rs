@@ -36,10 +36,8 @@ impl<'a> Lowering<'a, '_> {
         }
         let own = self.percent_owns(classes);
         match rep {
-            Rep::Object(class) if own.is_empty() || own.contains(&class) => {
-                self.percent_object(node, template, right, class, site)
-            }
-            Rep::Object(_) | Rep::ObjectOrNone(_) | Rep::Uniform if !own.is_empty() => {
+            Rep::Object(class) => self.percent_of_class(node, template, (right, class), own, site),
+            Rep::ObjectOrNone(_) | Rep::Uniform if !own.is_empty() => {
                 let func = self.percent_union(node, rep, own)?;
                 Ok(generated_call(func, vec![template, right], Rep::Str, site))
             }
@@ -109,6 +107,25 @@ impl<'a> Lowering<'a, '_> {
         Ok(func)
     }
 
+    /// `template % object`, for an `object` of `class`, where `own` are the
+    /// classes that it may be of and that [`Self::percent_own`] accepts. A
+    /// way of its own that only a subclass has needs the class of the
+    /// object.
+    fn percent_of_class(
+        &self,
+        node: &impl Ranged,
+        template: Expr,
+        (object, class): (Expr, ClassId),
+        own: Vec<ClassId>,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        if own.is_empty() || own.contains(&class) {
+            return self.percent_object(node, template, object, class, site);
+        }
+        let func = self.percent_union(node, Rep::Object(class), own)?;
+        Ok(generated_call(func, vec![template, object], Rep::Str, site))
+    }
+
     /// The code of [`Self::percent_union`], with the template and `right`
     /// as the parameters. A call of the function gives the site.
     fn percent_union_body(
@@ -134,13 +151,8 @@ impl<'a> Lowering<'a, '_> {
                     )?))],
                     else_: Vec::new(),
                 };
-                if own.is_empty() || own.contains(&class) {
-                    let text =
-                        self.percent_object(node, param(0, Rep::Str), object, class, site)?;
-                    return Ok(vec![none, Stmt::Return(Some(text))]);
-                }
-                let func = self.percent_union(node, Rep::Object(class), own.to_vec())?;
-                let text = generated_call(func, vec![param(0, Rep::Str), object], Rep::Str, site);
+                let (template, object) = (param(0, Rep::Str), (object, class));
+                let text = self.percent_of_class(node, template, object, own.to_vec(), site)?;
                 vec![none, Stmt::Return(Some(text))]
             }
             _ => {
