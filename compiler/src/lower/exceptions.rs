@@ -196,6 +196,9 @@ impl<'a> Lowering<'a, '_> {
     /// so an exception of a handler or of the `else` runs the `finally`
     /// too.
     pub(super) fn try_(&self, t: &'a ast::StmtTry) -> Result<Stmt, Error> {
+        if t.is_star {
+            return Err(unsupported(t, "except*"));
+        }
         if t.finalbody.is_empty() {
             return self.try_except(t);
         }

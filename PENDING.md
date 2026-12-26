@@ -230,8 +230,6 @@ id. The other findings of the review are only there.
   `raise SystemExit(3)` and the 120 of a failed flush are lost.
 - **R180**, high: The synthetic source of the doctests adds 4 spaces inside a
   multi-line string of an example.
-- **R260**, high: The compiler takes `except*` for `except`, so the program
-  gives another result without a message.
 - **R011**, medium: `del d[k]` of an empty dict never takes the hash of the
   key, so an unhashable key raises KeyError instead of TypeError.
 - **R012**, medium: `xs.remove(x)` raises IndexError when the `__eq__` that

@@ -1092,3 +1092,16 @@ fn a_limit_passes_an_except_whose_class_has_no_value() {
     assert!(!stderr.contains("NameError"), "{stderr}");
     assert_eq!(output.status.code(), Some(1), "exit code");
 }
+
+/// `except*` would give a group, which the compiler does not have.
+#[test]
+fn an_except_star_is_refused() {
+    for (arm, finally) in [
+        ("except* ValueError:", ""),
+        ("except* ValueError as e:", ""),
+        ("except* ValueError:", "finally:\n    pass\n"),
+    ] {
+        let source = format!("try:\n    raise ValueError('x')\n{arm}\n    pass\n{finally}");
+        assert_eq!(unsupported(&source), "except*", "{source}");
+    }
+}

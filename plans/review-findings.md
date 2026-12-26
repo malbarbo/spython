@@ -158,36 +158,6 @@ is the rest.
       '''
       return len(s)
   ```
-- **R260**, high, `compiler/src/lower/exceptions.rs:221`: The compiler takes
-  `except*` for `except`, so the program gives another result without a
-  message.
-  Also: `compiler/src/lower/exceptions.rs:198`,
-  `compiler/tests/run/probes.rs:98`.
-  Seen: I ran the program again: spython prints `ValueError` and CPython prints
-  `a group`, both with exit 0. `is_star` is read nowhere in compiler/ or
-  engine/. Plan 009 (lines 35, 426 and 3573) leaves `except*` out, for the
-  checker to refuse in part 7k, so the intent is a refusal and not this silent
-  result. `except* ValueError as e` with a read of `e` is refused only by
-  accident, as "a name that the module does not assign". The probe
-  `o_except_star` stops at its `ExceptionGroup`, so it does not cover the
-  statement. The statement is accepted as another one, against the rule that
-  what is not supported is refused.
-  Proposal: In `Lowering::try_`, return `unsupported(t, "except*")` when
-  `t.is_star`, before the `finally` branch. Add a test of the refusal with a
-  plain `raise ValueError`, with and without `as`, and keep the probe for
-  `ExceptionGroup`.
-
-  ```python
-  try:
-      try:
-          raise ValueError('x')
-      except* ValueError:
-          raise
-  except ValueError:
-      print('ValueError')
-  except Exception:
-      print('a group')
-  ```
 
 
   class C(Enum):
