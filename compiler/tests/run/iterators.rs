@@ -2,7 +2,9 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{run, same_as_cpython, stops_at_the_named_tuple_limit, struct_news};
+use super::{
+    run, same_as_cpython, stops_at_the_named_tuple_limit, struct_news, succeeds_as_cpython,
+};
 
 #[test]
 fn enumerate_counts_the_items_of_any_iterable() {
@@ -2189,6 +2191,66 @@ fn in_calls_the_contains_of_an_enum_class() {
 
             print(has(Color, 1), has(Color, 3), has(Color, Color.RED), has(Color, 'RED'))
             print(has(Perm, 1), has(Perm, 3), has(Perm, 4), has(Perm, Perm.R | Perm.W))
+        "},
+    );
+}
+
+/// `Flag.__contains__` compares the bits, also through an `Iterable`, and
+/// refuses a value of another class.
+#[test]
+fn in_calls_the_contains_of_a_flag() {
+    succeeds_as_cpython(
+        "in_calls_the_contains_of_a_flag",
+        indoc! {"
+            from enum import Flag, IntFlag
+            from typing import Iterable
+
+
+            class F(Flag):
+                A = 1
+                B = 2
+
+
+            class P(IntFlag):
+                R = 4
+                X = 1
+
+
+            def has(xs: Iterable[object], x: object) -> None:
+                try:
+                    print(x in xs, x not in xs)
+                except TypeError as e:
+                    print(e)
+
+
+            def typed(xs: Iterable[F], x: F) -> bool:
+                return x in xs
+
+
+            def ints(xs: Iterable[int], x: int) -> None:
+                try:
+                    print(x in xs)
+                except TypeError as e:
+                    print(e)
+
+
+            def generic[T](xs: Iterable[T], x: T) -> bool:
+                return x in xs
+
+
+            both = F.A | F.B
+            for f in [F.A, F.B, both, F(0)]:
+                has(both, f)
+                has(F.A, f)
+                has(F(0), f)
+                print(typed(both, f), typed([F.A], f), generic(both, f))
+            for x in [1, None, 'a', P.R, (1, 2), [1], 1.5]:
+                has(F.A, x)
+            has(P.R, 4)
+            has(P.R, P.R)
+            for n in [P.X, P.R | P.X, P(0), 4, True]:
+                ints(P.R | P.X, n)
+            ints([4], P.R)
         "},
     );
 }

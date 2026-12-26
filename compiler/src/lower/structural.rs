@@ -737,6 +737,9 @@ impl Lowering<'_, '_> {
         {
             return Ok(self.object_method(object, call, names, Vec::new));
         }
+        if self.classes.borrow().get(class).flag.is_some() {
+            return Ok(Some(self.flag_contains_any(class, &x, object())));
+        }
         // CPython goes over the items of the iterator of the object.
         let iter = self.prelude_class_named("iterators", "Iter");
         let iter_call = Call {

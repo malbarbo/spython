@@ -520,14 +520,39 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut stmts = Vec::new();
         let sub = self.hold(&mut stmts, self.flag_bits(sub, left)?);
         let s = self.flag_bits(s, right)?;
-        let common = Expr::Bits {
-            op: BitOp::And,
-            left: Box::new(read(sub)),
-            right: Box::new(s),
-            rep: Rep::Int,
+        Ok(Expr::block(stmts, holds_bits(&|| read(sub), s)))
+    }
+
+    /// `x in object`, where `object` is an object of `class`, a flag, and
+    /// `x` any value, as `Flag.__contains__` finds.
+    pub(super) fn flag_contains_any(
+        &self,
+        class: ClassId,
+        x: &dyn Fn() -> Expr,
+        object: Expr,
+    ) -> Expr {
+        let bits = |value| self.field_at(value, class, VALUE as usize);
+        let same = || Expr::AsExact {
+            value: Box::new(self.uniform(x())),
+            class,
         };
-        let contains = Expr::Compare(Box::new(common), vec![(CmpOp::Eq, read(sub))]);
-        Ok(Expr::block(stmts, contains))
+        let name = self.classes.borrow().get(class).name().to_owned();
+        let raise = self
+            .prelude_call_at(
+                "enum",
+                "no_contains",
+                vec![self.uniform(x()), Expr::Str(name)],
+                Site::NONE,
+            )
+            .expect("a function of the prelude");
+        Expr::IfElse {
+            cond: Box::new(Expr::IsExact {
+                value: Box::new(self.uniform(x())),
+                class,
+            }),
+            then: Box::new(holds_bits(&|| bits(same()), bits(object))),
+            else_: Box::new(raise),
+        }
     }
 
     /// `len(value)` of `call`, where `value` is a value of a flag, the
@@ -777,6 +802,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
             _ => false,
         }
     }
+}
+
+/// The test that `object`, the value of a flag, has each bit of `sub`.
+fn holds_bits(sub: &dyn Fn() -> Expr, object: Expr) -> Expr {
+    let common = Expr::Bits {
+        op: BitOp::And,
+        left: Box::new(sub()),
+        right: Box::new(object),
+        rep: Rep::Int,
+    };
+    Expr::Compare(Box::new(common), vec![(CmpOp::Eq, sub())])
 }
 
 /// The field of a member of an `Enum` that holds its name.

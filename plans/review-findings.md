@@ -253,37 +253,6 @@ is the rest.
       print(object.__repr__(xs) == repr(xs))
   f([1], [1])
   ```
-- **R064**, medium, `compiler/src/lower/structural.rs:694`: `x in it` with a
-  member of a Flag in an `Iterable` goes over the members instead of calling
-  Flag.__contains__.
-  Also: `compiler/src/lower/structural.rs:570`,
-  `compiler/src/lower/structural.rs:600`, `compiler/src/lower/enums.rs:515`.
-  Seen: Run again: has(F.A|F.B, F.A|F.B), has(F.A|F.B, F(0)), the same with
-  Iterable[F] and with an IntFlag give False where CPython gives True. has(F.A,
-  1) gives False where CPython raises `unsupported operand type(s) for 'in':
-  'int' and 'F'`. The direct `in` is right. contains_arm has cases for str, for
-  a tuple and for a copy of the prelude, and a flag falls to the arm of iter,
-  which goes over the single-bit members. Nothing records it. It is medium
-  because a member of a Flag passed as an Iterable and then tested with `in` is
-  rare.
-  Proposal: In contains_arm, before the arm of the iterator, when
-  classes.get(class).flag is some, test whether x is an exact object of that
-  class, compare the bits, and raise the TypeError of Flag.__contains__ for any
-  other x. Take the comparison out of flag_contains into a function of two
-  lowered bits that both paths call. Add members of a Flag and of an IntFlag,
-  with F(0), a composite and a value of another type, to
-  in_calls_the_contains_of_an_enum_class.
-
-  ```python
-  from enum import Flag
-  from typing import Iterable
-  class F(Flag):
-      A = 1
-      B = 2
-  def has(items: Iterable[object], x: object) -> bool:
-      return x in items
-  print(has(F.A | F.B, F.A | F.B))
-  ```
 - **R065**, medium, `compiler/src/lower/structural.rs:568`: `index` and `count`
   that a NamedTuple defines are ignored when the value is a `Sequence`.
   Also: `compiler/src/lower/structural.rs:741`,

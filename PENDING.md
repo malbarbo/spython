@@ -237,8 +237,6 @@ id. The other findings of the review are only there.
   called when the static type of the receiver is int or str.
 - **R053**, medium: `object.method(x)` on a list, dict or set runs the method
   of the class of x and not the one of object.
-- **R064**, medium: `x in it` with a member of a Flag in an `Iterable` goes
-  over the members instead of calling Flag.__contains__.
 - **R065**, medium: `index` and `count` that a NamedTuple defines are ignored
   when the value is a `Sequence`.
 - **R071**, medium: A nested function that calls itself does not raise
