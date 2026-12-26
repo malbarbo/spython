@@ -9587,3 +9587,43 @@ fn a_module_gives_the_aliases_of_a_generic_class() {
         ],
     );
 }
+
+/// Another name of a function takes a keyword through the module and through
+/// an import.
+#[test]
+fn a_call_through_a_name_of_a_module_takes_a_keyword() {
+    same_as_cpython_files(
+        "name_of_function_keyword",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import m
+                    from m import insort
+
+                    print(insort([1, 3], 2, key=lambda n: -n))
+                    print(m.insort([1, 3], 2, lo=1))
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    from typing import Callable
+
+
+                    def insort_right(
+                        a: list[int],
+                        x: int,
+                        lo: int = 0,
+                        *,
+                        key: Callable[[int], int] | None = None,
+                    ) -> str:
+                        return f'{a} {x} {lo} {x if key is None else key(x)}'
+
+
+                    insort = insort_right
+                "},
+            ),
+        ],
+    );
+}

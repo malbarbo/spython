@@ -738,8 +738,8 @@ struct Lowering<'a, 'db> {
     names: RefCell<HashMap<FuncId, FuncId>>,
     /// The number of each name of a method that a bound method holds.
     method_names: RefCell<HashMap<String, i32>>,
-    /// The type of function of each `def` inside a function.
-    inner_defs: RefCell<HashMap<DefId, FuncTypeId>>,
+    /// Each `def` inside a function, with its type of function.
+    inner_defs: RefCell<HashMap<DefId, (&'a ast::StmtFunctionDef, FuncTypeId)>>,
     /// The function that runs the assignments of each module of the
     /// prelude whose globals the program reads, with the place of the
     /// module in the prelude. [`Self::ordered_prelude_loads`] gives the
@@ -2263,7 +2263,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let (id, params, ret) = self.signature(def, None)?;
         let ty = self.func_type_with(params, ret, defaults);
-        self.inner_defs.borrow_mut().insert(id, ty);
+        self.inner_defs.borrow_mut().insert(id, (def, ty));
         let local = self
             .scope
             .borrow()
@@ -3399,7 +3399,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let ret = self.value_rep(Some(*ret))?;
                 Some(Rep::Func(self.func_type_with(params, ret, defaults)))
             }
-            Shape::Function(def) if let Some(ty) = self.inner_defs.borrow().get(&def) => {
+            Shape::Function(def) if let Some((_, ty)) = self.inner_defs.borrow().get(&def) => {
                 Some(Rep::Func(*ty))
             }
             shape if let Some(builtin) = self.builtin_func_in(&shape) => {

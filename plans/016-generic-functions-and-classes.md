@@ -402,8 +402,14 @@ Wave B, what the modules need and a program has too:
    one. `str` as a function is an adapter that holds the class, so what
    looks at a uniform value (`is`, `hash`, `repr`, `type`, `isinstance`)
    finds the class. Another class given to a `Callable` stays refused.
-10. A keyword argument in a call through another name of a function that is
-    bound once.
+10. A keyword argument in a call through another name of a function, which
+    goes to the parameter in the same place in every function that the name
+    may hold there.
+    Done: the checker gives the functions, so a name bound under an `if`, or
+    changed by a function with `global`, works too, and the call goes
+    through the value, which has the defaults. Refused are a name with a
+    `Callable`, whose type has no names, a keyword in two places, and a field
+    of an object, whose type the checker keeps without the names.
 11. A method of a value of a Protocol as a value, as `it.__next__`.
 12. `object()`, and `default` with `key` in `min` and `max`, and a `key` that
     may be `None` in them and in `sorted`.

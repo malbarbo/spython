@@ -179,18 +179,158 @@ fn a_call_of_a_local_before_its_assignment_raises_unbound_local_error() {
     );
 }
 
+/// The value holds no names of parameters, so the names come from the
+/// `def`s that the checker finds.
 #[test]
-fn a_call_of_a_function_value_with_a_keyword_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-            def f(n: int) -> int:
+fn a_call_through_another_name_takes_a_keyword() {
+    same_as_cpython(
+        "a_call_through_another_name_takes_a_keyword",
+        indoc! {"
+            import sys
+            from typing import Callable
+
+
+            def f(x: int, a: int = 10, b: int = 20) -> str:
+                return f'f {x} {a} {b}'
+
+
+            def fim(x: int, *, key: Callable[[int], int] | None = None) -> int:
+                return x if key is None else key(x)
+
+
+            def mostra(n: int) -> int:
+                print('arg', n)
                 return n
 
+
             g = f
-            print(g(n=1))
-        "}),
-        "a call of a function value with these arguments"
+            print(g(1, a=2), g(1, b=2), g(b=1, x=2), g(1, 2, b=3), g(x=5))
+            print(g(b=mostra(1), a=mostra(2), x=mostra(3)))
+            insort = fim
+            print(insort(3), insort(3, key=lambda n: n * 2))
+
+
+            def dentro(k: int) -> None:
+                h = g
+                print(h(k, b=k))
+
+                def soma(x: int, y: int = k) -> int:
+                    return x + y
+
+                s = soma
+                k = 100
+                print(s(x=1), s(y=2, x=1))
+
+
+            dentro(7)
+        "},
     );
+}
+
+/// A name with one of a few functions takes the keyword when it goes to the
+/// same place in each of them, and a parameter without an argument takes
+/// the default of the function that the name holds.
+#[test]
+fn a_call_of_one_of_two_functions_takes_a_keyword_of_the_same_place() {
+    same_as_cpython(
+        "a_call_of_one_of_two_functions_takes_a_keyword_of_the_same_place",
+        indoc! {"
+            def f(x: int, a: int = 1, k: int = 2) -> str:
+                return f'f {x} {a} {k}'
+
+
+            def h(y: int, b: int = 3, k: int = 4) -> str:
+                return f'h {y} {b} {k}'
+
+
+            def usa(c: bool) -> None:
+                if c:
+                    g = f
+                else:
+                    g = h
+                print(g(1, k=5), g(1))
+                p = f if c else h
+                print(p(1, 2, k=6))
+
+
+            usa(True)
+            usa(False)
+            atual = f
+
+
+            def troca() -> None:
+                global atual
+                atual = h
+
+
+            print(atual(0, k=9))
+            troca()
+            print(atual(0, k=9))
+        "},
+    );
+}
+
+#[test]
+fn a_keyword_that_no_one_place_of_a_function_value_takes_is_unsupported() {
+    let what = "a call of a function value with these arguments";
+    let defs = indoc! {"
+        from typing import Callable
+
+
+        def f(x: int, k: int = 0) -> int:
+            return x + k
+
+
+        def h(k: int, x: int = 5) -> int:
+            return x * k
+
+
+        def usa(c: bool) -> None:
+            g = f if c else h
+            print(PLACE)
+
+
+    "};
+    let two_places = defs.replace("PLACE", "g(x=1, k=2)");
+    assert_eq!(unsupported(&two_places), what);
+    // The checker sees `f` alone in the attribute after the assignment.
+    let attribute = format!(
+        "{}{}",
+        defs.replace("PLACE", "g(1, 2)"),
+        indoc! {"
+            class A:
+                def __init__(self) -> None:
+                    self.op = f
+
+                def troca(self) -> None:
+                    self.op = h
+
+
+            a = A()
+            a.op = f
+            a.troca()
+            print(a.op(x=1, k=7))
+        "}
+    );
+    assert_eq!(unsupported(&attribute), what);
+    // Here it sees both, since a function changes the global.
+    let global = format!(
+        "{}{}",
+        defs.replace("PLACE", "g(1, 2)"),
+        indoc! {"
+            atual = f
+
+
+            def troca() -> None:
+                global atual
+                atual = h
+
+
+            troca()
+            print(atual(x=1, k=2))
+        "}
+    );
+    assert_eq!(unsupported(&global), what);
 }
 
 #[test]

@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use super::shapes::{
     ArgBinding, CallTarget, Shape, call_bindings, call_target, expr_shape, function_info,
+    slot_shape,
 };
 use ruff_db::files::File;
 use ruff_python_ast as ast;
@@ -380,23 +381,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let ty = self.func_type_of(id);
         let refused = || unsupported(call, "a call of a function value with these arguments");
-        // An argument by name binds by the names of a `def`, which only the
-        // value of a `def` inside a function has for sure.
-        let bindings = match call.arguments.keywords.is_empty() {
-            true => None,
-            false => match expr_shape(self.model(), &*call.func) {
-                Some(Shape::Function(def)) if self.inner_defs.borrow().contains_key(&def) => {
-                    Some(call_bindings(self.model(), call).ok_or_else(refused)?)
-                }
-                _ => return Err(refused()),
-            },
+        let by_name = !call.arguments.keywords.is_empty();
+        let defs = match by_name {
+            true => self.callee_defs(&call.func).ok_or_else(refused)?,
+            false => Vec::new(),
         };
         if unpacks(call) || call.arguments.len() > ty.params.len() {
             return Err(refused());
         }
         let mut stmts = Vec::new();
         // The value runs before the arguments, which may wait in variables.
-        let (callee, held) = match call.arguments.len() < ty.params.len() || bindings.is_some() {
+        let (callee, held) = match call.arguments.len() < ty.params.len() || by_name {
             true => {
                 let held = self.hold(&mut stmts, callee);
                 (read(held), Some(held))
@@ -407,18 +402,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // without one takes its default from the value.
         let mut args: Vec<Option<Expr>> = ty.params.iter().map(|_| None).collect();
         for (i, arg) in call.arguments.iter_source_order().enumerate() {
-            let param = match &bindings {
-                Some(bindings) => {
-                    (bindings.get(i).and_then(|binding| binding.parameter)).ok_or_else(refused)?
-                }
-                None => i,
-            };
+            let named = |name: &str| same_place(&defs, name);
+            let param = bound_param(i, &arg, (None, None), named).ok_or_else(refused)?;
             let rep = *ty.params.get(param).ok_or_else(refused)?;
             let value = (self.coerce(self.expr(arg.value())?, rep))
                 .ok_or_else(|| unsupported(arg.value(), "an argument of this type"))?;
-            let value = match bindings {
-                Some(_) => self.kept(&mut stmts, value),
-                None => value,
+            let value = match by_name {
+                true => self.kept(&mut stmts, value),
+                false => value,
             };
             *args.get_mut(param).expect("a parameter") = Some(value);
         }
@@ -444,6 +435,38 @@ impl<'a, 'db> Lowering<'a, 'db> {
             limit: site,
         };
         self.call_result(call, Expr::block(stmts, value), None)
+    }
+
+    /// The `def` of each function that `callee` may hold, and `None` when it
+    /// may hold a value of another kind, as a lambda, or a function that
+    /// the checker does not know.
+    fn callee_defs(&self, callee: &ast::Expr) -> Option<Vec<&'a ast::StmtFunctionDef>> {
+        let shape = match callee {
+            // The checker counts the assignments to the name in the
+            // functions around and inside.
+            ast::Expr::Name(_) => expr_shape(self.model(), callee),
+            // A call may change the attribute after the assignment that
+            // narrows its type. The type of the attribute itself keeps the
+            // `def`s for a name of a module, and not for a field.
+            ast::Expr::Attribute(_) => slot_shape(self.model(), callee),
+            _ => None,
+        };
+        let shapes = match shape? {
+            Shape::Union(shapes) => shapes,
+            shape => vec![shape],
+        };
+        (shapes.iter())
+            .map(|shape| {
+                let Shape::Function(id) = shape else {
+                    return None;
+                };
+                if let Some((def, _)) = self.inner_defs.borrow().get(id) {
+                    return Some(*def);
+                }
+                let funcs = self.funcs.borrow();
+                funcs.get(*funcs.ids.get(id)?).def
+            })
+            .collect()
     }
 
     /// `call` of a name with the functions `defs`, which calls the one at
@@ -1808,6 +1831,16 @@ fn classes_in(classes: &ast::Expr) -> Vec<&ast::Expr> {
         ast::Expr::Tuple(tuple) => tuple.elts.iter().flat_map(classes_in).collect(),
         class => vec![class],
     }
+}
+
+/// The place of the parameter that takes an argument by `name`, when it is
+/// the same in each of `defs`, and `None` otherwise.
+fn same_place(defs: &[&ast::StmtFunctionDef], name: &str) -> Option<usize> {
+    let mut places = defs.iter().map(|def| {
+        params_of(def).position(|param| param.kind.takes_name() && param.name().as_str() == name)
+    });
+    let first = places.next()??;
+    places.all(|place| place == Some(first)).then_some(first)
 }
 
 /// The one positional argument of `call`, which has no keyword argument.

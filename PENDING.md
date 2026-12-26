@@ -17,7 +17,7 @@ against the tree on 2026-11-27, at the commit that edits this line.
   que a fatia entrega"): items 40, 42, 45, 28 to 31, 55 and 56, and
   the `abc` and the `__future__` of item 41.
 - **Waves B and C of the generics**
-  (`plans/016-generic-functions-and-classes.md`): from step 10 on, what the
+  (`plans/016-generic-functions-and-classes.md`): from step 11 on, what the
   modules need, and `bisect`, `graphlib` and `heapq`.
   `operator` waits for the plan of the dynamic values (its decision 4).
 - **The type `bytes`**: a plan of its own, which `json` waits for (decision
@@ -50,6 +50,12 @@ standard library meets it, or after plan 014.
   and the read stops the program with "the item changed after the test that
   narrowed its type". `str` stops with a limit when it goes to a Protocol of
   `__call__`.
+- A keyword argument in a call of a method as a value, as `m = p.move;
+  m(x=1)`, and of a function in a field, as `self.op = f` and then
+  `self.op(x=1)`, is refused as "a call of a function value with these
+  arguments". So is one after a default that is left out and a keyword-only
+  parameter without a default, as `g(1, k=2)` with `g = f` and
+  `def f(x: int, a: int = 0, *, k: int)`.
 - `xs = [len, abs]` without an annotation is refused as "a list of this type",
   and so is `self.f = len`, "a field of this type": the checker gives them a
   `Callable` that takes a `Sized`, a type without a rep.
