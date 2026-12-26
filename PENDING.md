@@ -24,6 +24,18 @@ against the tree on 2026-11-27, at the commit that edits this line.
   refuses `x is sentinel`, since a value of the type `object` may be an
   `int`. The compiler takes it, and stops the program for two values that
   CPython may share, so the lint could let a side of `object` through.
+- **The adapters of the functions**: each place that looks at a uniform
+  value takes the adapters off, in `hash`, `is`, `isinstance`, `repr` and
+  others, and a `hash` pays it for every key in a program with the class
+  `str` as a function. To take them off where a function becomes a uniform
+  value removes these cases, and needs a measure of a loop that calls the
+  functions of a `list[Callable]`, which would make an adapter at each read.
+- **The kind of a function of the builtins**: `repr` and `type` compare the
+  value with each builtin that the program reads. A `ValueKind` of its own,
+  with the name in the value, removes the two late functions.
+- **`Sized`**: `len` as a value has a switch of its own beside the one of
+  `Sequence` and `Mapping` in `structural.rs`. A `Kind::Sized` joins the
+  two and lets a program take a value of `Sized`.
 - **The type `bytes`**: a plan of its own, which `json` waits for (decision
   8 of `plans/014-the-leaf-modules-of-the-standard-library.md`).
 - **Slice 7b, tuples**: items 14 to 18 are done. The probe S2 of the plan
