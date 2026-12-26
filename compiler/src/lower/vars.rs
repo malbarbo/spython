@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::HasType;
 
 use super::class::{Method, load_global};
-use super::flow::named_target;
+use super::flow::{named_target, names_type_param};
 use super::name_error::may_suggest;
 use super::private::mangled;
 use super::resolve::{Named, TypeForm};
@@ -236,6 +236,15 @@ impl<'a> Lowering<'a, '_> {
                 .borrow()
                 .as_ref()
                 .is_some_and(|scope| scope.is_local(name))
+    }
+
+    /// Returns `true` if `name` reads a type parameter, `false` if it reads
+    /// a variable or a class. The checker tells it from a variable of the
+    /// function with the name of the type parameter, and from a default,
+    /// which runs outside the `def`.
+    pub(super) fn reads_type_param(&self, name: &ast::ExprName) -> bool {
+        matches!(expr_shape(self.model(), name), Some(Shape::TypeForm))
+            && names_type_param(self.unit.get().suite, name)
     }
 
     /// The value of the variable that `name` reads.

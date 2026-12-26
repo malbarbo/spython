@@ -584,6 +584,62 @@ fn an_error_in_a_generic_function_raises() {
     );
 }
 
+/// A type parameter hides a name of the module, and the value that the
+/// name has around the `def`.
+#[test]
+fn a_type_parameter_as_a_value_is_unsupported() {
+    let refused = [
+        ("T = 5\ndef f[T](x: T) -> None:\n    print(T)\n", "T"),
+        (
+            "class T:\n    pass\ndef f[T](x: T) -> None:\n    print(T)\n",
+            "T",
+        ),
+        (
+            "class A:\n    pass\nT = A\ndef f[T](x: T) -> str:\n    return T.__name__\n",
+            "T",
+        ),
+        (
+            "from math import pi as T\ndef f[T](x: T) -> bool:\n    return x == T\n",
+            "T",
+        ),
+        (
+            "T = 5\nclass C[T]:\n    def f(self) -> None:\n        print(T)\n",
+            "T",
+        ),
+        (
+            "def g() -> None:\n    t = 5\n    def f[t](x: t) -> None:\n        print(t)\n    f(t)\n",
+            "t",
+        ),
+    ];
+    for (program, node) in refused {
+        assert_eq!(
+            unsupported_at(program),
+            ("a type parameter as a value".to_owned(), node),
+            "{program}"
+        );
+    }
+}
+
+/// The default of a parameter runs outside the `def`, and a variable of the
+/// function hides the type parameter.
+#[test]
+fn a_name_of_a_type_parameter_that_reads_a_variable() {
+    same_as_cpython(
+        "a_name_of_a_type_parameter_that_reads_a_variable",
+        indoc! {"
+            T = 5
+            def f[T](x: T, n: int = T) -> int:
+                return n
+            def g[t](t: int) -> int:
+                return t + 1
+            def h[t](x: int) -> int:
+                t = x
+                return sum(t for _ in range(3)) + (lambda: t)()
+            print(f('a'), g(2), h(4), T)
+        "},
+    );
+}
+
 #[test]
 fn a_type_parameter_for_many_types_is_unsupported() {
     let source = "def f[*Ts](*xs: *Ts) -> None:\n    pass\n";

@@ -254,6 +254,15 @@ impl<'a> Lowering<'a, '_> {
             },
             ast::Expr::BooleanLiteral(b) => Ok(Expr::Bool(b.value)),
             ast::Expr::NoneLiteral(_) => Ok(Expr::None),
+            ast::Expr::Name(name) if self.reads_type_param(name) => {
+                Err(unsupported(name, "a type parameter as a value"))
+            }
+            ast::Expr::Attribute(attr)
+                if let ast::Expr::Name(name) = &*attr.value
+                    && self.reads_type_param(name) =>
+            {
+                Err(unsupported(name, "a type parameter as a value"))
+            }
             ast::Expr::Name(_) | ast::Expr::Attribute(_)
                 if let Some(value) = self.library_global(expr) =>
             {
