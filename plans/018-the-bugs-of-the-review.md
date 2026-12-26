@@ -251,7 +251,8 @@ the user accepted.
    method has the same bytes; one call grew by 161. The user chose to find it
    at run time, on 2026-12-26.
 2. R065: the same for `index` and `count` of a NamedTuple, in about 60 lines.
-   Suggested: at run time.
+   The user chose to find it at run time, on 2026-12-26. A small program with
+   such a method grew by 16 KB in the prototype, and the step finds out why.
 3. R183: write the standard error as it comes, against step 24 of plan 009,
    whose reason ended with the runner of our own. Suggested: yes.
 4. R168: `type L = list`, `def f[T: list]` and an unused `type A = Any` pass
