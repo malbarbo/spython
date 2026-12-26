@@ -2335,7 +2335,7 @@ impl Lowering<'_, '_> {
         }
         let as_int = match shape {
             Shape::TypeVar(_) => rep == Rep::Int,
-            _ => matches!(rep, Rep::Int | Rep::Uniform),
+            _ => rep == Rep::Int || rep == Rep::Uniform && has_number_member(shape),
         };
         match value.rep() {
             Rep::Bool if as_int => self.coerce(Expr::BoolAsInt(Box::new(value)), rep),
