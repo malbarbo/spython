@@ -2,7 +2,7 @@
 
 This is not a plan: it is the input for the plans of the fronts of the review
 (`plans/017-a-review-of-all-the-code.md`). It has 231 findings, 42 of them
-bugs: 7 of high severity, 50 of medium and 174 of low. The lines are the ones of
+bugs: 8 of high severity, 49 of medium and 174 of low. The lines are the ones of
 fcb5db85.
 
 Agents read all the code and others tried to refute each finding. One was
@@ -229,6 +229,30 @@ is the rest.
   ```python
   import sys
   print([a.upper() for a in sys.argv[1:]])
+  ```
+- **R274**, high, `compiler/src/lower/call.rs:901`: `print(*xs)` ends in a trap
+  of wasm when an item is a member of an Enum, or when it is an object and
+  the program has an Enum.
+  Seen: `print(*C)`, `print(*[C.A, C.B])`, `print(*list(C))` and `print(*xs)` of
+  a `list[object]` end in "RuntimeError: unreachable" of wasm, where CPython
+  prints the members. In a program with an Enum, `print(*[P()])` of a plain
+  class ends the same way. After a `print(C.A)` or a `str(C.A)` the result is
+  right. From reading the code, `print_unpacked` asks for the `str` of the classes in the type of the
+  iterable, which is the list and not its items, so nothing asks for the `str`
+  of the Enum. Found while checking R249.
+  Proposal: Ask for the classes in the type of the items, with
+  `iterated_shape`, which knows the class of an Enum.
+
+  ```python
+  from enum import Enum
+
+
+  class C(Enum):
+      A = 1
+      B = 2
+
+
+  print(*[C.A, C.B])
   ```
 - **R011**, medium, `compiler/prelude/__spython_prelude__/dict.py:86`: `del
   d[k]` of an empty dict never takes the hash of the key, so an unhashable key
@@ -1008,25 +1032,6 @@ is the rest.
 
 
   print(f((1, 2)))
-  ```
-- **R274**, medium, `compiler/src/lower/mod.rs:1948`: `print(*C)` with the
-  class of an Enum ends in a trap of wasm.
-  Seen: spython ends in "RuntimeError: unreachable" of wasm, where CPython
-  prints C.A C.B. `[*C]` and `g(*C)` with `def g(*xs: object)` work. Found
-  while checking R249; the cause was not looked for.
-  Proposal: Find the cause first. `item_of` gives None for the class of an
-  Enum, and other callers already ask for the class before.
-
-  ```python
-  from enum import Enum
-
-
-  class C(Enum):
-      A = 1
-      B = 2
-
-
-  print(*C)
   ```
 - **R014**, low, `compiler/prelude/__spython_prelude__/range.py:51`:
   `range.index` of a bool or of an IntEnum member that is absent gives the
