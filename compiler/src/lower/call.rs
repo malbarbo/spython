@@ -381,11 +381,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let changed = "the function of the call changed after the test that narrowed its type";
             let check = Stmt::If {
                 cond: Expr::Not(Box::new(is_str)),
-                then: vec![self.raise_stmt(
-                    Class::Limit,
-                    Some(Expr::Str(changed.to_owned())),
-                    self.site(call.range()),
-                )],
+                then: vec![self.limit(changed, self.site(call.range()))],
                 else_: Vec::new(),
             };
             return Ok(Expr::block(vec![check], self.str(call)?));
@@ -629,8 +625,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (_, ast::ArgOrKeyword::Keyword(ast::Keyword { arg: None, .. })) => None,
                 (Some(bindings), _) => bindings.get(i).and_then(|binding| binding.parameter),
                 (None, arg) => bound_param(i, &arg, (rest, keywords), |name| {
-                    params_of(sig.def.expect("a call of a function with a def"))
-                        .position(|param| param.kind.takes_name() && param.name().as_str() == name)
+                    named_param(sig.def.expect("a call of a function with a def"), name)
                 }),
             };
             if let Some(rest) = rest.filter(|rest| param == Some(*rest)) {
@@ -925,10 +920,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         .arg
                         .as_ref()
                         .expect("a keyword argument with a name");
-                    let param = params_of(def).position(|param| {
-                        param.kind.takes_name() && param.name().as_str() == name.as_str()
-                    });
-                    let slot = param
+                    let slot = named_param(def, name)
                         .and_then(|param| Some((values.get_mut(param)?, sig.params.get(param)?)));
                     let Some((slot, rep)) = slot.filter(|(slot, _)| slot.is_none()) else {
                         return Err(unsupported(call, "a call with these arguments"));
@@ -1854,12 +1846,15 @@ fn classes_in(classes: &ast::Expr) -> Vec<&ast::Expr> {
     }
 }
 
+/// The place of the parameter of `def` that takes an argument by `name`.
+fn named_param(def: &ast::StmtFunctionDef, name: &str) -> Option<usize> {
+    params_of(def).position(|param| param.kind.takes_name() && param.name().as_str() == name)
+}
+
 /// The place of the parameter that takes an argument by `name`, when it is
 /// the same in each of `defs`, and `None` otherwise.
 fn same_place(defs: &[&ast::StmtFunctionDef], name: &str) -> Option<usize> {
-    let mut places = defs.iter().map(|def| {
-        params_of(def).position(|param| param.kind.takes_name() && param.name().as_str() == name)
-    });
+    let mut places = defs.iter().map(|def| named_param(def, name));
     let first = places.next()??;
     places.all(|place| place == Some(first)).then_some(first)
 }

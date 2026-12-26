@@ -1898,16 +1898,22 @@ pub(super) fn primitive_tests(
 ) -> Vec<Stmt> {
     PRIMITIVES
         .into_iter()
-        .map(|primitive| Stmt::If {
-            cond: Expr::IsInstance {
-                value: Box::new(value()),
-                rep: Some(primitive),
-                check: None,
-            },
-            then: then(primitive),
-            else_: Vec::new(),
-        })
+        .map(|primitive| if_rep(value(), primitive, then(primitive)))
         .collect()
+}
+
+/// The statement that runs `then` when `value`, a uniform value, is a value
+/// of `rep`.
+pub(super) fn if_rep(value: Expr, rep: Rep, then: Vec<Stmt>) -> Stmt {
+    Stmt::If {
+        cond: Expr::IsInstance {
+            value: Box::new(value),
+            rep: Some(rep),
+            check: None,
+        },
+        then,
+        else_: Vec::new(),
+    }
 }
 
 /// Returns `true` if a value of `rep`, a builtin type, has no attribute

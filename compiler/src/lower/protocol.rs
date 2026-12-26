@@ -14,7 +14,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
 use super::class::{Method, MethodKind, is_special, param, try_switch};
-use super::prelude::PRIMITIVES;
+use super::prelude::{PRIMITIVES, if_rep};
 use super::resolve::TypeForm;
 use super::special::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};
 use super::structural::Kind;
@@ -50,6 +50,15 @@ pub(super) struct Protocol<'a, 'db> {
     /// The builtin types of CPython that have each method of the protocol,
     /// whose copies may be values of the protocol.
     kinds: Vec<CopyKind>,
+}
+
+impl<'a> Protocol<'a, '_> {
+    /// The method `name` that the body of the protocol defines.
+    fn method(&self, name: &str) -> Option<&'a ast::StmtFunctionDef> {
+        (self.def.body.iter())
+            .filter_map(ast::Stmt::as_function_def_stmt)
+            .find(|method| method.name.as_str() == name)
+    }
 }
 
 impl<'a, 'db> Lowering<'a, 'db> {
@@ -344,12 +353,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if !self.is_protocol(class) || (is_special(&def.name) && def.name != "__next__") {
             return None;
         }
-        let (unit, node) = self.with_protocol(class, |p| {
-            let method = (p.def.body.iter())
-                .filter_map(ast::Stmt::as_function_def_stmt)
-                .find(|method| method.name.as_str() == def.name.as_str())?;
-            Some((p.unit, method))
-        })?;
+        let (unit, node) = self.with_protocol(class, |p| Some((p.unit, p.method(&def.name)?)))?;
         if params_of(node).any(|param| !param.kind.takes_position() || param.default().is_some()) {
             return None;
         }
@@ -536,7 +540,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The `raise` that stops the program at `site` with the limit `text`.
-    fn limit(&self, text: &str, site: Site) -> Stmt {
+    pub(super) fn limit(&self, text: &str, site: Site) -> Stmt {
         self.raise_stmt(Class::Limit, Some(Expr::Str(text.to_owned())), site)
     }
 
@@ -935,15 +939,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let value = value.ok_or_else(|| unsupported(&node, "results of two types"))?;
             Ok::<_, Error>(vec![Stmt::Return(Some(value))])
         };
-        let test = |rep, then| Stmt::If {
-            cond: Expr::IsInstance {
-                value: Box::new(value()),
-                rep: Some(rep),
-                check: None,
-            },
-            then,
-            else_: Vec::new(),
-        };
+        let test = |rep, then| if_rep(value(), rep, then);
         let mut body = Vec::new();
         for ty in funcs {
             let rep = Rep::Func(ty);
@@ -1032,10 +1028,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return None;
         }
         let iter = self.with_protocol(class, |p| {
-            let iter = (p.def.body.iter())
-                .filter_map(ast::Stmt::as_function_def_stmt)
-                .find(|method| method.name.as_str() == "__iter__")?;
-            function_info(p.unit.model, iter)
+            function_info(p.unit.model, p.method("__iter__")?)
         })?;
         self.item_shape(iter.ret)
     }

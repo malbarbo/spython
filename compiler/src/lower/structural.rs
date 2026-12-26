@@ -623,7 +623,7 @@ impl Lowering<'_, '_> {
     }
 
     /// The length of `object`, a `str` or an object of a sequence.
-    fn len_arm(&self, object: Expr) -> Expr {
+    pub(super) fn len_arm(&self, object: Expr) -> Expr {
         let rep = object.rep();
         if rep == Rep::Str {
             return Expr::Len {

@@ -9,7 +9,7 @@ use super::call::is_builtins;
 use super::class::{generated_call, param, try_switch, widen};
 use super::closure::return_body;
 use super::enums::VALUE;
-use super::prelude::PRIMITIVES;
+use super::prelude::{PRIMITIVES, if_rep};
 use super::shapes::{Shape, expr_shape};
 use super::special::as_int;
 use super::{Error, Lowering};
@@ -97,29 +97,32 @@ impl<'a> Lowering<'a, '_> {
 
     /// The function that the value of `builtin` calls.
     fn builtin_func(&self, node: &impl Ranged, builtin: BuiltinFunc) -> Result<FuncId, Error> {
-        let name =
-            match builtin {
-                BuiltinFunc::Ord => "ord_of_str_value",
-                BuiltinFunc::Repr => "repr_value",
-                BuiltinFunc::Iter => return Ok(self.iter_func(node)),
-                BuiltinFunc::Abs | BuiltinFunc::Len => {
-                    let (rep, ret) = builtin.reps();
-                    let func = self.reserve(vec![rep], ret);
-                    self.define_later(func, false, Self::made_classes, move |this, made| {
-                        match builtin {
-                            BuiltinFunc::Len => this.len_body(made),
-                            _ => this.abs_body(made),
-                        }
-                    });
-                    return Ok(func);
-                }
-            };
+        let name = match builtin {
+            BuiltinFunc::Ord => "ord_of_str_value",
+            BuiltinFunc::Repr => "repr_value",
+            BuiltinFunc::Iter => return Ok(self.iter_func(node)),
+            BuiltinFunc::Abs => return Ok(self.class_func(builtin, Self::abs_body)),
+            BuiltinFunc::Len => return Ok(self.class_func(builtin, Self::len_body)),
+        };
         let unit = (self.prelude_unit("values")).expect("a module of the prelude");
         let (rep, _) = builtin.reps();
         let (func, _) = self
             .prelude_for(node, unit, name, &[rep], &[param(0, rep)])?
             .expect("a function of the prelude");
         Ok(func)
+    }
+
+    /// The function that the value of `builtin` calls, whose code `body`
+    /// gives for the classes that the program makes, in a later round.
+    fn class_func(
+        &self,
+        builtin: BuiltinFunc,
+        body: fn(&Self, Vec<ClassId>) -> Result<Vec<Stmt>, Error>,
+    ) -> FuncId {
+        let (rep, ret) = builtin.reps();
+        let func = self.reserve(vec![rep], ret);
+        self.define_later(func, false, Self::made_classes, body);
+        func
     }
 
     /// The code of `len` of a uniform value, with an arm for each class of
@@ -132,8 +135,8 @@ impl<'a> Lowering<'a, '_> {
                 value: Box::new(value()),
                 class,
             };
-            let len = if let Some(tuple) = self.tuple_object(Rep::Object(class)) {
-                self.tuple_len(object, tuple)
+            let len = if self.tuple_object(Rep::Object(class)).is_some() {
+                self.len_arm(object)
             } else if let Some(func) = self.method_func(class, "__len__") {
                 let len = as_int(self.call_own(func, object, Vec::new(), Site::NONE));
                 self.prelude_call_at("int", "length", vec![len], Site::NONE)?
@@ -145,10 +148,7 @@ impl<'a> Lowering<'a, '_> {
             };
             arms.push((class, len));
         }
-        let text = Expr::Len {
-            operand: Box::new(self.as_rep(value(), Rep::Str)),
-            site: Site::NONE,
-        };
+        let text = self.len_arm(self.as_rep(value(), Rep::Str));
         Ok(vec![
             when(value(), Rep::Str, text),
             try_switch(value, arms, |len, _| {
@@ -244,7 +244,8 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// Declares the function that gives the `repr` of a uniform value that
-    /// is a function of the builtins, and `None` for another value.
+    /// is a function of the builtins, and `None` for another value. The `repr`
+    /// of the uniform value, which calls it, takes the adapters off.
     fn declare_builtin_func_repr(&self) {
         let func = self.reserve_quiet(vec![Rep::Uniform], Rep::StrOrNone);
         self.builtin_func_repr.set(Some(func));
@@ -253,7 +254,7 @@ impl<'a> Lowering<'a, '_> {
             false,
             |this| this.builtin_funcs.borrow().clone(),
             |this, known| {
-                let mut body = vec![unwrap_first()];
+                let mut body = Vec::new();
                 for (builtin, func) in known {
                     let repr = widen(Expr::Str(builtin.repr()), Rep::StrOrNone);
                     body.push(when_is(this.uniform(this.value_of(func)), repr));
@@ -337,16 +338,8 @@ impl<'a> Lowering<'a, '_> {
 }
 
 /// The statement that returns `then` when `value` is a value of `rep`.
-fn when(value: Expr, rep: Rep, then: Expr) -> Stmt {
-    Stmt::If {
-        cond: Expr::IsInstance {
-            value: Box::new(value),
-            rep: Some(rep),
-            check: None,
-        },
-        then: vec![Stmt::Return(Some(then))],
-        else_: Vec::new(),
-    }
+pub(super) fn when(value: Expr, rep: Rep, then: Expr) -> Stmt {
+    if_rep(value, rep, vec![Stmt::Return(Some(then))])
 }
 
 /// The statement that gives the first parameter, a uniform value, the
@@ -360,7 +353,7 @@ pub(super) fn unwrap_first() -> Stmt {
 
 /// The statement that returns `then` when the first parameter, a uniform
 /// value, is `object`.
-fn when_is(object: Expr, then: Expr) -> Stmt {
+pub(super) fn when_is(object: Expr, then: Expr) -> Stmt {
     Stmt::If {
         cond: Expr::Is(Box::new(param(0, Rep::Uniform)), Box::new(object)),
         then: vec![Stmt::Return(Some(then))],

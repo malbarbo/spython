@@ -6,9 +6,9 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
-use super::builtin_value::BuiltinFunc;
+use super::builtin_value::{BuiltinFunc, unwrap_first, when, when_is};
 use super::capture::{free_names_of_def, free_names_of_lambda};
-use super::class::{Method, MethodKind, generated_call, is_special, load_global, param};
+use super::class::{Method, MethodKind, generated_call, is_special, load_global, param, widen};
 use super::name_error::free_variable;
 use super::prelude::builtin_module;
 use super::resolve::Named;
@@ -21,7 +21,7 @@ use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncType, FuncTypeId,
-    Place, Rep, Site, Stmt, Undefined, ValueKind, Var, VarId,
+    Place, Rep, Site, Stmt, Undefined, ValueKind, Var,
 };
 
 impl<'a> Lowering<'a, '_> {
@@ -528,36 +528,14 @@ impl<'a> Lowering<'a, '_> {
     /// `count` types of function of the program.
     fn func_normalizer_body(&self, to: FuncTypeId, count: usize) -> Vec<Stmt> {
         let uniform = || param(0, Rep::Uniform);
-        let of_to = || Stmt::If {
-            cond: Expr::IsInstance {
-                value: Box::new(uniform()),
-                rep: Some(Rep::Func(to)),
-                check: None,
-            },
-            then: vec![Stmt::Return(Some(uniform()))],
-            else_: Vec::new(),
-        };
-        let mut body = vec![
-            of_to(),
-            Stmt::Assign {
-                targets: vec![Place::Local(VarId::new(0))],
-                value: Expr::Unwrap(Box::new(uniform())),
-            },
-            of_to(),
-        ];
+        let of_to = || when(uniform(), Rep::Func(to), uniform());
+        let mut body = vec![of_to(), unwrap_first(), of_to()];
         // The class `str` in a container of functions is the class itself.
         if self.has_str_class()
             && let Some(adapted) = self.str_as_func(self.builtin_object("str"), to)
         {
             let str = self.uniform(self.builtin_object("str"));
-            body.push(Stmt::If {
-                cond: Expr::Is(Box::new(uniform()), Box::new(str)),
-                then: vec![Stmt::Return(Some(Expr::Widen {
-                    value: Box::new(adapted),
-                    rep: Rep::Uniform,
-                }))],
-                else_: Vec::new(),
-            });
+            body.push(when_is(str, widen(adapted, Rep::Uniform)));
         }
         for from in (0..count).map(FuncTypeId::new) {
             if self.holds(Rep::Func(to), Rep::Func(from)) {
@@ -570,18 +548,8 @@ impl<'a> Lowering<'a, '_> {
             let Some(adapted) = self.adapt_func(value, from, to) else {
                 continue;
             };
-            body.push(Stmt::If {
-                cond: Expr::IsInstance {
-                    value: Box::new(uniform()),
-                    rep: Some(Rep::Func(from)),
-                    check: None,
-                },
-                then: vec![Stmt::Return(Some(Expr::Widen {
-                    value: Box::new(adapted),
-                    rep: Rep::Uniform,
-                }))],
-                else_: Vec::new(),
-            });
+            let adapted = widen(adapted, Rep::Uniform);
+            body.push(when(uniform(), Rep::Func(from), adapted));
         }
         body.push(Stmt::Return(Some(uniform())));
         body
@@ -622,20 +590,10 @@ impl<'a> Lowering<'a, '_> {
             |this| this.func_types.borrow().list.len(),
             |_, count| {
                 let value = || param(0, Rep::Uniform);
-                let mut body = vec![Stmt::Assign {
-                    targets: vec![Place::Local(VarId::new(0))],
-                    value: Expr::Unwrap(Box::new(value())),
-                }];
-                body.extend((0..count).map(FuncTypeId::new).map(|ty| Stmt::If {
-                    cond: Expr::IsInstance {
-                        value: Box::new(value()),
-                        rep: Some(Rep::Func(ty)),
-                        check: None,
-                    },
-                    then: vec![Stmt::Return(Some(Expr::Not(Box::new(Expr::IsBound(
-                        Box::new(value()),
-                    )))))],
-                    else_: Vec::new(),
+                let mut body = vec![unwrap_first()];
+                body.extend((0..count).map(FuncTypeId::new).map(|ty| {
+                    let bound = Expr::IsBound(Box::new(value()));
+                    when(value(), Rep::Func(ty), Expr::Not(Box::new(bound)))
                 }));
                 body.push(Stmt::Return(Some(Expr::Bool(false))));
                 Ok(body)
@@ -674,10 +632,7 @@ impl<'a> Lowering<'a, '_> {
                 false,
                 |this| this.staticmethods.borrow().clone(),
                 |this, known| {
-                    let mut body = vec![Stmt::Assign {
-                        targets: vec![Place::Local(VarId::new(0))],
-                        value: Expr::Unwrap(Box::new(param(0, Rep::Uniform))),
-                    }];
+                    let mut body = vec![unwrap_first()];
                     for func in known {
                         // A value with defaults exists after its first read.
                         let getter = this.value_getters.borrow().get(&func).copied();
@@ -686,11 +641,7 @@ impl<'a> Lowering<'a, '_> {
                             None => this.value_of(func),
                         };
                         let value = (this.coerce(value, Rep::Uniform)).expect("a uniform value");
-                        let mut test = Stmt::If {
-                            cond: Expr::Is(Box::new(param(0, Rep::Uniform)), Box::new(value)),
-                            then: vec![Stmt::Return(Some(Expr::Bool(true)))],
-                            else_: Vec::new(),
-                        };
+                        let mut test = when_is(value, Expr::Bool(true));
                         if let Some(known) = getter {
                             test = Stmt::If {
                                 cond: Expr::Bound(Binding::Global(known.var)),
