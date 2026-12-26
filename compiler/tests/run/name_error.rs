@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{same_as_cpython, unsupported};
+use super::{compile, path, same_as_cpython, unsupported};
 
 #[test]
 fn the_name_error_of_a_name_of_a_module_asks_about_an_import() {
@@ -1231,5 +1231,44 @@ fn the_name_error_suggests_an_init_var_with_a_default() {
                 total = 1
             "},
         );
+    }
+}
+
+/// The names that CPython may suggest come from a table of the module, whose
+/// order is not the one of the program.
+#[test]
+fn a_program_gives_the_same_module_each_time() {
+    let source = indoc! {"
+        class A1:
+            pass
+
+
+        class A2:
+            pass
+
+
+        class A3:
+            pass
+
+
+        class A4:
+            pass
+
+
+        def f() -> None:
+            print(A5)
+
+
+        f()
+
+
+        class A5:
+            pass
+    "};
+    let path = path("a_program_gives_the_same_module_each_time", "py");
+    let first = compile(source, &path).expect("the program to compile");
+    for _ in 0..8 {
+        let again = compile(source, &path).expect("the program to compile");
+        assert!(first.bytes == again.bytes, "the modules differ");
     }
 }

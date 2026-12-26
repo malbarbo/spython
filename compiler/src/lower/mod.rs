@@ -943,17 +943,21 @@ impl Namespace {
         self.vars.get(name).copied().map(Binding::Global)
     }
 
-    /// The globals that the code of the module binds, with their names.
+    /// The globals that the code of the module binds, with their names, in
+    /// the order of the names.
     fn globals(&self) -> Vec<(Binding, String)> {
         let vars = self.var_names().into_iter().map(|(_, name)| name);
-        vars.chain(self.funcs.keys().map(String::as_str))
+        let mut globals: Vec<_> = vars
+            .chain(self.funcs.keys().map(String::as_str))
             // The names that the checker adds for the doctests are not names
             // of the program.
             .filter(|name| !name.starts_with(::library::RESERVED_PREFIX))
             .chain(self.imports.keys().map(String::as_str))
             .chain(self.classes.keys().map(String::as_str))
             .filter_map(|name| Some((self.binding(name)?, name.to_owned())))
-            .collect()
+            .collect();
+        globals.sort_by(|(_, a), (_, b)| a.cmp(b));
+        globals
     }
 
     /// The import that binds `name` to a module of the program, with the
