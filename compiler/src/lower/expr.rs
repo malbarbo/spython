@@ -2316,7 +2316,11 @@ impl<'a> Lowering<'a, '_> {
                             (rep, _) if rep.class().is_some() || rep.func().is_some() => {
                                 Some(value)
                             }
-                            (Rep::Uniform, _) if self.always_object(node) => Some(value),
+                            (Rep::Uniform, other)
+                                if self.always_object(node) || self.never_shared(other) =>
+                            {
+                                Some(value)
+                            }
                             (Rep::None, Rep::Object(class) | Rep::ObjectOrNone(class)) => {
                                 self.coerce(value, Rep::ObjectOrNone(class))
                             }
@@ -2338,21 +2342,9 @@ impl<'a> Lowering<'a, '_> {
                         matches!(value, Expr::NotImplemented) || value.rep() == Rep::Bool
                     }) || member(left)
                         || member(right);
-                    if !fixed && self.is_needs_test([(left, &left_value), (right, &right_value)]) {
-                        let site = self.site(c.range());
-                        let uniform = |value| self.coerce(value, Rep::Uniform);
-                        let pair = uniform(left_value).zip(uniform(right_value));
-                        let is = pair
-                            .map(|(left, right)| self.uniform_is(left, right, site))
-                            .ok_or_else(|| {
-                                unsupported(c, "is between values that are not objects")
-                            })?;
-                        return Ok(match op {
-                            ast::CmpOp::Is => is,
-                            _ => Expr::Not(Box::new(is)),
-                        });
-                    }
-                    let pair = if fixed {
+                    let needs_test =
+                        !fixed && self.is_needs_test([(left, &left_value), (right, &right_value)]);
+                    let pair = if fixed || needs_test {
                         let uniform = |value| self.coerce(value, Rep::Uniform);
                         uniform(left_value).zip(uniform(right_value))
                     } else {
@@ -2375,7 +2367,9 @@ impl<'a> Lowering<'a, '_> {
                             || rep.class().is_some_and(|class| self.is_type_copy(class))
                     };
                     let (l, r) = (left.rep(), right.rep());
-                    if !fixed
+                    if needs_test {
+                        self.uniform_is(left, right, self.site(c.range()))
+                    } else if !fixed
                         && (may_be_func(l) && may_be_class(r) || may_be_class(l) && may_be_func(r))
                     {
                         let unwrap = |value| {

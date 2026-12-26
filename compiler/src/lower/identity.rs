@@ -10,8 +10,7 @@ use super::class::{generated_call, param, switch};
 use super::prelude::primitive_tests;
 use super::tuple::quiet_call;
 use super::{Error, Lowering, unsupported};
-use crate::cpython::Class;
-use crate::ir::{ArithOp, Expr, FuncId, LogicOp, Rep, Site, Stmt};
+use crate::ir::{ArithOp, ClassId, Expr, FuncId, LogicOp, Rep, Site, Stmt};
 
 /// The address of an object in CPython on Linux is a multiple of 16, and
 /// the `id` of an object is 16 times its identity.
@@ -52,8 +51,8 @@ impl Lowering<'_, '_> {
     }
 
     /// Returns `true` if `is` of `sides`, each a node and its value, has a
-    /// uniform value that may hold no object, so that [`Self::uniform_is`]
-    /// gives it, `false` otherwise.
+    /// uniform value that may hold no object and no side that is never
+    /// shared, so that [`Self::uniform_is`] gives it, `false` otherwise.
     pub(super) fn is_needs_test(&self, sides: [(&ast::Expr, &Expr); 2]) -> bool {
         let maybe = |(node, value): (&ast::Expr, &Expr)| {
             value.rep() == Rep::Uniform && !self.always_object(node)
@@ -61,7 +60,9 @@ impl Lowering<'_, '_> {
         let holds = |rep: Rep| {
             matches!(rep, Rep::Uniform | Rep::None) || rep.class().is_some() || rep.func().is_some()
         };
-        sides.into_iter().any(maybe) && sides.iter().all(|(_, value)| holds(value.rep()))
+        sides.into_iter().any(maybe)
+            && (sides.iter())
+                .all(|(_, value)| holds(value.rep()) && !self.never_shared(value.rep()))
     }
 
     /// `left is right` for two uniform values. CPython may share an `int`,
@@ -76,11 +77,11 @@ impl Lowering<'_, '_> {
             let reps = vec![Rep::Uniform; 2];
             let side = |i| Expr::Unwrap(Box::new(param(i, Rep::Uniform)));
             let is_shared = |i| quiet_call(shared, vec![param(i, Rep::Uniform)], Rep::Bool);
-            let limit = Expr::Str("is between two values that CPython may share".to_owned());
+            let text = "is between two values that CPython may share";
             let body = vec![
                 Stmt::If {
                     cond: Expr::logic(LogicOp::And, is_shared(0), is_shared(1)),
-                    then: vec![self.raise_stmt(Class::Limit, Some(limit), Site::NONE)],
+                    then: vec![self.limit(text, Site::NONE)],
                     else_: Vec::new(),
                 },
                 Stmt::Return(Some(Expr::Is(Box::new(side(0)), Box::new(side(1))))),
@@ -92,6 +93,25 @@ impl Lowering<'_, '_> {
         generated_call(func, vec![left, right], Rep::Bool, site)
     }
 
+    /// Returns `true` if CPython may keep one object for two equal objects
+    /// of exactly `class`, which are immutable, `false` otherwise.
+    fn is_shared_class(&self, class: ClassId) -> bool {
+        self.is_tuple_like(class)
+            || self.is_copy(class, "set", "FrozenSet")
+            || self.is_copy(class, "range", "Range")
+    }
+
+    /// Returns `true` if no value of `rep` is one that CPython may share, so
+    /// `is` of it needs no test, `false` otherwise.
+    pub(super) fn never_shared(&self, rep: Rep) -> bool {
+        match rep.class() {
+            Some(class) => {
+                !(self.descendants(class).into_iter()).any(|class| self.is_shared_class(class))
+            }
+            None => rep.func().is_some(),
+        }
+    }
+
     /// The function that tells whether a uniform value is immutable and may
     /// be one object for equal values in CPython. Its code waits for a later
     /// round, which sees each class of a tuple.
@@ -99,11 +119,7 @@ impl Lowering<'_, '_> {
         let func = self.reserve_quiet(vec![Rep::Uniform], Rep::Bool);
         let shared = |this: &Self| {
             (this.made_classes().into_iter())
-                .filter(|&class| {
-                    this.is_tuple_like(class)
-                        || this.is_copy(class, "set", "FrozenSet")
-                        || this.is_copy(class, "range", "Range")
-                })
+                .filter(|&class| this.is_shared_class(class))
                 .collect::<Vec<_>>()
         };
         self.define_later(func, false, shared, |_, classes| {
