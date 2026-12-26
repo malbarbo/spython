@@ -5316,10 +5316,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// has a default, `false` otherwise. CPython takes the names and the
     /// defaults of the method that runs.
     fn binds_by_method(&self, call: &ast::ExprCall, class: ClassId, method: Method<'a>) -> bool {
-        let positional = params_of(method.def)
-            .skip(1)
-            .filter(|param| param.kind.takes_position());
-        if call.arguments.keywords.is_empty() && call.arguments.args.len() >= positional.count() {
+        let params = (params_of(method.def).skip(1)).filter(|param| !param.kind.gathers());
+        if call.arguments.keywords.is_empty() && call.arguments.args.len() >= params.count() {
             return false;
         }
         let name = method.def.name.as_str();

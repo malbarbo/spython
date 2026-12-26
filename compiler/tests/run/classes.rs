@@ -5076,6 +5076,32 @@ fn an_override_takes_its_own_defaults() {
     );
 }
 
+/// An override takes its own default of a parameter that only a name fills.
+#[test]
+fn an_override_takes_its_own_default_of_a_keyword_parameter() {
+    same_as_cpython(
+        "an_override_takes_its_own_default_of_a_keyword_parameter",
+        indoc! {"
+            class A:
+                def f(self, x: str, *, k: str = \"a\") -> str:
+                    return x + k
+
+
+            class B(A):
+                def f(self, x: str, *, k: str = \"b\") -> str:
+                    return x + k
+
+
+            def g(a: A) -> None:
+                print(a.f(\"x\"), a.f(\"x\", k=\"w\"))
+
+
+            g(A())
+            g(B())
+        "},
+    );
+}
+
 #[test]
 fn a_subclass_outside_the_accepted_form_is_unsupported() {
     for (source, what) in [
