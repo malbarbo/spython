@@ -72,7 +72,7 @@ pub(super) fn check_init<'a>(
     setters: Setters<'_, 'a>,
 ) -> Result<Init, Error> {
     let check = Check::new(init, (fields, base.given), Some((base, setters)));
-    let after = check.body(&init.body, Some(HashSet::new()))?;
+    let after = check.method_body(init, HashSet::new())?;
     check.all_assigned(after.as_ref());
     let unset = check.unset.borrow();
     let unset = (fields.iter())
@@ -94,7 +94,7 @@ pub(super) fn check_enum_init<'a>(
     fields: &'a [&'a str],
 ) -> Result<Vec<String>, Error> {
     let check = Check::new(init, (fields, &[]), None);
-    let after = check.body(&init.body, Some(HashSet::from(["name", "value"])))?;
+    let after = check.method_body(init, HashSet::from(["name", "value"]))?;
     check.all_assigned(after.as_ref());
     let unset = check.unset.borrow();
     Ok((fields.iter())
@@ -117,7 +117,7 @@ pub(super) fn check_post_init<'a>(
         .filter(|field| !unset.contains(field))
         .copied()
         .collect();
-    let after = check.setter_body(post_init, assigned)?;
+    let after = check.method_body(post_init, assigned)?;
     check.all_assigned(after.as_ref());
     let found = check.unset.borrow();
     Ok((unset.iter())
@@ -143,7 +143,7 @@ pub(super) fn may_override(
 ) -> Result<bool, Error> {
     let before: HashSet<&str> = (call.before.iter()).map(String::as_str).collect();
     let check = Check::new(setter, (fields, given), None);
-    let after = check.setter_body(setter, before.clone())?;
+    let after = check.method_body(setter, before.clone())?;
     let optional = |field: &&str| unset.iter().any(|name| name == field);
     let reads = check.unset.borrow().iter().all(optional);
     let escape = !check.escaped.get()
@@ -169,8 +169,8 @@ struct Check<'s, 'a> {
     unset: RefCell<HashSet<&'a str>>,
     /// Each call of a setter in the code.
     calls: RefCell<Vec<SetterCall>>,
-    /// The fields that have a value where the code of a setter returns,
-    /// which ends the setter alone.
+    /// The fields that have a value at every `return` of the code, and
+    /// `None` when there is none.
     returned: RefCell<Assigned<'a>>,
 }
 
@@ -200,14 +200,15 @@ impl<'s, 'a> Check<'s, 'a> {
         }
     }
 
-    /// The fields that have a value after the code of `setter`, the method
-    /// of the check, which runs with the fields in `assigned`.
-    fn setter_body(
+    /// The fields that have a value after the code of `method`, the method
+    /// of the check, which runs with the fields in `assigned`. A field that
+    /// a `return` leaves without a value is not among them.
+    fn method_body(
         &self,
-        setter: &'a ast::StmtFunctionDef,
+        method: &'a ast::StmtFunctionDef,
         assigned: HashSet<&'a str>,
     ) -> Result<Assigned<'a>, Error> {
-        let after = self.body(&setter.body, Some(assigned))?;
+        let after = self.body(&method.body, Some(assigned))?;
         Ok(meet(after, self.returned.take()))
     }
 
@@ -287,13 +288,8 @@ impl<'s, 'a> Check<'s, 'a> {
                 if let Some(value) = &r.value {
                     self.reads(value, &assigned)?;
                 }
-                match self.init {
-                    Some(_) => self.all_assigned(Some(&assigned)),
-                    None => {
-                        let returned = self.returned.take();
-                        self.returned.replace(meet(returned, Some(assigned)));
-                    }
-                }
+                let returned = self.returned.take();
+                self.returned.replace(meet(returned, Some(assigned)));
                 return Ok(None);
             }
             ast::Stmt::Raise(r) => {
@@ -417,7 +413,7 @@ impl<'s, 'a> Check<'s, 'a> {
         assigned: HashSet<&'a str>,
     ) -> Result<Assigned<'a>, Error> {
         let check = Check::new(setter, (self.fields, self.given), None);
-        let after = (check.setter_body(setter, assigned)).map_err(|error| error.in_file(path))?;
+        let after = (check.method_body(setter, assigned)).map_err(|error| error.in_file(path))?;
         if check.escaped.get() {
             self.escaped.set(true);
         }

@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{run, same_as_cpython, same_as_cpython_314, unsupported};
+use super::{run, same_as_cpython, same_as_cpython_314, succeeds_as_cpython, unsupported};
 
 #[test]
 fn an_enum_of_the_accepted_form_runs() {
@@ -1763,6 +1763,37 @@ fn an_init_of_an_enum_that_may_leave_a_field_unset_is_unsupported() {
                         self.n = n
         "}),
         "an __init__ of an Enum that may leave a field without a value"
+    );
+}
+
+/// The fields at a `return` count as the ones at the end.
+#[test]
+fn a_return_in_the_init_of_an_enum_leaves_no_field_unset() {
+    let program = |first: &str| {
+        formatdoc! {"
+            from enum import Enum
+
+            class Planet(Enum):
+                SUN = 1
+                EARTH = 2
+
+                def __init__(self, n: int) -> None:
+                    if n == 1:
+                        {first}
+                        return
+                    self.label = 'x' * n
+
+            print(Planet.EARTH.label)
+            print(len(Planet.SUN.label))
+        "}
+    };
+    assert_eq!(
+        unsupported(&program("print(n)")),
+        "an __init__ of an Enum that may leave a field without a value"
+    );
+    succeeds_as_cpython(
+        "a_return_in_the_init_of_an_enum_leaves_no_field_unset",
+        &program("self.label = 'sun'"),
     );
 }
 

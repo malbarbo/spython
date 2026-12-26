@@ -231,8 +231,6 @@ id. The other findings of the review are only there.
   finds the item shortens the list.
 - **R013**, medium: A StrEnum key does not turn a str-only dict into a general
   one, so a loop over the dict sees other items than in CPython.
-- **R027**, medium: A `return` in the __init__ of an Enum hides the fields that
-  it leaves without a value.
 - **R028**, medium: A dataclass field annotated twice takes the options of
   field() from the first annotation.
 - **R052**, medium: A method that an IntEnum or a StrEnum overrides is not

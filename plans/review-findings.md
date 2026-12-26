@@ -130,28 +130,6 @@ is the rest.
           d[C.A] = 10
   print(seen)
   ```
-- **R027**, medium, `compiler/src/lower/init.rs:97`: A `return` in the __init__
-  of an Enum hides the fields that it leaves without a value.
-  Also: `compiler/src/lower/init.rs:290`, `compiler/src/lower/init.rs:162`,
-  `compiler/src/lower/class.rs:1439`.
-  Seen: Ran the program: CPython prints xx and raises AttributeError with exit
-  1, and spython prints xx and 0 with exit 0. With an int field, spython stops
-  with the false text 'the field 'moons' changed after the test that narrowed
-  its type'. In init.rs, Stmt::Return with `init == None` stores the state in
-  `returned`, and check_enum_init calls `body`, so nobody reads it. The same
-  __init__ written with `if n > 1:` and no return is refused as 'an __init__ of
-  an Enum that may leave a field without a value', so the early return is a
-  hole in a check that exists. Only a program that fails in CPython gets the
-  wrong result.
-  Proposal: Make the one entry `method_body` (setter_body renamed), used by
-  check_init, check_enum_init, check_post_init, may_override and the setters:
-  every `return` goes to `returned`, and all_assigned runs on the meet that it
-  gives. That is equivalent for check_init, since a field missing at any exit
-  is missing in the meet. The match on self.init in Stmt::Return goes away. The
-  test with the early return must be refused.
-
-  ```python
-  from enum import Enum
 
 
   class Planet(Enum):
