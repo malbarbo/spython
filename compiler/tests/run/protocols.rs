@@ -2240,3 +2240,24 @@ fn a_call_of_a_protocol_binds_by_place() {
         "},
     );
 }
+
+/// The value of a function may have a type that the result of the protocol
+/// holds.
+#[test]
+fn a_function_gives_a_narrower_type_than_the_protocol() {
+    same_as_cpython(
+        "a_function_gives_a_narrower_type_than_the_protocol",
+        indoc! {"
+            from typing import Protocol
+            class Fn(Protocol):
+                def __call__(self, a: int, /) -> object: ...
+            def ap(f: Fn) -> object:
+                return f(3)
+            def l(x: int) -> list[int]:
+                return [x]
+            def o(x: int | None) -> str | None:
+                return None if x is None else str(x)
+            print(ap(l), ap(o))
+        "},
+    );
+}

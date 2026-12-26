@@ -469,8 +469,13 @@ impl<'a> Lowering<'a, '_> {
             Some(Shape::None) => Rep::None,
             // A type without a rep, as the intersection `object & ~bool`
             // after a test that fails, or `Never`, leaves the value in the
-            // rep of the variable, which holds it.
-            shape => (self.rep_of(shape)).map_or(rep, |to| self.in_tuple_of(rep, to)),
+            // rep of the variable, which holds it. So does a type wider than
+            // the value, as the result of the method of a protocol for the
+            // function that an arm calls.
+            shape => (self.rep_of(shape))
+                .map(|to| self.in_tuple_of(rep, to))
+                .filter(|&to| self.holds(rep, to))
+                .unwrap_or(rep),
         }
     }
 
