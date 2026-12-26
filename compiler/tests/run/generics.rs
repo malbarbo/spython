@@ -298,6 +298,41 @@ fn a_comparison_of_a_type_variable_with_constraints() {
     );
 }
 
+/// A `NamedTuple` is a value of a constraint of a tuple too, so the other
+/// operand may be a tuple.
+#[test]
+fn an_operator_on_a_constraint_of_a_named_tuple() {
+    same_as_cpython(
+        "an_operator_on_a_constraint_of_a_named_tuple",
+        indoc! {"
+            from typing import NamedTuple
+
+
+            class P(NamedTuple):
+                a: int
+                b: int
+
+
+            def fixed[T: (tuple[int, int], P, int)](a: T, b: T) -> bool:
+                return a <= b
+
+
+            def many[T: (P, str, tuple[int, ...])](a: T, b: T) -> bool:
+                return a > b
+
+
+            def other[T: (P, tuple[str, str], int)](a: T, b: T) -> bool:
+                return a < b
+
+
+            p = P(1, 2)
+            print(fixed(p, (1, 3)), fixed((1, 3), p), fixed(p, p), fixed(2, 1))
+            print(many(p, (1,)), many((1,), p), many(p, P(0, 5)), many('b', 'a'))
+            print(other(p, P(1, 3)), other(('a', 'b'), ('a', 'c')), other(1, 2))
+        "},
+    );
+}
+
 /// A constraint that is a class gives the operator of its method, and an
 /// object of a class below two constraints may be a value of each.
 #[test]

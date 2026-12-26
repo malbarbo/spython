@@ -3034,9 +3034,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 return self.split_reps(site, rest, (done, None), arm);
             };
             // An object of a class passes the test of the class when its
-            // constraint is a base of the class too.
+            // constraint is a base of the class too, and a `NamedTuple` is
+            // a value of a constraint of a tuple.
+            let is_tuple = rep.class().is_some_and(|class| self.is_tuple(class));
+            let takes =
+                |of: Rep| self.holds(of, rep) || (is_tuple && self.tuple_copy(of).is_some());
             let left: Vec<_> = (constraints.iter())
-                .filter(|reps| reps.iter().any(|of| self.holds(*of, rep)))
+                .filter(|reps| reps.iter().any(|of| takes(*of)))
                 .cloned()
                 .collect();
             let rest: Vec<_> = (rest.iter())
