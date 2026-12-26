@@ -196,27 +196,6 @@ is the rest.
       x: int = field(default=2, repr=False)
   print(A())
   ```
-- **R029**, medium, `compiler/src/lower/class.rs:7159`: A member of an Enum
-  that the body gives twice with the same value is accepted, and CPython raises
-  TypeError.
-  Seen: I ran it again. `A = 1` twice prints `E.A 1` with exit 0, and CPython
-  raises TypeError "'A' already defined as 1" with exit 1. `RED = 'red'` and
-  then `RED = auto()` in a StrEnum prints `red`, and CPython raises TypeError.
-  class.rs:7159 looks only for the value and pushes the name as an alias, and
-  the comparison with the checker still agrees, since it has one member. Only
-  an invalid program meets it. Nothing in PENDING.md or plans/ records it.
-  Proposal: In enum_members, before the search by value, refuse the statement
-  when `members.iter().any(|member| member.is_named(&target.id))`, which covers
-  the aliases too, with a message such as "two members of an Enum with the same
-  name". Add tests for a repeated literal, for auto() and for a repeated alias.
-
-  ```python
-  from enum import Enum
-  class E(Enum):
-      A = 1
-      A = 1
-  print(E.A, len(list(E)))
-  ```
 
 
   class B:

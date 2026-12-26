@@ -7242,6 +7242,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             {
                 return Err(unsupported(stmt, "an Enum with values of two types"));
             }
+            if members.iter().any(|member| member.is_named(&target.id)) {
+                return Err(unsupported(
+                    stmt,
+                    "two members of an Enum with the same name",
+                ));
+            }
             // A later name of a value is another name of the member.
             if let Some(member) = members.iter_mut().find(|member| member.value == value) {
                 member.aliases.push(target.id.to_string());

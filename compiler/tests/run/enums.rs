@@ -854,6 +854,31 @@ fn unique_raises_for_an_alias() {
     );
 }
 
+/// CPython raises `TypeError` for a name that has a value already, also when
+/// the two values are the same.
+#[test]
+fn a_member_of_an_enum_with_the_name_of_another_is_unsupported() {
+    for (base, members) in [
+        ("Enum", "A = 1; A = 1"),
+        ("Enum", "A = 1; A = 2"),
+        ("Enum", "A = 1; B = 1; B = 1"),
+        ("StrEnum", "A = 'a'; A = auto()"),
+        ("StrEnum", "A = 'a'; B = 'a'; B = 'b'"),
+        ("IntFlag", "A = 1; A = 1"),
+    ] {
+        assert_eq!(
+            unsupported(&formatdoc! {"
+                from enum import {base}, auto
+
+                class E({base}):
+                    {members}
+            "}),
+            "two members of an Enum with the same name",
+            "{members}"
+        );
+    }
+}
+
 /// The message of `unique` names a flag with the `repr` of its class.
 #[test]
 fn unique_raises_for_an_alias_in_a_flag() {
