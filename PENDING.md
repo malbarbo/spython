@@ -245,8 +245,6 @@ id. The other findings of the review are only there.
   another variable ends in an internal error.
 - **R111**, medium: `str % a` ignores a `__getitem__` that only a subclass of
   the static class of `a` defines.
-- **R112**, medium: `&`, `|` and `^` of a `bool` or an `IntEnum` member on the
-  left and an `IntFlag` on the right give a member of the flag, not an `int`.
 - **R129**, medium: spread::widest overflows the stack on a NamedTuple whose
   field has its own class.
 - **R144**, medium: 0 << n with n of 128 or more is no constant, so a set

@@ -411,30 +411,6 @@ is the rest.
 
   print(h(B()))
   ```
-- **R112**, medium, in part, `compiler/src/lower/enums.rs:454`: `&`, `|` and
-  `^` of a `bool` or an `IntEnum` member on the left and an `IntFlag` on the
-  right give a member of the flag, not an `int`.
-  Also: `compiler/src/lower/expr.rs:2788`.
-  Seen: I ran the program again: spython gives `<P.X: 1> <P.X: 1> <P.R|X: 5>`
-  and CPython gives `1 1 5`. The static case is real, but the proposed fix is
-  not enough. With `def f(a: int): print(repr(a | P.R))`, `f(True)` and
-  `f(N.ONE)` print `<P.R|X: 5>` in spython and `5` in CPython, though this path
-  already goes through `int_flag_binary`. The reason is that `int_flag_binary`
-  starts from `plain`, which calls `binary`, and `binary` goes back to
-  `flag_binary` because the right node is a flag. So sending more cases to
-  `int_flag_binary` keeps the wrong result as its default arm.
-  Proposal: Put the rule in `flag_binary`, which `plain` reaches too. When the
-  left node is not a flag and the class is an `IntFlag`, a left operand of rep
-  `Bool`, or of the type of another `IntEnum`, gives the plain `Expr::Bits` as
-  an `int`. Any other left operand that may hold a `bool` or a member at run
-  time is held and tested with `exact_int`, which picks the flag member or the
-  plain bits. The checker types `a | P.R` of an `a: int` as `P`, so check what
-  a later read does with a plain `int` there, and stop with a limit if it
-  cannot be represented. Tests: `True & P.X`, `N.ONE | P.R`, the same through
-  an `int` parameter, and the augmented forms.
-
-  ```python
-  from enum import IntEnum, IntFlag
 
 
   class P(IntFlag):

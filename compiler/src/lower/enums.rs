@@ -451,6 +451,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `left op right` at `node`, where `op` is `&`, `|` or `^` and an
     /// operand is a value of `class`, a flag, as `Flag.__or__` and its
     /// siblings give it. The other operand of an `IntFlag` may be an `int`.
+    /// A `bool` or a member of an `IntEnum` on the left gives an `int`, as
+    /// the reflected operator of the flag goes first only after an `int` of
+    /// exactly that class.
     pub(super) fn flag_binary(
         &self,
         node: &impl Ranged,
@@ -465,12 +468,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 return Err(unsupported(node, "an operator on flags of two classes"));
             }
         }
+        // [`Self::int_flag_binary`] takes a uniform value of the type `int`,
+        // so one here is a `bool` or a member of an `IntEnum`.
+        let exact = self.flag_of(left_node).is_some()
+            || self.classes.borrow().get(class).flag != Some(Boundary::Keep)
+            || left.rep() == Rep::Int;
         let bits = Expr::Bits {
             op,
             left: Box::new(self.flag_bits(left, left_node)?),
             right: Box::new(self.flag_bits(right, right_node)?),
             rep: Rep::Int,
         };
+        if !exact {
+            return Ok(bits);
+        }
         Ok(self.flag_member(class, bits, self.site(node.range())))
     }
 
@@ -643,7 +654,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 rep: Rep::Int,
             })
         };
-        let mut value = self.uniform(plain(read(a), read(b))?);
+        // A flag on the right of a `bool` or of a member of an `IntEnum`
+        // is an `int` to the operator of the left operand.
+        let mut value = match self.flag_of(right_node) {
+            Some(_) => self.uniform(bits(read(a), read(b))?),
+            None => self.uniform(plain(read(a), read(b))?),
+        };
         let classes = self.int_flags();
         if b.1 == Rep::Uniform {
             let member = self.hold_member_test(&mut stmts, b);

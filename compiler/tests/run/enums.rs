@@ -1589,6 +1589,49 @@ fn an_int_flag_keeps_its_operators_through_an_int() {
     );
 }
 
+/// The reflected operator of an `IntFlag` goes first only after an `int` of
+/// exactly the class `int`. The operator of a `bool` or of a member of an
+/// `IntEnum` gives an `int`.
+#[test]
+fn a_bool_or_an_int_enum_before_an_int_flag_gives_an_int() {
+    succeeds_as_cpython(
+        "a_bool_or_an_int_enum_before_an_int_flag_gives_an_int",
+        indoc! {"
+            from enum import IntEnum, IntFlag
+
+            class P(IntFlag):
+                R = 4
+                X = 1
+
+            class N(IntEnum):
+                ONE = 1
+
+            def show(a: int) -> None:
+                print(repr(a | P.R), repr(a & P.X), repr(a ^ P.X), repr(P.R | a))
+                x = a | P.R
+                print(repr(x), x + 1, isinstance(x, P))
+                a |= P.R
+                print(repr(a))
+
+            def typed(b: bool, n: N, o: int | None, xs: list[int]) -> None:
+                print(repr(b | P.R), repr(n | P.R), repr(P.R | b), repr(P.R | n))
+                if o is not None:
+                    print(repr(o | P.R))
+                print([repr(x | P.R) for x in xs], [repr(k ^ P.R) for k in {b: 1}])
+                m: int = n
+                m ^= P.X
+                print(repr(m))
+
+            print(repr(True & P.X), repr(False ^ P.X), repr(N.ONE | P.R), repr(1 | P.R))
+            print(repr((1 == 1) | P.R), repr((N.ONE + 0) | P.R), repr(not True | P.R))
+            for a in [True, False, N.ONE, 1, 0, P.X]:
+                show(a)
+            typed(True, N.ONE, True, [True, N.ONE, 1, P.X])
+            typed(False, N.ONE, N.ONE, [])
+        "},
+    );
+}
+
 /// An `int` that holds a member of another `IntFlag` stops an operator of
 /// an `IntFlag`, which would keep the member as the value of its result.
 #[test]
