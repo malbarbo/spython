@@ -17,9 +17,13 @@ against the tree on 2026-11-27, at the commit that edits this line.
   que a fatia entrega"): items 40, 42, 45, 28 to 31, 55 and 56, and
   the `abc` and the `__future__` of item 41.
 - **Waves B and C of the generics**
-  (`plans/016-generic-functions-and-classes.md`): from step 12 on, what the
-  modules need, and `bisect`, `graphlib` and `heapq`.
+  (`plans/016-generic-functions-and-classes.md`): from step 13 on, the
+  join, and `bisect`, `graphlib` and `heapq`.
   `operator` waits for the plan of the dynamic values (its decision 4).
+- **A sentinel of `object()` in a program**: the lint `is-comparison`
+  refuses `x is sentinel`, since a value of the type `object` may be an
+  `int`. The compiler takes it, and stops the program for two values that
+  CPython may share, so the lint could let a side of `object` through.
 - **The type `bytes`**: a plan of its own, which `json` waits for (decision
   8 of `plans/014-the-leaf-modules-of-the-standard-library.md`).
 - **Slice 7b, tuples**: items 14 to 18 are done. The probe S2 of the plan

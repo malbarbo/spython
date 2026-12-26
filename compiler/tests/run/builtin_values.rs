@@ -2,7 +2,8 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{same_as_cpython, unsupported_at};
+use super::modules::write_files;
+use super::{assert_same, compile_file_with, python, run_module, same_as_cpython, unsupported_at};
 
 /// Each function of the builtins is one object that takes a value of any
 /// type, with the `repr` and the class of CPython.
@@ -532,5 +533,129 @@ fn a_builtin_as_a_function_in_these_forms_is_unsupported() {
             {body}
         "};
         assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{body}");
+    }
+}
+
+/// `object()` is a new object with the `repr`, the class, the hash and the
+/// equality of an object without a method of its own.
+#[test]
+fn a_call_of_object_makes_an_object_of_its_own() {
+    same_as_cpython(
+        "a_call_of_object_makes_an_object_of_its_own",
+        indoc! {r##"
+            a = object()
+            b = object()
+            print(a == a, a == b, a != b, a == 1, 1 == a)
+            print(type(a), type(a) is object, type(a).__name__, type(object()))
+            print(isinstance(a, object), isinstance(a, str))
+            print(hash(a) == hash(a), a in [b, a], [b, a].index(a))
+            d = {a: 1, b: 2, 3: 4}
+            print(d[a], d[b], a in d, object() in d, len({a, b, a}))
+            print(repr(a).startswith("<object object at 0x"), str(a) == repr(a), f"{a}" == repr(a))
+            print(repr(a) == repr(b), bool(a), "v" if a else "f")
+            print(f"{a:>3}")
+        "##},
+    );
+}
+
+/// A name that holds an `object()` finds it with `is`, whatever the other
+/// side holds. The checker refuses `is` of a value of the type `object`,
+/// which may be an `int`, outside the library.
+#[test]
+fn an_object_of_object_is_a_sentinel() {
+    let name = "an_object_of_object_is_a_sentinel";
+    let source = indoc! {r#"
+        a = object()
+        b = object()
+        print(a is a, a is b, a is not b)
+
+
+        def primeiro(xs: list[int], padrao: object = a) -> object:
+            achado = min(xs, default=padrao, key=None)
+            if achado is a:
+                return "nada"
+            return achado
+
+
+        print(primeiro([]), primeiro([2, 1]), primeiro([], b) is b, primeiro([], None))
+
+
+        class Caixa:
+            vazia: object = object()
+
+            def __init__(self) -> None:
+                self.valor: object = Caixa.vazia
+
+            def cheia(self) -> bool:
+                return self.valor is not Caixa.vazia
+
+
+        c = Caixa()
+        print(c.cheia())
+        c.valor = 3
+        print(c.cheia())
+
+
+        def igual(x: object, y: object) -> None:
+            print(x is y, x is not y)
+
+
+        xs = [1]
+        igual(xs, xs)
+        igual(xs, [1])
+        igual(1, xs)
+        igual("a", a)
+        igual((1, 2), xs)
+        igual(None, a)
+        igual(None, None)
+        igual(True, True)
+        igual(True, 1)
+        igual(igual, igual)
+        igual(len, len)
+        igual(str, str)
+        igual(int, a)
+    "#};
+    let main = write_files(name, &[("main.py", source)]);
+    let module = compile_file_with(&main, &["is-comparison"]).expect("the program to compile");
+    assert_same(&run_module(name, &module), &python(&main));
+}
+
+/// CPython may keep one object for two equal immutable values, so `is` of two
+/// of them, which only the run finds, stops the program.
+#[test]
+fn is_of_two_values_that_cpython_may_share_stops_the_program() {
+    for (i, value) in [
+        "1000",
+        "'ab'",
+        "2.5",
+        "(1, 2)",
+        "range(3)",
+        "frozenset([1])",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("is_of_two_values_that_cpython_may_share_{i}");
+        let source = formatdoc! {"
+            def igual(x: object, y: object) -> bool:
+                return x is y
+
+
+            print(igual({value}, []))
+            print(igual({value}, {value}))
+        "};
+        let main = write_files(&name, &[("main.py", &source)]);
+        let module = compile_file_with(&main, &["is-comparison"]).expect("the program to compile");
+        let output = run_module(&name, &module);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "False\n",
+            "{value}"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("is between two values that CPython may share"),
+            "{value}: {stderr}"
+        );
     }
 }

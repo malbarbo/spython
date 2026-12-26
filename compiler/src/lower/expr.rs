@@ -581,6 +581,7 @@ impl<'a> Lowering<'a, '_> {
             Some("bool") => self.bool(call),
             Some("isinstance") => self.isinstance(call),
             Some("type") => self.type_call(call),
+            Some("object") => self.object_call(call),
             Some("issubclass") => self.issubclass(call),
             Some("float") => self.float(call),
             Some("int") => self.int(call),
@@ -2335,6 +2336,20 @@ impl<'a> Lowering<'a, '_> {
                         matches!(value, Expr::NotImplemented) || value.rep() == Rep::Bool
                     }) || member(left)
                         || member(right);
+                    if !fixed && self.is_needs_test([(left, &left_value), (right, &right_value)]) {
+                        let site = self.site(c.range());
+                        let uniform = |value| self.coerce(value, Rep::Uniform);
+                        let pair = uniform(left_value).zip(uniform(right_value));
+                        let is = pair
+                            .map(|(left, right)| self.uniform_is(left, right, site))
+                            .ok_or_else(|| {
+                                unsupported(c, "is between values that are not objects")
+                            })?;
+                        return Ok(match op {
+                            ast::CmpOp::Is => is,
+                            _ => Expr::Not(Box::new(is)),
+                        });
+                    }
                     let pair = if fixed {
                         let uniform = |value| self.coerce(value, Rep::Uniform);
                         uniform(left_value).zip(uniform(right_value))

@@ -420,6 +420,15 @@ Wave B, what the modules need and a program has too:
     `keys` of a `Mapping`.
 12. `object()`, and `default` with `key` in `min` and `max`, and a `key` that
     may be `None` in them and in `sorted`.
+    Done: `object()` is an object of the class `Object` of the prelude. A
+    value of the type `object` takes `is`, which `heapq` needs to find its
+    sentinel. Two values that CPython may share, as two `int`s, stop the
+    program there with a limit. `min` and `max` take a `default` with a
+    `key` or without one, and `sort` takes a `key` that may be `None` too,
+    which the program tests when it runs. The `key` and the `reverse` of
+    `sorted` and `sort` ran in this order whatever the order of the call,
+    and now follow the call. The checker still refuses `is` of a value of
+    the type `object` outside the library, with the lint `is-comparison`.
 
 Wave C, the modules:
 

@@ -1,7 +1,18 @@
 """The class of a class as a value, which follows `type` in CPython 3.13."""
 
 from __spython_prelude__.dict import Dict
-from __spython_prelude__.intrinsics import class_id
+from __spython_prelude__.format import default_repr
+from __spython_prelude__.intrinsics import class_id, identity
+
+
+class Object:
+    """What `object()` gives."""
+
+    def __init__(self) -> None:
+        pass
+
+    def __repr__(self) -> str:
+        return default_repr("object", identity(self))
 
 
 class Type:

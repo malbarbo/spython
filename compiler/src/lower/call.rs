@@ -1062,6 +1062,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.type_of(value, arg, result, self.site(call.range()))
     }
 
+    /// `object()`, a new object that is equal to itself alone.
+    pub(super) fn object_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        if !call.arguments.is_empty() {
+            return Err(unsupported(call, "this call of object"));
+        }
+        let class = self.prelude_class_named("type", "Object");
+        Ok(self.new_copy(class, Vec::new(), self.site(call.range())))
+    }
+
     /// `min` or `max` of two or more values. Values of two types, as an
     /// `int` and a `bool`, go to the prelude in the uniform value, so the
     /// result keeps its type.

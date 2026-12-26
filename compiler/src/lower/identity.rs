@@ -6,8 +6,12 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::KnownClass;
 
 use super::call::one_arg;
+use super::class::{generated_call, param, switch};
+use super::prelude::primitive_tests;
+use super::tuple::quiet_call;
 use super::{Error, Lowering, unsupported};
-use crate::ir::{ArithOp, Expr, Rep, Site};
+use crate::cpython::Class;
+use crate::ir::{ArithOp, Expr, FuncId, LogicOp, Rep, Site, Stmt};
 
 /// The address of an object in CPython on Linux is a multiple of 16, and
 /// the `id` of an object is 16 times its identity.
@@ -45,6 +49,73 @@ impl Lowering<'_, '_> {
             object: Box::new(object),
             site,
         }
+    }
+
+    /// Returns `true` if `is` of `sides`, each a node and its value, has a
+    /// uniform value that may hold no object, so that [`Self::uniform_is`]
+    /// gives it, `false` otherwise.
+    pub(super) fn is_needs_test(&self, sides: [(&ast::Expr, &Expr); 2]) -> bool {
+        let maybe = |(node, value): (&ast::Expr, &Expr)| {
+            value.rep() == Rep::Uniform && !self.always_object(node)
+        };
+        let holds = |rep: Rep| {
+            matches!(rep, Rep::Uniform | Rep::None) || rep.class().is_some() || rep.func().is_some()
+        };
+        sides.into_iter().any(maybe) && sides.iter().all(|(_, value)| holds(value.rep()))
+    }
+
+    /// `left is right` for two uniform values. CPython may share an `int`,
+    /// a `str`, a tuple and other immutable values between equal values, in
+    /// ways that the compiler does not follow, so `is` of two of them stops
+    /// the program at `site`. One of them is never an object of another
+    /// class.
+    pub(super) fn uniform_is(&self, left: Expr, right: Expr, site: Site) -> Expr {
+        let found = self.classes.borrow().uniform_is;
+        let func = found.unwrap_or_else(|| {
+            let shared = self.shared_test();
+            let reps = vec![Rep::Uniform; 2];
+            let side = |i| Expr::Unwrap(Box::new(param(i, Rep::Uniform)));
+            let is_shared = |i| quiet_call(shared, vec![param(i, Rep::Uniform)], Rep::Bool);
+            let limit = Expr::Str("is between two values that CPython may share".to_owned());
+            let body = vec![
+                Stmt::If {
+                    cond: Expr::logic(LogicOp::And, is_shared(0), is_shared(1)),
+                    then: vec![self.raise_stmt(Class::Limit, Some(limit), Site::NONE)],
+                    else_: Vec::new(),
+                },
+                Stmt::Return(Some(Expr::Is(Box::new(side(0)), Box::new(side(1))))),
+            ];
+            let func = self.generated(reps, Rep::Bool, body);
+            self.classes.borrow_mut().uniform_is = Some(func);
+            func
+        });
+        generated_call(func, vec![left, right], Rep::Bool, site)
+    }
+
+    /// The function that tells whether a uniform value is immutable and may
+    /// be one object for equal values in CPython. Its code waits for a later
+    /// round, which sees each class of a tuple.
+    fn shared_test(&self) -> FuncId {
+        let func = self.reserve_quiet(vec![Rep::Uniform], Rep::Bool);
+        let shared = |this: &Self| {
+            (this.made_classes().into_iter())
+                .filter(|&class| {
+                    this.is_tuple_like(class)
+                        || this.is_copy(class, "set", "FrozenSet")
+                        || this.is_copy(class, "range", "Range")
+                })
+                .collect::<Vec<_>>()
+        };
+        self.define_later(func, false, shared, |_, classes| {
+            let give = |value| vec![Stmt::Return(Some(Expr::Bool(value)))];
+            let value = || param(0, Rep::Uniform);
+            let mut body = primitive_tests(value, |primitive| give(primitive != Rep::Bool));
+            let arms = classes.into_iter().map(|class| (class, ()));
+            body.push(switch(value, arms, |(), _| give(true)));
+            body.extend(give(false));
+            Ok(body)
+        });
+        func
     }
 
     /// Returns `true` if each value of `shape` is an object whose identity

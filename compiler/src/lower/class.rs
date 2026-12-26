@@ -89,6 +89,8 @@ pub(super) struct Classes<'a, 'db> {
     pub normalizers: Vec<(ClassId, bool, FuncId)>,
     /// The function that tells whether a uniform value holds a tuple.
     pub tuple_test: Option<FuncId>,
+    /// The function that gives `x is y` for two uniform values.
+    pub uniform_is: Option<FuncId>,
     /// The function that tells whether a tuple of a class and a tuple of
     /// another class are equal, by the two classes.
     pub tuple_eqs: HashMap<(ClassId, ClassId), FuncId>,
