@@ -102,6 +102,13 @@ Wave A, the bugs of high severity and what shares their code:
      two classes with one name, the last one runs. The runner of RustPython
      keeps the bug, with a line in `PENDING.md`.
 
+Wave A landed on 2026-12-26, in 39962e37. `/code-review` found two bugs, fixed
+in c41b3dc0, and `/simplify` gave nine commits. The tests cover 95.90% of the
+lines, and the 80 programs of the corpus went from 1,465,369 to 1,466,249 bytes.
+The same source gave another module from one compilation to the next, since the
+names that a `NameError` suggests came in the order of a hash map; c2606017
+sorts them.
+
 Wave B, the lowering:
 
 8. The order in which code runs:
