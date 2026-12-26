@@ -1458,6 +1458,59 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
+    /// The number of `value`, the argument at `node` of `call`, a call of
+    /// the intrinsic `number_by`, as a uniform value: what the first method
+    /// of `names` that the class of an object of the program has gives, and
+    /// `None` for a value of any other type.
+    fn number_by(
+        &self,
+        call: &ast::ExprCall,
+        value: Expr,
+        node: &ast::Expr,
+        names: &'static [&'static str],
+    ) -> Result<Expr, Error> {
+        let rep = arg_rep(value.rep());
+        let shape = expr_shape(self.model(), node);
+        let classes = move |this: &Self| {
+            (this.classes_of(rep, || shape.clone()).into_iter())
+                .filter_map(|class| {
+                    let name =
+                        (names.iter()).find(|name| this.program_method(class, name).is_some())?;
+                    Some((class, *name))
+                })
+                .collect::<Vec<_>>()
+        };
+        let (found, any) = self.reading_classes(|| classes(self));
+        let none = || (self.coerce(Expr::None, Rep::Uniform)).expect("a uniform value holds None");
+        if found.is_empty() && !any {
+            return Ok(Expr::after(value, none()));
+        }
+        let site = self.site(call.range());
+        let body = move |this: &Self, classes: Vec<(ClassId, &'static str)>| {
+            let arm = |name: &'static str, exact: Expr| {
+                let class = exact.rep().class().expect("an object");
+                let func = this.method(class, name).expect("a method").func();
+                let ret = this.funcs.borrow().get(func).ret;
+                let receiver = super::class::widen(exact, this.self_rep(func));
+                let number = generated_call(func, vec![receiver], ret, Site::NONE);
+                let number = this.coerce(number, Rep::Uniform).expect("a number");
+                vec![Stmt::Return(Some(number))]
+            };
+            let none = this.coerce(Expr::None, Rep::Uniform);
+            Ok(vec![
+                switch(|| param(0, rep), classes, arm),
+                Stmt::Return(none),
+            ])
+        };
+        self.late_call(
+            call,
+            (vec![value], Rep::Uniform, site),
+            (found, any),
+            classes,
+            body,
+        )
+    }
+
     /// The kind of `value` that `kind_of` of the intrinsics gives.
     pub(super) fn kind_of(&self, value: Expr) -> Expr {
         let rep = value.rep();
@@ -1884,6 +1937,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let node = (call.arguments.args.first()).expect("an exception");
                 let value = arg().expect("an exception");
                 return self.class_test(Leaf::Traceback, *value, node, Site::NONE);
+            }
+            "number_by" => {
+                let value = *arg().expect("a value");
+                let names: &[&str] = match arg().as_deref() {
+                    Some(Expr::Int(0)) => &["__index__"],
+                    Some(Expr::Int(1)) => &["__int__", "__index__"],
+                    Some(Expr::Int(2)) => &["__float__", "__index__"],
+                    _ => return Err(unsupported(call, "this call of an intrinsic")),
+                };
+                let node = call.arguments.args.first().expect("a value");
+                return self.number_by(call, value, node, names);
             }
             "kind_of" => arg().map(|value| self.kind_of(*value)),
             "special" | "reflected" | "inplace" | "reflected_first" | "object_eq"

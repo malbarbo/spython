@@ -181,42 +181,6 @@ is the rest.
 
   print("ok")
   ```
-- **R158**, medium, `compiler/prelude/__spython_prelude__/percent.py:421`:
-  `%d`, `%x`, `%c` and `%f` of an object with `__int__`, `__index__` or
-  `__float__` raise TypeError.
-  Also: `compiler/prelude/__spython_prelude__/percent.py:493`,
-  `compiler/prelude/__spython_prelude__/percent.py:503`.
-  Seen: Ran both sides, and also with a parameter of `object`: `%d`, `%x`, `%c`
-  and `%f` of an object with `__int__`, `__index__` or `__float__` raise
-  TypeError in spython and give 8, 7, \x07 and 2.500000 in CPython. `%d` and
-  `%f` also take `__index__`. PENDING.md and the plans do not record it. The
-  proposal is wrong in one point: `int(x)` and `float(x)` of a uniform value
-  that may be an object do not exist. In lower/call.rs `Rep::Uniform` runs only
-  for a union of numbers, and `number_of` in index.rs takes a value of
-  `Rep::Object` alone. The checker also refuses `int(x)` of a type variable or
-  of an `object`.
-  Proposal: Add to the prelude an intrinsic that gives the number of any value
-  by a list of methods, a late function with one arm for each class of the
-  program that has one, built on `number_of`, and that says when there is none.
-  In the last branch of `give`, when the value of a numeric conversion is
-  wanted, use `__index__` for o, x, X and c, `__int__` and then `__index__` for
-  d, i and u, and `__float__` and then `__index__` for the float ones, then
-  call `give_int` or `give_float`. The TypeError stays for a class with none,
-  and `[%*d]` keeps `* wants int`. Until then, refuse in `Lowering::percent` an
-  operand of a class with one of these methods.
-
-  ```python
-  class I:
-      def __index__(self) -> int:
-          return 7
-      def __int__(self) -> int:
-          return 8
-  class F:
-      def __float__(self) -> float:
-          return 2.5
-  print("%d" % I())
-  print("%f" % F())
-  ```
 
 
   def f(u: tuple[int, int]) -> bool:

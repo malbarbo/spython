@@ -603,3 +603,180 @@ fn percent_takes_the_getitem_of_a_subclass() {
         "},
     );
 }
+
+/// `%d` takes `__int__` or `__index__`, `%x` and `%c` take `__index__`, and
+/// `%f` takes `__float__` or `__index__`.
+#[test]
+fn percent_of_a_number_takes_the_special_methods_of_an_object() {
+    succeeds_as_cpython(
+        "percent_of_a_number_takes_the_special_methods_of_an_object",
+        indoc! {"
+            class I:
+                def __index__(self) -> int:
+                    print('index')
+                    return 7
+                def __int__(self) -> int:
+                    print('int')
+                    return 8
+            class J:
+                def __index__(self) -> int:
+                    return 65
+            class F:
+                def __float__(self) -> float:
+                    return 2.5
+            class N:
+                pass
+            class R:
+                def __int__(self) -> int:
+                    raise ValueError('no')
+                def __float__(self) -> float:
+                    raise KeyError('no')
+            class S(J):
+                def __int__(self) -> int:
+                    return 99
+            def show(t: str, x: object) -> None:
+                for c in 'diouxXceEfFgGsra':
+                    try:
+                        r = (t + c) % x
+                        print(c, r[:3] if c in 'sra' else r)
+                    except (TypeError, ValueError, KeyError, OverflowError) as e:
+                        print(c, type(e).__name__, e)
+            for x in (I(), J(), F(), N(), R(), S()):
+                print(type(x).__name__)
+                show('%', x)
+                show('%5.3', x)
+            print('%d' % I())
+            print('%f' % F())
+            print('%d %x' % (I(), J()))
+            print('%(a)d' % {'a': I()})
+            try:
+                print('%*d' % (J(), 3))
+            except TypeError as e:
+                print(e)
+        "},
+    );
+}
+
+/// Each class gives its number by its own method, and a class declared after
+/// the function too.
+#[test]
+fn percent_of_a_number_takes_an_object_of_a_union_and_of_a_subclass() {
+    succeeds_as_cpython(
+        "percent_of_a_number_takes_an_object_of_a_union_and_of_a_subclass",
+        indoc! {"
+            from enum import IntEnum
+
+            class N(IntEnum):
+                TWO = 2
+
+            class A:
+                def __index__(self) -> int:
+                    return 3
+
+            class B(A):
+                def __int__(self) -> int:
+                    return 4
+
+            class C(B):
+                def __index__(self) -> int:
+                    return 5
+
+            def union(x: int | str | A) -> None:
+                for t in ('%d', '%x', '%c', '%s', '%.1f', '%5d|', '%-5i|', '%+u', '%#o'):
+                    try:
+                        print(t, t % (x,) if t != '%s' else '-')
+                    except TypeError as e:
+                        print(t, e)
+
+            def loose(x: object, y: object) -> None:
+                print('%d %d' % (x, y))
+
+            print('%x' % N.TWO)
+            for x in (1, 'a', A(), B(), C()):
+                union(x)
+            loose(A(), B())
+            print('%(a)d %(b)x' % {'a': A(), 'b': C()})
+            print('%d %d %d' % tuple([A(), B(), C()]))
+
+            class Late:
+                def __int__(self) -> int:
+                    return 44
+
+            loose(Late(), 1)
+        "},
+    );
+}
+
+/// A `TypeError` of `__int__` or of `__index__` has the message of `%`, and
+/// one of `__float__` stays.
+#[test]
+fn percent_puts_its_message_in_place_of_a_type_error() {
+    succeeds_as_cpython(
+        "percent_puts_its_message_in_place_of_a_type_error",
+        indoc! {"
+            class R:
+                def __int__(self) -> int:
+                    raise TypeError('mine')
+                def __index__(self) -> int:
+                    raise TypeError('mine2')
+                def __float__(self) -> float:
+                    raise TypeError('mine3')
+            def show(t: str, x: object) -> None:
+                try:
+                    print(t % x)
+                except TypeError as e:
+                    print(t, e, e.__context__)
+            for t in ('%d', '%x', '%c', '%f'):
+                show(t, R())
+        "},
+    );
+}
+
+/// Another error of `__int__` goes to the caller, with its frame.
+#[test]
+fn an_error_of_int_goes_through_percent() {
+    same_as_cpython(
+        "an_error_of_int_goes_through_percent",
+        indoc! {"
+            class R:
+                def __int__(self) -> int:
+                    raise ValueError('mine')
+
+
+            def show(x: object) -> None:
+                print('%s and %d' % (1, x))
+
+
+            show(R())
+        "},
+    );
+}
+
+/// `%(key)d` calls `__getitem__`, and `%d` calls `__int__`.
+#[test]
+fn percent_of_an_object_with_getitem_and_int_takes_both() {
+    succeeds_as_cpython(
+        "percent_of_an_object_with_getitem_and_int_takes_both",
+        indoc! {"
+            class G:
+                def __getitem__(self, k: str) -> int:
+                    return 4
+                def __int__(self) -> int:
+                    return 5
+            print('%(a)d' % G(), '%d' % G())
+            from dataclasses import dataclass
+            @dataclass(frozen=True)
+            class T:
+                n: int
+                def __index__(self) -> int:
+                    return self.n
+            print('%03x|%c' % (T(255), T(300)))
+            try:
+                print('%c' % T(-1))
+            except OverflowError as e:
+                print(e)
+            xs = [T(1), T(2)]
+            print('%d %d' % tuple(xs))
+        "},
+    );
+}

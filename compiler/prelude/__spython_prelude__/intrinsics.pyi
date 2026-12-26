@@ -90,6 +90,11 @@ def kind_of[T](x: T) -> int:
     """1 when `x` is a `bool`, 2 when it is another `int`, 3 for a `float`, 4 for a `str` and 0
     for a value of any other type."""
 
+def number_by[T](x: T, methods: int) -> object:
+    """The number of `x`, an object of a class of the program, by its `__index__` when `methods` is
+    0, by its `__int__` or else its `__index__` when it is 1, and by its `__float__` or else its
+    `__index__` when it is 2, and `None` for a value without one. `methods` is a literal."""
+
 def fma(x: float, y: float, z: float) -> float:
     """`x * y + z` with one rounding, as the `fma` of C, which raises nothing."""
 

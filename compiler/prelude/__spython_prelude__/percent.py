@@ -18,6 +18,7 @@ from __spython_prelude__.intrinsics import (
     code_point,
     hash_of,
     kind_of,
+    number_by,
     stop,
     type_name,
 )
@@ -418,12 +419,40 @@ def give[T](p: Percent, x: T) -> None:
         give_float(p, as_float(x))
     elif kind == 4:
         give_str(p, as_str(x))
+    elif p.wanted == 3 and not is_text(p.ch):
+        give_number(p, x)
     else:
         c = text_of_other(p, type_name(x))
         if c == 115:  # s
             p.write(str(x), False)
         else:
             give_repr(p, repr(x), c)
+
+
+def give_number[T](p: Percent, x: T) -> None:
+    """Writes the number of `x`, which is no number, for a conversion of a number. CPython takes a
+    `TypeError` of `__int__` or of `__index__` for a value that has none."""
+    c = p.ch
+    n: object = None
+    if is_float(c):
+        n = number_by(x, 2)
+    else:
+        try:
+            if is_int(c):
+                n = number_by(x, 1)
+            else:
+                n = number_by(x, 0)
+        except TypeError:
+            pass
+    kind = kind_of(n)
+    if kind == 1:
+        give_bool(p, as_bool(n))
+    elif kind == 2:
+        give_int(p, as_int(n))
+    elif kind == 3:
+        give_float(p, as_float(n))
+    else:
+        wrong_type(c, type_name(x))
 
 
 def give_repr(p: Percent, text: str, c: int) -> None:
