@@ -1,16 +1,17 @@
 # Plan: the bugs of the review
 
-Status: reviewed. Three subagents checked it on 2026-12-26, one for each wave,
-against a6bbe23d, each with a prototype and programs of its own compared with
-CPython 3.13.5. All the fixes but those of R182 and R253 were tried. The one of
-wave A found that `print(*xs)` traps without an Enum and that the proposal broke
-a program, that a generator has the bug of R128 too, and that a file for the
-trap is simpler than a line of the standard error. The one of wave B put R039
-before the dispatch of R052 and R065, found two more recursions beside R129, two
-more bugs of a method that only a subclass has, and the limit of R254. The one
-of wave C found that the proposal of R014 made a program almost three times
-larger, that R154 costs every program, that a recursive alias can run, and that
-one change gives a traceback to every failed cast.
+Status: in progress, from 4ad5d4f3. The user approved it on 2026-12-26. Three
+subagents checked it on 2026-12-26, one for each wave, against a6bbe23d, each
+with a prototype and programs of its own compared with CPython 3.13.5. All the
+fixes but those of R182 and R253 were tried. The one of wave A found that
+`print(*xs)` traps without an Enum and that the proposal broke a program, that a
+generator has the bug of R128 too, and that a file for the trap is simpler than
+a line of the standard error. The one of wave B put R039 before the dispatch of
+R052 and R065, found two more recursions beside R129, two more bugs of a method
+that only a subclass has, and the limit of R254. The one of wave C found that
+the proposal of R014 made a program almost three times larger, that R154 costs
+every program, that a recursive alias can run, and that one change gives a
+traceback to every failed cast.
 
 The prototypes are the local branches `prototype-018-a`, `prototype-018-b` and
 `prototype-018-c`. They have no tests and are not to be merged: each step takes
@@ -20,9 +21,10 @@ from them what it checks again. The programs of the reviewers are in
 The review of all the code (`plans/017-a-review-of-all-the-code.md`) found 42
 bugs: 7 of high severity, 27 of medium and 8 of low. Each has its place, what
 was seen, a proposal and most of the time a program in
-`plans/review-findings.md`, under its id. This plan fixes 41 of them and
-leaves R154 as it is (decision 6). It is the first front of the review, before the ones that move code, so that a move
-changes no behavior and can be checked by the bytes of the modules.
+`plans/review-findings.md`, under its id. This plan fixes 41 of them and leaves
+R154 as it is (decision 6). It is the first front of the review, before the ones
+that move code, so that a move changes no behavior and can be checked by the
+bytes of the modules.
 
 This file does not repeat the findings. It says the order, what goes together,
 where the work differs from the proposal, and the choices.
@@ -55,8 +57,8 @@ where the work differs from the proposal, and the choices.
 
 Wave A, the bugs of high severity and what shares their code:
 
-1. R274, `print(*xs)`. An Enum is not needed: `print(*zip([1], ['a']))` traps in a
-   program without classes, since the tuple that `zip` gives is of another
+1. R274, `print(*xs)`. An Enum is not needed: `print(*zip([1], ['a']))` traps in
+   a program without classes, since the tuple that `zip` gives is of another
    class than the one of its type. `iterated_shape` alone leaves this case and
    breaks `print(*reversed([C.A]), *enumerate(C))`, which is right today. The
    `str` is asked for the classes of a union with the item in it, which adds
