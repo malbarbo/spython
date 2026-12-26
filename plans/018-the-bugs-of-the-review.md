@@ -20,10 +20,9 @@ from them what it checks again. The programs of the reviewers are in
 The review of all the code (`plans/017-a-review-of-all-the-code.md`) found 42
 bugs: 7 of high severity, 27 of medium and 8 of low. Each has its place, what
 was seen, a proposal and most of the time a program in
-`plans/review-findings.md`, under its id. This plan closes 41 of them, and R183
-if the user reopens its decision. It is the first front of the review, before
-the ones that move code, so that a move changes no behavior and can be checked
-by the bytes of the modules.
+`plans/review-findings.md`, under its id. This plan closes all of them. It is
+the first front of the review, before the ones that move code, so that a move
+changes no behavior and can be checked by the bytes of the modules.
 
 This file does not repeat the findings. It says the order, what goes together,
 where the work differs from the proposal, and the choices.
@@ -254,7 +253,8 @@ the user accepted.
    The user chose to find it at run time, on 2026-12-26. A small program with
    such a method grew by 16 KB in the prototype, and the step finds out why.
 3. R183: write the standard error as it comes, against step 24 of plan 009,
-   whose reason ended with the runner of our own. Suggested: yes.
+   whose reason ended with the runner of our own. The user reopened that
+   decision on 2026-12-26 and chose this.
 4. R168: `type L = list`, `def f[T: list]` and an unused `type A = Any` pass
    today, and run. Refuse them, as in any other annotation, or leave the lint
    for `del` alone. Suggested: refuse.
