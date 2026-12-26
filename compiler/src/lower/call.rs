@@ -315,7 +315,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let ret = self.result_rep(call)?;
             let nodes: Vec<&ast::Expr> = call.arguments.args.iter().collect();
             let (args, held) = self.protocol_operands(vec![callee], &nodes)?;
-            let owned = call.clone();
+            let (owned, class) = (call.clone(), protocol.clone());
             let refusal = "a call of a value of a Protocol that a builtin type satisfies";
             return self.protocol_op_with(
                 call,
@@ -324,13 +324,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (refusal, Some(nodes.len())),
                 move |this, mut operands| {
                     let callee = operands.swap_remove(0);
-                    let method = (callee.rep().class())
-                        .and_then(|class| this.method(class, "__call__"))
-                        .filter(|method| method.kind == MethodKind::Instance);
-                    this.substituting(&owned, &held, || match method {
-                        Some(method) => this.call_positional(&owned, callee, method),
-                        None => this.call_callee(&owned, callee),
-                    })
+                    let nodes = owned.arguments.args.iter().collect();
+                    this.in_arm(
+                        &owned,
+                        (&class, "__call__"),
+                        (nodes, &held),
+                        callee,
+                        |callee| {
+                            let method = (callee.rep().class())
+                                .and_then(|class| this.method(class, "__call__"))
+                                .filter(|method| method.kind == MethodKind::Instance);
+                            match method {
+                                Some(method) => this.call_positional(&owned, callee, method),
+                                None => this.call_callee(&owned, callee),
+                            }
+                        },
+                    )
                 },
             );
         }
@@ -765,7 +774,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The class of the tuple of `*args`, the parameter `rest` of `sig`.
-    fn rest_class(&self, sig: &Sig<'a, '_>, rest: usize) -> ClassId {
+    pub(super) fn rest_class(&self, sig: &Sig<'a, '_>, rest: usize) -> ClassId {
         sig.params
             .get(rest)
             .and_then(|rep| self.tuple_copy(*rep))

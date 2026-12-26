@@ -405,7 +405,7 @@ impl<'a> Lowering<'a, '_> {
                         .value_rep(expr_shape(self.model(), expr))
                         .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
                     let (args, held) = self.protocol_operands(vec![value], &index)?;
-                    let owned = expr.clone();
+                    let (owned, class) = (expr.clone(), protocol.clone());
                     return self.protocol_op(
                         expr,
                         &protocol,
@@ -415,7 +415,11 @@ impl<'a> Lowering<'a, '_> {
                                 unreachable!("a subscript");
                             };
                             let object = ops.swap_remove(0);
-                            this.substituting(&owned, &held, || this.subscript(&owned, sub, object))
+                            let method = (&class, "__getitem__");
+                            let operands = (vec![&*sub.slice], &*held);
+                            this.in_arm(&owned, method, operands, object, |object| {
+                                this.subscript(&owned, sub, object)
+                            })
                         },
                     );
                 }

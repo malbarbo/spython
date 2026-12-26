@@ -373,7 +373,7 @@ impl<'a> Lowering<'a, '_> {
             }
             ast::Stmt::ClassDef(def) if self.is_typed_dict(def) => self.typed_dict_stmt(def),
             ast::Stmt::ClassDef(def) if self.is_declared_protocol(def) => {
-                Ok(Some(self.protocol_stmt(def)))
+                self.protocol_stmt(def).map(Some)
             }
             ast::Stmt::ClassDef(def) => Ok(Some(Stmt::Class(self.class_of(def)?))),
             ast::Stmt::Return(r) => self.return_(r).map(Some),
@@ -446,14 +446,16 @@ impl<'a> Lowering<'a, '_> {
             let object = self.expr(&target.value)?;
             if let Some(protocol) = self.protocol_value(&object, &target.value) {
                 let (args, held) = self.protocol_operands(vec![object], &index_nodes(target))?;
-                let owned = target.clone();
+                let (owned, class) = (target.clone(), protocol.clone());
                 let call = self.protocol_op(
                     target,
                     &protocol,
                     (args, 0, Rep::None),
                     move |this, mut ops| {
                         let object = ops.swap_remove(0);
-                        this.substituting(&owned, &held, || {
+                        let method = (&class, "__delitem__");
+                        let operands = (vec![&*owned.slice], &*held);
+                        this.in_arm(&owned, method, operands, object, |object| {
                             let stmt = this.delete_item_of(&owned, object)?;
                             Ok(Expr::block(vec![stmt], Expr::None))
                         })
@@ -502,7 +504,7 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The assignment of a type to `targets`, which the program reads in
-    /// an annotation and in a call of a `NewType` alone. The `value` of the
+    /// an annotation and in a call alone. The `value` of the
     /// type reads its names, and a `type` statement gives no value, since it
     /// reads the value when the program asks for it. Each target holds `True`, which tells that it has a value.
     fn type_assignment(
@@ -791,15 +793,18 @@ impl<'a> Lowering<'a, '_> {
             if let Some(protocol) = self.protocol_value(&container, &target.value) {
                 let (args, held) =
                     self.protocol_operands(vec![value, container], &index_nodes(target))?;
-                let owned = target.clone();
+                let (owned, class) = (target.clone(), protocol.clone());
                 let call = self.protocol_op(
                     target,
                     &protocol,
                     (args, 1, Rep::None),
                     move |this, mut ops| {
                         let container = ops.remove(1);
-                        let value = ops.remove(0);
-                        this.substituting(&owned, &held, || {
+                        let value = (this.item_in_arm(&class, container.rep(), ops.remove(0)))
+                            .ok_or_else(|| unsupported(&owned, "an assignment of this type"))?;
+                        let method = (&class, "__setitem__");
+                        let operands = (vec![&*owned.slice], &*held);
+                        this.in_arm(&owned, method, operands, container, |container| {
                             let stmt = this.assign_item_of(&owned, value, container)?;
                             Ok(Expr::block(vec![stmt], Expr::None))
                         })

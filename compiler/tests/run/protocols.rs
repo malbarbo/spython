@@ -75,16 +75,6 @@ fn a_protocol_of_these_forms_is_unsupported() {
     for (body, what, at) in [
         (
             indoc! {"
-                class P[T](Protocol):
-                    def f(self) -> T: ...
-            "},
-            "a generic Protocol",
-            indoc! {"
-                class P[T](Protocol):
-                    def f(self) -> T: ..."},
-        ),
-        (
-            indoc! {"
                 class Q(Protocol):
                     def g(self) -> int: ...
                 class P(Q, Protocol):

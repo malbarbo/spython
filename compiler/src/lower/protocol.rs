@@ -16,7 +16,7 @@ use ty_python_semantic::HasType;
 use super::class::{MethodKind, param, try_switch};
 use super::special::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};
 use super::tuple::is_literal;
-use super::{HeldNode, Lowering, Unit, params_of, read_held, unsupported};
+use super::{HeldNode, Lowering, Unit, check_type_params, params_of, read_held, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{ClassId, Expr, FuncTypeId, Place, Rep, Site, Stmt, VarId};
@@ -32,6 +32,10 @@ pub(super) struct Protocol<'a, 'db> {
     pub def: &'a ast::StmtClassDef,
     /// The class that the checker gives the protocol.
     pub class: CheckerClass,
+    /// Whether the protocol has type variables. The types that satisfy it
+    /// are the ones for any type arguments, so the arm of a type may never
+    /// run for the arguments that a value has.
+    generic: bool,
     /// What [`Lowering::satisfying`] gives, once a call needs it.
     satisfying: OnceCell<Rc<[ClassId]>>,
     /// The builtin types without a class of their own whose values may be
@@ -101,19 +105,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares `def`, a protocol of the module, after the checks of its
     /// form. Its global is a type form.
     pub(super) fn declare_protocol(&self, def: &'a ast::StmtClassDef) -> Result<(), Error> {
-        let arguments = def.arguments.as_deref();
-        if def.type_params.is_some()
-            || arguments.is_some_and(|a| a.args.iter().any(ast::Expr::is_subscript_expr))
-        {
-            return Err(unsupported(def, "a generic Protocol"));
+        if let Some(params) = &def.type_params {
+            check_type_params(params)?;
         }
-        if let Some(arguments) = arguments {
-            if arguments.args.len() > 1 {
-                return Err(unsupported(def, "a Protocol that extends another class"));
-            }
-            if let Some(keyword) = arguments.keywords.first() {
-                return Err(unsupported(keyword, "this keyword of a class"));
-            }
+        if self.bases(def).len() > 1 {
+            return Err(unsupported(def, "a Protocol that extends another class"));
+        }
+        if let Some(keyword) = def.keywords().first() {
+            return Err(unsupported(keyword, "this keyword of a class"));
         }
         if let Some(decorator) = def.decorator_list.first() {
             return Err(unsupported(decorator, "this decorator of a Protocol"));
@@ -143,6 +142,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             unit: self.unit.get(),
             def,
             class,
+            generic: def.type_params.is_some()
+                || def.bases().iter().any(ast::Expr::is_subscript_expr),
             satisfying: OnceCell::new(),
             builtins,
             names,
@@ -184,14 +185,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(())
     }
 
-    /// The `class` statement of `def`, a protocol, which gives its global a
-    /// value.
-    pub(super) fn protocol_stmt(&self, def: &ast::StmtClassDef) -> Stmt {
+    /// The `class` statement of `def`, a protocol, which evaluates the type
+    /// arguments of its bases and then gives its global a value.
+    pub(super) fn protocol_stmt(&self, def: &ast::StmtClassDef) -> Result<Stmt, Error> {
+        let reads = self.base_reads(def, Vec::new())?;
         let (var, _) = (self.global_var(def.name.as_str())).expect("the global of a protocol");
-        Stmt::Assign {
+        Ok(Stmt::Assign {
             targets: vec![Place::Global(var)],
-            value: Expr::Bool(true),
-        }
+            value: Expr::block(reads, Expr::Bool(true)),
+        })
     }
 
     /// Refuses `def`, a class of the program, when a class of `mro`, the
@@ -275,7 +277,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let ret = self.result_rep(call)?;
         let nodes: Vec<&ast::Expr> = call.arguments.args.iter().collect();
         let (args, held) = self.protocol_operands(vec![receiver], &nodes)?;
-        let (owned, attr) = (call.clone(), attr.clone());
+        let (owned, attr, class) = (call.clone(), attr.clone(), protocol.clone());
         let refusal = "a call of this method of a Protocol on a value of a builtin type";
         self.protocol_op_with(
             call,
@@ -286,12 +288,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let object = operands.swap_remove(0);
                 let method = (object.rep().class())
                     .and_then(|class| methods.iter().find(|(c, _)| *c == class));
-                if let Some(&(_, method)) = method {
-                    return this.substituting(&owned, &held, || {
-                        this.call_positional(&owned, object, method)
-                    });
-                }
-                this.substituting(&owned, &held, || this.method_call_on(&owned, &attr, object))
+                let nodes = owned.arguments.args.iter().collect();
+                this.in_arm(
+                    &owned,
+                    (&class, &attr.attr),
+                    (nodes, &held),
+                    object,
+                    |object| match method {
+                        Some(&(_, method)) => this.call_positional(&owned, object, method),
+                        None => this.method_call_on(&owned, &attr, object),
+                    },
+                )
             },
         )
     }
@@ -362,70 +369,124 @@ impl<'a, 'db> Lowering<'a, 'db> {
             &protocol,
             (vec![left, right], at, ret),
             move |this, operands| {
-                let Ok([left, right]) = <[Expr; 2]>::try_from(operands) else {
+                let Ok(operands) = <[Expr; 2]>::try_from(operands) else {
                     unreachable!("an operator has two operands");
                 };
-                let types = [left.rep(), right.rep()].map(|rep| this.builtin_type(rep));
-                if let [Some(x), Some(y)] = types {
-                    let site = this.site(range);
-                    if builtins_have(op, augmented, x, y) {
-                        // Two copies that the lowering does not take together,
-                        // as a list of `int` and a `str` for `+=`, stop the
-                        // program when it runs.
-                        return Ok(lower(this, left, right).unwrap_or_else(|_| {
-                            let text = "the operator has operands of types that the compiler does not take together";
-                            let raise = this.raise_stmt(Class::Limit, Some(Expr::Str(text.to_owned())), site);
-                            this.raising(raise, ret)
-                        }));
-                    }
-                    let text = this.type_error_text(range, (op, augmented), (x, y), [left, right])?;
-                    let raise = this.raise_stmt(Class::TypeError, Some(text), site);
-                    return Ok(this.raising(raise, ret));
-                }
-                let object = (types.iter().zip([left.rep(), right.rep()]))
-                    .any(|(t, rep)| t.is_none() && matches!(rep, Rep::Object(_)));
-                if !object {
-                    return lower(this, left, right);
-                }
-                // The lowering refuses some operands of an object of a class
-                // of the program that CPython takes, as an operand of another
-                // type than the one of the method, and the protocol of the
-                // prelude finds the methods when the program runs.
-                let mut stmts = Vec::new();
-                let held = [left, right].map(|value| this.hold_value(&mut stmts, value));
-                let value = match lower(this, read_held(held[0]), read_held(held[1])) {
-                    Ok(value) => value,
-                    Err(_) => {
-                        let function = if augmented { "inplace_op" } else { "binary_op" };
-                        let site = this.site(range);
-                        let value = this.operator_call(
-                            &range,
-                            (function, Op::Arith(op)),
-                            held.map(|held| (this.uniform(read_held(held)), None)),
-                            (Rep::Uniform, site),
-                        )?;
-                        // A reflected method may give a value of another
-                        // type than the one that the checker sees.
-                        match ret {
-                            Rep::Uniform => value,
-                            _ if this.holds(Rep::Uniform, ret) => Expr::Expect {
-                                value: Box::new(value),
-                                rep: ret,
-                                text: "the method gives a value of another type".to_owned(),
-                                site,
-                            },
-                            _ => {
-                                return Err(unsupported(
-                                    &range,
-                                    "an operator with a result of this type",
-                                ));
-                            }
-                        }
-                    }
-                };
-                Ok(Expr::block(stmts, value))
+                this.arith_arm(range, (op, augmented), operands, ret, &lower)
             },
         )
+    }
+
+    /// The operator of [`Self::protocol_arith`] on `left` and `right`, the
+    /// values of an arm.
+    fn arith_arm(
+        &self,
+        range: TextRange,
+        (op, augmented): (ast::Operator, bool),
+        [left, right]: [Expr; 2],
+        ret: Rep,
+        lower: &dyn Fn(&Self, Expr, Expr) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        let site = self.site(range);
+        let limit = |text: &str| {
+            let raise = self.raise_stmt(Class::Limit, Some(Expr::Str(text.to_owned())), site);
+            self.raising(raise, ret)
+        };
+        let types = [left.rep(), right.rep()].map(|rep| self.builtin_type(rep));
+        if let [Some(x), Some(y)] = types {
+            if builtins_have(op, augmented, x, y) {
+                // Two copies that the lowering does not take together, as a
+                // list of `int` and a `str` for `+=`, stop the program when
+                // it runs.
+                return Ok(lower(self, left, right).unwrap_or_else(|_| {
+                    limit("the operator has operands of types that the compiler does not take together")
+                }));
+            }
+            let text = self.type_error_text(range, (op, augmented), (x, y), [left, right])?;
+            let raise = self.raise_stmt(Class::TypeError, Some(text), site);
+            return Ok(self.raising(raise, ret));
+        }
+        let mut stmts = Vec::new();
+        let held = [left, right].map(|value| self.hold_value(&mut stmts, value));
+        let operands = || held.map(read_held);
+        let [left, right] = operands();
+        let reps = [left.rep(), right.rep()];
+        let error = match lower(self, left, right) {
+            Ok(value) => return Ok(Expr::block(stmts, value)),
+            Err(error) => error,
+        };
+        // The other operand of a builtin value may be of a type variable,
+        // whose type the test finds: a number, a `str` or a value of the
+        // type of the builtin one.
+        let other = match (types, reps, held) {
+            ([Some(_), None], [own, Rep::Uniform], [_, other]) => Some((own, other, false)),
+            ([None, Some(_)], [Rep::Uniform, own], [other, _]) => Some((own, other, true)),
+            _ => None,
+        };
+        if let Some((own, other, is_left)) = other {
+            let own = matches!(own, Rep::Object(_)).then_some(own);
+            let mut value =
+                limit("the compiler does not take this operator on an operand of this type");
+            for rep in (own.into_iter()).chain([Rep::Str, Rep::Float, Rep::Int, Rep::Bool]) {
+                let test = match own {
+                    Some(own) if own == rep && self.tuple_copy(own).is_some() => {
+                        self.tuple_test(read_held(other))
+                    }
+                    _ => Expr::IsInstance {
+                        value: Box::new(read_held(other)),
+                        rep: Some(rep),
+                        check: None,
+                    },
+                };
+                let [left, right] = operands();
+                let other = self.narrow(read_held(other), rep, site);
+                let operands = match is_left {
+                    true => [other, right],
+                    false => [left, other],
+                };
+                let arm = self.arith_arm(range, (op, augmented), operands, ret, lower)?;
+                let arm = (self.converted(arm, ret, true))
+                    .ok_or_else(|| unsupported(&range, "results of two types"))?;
+                value = Expr::IfElse {
+                    cond: Box::new(test),
+                    then: Box::new(arm),
+                    else_: Box::new(value),
+                };
+            }
+            return Ok(Expr::block(stmts, value));
+        }
+        if !reps.iter().any(|rep| matches!(rep, Rep::Object(_))) {
+            return Err(error);
+        }
+        // The lowering refuses some operands of an object of a class of the
+        // program that CPython takes, as an operand of another type than the
+        // one of the method, and the protocol of the prelude finds the
+        // methods when the program runs.
+        let function = if augmented { "inplace_op" } else { "binary_op" };
+        let value = self.operator_call(
+            &range,
+            (function, Op::Arith(op)),
+            operands().map(|value| (self.uniform(value), None)),
+            (Rep::Uniform, site),
+        )?;
+        // A reflected method may give a value of another type than the one
+        // that the checker sees.
+        let value = match ret {
+            Rep::Uniform => value,
+            _ if self.holds(Rep::Uniform, ret) => Expr::Expect {
+                value: Box::new(value),
+                rep: ret,
+                text: "the method gives a value of another type".to_owned(),
+                site,
+            },
+            _ => {
+                return Err(unsupported(
+                    &range,
+                    "an operator with a result of this type",
+                ));
+            }
+        };
+        Ok(Expr::block(stmts, value))
     }
 
     /// `raise`, a statement that raises, as a value of `ret` that never
@@ -513,6 +574,155 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok((values, held))
     }
 
+    /// The value that `lower` gives for `node`, an operation of the method
+    /// `name` of `protocol`, in the arm of the type of `object`. `held` has
+    /// the other operands, `nodes`, as [`Self::protocol_operands`] gives
+    /// them. A method of a class of the program takes the operands of a
+    /// generic protocol as values of the types of its own parameters, which
+    /// the checker knows only for the type arguments of the value.
+    pub(super) fn in_arm(
+        &self,
+        node: &impl Ranged,
+        (protocol, name): (&CheckerClass, &str),
+        (nodes, held): (Vec<&ast::Expr>, &[HeldNode]),
+        object: Expr,
+        lower: impl FnOnce(Expr) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        let Some(params) = self.arm_params(protocol, name, object.rep(), nodes.len()) else {
+            let (stmts, held) = match ["__getitem__", "__setitem__", "__delitem__"].contains(&name)
+            {
+                true => self.index_in_arm(object.rep(), &nodes, held),
+                false => (Vec::new(), held.to_vec()),
+            };
+            let value = self.substituting(node, &held, || lower(object))?;
+            return Ok(Expr::block(stmts, value));
+        };
+        let mut stmts = Vec::new();
+        let mut converted = Vec::new();
+        for (operand, rep) in nodes.into_iter().zip(params) {
+            let value = match held.iter().find(|(range, _)| *range == operand.range()) {
+                Some((_, held)) => read_held(*held),
+                None => self.expr(operand)?,
+            };
+            let value = match rep {
+                Some(rep) => (self.converted(value, rep, true))
+                    .ok_or_else(|| unsupported(operand, "an argument of this type"))?,
+                None => value,
+            };
+            converted.push((operand.range(), self.hold_value(&mut stmts, value)));
+        }
+        let value = self.substituting(node, &converted, || lower(object))?;
+        Ok(Expr::block(stmts, value))
+    }
+
+    /// `held`, the values of `nodes`, which has the index of an item of a
+    /// value of `object`, with the statements that hold the new ones. An
+    /// index of a type variable is an `int` for a builtin sequence.
+    fn index_in_arm(
+        &self,
+        object: Rep,
+        nodes: &[&ast::Expr],
+        held: &[HeldNode],
+    ) -> (Vec<Stmt>, Vec<HeldNode>) {
+        let sequence = match self.builtin_type(object) {
+            Some(BuiltinType::Str) => true,
+            Some(BuiltinType::Copy(kind)) => {
+                matches!(kind, CopyKind::List | CopyKind::Tuple | CopyKind::Range)
+            }
+            _ => false,
+        };
+        let mut stmts = Vec::new();
+        let held = (held.iter())
+            .map(|&(range, held)| {
+                // A node of `int` has a conversion of its own.
+                let variable =
+                    (nodes.iter()).any(|node| node.range() == range && !self.is_int_only(*node));
+                if !sequence || !variable {
+                    return (range, held);
+                }
+                let read = || self.uniform(read_held(held));
+                let text = "the compiler does not take an index of this type".to_owned();
+                let raise = self.raise_stmt(Class::Limit, Some(Expr::Str(text)), self.site(range));
+                // The test finds a `bool` too.
+                let index = Expr::IfElse {
+                    cond: Box::new(Expr::IsInstance {
+                        value: Box::new(read()),
+                        rep: Some(Rep::Int),
+                        check: None,
+                    }),
+                    then: Box::new(self.narrow(read(), Rep::Int, Site::NONE)),
+                    else_: Box::new(self.raising(raise, Rep::Int)),
+                };
+                (range, self.hold_value(&mut stmts, index))
+            })
+            .collect();
+        (stmts, held)
+    }
+
+    /// The reps of the parameters that take `count` operands of the method
+    /// `name` of `protocol` in the arm of a value of `object`, with `None`
+    /// for an operand without a parameter. The whole is `None` when the arm
+    /// takes the operands as they are: in a protocol that is not generic,
+    /// and for a type that is neither a class of the program nor a function.
+    fn arm_params(
+        &self,
+        protocol: &CheckerClass,
+        name: &str,
+        object: Rep,
+        count: usize,
+    ) -> Option<Vec<Option<Rep>>> {
+        if !self.with_protocol(protocol, |p| p.generic) {
+            return None;
+        }
+        let (params, item) = if let Rep::Func(ty) = object {
+            (self.func_type_of(ty).params, None)
+        } else {
+            let class = (object.class()).filter(|&class| self.copy_file(class).is_none())?;
+            let method = self.method(class, name)?;
+            let funcs = self.funcs.borrow();
+            let sig = funcs.get(method.func());
+            let rest = sig.rest();
+            let item = rest.map(|rest| self.copy_item(self.rest_class(sig, rest)));
+            let params = sig.params.get(1..rest.unwrap_or(sig.params.len()));
+            (params.expect("a method has self").to_vec(), item)
+        };
+        let reps = params.into_iter().map(Some).chain(std::iter::repeat(item));
+        Some(reps.take(count).collect())
+    }
+
+    /// `value`, the value of an assignment to an item of a value of
+    /// `protocol`, as the `__setitem__` of the class of `object`, the rep of
+    /// the value of the arm, takes it, in the way of [`Self::in_arm`]. `None`
+    /// tells that the method does not take the value.
+    pub(super) fn item_in_arm(
+        &self,
+        protocol: &CheckerClass,
+        object: Rep,
+        value: Expr,
+    ) -> Option<Expr> {
+        let params = self.arm_params(protocol, "__setitem__", object, 2);
+        match params.as_deref() {
+            Some([_, Some(rep)]) => self.converted(value, *rep, true),
+            _ => Some(value),
+        }
+    }
+
+    /// `value` as a value of `rep` in the arm of a type of a protocol, and
+    /// `None` when no conversion gives it. In the arm of a `generic` one,
+    /// whose code may never run, a value of any other rep goes through a
+    /// uniform value.
+    fn converted(&self, value: Expr, rep: Rep, generic: bool) -> Option<Expr> {
+        let from = value.rep();
+        if !generic || from == Rep::Uniform || self.holds(rep, from) {
+            return self.convert(value, rep, Site::NONE);
+        }
+        if rep == Rep::None {
+            return Some(Expr::block(vec![Stmt::Expr(value)], Expr::None));
+        }
+        let value = self.coerce(value, Rep::Uniform)?;
+        self.convert(value, rep, Site::NONE)
+    }
+
     /// The operation that `arm` gives for `args`, the lowered operands,
     /// where the operand at `at` is a value of `protocol`, as a value of
     /// `ret`. The operands run once, before the test of the type of the
@@ -574,8 +784,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "an operation on a Protocol that an IntEnum or a StrEnum satisfies",
             ));
         }
-        let (builtins, kinds) =
-            self.with_protocol(protocol, |p| (p.builtins.clone(), p.kinds.clone()));
+        let (builtins, kinds, generic) = self.with_protocol(protocol, |p| {
+            (p.builtins.clone(), p.kinds.clone(), p.generic)
+        });
         // A function is a value of the protocol of `__call__` when a call
         // with the other operands gives an argument for each parameter
         // without a default. A value of a type with more defaults is a value
@@ -620,7 +831,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             copies,
             move |this, (copies, funcs)| {
                 let arms = (&*classes, builtins.as_slice(), copies, funcs);
-                this.protocol_body((range, refusal), (&reps, at, ret), arms, &arm)
+                this.protocol_body((range, refusal, generic), (&reps, at, ret), arms, &arm)
             },
         )
     }
@@ -630,7 +841,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `builtins` and for each copy of `copies`.
     fn protocol_body(
         &self,
-        (node, refusal): (TextRange, &str),
+        (node, refusal, generic): (TextRange, &str, bool),
         (reps, at, ret): (&[Rep], usize, Rep),
         (classes, builtins, copies, funcs): (&[ClassId], &[Builtin], Vec<ClassId>, Vec<FuncTypeId>),
         arm: &impl Fn(&Self, Vec<Expr>) -> Result<Expr, Error>,
@@ -673,7 +884,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             };
             let value = self
-                .convert(value, ret, Site::NONE)
+                .converted(value, ret, generic)
                 .ok_or_else(|| unsupported(&node, "results of two types"))?;
             Ok::<_, Error>(vec![Stmt::Return(Some(value))])
         };
@@ -695,8 +906,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let then = give(self.as_rep(value(), rep), false).unwrap_or_else(|_| {
                 let text =
                     "the function takes arguments of types that the compiler does not give it here";
-                let raise =
-                    self.raise_stmt(Class::Limit, Some(Expr::Str(text.to_owned())), Site::NONE);
+                let raise = self.raise_stmt(
+                    Class::Limit,
+                    Some(Expr::Str(text.to_owned())),
+                    self.site(node),
+                );
                 vec![raise]
             });
             body.push(test(rep, then));

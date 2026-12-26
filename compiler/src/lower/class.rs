@@ -3156,7 +3156,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// `reads`, the checks of the names of the bases of `def`, and then the
     /// ones of their type arguments.
-    fn base_reads(
+    pub(super) fn base_reads(
         &self,
         def: &ast::StmtClassDef,
         mut reads: Vec<Stmt>,
@@ -7208,7 +7208,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The bases of `def` without their type arguments and without `Generic`,
     /// which gives an object nothing.
-    fn bases<'d>(&self, def: &'d ast::StmtClassDef) -> Vec<&'d ast::Expr> {
+    pub(super) fn bases<'d>(&self, def: &'d ast::StmtClassDef) -> Vec<&'d ast::Expr> {
         (def.bases().iter())
             .map(|base| match base {
                 ast::Expr::Subscript(subscript) => &*subscript.value,

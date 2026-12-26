@@ -1521,6 +1521,7 @@ fn a_class_of_many_type_variables_is_unsupported() {
         "from dataclasses import dataclass\n\n@dataclass\nclass C[*Ts]:\n    x: int\n",
         "from typing import NamedTuple\n\nclass C[*Ts](NamedTuple):\n    x: int\n",
         "from typing import TypedDict\n\nclass C[*Ts](TypedDict):\n    x: int\n",
+        "from typing import Protocol\n\nclass C[*Ts](Protocol):\n    def f(self) -> int: ...\n",
     ] {
         assert_eq!(
             unsupported_at(program),
@@ -1982,6 +1983,742 @@ fn a_generic_named_tuple_keeps_its_class_in_a_tuple() {
 
 
             print(segundo(Q(1, 'a')).upper(), mesma(Q(1, 'a')), mesma(Q(1, 'a'))[1].upper())
+        "},
+    );
+}
+
+#[test]
+fn a_generic_protocol_keeps_the_type_of_the_caller() {
+    same_as_cpython(
+        "a_generic_protocol_keeps_the_type_of_the_caller",
+        indoc! {"
+            from typing import Protocol, TypeVar, Generic, Iterator
+
+            class Get[T](Protocol):
+                def get(self) -> T: ...
+
+            class A:
+                def __init__(self, x: int) -> None:
+                    self.x = x
+                def get(self) -> int:
+                    return self.x
+
+            class B:
+                def get(self) -> str:
+                    return 'b'
+
+            class Box[T]:
+                def __init__(self, x: T) -> None:
+                    self.x = x
+                def get(self) -> T:
+                    return self.x
+
+            def take[T](g: Get[T]) -> T:
+                return g.get()
+
+            def soma(g: Get[int]) -> int:
+                return g.get() + 1
+
+            print(take(A(3)) + 1, take(B()) + 'x', take(Box(4)) + 2, take(Box('s')) + 't')
+            print(soma(A(1)), soma(Box(5)), soma(Box(True)))
+            xs: list[Get[int]] = [A(1), Box(2)]
+            print([x.get() * 2 for x in xs])
+            def opt(g: Get[str] | None) -> str:
+                return 'none' if g is None else g.get().upper()
+            print(opt(None), opt(B()), opt(Box('q')))
+        "},
+    );
+}
+
+#[test]
+fn a_protocol_of_a_type_var_keeps_the_type_of_the_caller() {
+    same_as_cpython(
+        "a_protocol_of_a_type_var_keeps_the_type_of_the_caller",
+        indoc! {"
+            from typing import Protocol, TypeVar, Generic
+            T_co = TypeVar('T_co', covariant=True)
+            T = TypeVar('T')
+            K = TypeVar('K')
+            class Src(Protocol[T_co]):
+                def next_item(self) -> T_co: ...
+            class Snk(Protocol, Generic[T]):
+                def put(self, x: T) -> None: ...
+                def last(self) -> T | None: ...
+            class S:
+                def next_item(self) -> list[int]:
+                    return [1, 2]
+            class P:
+                def next_item(self) -> tuple[int, str]:
+                    return 1, 'a'
+            class Q:
+                def __init__(self) -> None:
+                    self.xs: list[str] = []
+                def put(self, x: str) -> None:
+                    self.xs.append(x)
+                def last(self) -> str | None:
+                    return self.xs[-1] if self.xs else None
+            class QI:
+                def __init__(self) -> None:
+                    self.n: int | None = None
+                def put(self, x: int) -> None:
+                    self.n = x
+                def last(self) -> int | None:
+                    return self.n
+            def f(s: Src[T]) -> T:
+                return s.next_item()
+            print(f(S())[0], f(P())[1])
+            def g(s: Snk[T], x: T) -> T | None:
+                print(s.last())
+                s.put(x)
+                return s.last()
+            print(g(Q(), 'oi'), g(QI(), 3))
+            def h(s: Snk[int]) -> None:
+                s.put(7)
+                r = s.last()
+                if r is not None:
+                    print(r + 1)
+            h(QI())
+            def pq(s: Src[tuple[int, str]]) -> str:
+                a, b = s.next_item()
+                return b * (a + 1)
+            print(pq(P()))
+        "},
+    );
+}
+
+#[test]
+fn the_special_methods_of_a_generic_protocol_run() {
+    same_as_cpython(
+        "the_special_methods_of_a_generic_protocol_run",
+        indoc! {"
+            from typing import Protocol, Iterator
+            class Lt[T](Protocol):
+                def __lt__(self, other: T, /) -> bool: ...
+            class Item[K, V](Protocol):
+                def __getitem__(self, k: K, /) -> V: ...
+            class Tam[T](Protocol):
+                def __len__(self) -> int: ...
+                def __iter__(self) -> Iterator[T]: ...
+            class Add[T](Protocol):
+                def __add__(self, o: T, /) -> T: ...
+            class Fn[A, R](Protocol):
+                def __call__(self, a: A, /) -> R: ...
+            def menor(a: Lt[int], b: int) -> bool:
+                return a < b
+            print(menor(1, 2), menor(3, 2))
+            def at[K, V](c: Item[K, V], k: K) -> V:
+                return c[k]
+            print(at([10, 20], 1) + 1, at({'a': 'b'}, 'a') + 'c', at('xyz', 2), at((1, 2), 0))
+            def lista[T](c: Tam[T]) -> list[T]:
+                print(len(c))
+                return [x for x in c]
+            print(lista([1, 2]), lista('ab'), lista({3: 4}), lista((1, 'a')))
+            def dobra(a: Add[int], n: int) -> int:
+                return a + n
+            print(dobra(2, 3))
+            def ap[A, R](f: Fn[A, R], a: A) -> R:
+                return f(a)
+            def inc(x: int) -> int:
+                return x + 1
+            def tos(x: int) -> str:
+                return str(x)
+            print(ap(inc, 2) + 1, ap(tos, 2) + 'x')
+        "},
+    );
+}
+
+#[test]
+fn a_generic_protocol_takes_objects_of_generic_classes() {
+    same_as_cpython(
+        "a_generic_protocol_takes_objects_of_generic_classes",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import Protocol, Self
+            class Cmp(Protocol):
+                def cmp(self, o: Self) -> int: ...
+            class Prod[T](Protocol):
+                def make(self) -> T: ...
+                def many(self, n: int) -> list[T]: ...
+                def twice(self) -> 'Prod[T]': ...
+            @dataclass
+            class V[T]:
+                v: T
+                def make(self) -> T:
+                    return self.v
+                def many(self, n: int) -> list[T]:
+                    return [self.v] * n
+                def twice(self) -> 'Prod[T]':
+                    return self
+            class W(V[str]):
+                def make(self) -> str:
+                    return self.v + '!'
+            @dataclass
+            class Caixa[T]:
+                p: Prod[T]
+                def tira(self) -> T:
+                    return self.p.make()
+                def m(self) -> list[T]:
+                    return self.p.twice().many(2)
+            c = Caixa(V(3)); d = Caixa(W('a'))
+            print(c.tira() + 1, d.tira() + 'b', c.m(), d.m())
+            def fs[T](ps: list[Prod[T]]) -> list[T]:
+                return [p.make() for p in ps]
+            xs: list[Prod[int]] = [V(1), V(2)]
+            ys: list[Prod[str]] = [W(\"x\"), V(\"y\")]
+            print(fs(xs), fs(ys))
+            print(c, d)
+            def b[P: Prod[int]](p: P) -> P:
+                print(p.make() + 1)
+                return p
+            print(b(V(4)).v)
+        "},
+    );
+}
+
+/// A method takes the value of a type variable as the type of its own
+/// parameter.
+#[test]
+fn a_method_takes_the_argument_of_a_generic_protocol() {
+    same_as_cpython(
+        "a_method_takes_the_argument_of_a_generic_protocol",
+        indoc! {"
+            from typing import Protocol
+            class Put[T](Protocol):
+                def put(self, x: T) -> None: ...
+            class A:
+                def put(self, x: int) -> None:
+                    print(x + 1)
+            class F:
+                def put(self, x: float) -> None:
+                    print(x + 1.5)
+            class L:
+                def put(self, x: list[int]) -> None:
+                    print(x[0])
+            class N:
+                def put(self, x: int | None) -> None:
+                    print(x)
+            class O:
+                def put(self, x: object) -> None:
+                    print(x)
+            def pt[T](g: Put[T], x: T) -> None:
+                g.put(x)
+            def pf(g: Put[float]) -> None:
+                g.put(2)
+                g.put(2.5)
+            pt(A(), 5)
+            pt(F(), 1.5)
+            pt(F(), 1)
+            pt(L(), [3])
+            pt(N(), None)
+            pt(N(), 4)
+            pt(O(), 'x')
+            pf(F())
+            pf(O())
+        "},
+    );
+}
+
+#[test]
+fn a_method_of_a_generic_protocol_binds_every_parameter() {
+    same_as_cpython(
+        "a_method_of_a_generic_protocol_binds_every_parameter",
+        indoc! {"
+            from typing import Protocol
+            class Var[T](Protocol):
+                def f(self, a: T, *r: T) -> int: ...
+            class D[T](Protocol):
+                def g(self, a: T, b: int = 2) -> T: ...
+            class A:
+                def f(self, a: str, *r: str) -> int:
+                    return len(a) + sum(len(x) for x in r)
+            class B:
+                def f(self, a: list[int], *r: list[int]) -> int:
+                    return a[0] + len(r)
+            class C:
+                def g(self, a: str, b: int = 2) -> str:
+                    return a * b
+            class E:
+                def g(self, a: tuple[int, int], b: int = 5) -> tuple[int, int]:
+                    return a[1], b
+            def f[T](v: Var[T], a: T) -> int:
+                return v.f(a, a) + v.f(a)
+            def g[T](v: D[T], a: T) -> T:
+                v.g(a, 3)
+                return v.g(a)
+            def gs(v: D[str]) -> None:
+                print(v.g('a', b_()) + v.g('c') )
+            def b_() -> int:
+                print('b')
+                return 3
+            def gt(v: D[tuple[int, int]]) -> None:
+                x, y = v.g((1, 2))
+                print(x, y)
+            print(f(A(), 'ab'), f(B(), [3]))
+            print(g(C(), 'q'), g(E(), (1, 2)))
+            gs(C()); gt(E())
+        "},
+    );
+}
+
+#[test]
+fn a_method_of_a_generic_protocol_gives_every_type() {
+    same_as_cpython(
+        "a_method_of_a_generic_protocol_gives_every_type",
+        indoc! {"
+            from typing import Protocol, Callable
+            class Has[T](Protocol):
+                def fn(self) -> Callable[[T], T]: ...
+                def tup(self) -> tuple[T, T]: ...
+                def op(self) -> T | None: ...
+            class A:
+                def fn(self) -> Callable[[int], int]:
+                    return lambda x: x + 1
+                def tup(self) -> tuple[int, int]:
+                    return 1, 2
+                def op(self) -> int | None:
+                    return None
+            class B:
+                def fn(self) -> Callable[[str], str]:
+                    return lambda x: x + 'b'
+                def tup(self) -> tuple[str, str]:
+                    return 'x', 'y'
+                def op(self) -> str | None:
+                    return 'o'
+            def u[T](h: Has[T]) -> T:
+                a, b = h.tup()
+                print(a, h.tup())
+                o = h.op()
+                if o is not None:
+                    return h.fn()(o)
+                return h.fn()(b)
+            def s(h: Has[str]) -> str:
+                x, y = h.tup()
+                o = h.op()
+                return h.fn()(x) + y + (o or '')
+            def i(h: Has[int]) -> int:
+                x, y = h.tup()
+                return h.fn()(x) + y
+            print(u(A()) + 1, u(B()) + 'z', s(B()), i(A()))
+        "},
+    );
+}
+
+/// Every class satisfies the protocol for some type argument, so a call has
+/// an arm for a class whose method gives a value of another type.
+#[test]
+fn the_result_of_a_generic_protocol_has_the_type_argument() {
+    same_as_cpython(
+        "the_result_of_a_generic_protocol_has_the_type_argument",
+        indoc! {"
+            from typing import Protocol
+            class Get[T](Protocol):
+                def get(self) -> T: ...
+            class A:
+                def get(self) -> int:
+                    return 1
+            class B:
+                def get(self) -> str:
+                    return 'b'
+            class C:
+                def get(self) -> list[int]:
+                    return [1]
+            def soma(g: Get[int]) -> None:
+                x: int = g.get()
+                print(x)
+            def cat(g: Get[list[int]]) -> None:
+                for i in g.get():
+                    print(i)
+            def bx(g: Get[bool]) -> None:
+                if g.get(): print('s')
+            def fl(g: Get[float]) -> None:
+                print(g.get() + 1)
+            class F:
+                def get(self) -> float:
+                    return 1.5
+            class G:
+                def get(self) -> tuple[int, str]:
+                    return (1, 'a')
+            def tp(g: Get[tuple[int, str]]) -> None:
+                a, b = g.get()
+                print(a, b)
+            def tpo(g: Get[tuple[float, str]]) -> None:
+                a, b = g.get()
+                print(a + 0.5, b)
+            soma(A())
+            cat(C())
+            fl(F())
+            fl(A())
+            tp(G())
+            tpo(G())
+        "},
+    );
+}
+
+#[test]
+fn a_generic_protocol_reads_an_item() {
+    same_as_cpython(
+        "a_generic_protocol_reads_an_item",
+        indoc! {"
+            from typing import Protocol
+            class Item[K, V](Protocol):
+                def __getitem__(self, k: K, /) -> V: ...
+                def __contains__(self, k: object, /) -> bool: ...
+            class A:
+                def __getitem__(self, k: str) -> list[int]:
+                    return [len(k)]
+                def __contains__(self, k: object) -> bool:
+                    return True
+            class B:
+                def __getitem__(self, k: tuple[int, int]) -> str:
+                    return str(k)
+                def __contains__(self, k: object) -> bool:
+                    return False
+            def at[K, V](c: Item[K, V], k: K) -> V:
+                print(k in c)
+                return c[k]
+            def ai(c: Item[str, list[int]]) -> int:
+                return c['abc'][0]
+            print(at(A(), 'ab'), at(B(), (1, 2)), at([1], 0), ai(A()), ai({'abc': [4]}))
+        "},
+    );
+}
+
+#[test]
+fn a_generic_protocol_changes_an_item() {
+    same_as_cpython(
+        "a_generic_protocol_changes_an_item",
+        indoc! {"
+            from typing import Protocol
+            class Mm[K, V](Protocol):
+                def __getitem__(self, k: K, /) -> V: ...
+                def __setitem__(self, k: K, v: V, /) -> None: ...
+                def __delitem__(self, k: K, /) -> None: ...
+            class A:
+                def __init__(self) -> None:
+                    self.d: dict[str, list[int]] = {}
+                def __getitem__(self, k: str) -> list[int]:
+                    return self.d[k]
+                def __setitem__(self, k: str, v: list[int]) -> None:
+                    self.d[k] = v
+                def __delitem__(self, k: str) -> None:
+                    del self.d[k]
+            class B:
+                def __init__(self) -> None:
+                    self.s = ''
+                def __getitem__(self, k: tuple[int, int]) -> str:
+                    return self.s + str(k)
+                def __setitem__(self, k: tuple[int, int], v: str) -> None:
+                    self.s += v
+                def __delitem__(self, k: tuple[int, int]) -> None:
+                    self.s = str(k[0])
+            def troca[K, V](m: Mm[K, V], k: K, v: V) -> V:
+                m[k] = v
+                r = m[k]
+                del m[k]
+                return r
+            def sa(m: Mm[str, list[int]]) -> None:
+                m['z'] = [1]
+                m['w'] = m['z']
+                print(m['w'][0] + 1)
+                del m['w']
+            a = A(); b = B(); d: dict[str, list[int]] = {}
+            print(troca(a, 'x', [1]), troca(b, (1, 2), 'q'), a.d, b.s)
+            sa(a); sa(d)
+            print(a.d, d)
+        "},
+    );
+}
+
+#[test]
+fn a_builtin_value_is_a_value_of_a_generic_protocol() {
+    same_as_cpython(
+        "a_builtin_value_is_a_value_of_a_generic_protocol",
+        indoc! {"
+            from typing import Protocol
+            class Item[K, V](Protocol):
+                def __getitem__(self, k: K, /) -> V: ...
+            class Mm[K, V](Protocol):
+                def __getitem__(self, k: K, /) -> V: ...
+                def __setitem__(self, k: K, v: V, /) -> None: ...
+                def __delitem__(self, k: K, /) -> None: ...
+            class Ap[T](Protocol):
+                def append(self, x: T, /) -> None: ...
+                def pop(self) -> T: ...
+            class Gt[K, V](Protocol):
+                def get(self, k: K, /) -> V | None: ...
+            def at[K, V](c: Item[K, V], k: K) -> V:
+                return c[k]
+            print(at([1, 2], 1), at([1, 2], True), at('abc', 1), at((1, 2), 0), at(range(5), 3), at({'a': 1}, 'a'), at({(1, 2): 1}, (1, 2)))
+            def rep[K, V](c: Mm[K, V], k: K, v: V) -> None:
+                c[k] = v
+                print(c)
+                del c[k]
+                print(c)
+            rep([1, 2], 0, 5); rep({'a': 1}, 'b', 2); rep({'a': [1]}, 'b', [2])
+            def push[T](c: Ap[T], x: T) -> T:
+                c.append(x)
+                c.append(x)
+                return c.pop()
+            xs = [1]
+            print(push(xs, 3), xs)
+            def g[K, V](c: Gt[K, V], k: K, d: V) -> V:
+                r = c.get(k)
+                return d if r is None else r
+            print(g({'a': 1}, 'a', 0), g({'a': 1}, 'b', 0), g({1: 'x'}, 1, 'z'))
+            try:
+                at([1, 2], 7)
+            except IndexError as e:
+                print(e)
+            try:
+                at({'a': 1}, 'z')
+            except KeyError as e:
+                print(e)
+        "},
+    );
+}
+
+#[test]
+fn an_operator_on_a_value_of_a_generic_protocol() {
+    same_as_cpython(
+        "an_operator_on_a_value_of_a_generic_protocol",
+        indoc! {"
+            from typing import Protocol
+            class Add[T](Protocol):
+                def __add__(self, o: T, /) -> T: ...
+            class Or[T](Protocol):
+                def __or__(self, o: T, /) -> T: ...
+            class Mul[T, R](Protocol):
+                def __mul__(self, o: T, /) -> R: ...
+            def ad[T](a: Add[T], b: T) -> T:
+                return a + b
+            def our[T](a: Or[T], b: T) -> T:
+                return a | b
+            def mu[T, R](a: Mul[T, R], b: T) -> R:
+                return a * b
+            def acc[T](a: Add[T], b: T) -> T:
+                b = a + b
+                return a + b
+            print(ad(1, 2) + 3, ad(1.5, 2), ad(1, True), ad('a', 'b') + 'c', ad([1], [2]) + [3], ad((1, 2), (3,)))
+            print(our({1}, {2}), our(1, 2), our(True, False))
+            print(mu('ab', 2), mu([1], 3), mu(2, 4), mu((1, 2), 2))
+            print(acc(1, 2), acc('x', 'y'))
+        "},
+    );
+}
+
+#[test]
+fn an_order_of_a_value_of_a_generic_protocol() {
+    same_as_cpython(
+        "an_order_of_a_value_of_a_generic_protocol",
+        indoc! {"
+            from typing import Protocol
+            class Lt[T](Protocol):
+                def __lt__(self, other: T, /) -> bool: ...
+            class A:
+                def __init__(self, x: int) -> None:
+                    self.x = x
+                def __lt__(self, o: 'A') -> bool:
+                    return self.x < o.x
+            class B:
+                def __init__(self, x: str) -> None:
+                    self.x = x
+                def __lt__(self, o: str) -> bool:
+                    return self.x < o
+            def lt[T](a: Lt[T], b: T) -> bool:
+                return a < b
+            def ls(a: Lt[str], b: str) -> bool:
+                return a < b
+            print(lt(A(1), A(2)), lt(A(1), A(1)), lt(B('a'), 'b'), lt(3, 2), lt('a', 'b'))
+            print(ls(B('a'), 'b'), ls('b', 'a'))
+        "},
+    );
+}
+
+#[test]
+fn a_for_over_a_value_of_a_generic_protocol() {
+    same_as_cpython(
+        "a_for_over_a_value_of_a_generic_protocol",
+        indoc! {"
+            from typing import Protocol, Iterator
+            class It[T](Protocol):
+                def __iter__(self) -> Iterator[T]: ...
+                def __len__(self) -> int: ...
+            class A:
+                def __iter__(self) -> Iterator[str]:
+                    yield 'a'
+                    yield 'b'
+                def __len__(self) -> int:
+                    return 2
+            class B:
+                def __iter__(self) -> Iterator[list[int]]:
+                    return iter([[1], [2, 3]])
+                def __len__(self) -> int:
+                    return 2
+            def ls[T](c: It[T]) -> list[T]:
+                r: list[T] = []
+                for x in c:
+                    r.append(x)
+                return r
+            def si(c: It[list[int]]) -> int:
+                n = 0
+                for x in c:
+                    n += x[0]
+                return n + sum(len(y) for y in c)
+            def sr(c: It[str]) -> str:
+                return ''.join(c) + ''.join([x.upper() for x in c])
+            print(ls(A()), ls(B()), ls({1, 2}), si(B()), sr(A()), sr('xy'), si([[1]]), sr({'k': 1}))
+        "},
+    );
+}
+
+#[test]
+fn a_with_of_a_value_of_a_generic_protocol() {
+    same_as_cpython(
+        "a_with_of_a_value_of_a_generic_protocol",
+        indoc! {"
+            from typing import Protocol, Self
+            class Add[T](Protocol):
+                def __add__(self, o: T, /) -> T: ...
+            class Cm[T](Protocol):
+                def __enter__(self) -> T: ...
+                def __exit__(self, a: object, b: object, c: object, /) -> None: ...
+            class V:
+                def __init__(self, x: int) -> None:
+                    self.x = x
+                def __add__(self, o: 'V') -> 'V':
+                    return V(self.x + o.x)
+            class U:
+                def __add__(self, o: str) -> str:
+                    return 'U' + o
+            def ad[T](a: Add[T], b: T) -> T:
+                return a + b
+            class CA:
+                def __enter__(self) -> str:
+                    return 'ca'
+                def __exit__(self, a: object, b: object, c: object, /) -> None:
+                    print('fim')
+            class CB:
+                def __enter__(self) -> list[int]:
+                    return [1]
+                def __exit__(self, a: object, b: object, c: object, /) -> None:
+                    print('fim b')
+            def w[T](c: Cm[T]) -> T:
+                with c as x:
+                    print(x)
+                    return x
+            def wl(c: Cm[list[int]]) -> None:
+                with c as x:
+                    print(x[0])
+            print(ad(V(1), V(2)).x, ad(U(), 'z') + '!', ad(1, 2) + 3, ad('a', 'b'))
+            print(w(CA()) + 'x', w(CB())[0])
+            wl(CB())
+        "},
+    );
+}
+
+#[test]
+fn a_generic_protocol_names_itself() {
+    same_as_cpython(
+        "a_generic_protocol_names_itself",
+        indoc! {"
+            from typing import Protocol, TypeVar, Generic, Iterator, Self
+            class Node[T](Protocol):
+                def val(self) -> T: ...
+                def nxt(self) -> 'Node[T] | None': ...
+            class L[T]:
+                def __init__(self, v: T, n: 'Node[T] | None') -> None:
+                    self.v = v
+                    self.n = n
+                def val(self) -> T:
+                    return self.v
+                def nxt(self) -> 'Node[T] | None':
+                    return self.n
+            class M:
+                def val(self) -> str:
+                    return 'fim'
+                def nxt(self) -> Node[str] | None:
+                    return None
+            def todos[T](n: Node[T] | None) -> list[T]:
+                r: list[T] = []
+                while n is not None:
+                    r.append(n.val())
+                    n = n.nxt()
+                return r
+            print(todos(L(1, L(2, None))), todos(L('a', M())))
+            class Fn[A, R](Protocol):
+                def __call__(self, a: A, /) -> R: ...
+            def ap[A, R](f: Fn[A, R], xs: list[A]) -> list[R]:
+                return [f(x) for x in xs]
+            def d(x: int) -> str:
+                return str(x * 2)
+            def t(p: tuple[int, str]) -> list[str]:
+                return [p[1]] * p[0]
+            print(ap(d, [1, 2]), ap(t, [(2, 'a')]))
+            class K:
+                k = 2
+                def m(self, x: int) -> int:
+                    return x * self.k
+            print(ap(K().m, [4]))
+            T = TypeVar('T', bound=int, covariant=True)
+            class Bd(Protocol[T]):
+                def g(self) -> T: ...
+            class I:
+                def g(self) -> int:
+                    return 4
+            class J:
+                def g(self) -> bool:
+                    return True
+            def b(x: Bd[T]) -> T:
+                print(x.g() + 1)
+                return x.g()
+            print(b(I()), b(J()))
+        "},
+    );
+}
+
+#[test]
+fn a_call_of_a_value_of_a_generic_protocol() {
+    same_as_cpython(
+        "a_call_of_a_value_of_a_generic_protocol",
+        indoc! {"
+            from typing import Protocol, Callable
+            class Fn[A, R](Protocol):
+                def __call__(self, a: A, /) -> R: ...
+            def ap[A, R](f: Fn[A, R], x: A) -> R:
+                return f(x)
+            def ai(f: Fn[int, list[int]]) -> int:
+                return f(3)[0]
+            def l(x: list[int]) -> int:
+                return x[0]
+            def s(x: str) -> str:
+                return x + 's'
+            def p(x: tuple[int, str]) -> tuple[int, str]:
+                a, b = x
+                return a + 1, b
+            def li(x: int, y: int = 1) -> list[int]:
+                return [x + y]
+            def o(x: int | None) -> str | None:
+                return None if x is None else str(x)
+            def h(f: Callable[[int], int]) -> int:
+                return f(1)
+            def inc(x: int) -> int:
+                return x + 1
+            print(ap(l, [5]) + 1, ap(s, 'a') + 'b', ap(p, (1, 'x')), ai(li), ap(o, None), ap(o, 3), ap(li, 4))
+            print(ap(h, inc))
+            g: Fn[str, str] = s
+            print(g('z'))
+            def op(x: str) -> str | None:
+                return x or None
+            def ol(x: int) -> 'B | None':
+                return None
+            class B:
+                def __call__(self, x: float) -> str | None:
+                    return None if x > 1 else 'b'
+            print(ap(op, ''), ap(op, 'a'), ap(ol, 1), ap(B(), 2.5))
+            def az(f: Fn[int, list[int] | None]) -> None:
+                r = f(3)
+                print(r is None or r[0])
+            az(li)
         "},
     );
 }
