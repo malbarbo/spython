@@ -259,6 +259,6 @@ the user accepted.
    today, and run. Refuse them, as in any other annotation, or leave the lint
    for `del` alone. The user chose to refuse them, on 2026-12-26.
 5. A recursive alias: support it, with a change in the fork, or refuse it.
-   Suggested: support it.
+   The user chose to support it, on 2026-12-26.
 6. R154: 162 bytes in each program for a rare traceback, or close the finding
    without a change. Suggested: the mark, which plan 009 promised.
