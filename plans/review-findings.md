@@ -41,33 +41,6 @@ is the rest.
 
   print(f())
   ```
-- **R180**, high, `engine/src/doctests.rs:1069`: The synthetic source of the
-  doctests adds 4 spaces inside a multi-line string of an example.
-  Also: `engine/src/doctests.rs:927`, `engine/src/check.rs:406`.
-  Seen: I ran it again: `f("""a` with `... b""")` passes in CPython and spython
-  says Expected 3, Got 7, exit 1. `print("""a` with `... b""")` prints four
-  spaces before `b`, and an assignment of such a string to a name fails too.
-  build_synthetic_source puts four spaces before each line, and doctest_program
-  gives that source to the compiler, so the value of the string changes with no
-  message. A correct doctest with a string over two lines is ordinary Python.
-  Nothing in plans/ or PENDING.md records it.
-  Proposal: In build_synthetic_source, find the ranges of the string tokens in
-  the code of the snippet, the parts of f-strings included, and write without
-  the indentation each line that starts inside one.
-  SyntheticLine::SyntheticBody carries the indentation of its line, and
-  remap_range_within_line subtracts that in place of the constant. Correct the
-  doc of SYNTHETIC_BODY_INDENT. Test `print`, `len` and an f-string over two
-  lines against CPython, and a diagnostic on a line inside such an example.
-
-  ```python
-  def f(s: str) -> int:
-      '''
-      >>> f("""a
-      ... b""")
-      3
-      '''
-      return len(s)
-  ```
 
 
   class C(Enum):

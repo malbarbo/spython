@@ -19,6 +19,7 @@ use icu_properties::props::{EnumeratedProperty as _, GeneralCategory, GeneralCat
 use ruff_db::diagnostic::{Annotation, Diagnostic, DiagnosticId, Span};
 use ruff_db::files::File;
 use ruff_python_ast::helpers::any_over_expr;
+use ruff_python_ast::token::TokenKind;
 use ruff_python_ast::visitor::{
     Visitor, walk_except_handler, walk_expr, walk_parameter, walk_pattern, walk_stmt,
     walk_type_param,
@@ -27,7 +28,7 @@ use ruff_python_ast::{
     Alias, ExceptHandler, Expr, ExprContext, ExprStringLiteral, Identifier, ModModule, Parameter,
     Pattern, Stmt, TypeParam,
 };
-use ruff_python_parser::{parse_expression, parse_module};
+use ruff_python_parser::{Mode, ParseOptions, parse_expression, parse_module, parse_unchecked};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use crate::checker::make_lint_diagnostic;
@@ -941,20 +942,21 @@ pub fn malformed_diagnostics(file: File, malformed: &[Malformed]) -> Vec<Diagnos
 }
 
 /// Indent (in bytes) prepended to each snippet body line by
-/// `build_synthetic_source`. The body bytes that follow are byte-identical to
+/// `build_synthetic_source`, but to a line that starts inside a string, whose
+/// value it would change. The body bytes that follow are byte-identical to
 /// the original docstring content, so byte offsets within the body translate
 /// 1:1 between the synthetic source and the original line range.
 const SYNTHETIC_BODY_INDENT: u32 = 4;
 
 /// Remap a synthetic `prim_range` to a sub-range of `line_range` in the
-/// original source, preserving column information when both endpoints lie on
+/// original source, which has no `indent` at the start of the line, preserving column information when both endpoints lie on
 /// the same synthetic body line. If the diagnostic spans multiple synthetic
 /// lines, the end is clamped to the end of `line_range`.
 fn remap_range_within_line(
     prim_range: TextRange,
     line_idx: usize,
     line_starts: &[u32],
-    line_range: TextRange,
+    (line_range, indent): (TextRange, u32),
     byte_to_line: impl Fn(u32) -> usize,
 ) -> TextRange {
     let line_start = line_starts.get(line_idx).copied().unwrap_or(0);
@@ -964,7 +966,7 @@ fn remap_range_within_line(
 
     let col = |byte: u32| {
         byte.saturating_sub(line_start)
-            .saturating_sub(SYNTHETIC_BODY_INDENT)
+            .saturating_sub(indent)
             .min(body_len)
     };
 
@@ -996,12 +998,17 @@ pub enum SyntheticLine {
     /// we added). Diagnostics here are dropped, as they are already reported
     /// against the real file.
     Original,
-    /// A scaffold line for snippet `usize`: blank separator, `def` header, or
-    /// the `pass` body of an empty snippet. Diagnostics here are remapped to
-    /// the snippet's anchor range so they don't get silently lost.
+    /// A scaffold line for snippet `usize`: blank separator or `def` header.
+    /// Diagnostics here are remapped to the snippet's anchor range so they
+    /// don't get silently lost.
     SyntheticHeader(usize),
-    /// A real doctest body line: `(snippet_idx, line_idx_in_snippet)`.
-    SyntheticBody(usize, usize),
+    /// A real doctest body line, the one at `line` in the snippet at
+    /// `snippet`, after `indent` spaces.
+    SyntheticBody {
+        snippet: usize,
+        line: usize,
+        indent: u32,
+    },
     /// A line that copies a name of the module for a snippet that assigns
     /// it. `remap_diagnostics` drops the diagnostics here, because the
     /// snippet does not have the line.
@@ -1024,7 +1031,8 @@ pub struct SyntheticMap {
 
 /// Build a synthetic Python source: the original verbatim, then one
 /// `def __spython_doctest_<N>__() -> None:` stub per snippet, with the
-/// snippet's code indented 4 spaces inside the function body.
+/// snippet's code indented 4 spaces inside the function body. A line that
+/// starts inside a string has no indentation, which would be in its value.
 ///
 /// The runner gives each docstring a copy of the module globals, so a snippet
 /// that assigns a name of the module starts from the module value and leaves
@@ -1075,19 +1083,21 @@ pub fn build_synthetic_source(
             line_map.push(SyntheticLine::ModuleCopy);
         }
 
-        // `String::split('\n')` always yields at least one element, so an empty
-        // snippet appears as `[""]` here and falls into the all-empty branch.
-        let body_lines: Vec<&str> = snippet.code.split('\n').collect();
-        if body_lines.iter().all(|l| l.is_empty()) {
-            syn.push_str("    pass\n");
-            line_map.push(SyntheticLine::SyntheticHeader(idx));
-        } else {
-            for (line_idx, body_line) in body_lines.iter().enumerate() {
-                syn.push_str("    ");
-                syn.push_str(body_line);
-                syn.push('\n');
-                line_map.push(SyntheticLine::SyntheticBody(idx, line_idx));
-            }
+        let strings = string_ranges(&snippet.code);
+        let mut start = 0;
+        for (line, body_line) in snippet.code.split('\n').enumerate() {
+            let at = text_size(start);
+            let inside = (strings.iter()).any(|range| range.start() < at && at < range.end());
+            let indent = if inside { 0 } else { SYNTHETIC_BODY_INDENT };
+            syn.extend(std::iter::repeat_n(' ', indent as usize));
+            syn.push_str(body_line);
+            syn.push('\n');
+            line_map.push(SyntheticLine::SyntheticBody {
+                snippet: idx,
+                line,
+                indent,
+            });
+            start += body_line.len() + 1;
         }
     }
 
@@ -1099,6 +1109,25 @@ pub fn build_synthetic_source(
             copies: module_copies,
         },
     )
+}
+
+/// The range of each string of `code`. An f-string or a t-string is one, with
+/// the expressions in it, since `{x = }` writes the text of the expression.
+fn string_ranges(code: &str) -> Vec<TextRange> {
+    let mut ranges = Vec::new();
+    let mut open = Vec::new();
+    let options = ParseOptions::from(Mode::Module);
+    for token in parse_unchecked(code, options).tokens() {
+        match token.kind() {
+            TokenKind::String => ranges.push(token.range()),
+            TokenKind::FStringStart | TokenKind::TStringStart => open.push(token.start()),
+            TokenKind::FStringEnd | TokenKind::TStringEnd => {
+                ranges.extend(open.pop().map(|start| TextRange::new(start, token.end())));
+            }
+            _ => {}
+        }
+    }
+    ranges
 }
 
 const MODULE_COPY_PREFIX: &str = "__spython_module_";
@@ -1123,8 +1152,8 @@ fn copied_names(code: &str, module_names: &HashSet<&str>) -> Vec<String> {
 ///   (already reported against the real file);
 /// * rewrite the primary span to point at the original docstring location and
 ///   prepend `"in doctest of <owner>: "` to the message. Diagnostics that
-///   land on a scaffold line (`def` header, blank, or synthetic `pass`) fall
-///   back to the snippet's anchor range so they aren't silently dropped.
+///   land on a scaffold line (`def` header or blank) fall back to the
+///   snippet's anchor range so they aren't silently dropped.
 pub fn remap_diagnostics(
     diags: Vec<Diagnostic>,
     synthetic_file: File,
@@ -1184,7 +1213,11 @@ pub fn remap_diagnostics(
         // original_len`.
         let line_idx = byte_to_line(prim_start).min(map.lines.len().saturating_sub(1));
         let (snippet, original_range) = match map.lines.get(line_idx).copied() {
-            Some(SyntheticLine::SyntheticBody(idx, line)) => {
+            Some(SyntheticLine::SyntheticBody {
+                snippet: idx,
+                line,
+                indent,
+            }) => {
                 let Some(snippet) = snippets.get(idx) else {
                     continue;
                 };
@@ -1200,7 +1233,7 @@ pub fn remap_diagnostics(
                         prim_range,
                         line_idx,
                         &line_starts,
-                        line_range,
+                        (line_range, indent),
                         byte_to_line,
                     )
                 } else {
@@ -1327,7 +1360,7 @@ mod tests {
         let line_starts = vec![0u32, 16];
         let line_range = TextRange::new(TextSize::new(100), TextSize::new(111)); // 11-byte original body
         let prim = TextRange::new(TextSize::new(8), TextSize::new(11));
-        let remapped = remap_range_within_line(prim, 0, &line_starts, line_range, |b| {
+        let remapped = remap_range_within_line(prim, 0, &line_starts, (line_range, 4), |b| {
             line_starts.partition_point(|&s| s <= b).saturating_sub(1)
         });
         assert_eq!(u32::from(remapped.start()), 100 + 4);
@@ -1341,7 +1374,7 @@ mod tests {
         let line_starts = vec![0u32, 16, 32];
         let line_range = TextRange::new(TextSize::new(100), TextSize::new(111));
         let prim = TextRange::new(TextSize::new(8), TextSize::new(20));
-        let remapped = remap_range_within_line(prim, 0, &line_starts, line_range, |b| {
+        let remapped = remap_range_within_line(prim, 0, &line_starts, (line_range, 4), |b| {
             line_starts.partition_point(|&s| s <= b).saturating_sub(1)
         });
         assert_eq!(u32::from(remapped.start()), 100 + 4);
@@ -1355,7 +1388,7 @@ mod tests {
         let line_starts = vec![0u32, 16];
         let line_range = TextRange::new(TextSize::new(100), TextSize::new(111));
         let prim = TextRange::new(TextSize::new(2), TextSize::new(6));
-        let remapped = remap_range_within_line(prim, 0, &line_starts, line_range, |b| {
+        let remapped = remap_range_within_line(prim, 0, &line_starts, (line_range, 4), |b| {
             line_starts.partition_point(|&s| s <= b).saturating_sub(1)
         });
         assert_eq!(u32::from(remapped.start()), 100);
@@ -1378,7 +1411,7 @@ mod tests {
         assert!(
             map.lines
                 .iter()
-                .any(|l| matches!(l, SyntheticLine::SyntheticBody(0, 0)))
+                .any(|l| matches!(l, SyntheticLine::SyntheticBody { line: 0, .. }))
         );
     }
 
@@ -1421,8 +1454,13 @@ mod tests {
         assert_eq!(ex.snippets[0].code, "add(1, 2)\nadd(-1, 1)");
         let (syn, map) = build_synthetic_source(src, &ex.snippets, &HashSet::new());
         assert!(syn.contains("def __spython_doctest_0__() -> None:"));
-        assert!(map.lines.contains(&SyntheticLine::SyntheticBody(0, 0)));
-        assert!(map.lines.contains(&SyntheticLine::SyntheticBody(0, 1)));
+        for line in [0, 1] {
+            assert!(map.lines.contains(&SyntheticLine::SyntheticBody {
+                snippet: 0,
+                line,
+                indent: 4,
+            }));
+        }
     }
 
     #[test]

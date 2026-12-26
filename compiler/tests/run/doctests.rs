@@ -1100,3 +1100,43 @@ fn an_example_after_a_raise_with_an_extra_argument_is_unsupported() {
     "#};
     assert_eq!(unsupported(source), "a call with these arguments");
 }
+
+/// A line of an example that starts inside a string keeps its text, in a
+/// plain string, a formatted one, after a `\\` and in a block.
+#[test]
+fn an_example_has_a_string_of_more_than_one_line() {
+    same_as_the_runner(
+        "an_example_has_a_string_of_more_than_one_line",
+        indoc! {r#"
+            def f(s: str) -> int:
+                r'''
+                >>> f("""a
+                ... b""")
+                3
+                >>> x = """p
+                ...   q
+                ... """
+                >>> x
+                'p\n  q\n'
+                >>> y = 3
+                >>> f"""{
+                ...    y = }
+                ... z{f"""
+                ... {y}"""}"""
+                '\n   y = 3\nz\n3'
+                >>> print('a\
+                ... b')
+                ab
+                >>> if y:
+                ...     print("""m
+                ... n""")
+                ...     print(
+                ...         y)
+                m
+                n
+                3
+                '''
+                return len(s)
+        "#},
+    );
+}

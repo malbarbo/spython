@@ -500,7 +500,11 @@ fn doctest_program(
     // The line, from 1, where the code of each snippet starts.
     let mut firsts = vec![0; snippets.len()];
     for (number, line) in map.lines.iter().enumerate() {
-        if let doctests::SyntheticLine::SyntheticBody(index, 0) = *line
+        if let doctests::SyntheticLine::SyntheticBody {
+            snippet: index,
+            line: 0,
+            ..
+        } = *line
             && let Some(first) = firsts.get_mut(index)
         {
             *first = number + 1;

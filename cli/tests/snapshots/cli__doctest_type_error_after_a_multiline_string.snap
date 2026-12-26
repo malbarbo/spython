@@ -1,0 +1,29 @@
+---
+source: cli/tests/cli.rs
+expression: "format!(\"STDOUT\\n{out}STDERR\\n{err}\")"
+---
+STDOUT
+STDERR
+error[too-many-positional-arguments]: in doctest of f: Too many positional arguments to function `f`: expected 1, got 2
+ --> doctest_multiline_string.py:4:15
+  |
+2 |     '''
+3 |     >>> f("""a
+4 |     ... b""", 1 + 'a')
+  |               ^^^^^^^
+5 |     3
+6 |     '''
+  |
+
+error[unsupported-operator]: in doctest of f: Unsupported `+` operation
+ --> doctest_multiline_string.py:4:15
+  |
+2 |     '''
+3 |     >>> f("""a
+4 |     ... b""", 1 + 'a')
+  |               ^^^^^^^
+5 |     3
+6 |     '''
+  |
+
+Found 2 errors.
