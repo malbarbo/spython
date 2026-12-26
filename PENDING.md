@@ -231,10 +231,6 @@ id. The other findings of the review are only there.
   finds the item shortens the list.
 - **R013**, medium: A StrEnum key does not turn a str-only dict into a general
   one, so a loop over the dict sees other items than in CPython.
-- **R052**, medium: A method that an IntEnum or a StrEnum overrides is not
-  called when the static type of the receiver is int or str.
-- **R065**, medium: `index` and `count` that a NamedTuple defines are ignored
-  when the value is a `Sequence`.
 - **R071**, medium: A nested function that calls itself does not raise
   NameError after `del` of its name.
 - **R096**, medium: A def inside a function with the name of a parameter or of

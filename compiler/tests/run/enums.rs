@@ -1897,3 +1897,103 @@ fn a_member_of_a_flag_is_an_iterable() {
         "},
     );
 }
+
+/// A method or a property of an `Enum` with the name of one of `int` or of
+/// `str` runs also when the type of the receiver is the base.
+#[test]
+fn a_member_in_an_int_or_in_a_str_runs_the_method_of_its_class() {
+    succeeds_as_cpython(
+        "a_member_in_an_int_or_in_a_str_runs_the_method_of_its_class",
+        indoc! {"
+            from enum import IntEnum, IntFlag, StrEnum
+            from typing import Sequence
+
+
+            class S(StrEnum):
+                A = 'abc'
+                B = 'b'
+
+                def upper(self) -> str:
+                    return 'over'
+
+                def removeprefix(self, prefix: str, /) -> str:
+                    return 'c' + prefix
+
+                def title(self) -> str:
+                    return self.value + '!'
+
+                def count(self, sub: str, start: object = 0, end: object = 9, /) -> int:
+                    return 70
+
+
+            class T(StrEnum):
+                Z = 'zed'
+
+                def title(self) -> str:
+                    return 'T'
+
+
+            class I(IntEnum):
+                A = 5
+
+                @property
+                def real(self) -> int:
+                    return 77
+
+                def bit_length(self) -> int:
+                    return 9
+
+
+            class P(IntFlag):
+                X = 1
+
+                def bit_count(self) -> int:
+                    return 50
+
+
+            def word(n: str) -> str:
+                print('word', n)
+                return n
+
+
+            def strs(xs: list[str]) -> None:
+                for x in xs:
+                    print(x.removeprefix(word('a')), x.title(), x.upper(), x.lower(), str.upper(x))
+
+
+            def union(x: str | None, y: int | str, o: object, z: S | T) -> None:
+                if x:
+                    print(x.title())
+                if isinstance(y, str):
+                    print(y.title(), y.upper())
+                if isinstance(o, str):
+                    print(o.upper())
+                print(z.title())
+
+
+            def ints(x: int, y: float, z: bool) -> None:
+                print(x.real, x.bit_length(), x.bit_count(), y.real, z.bit_count())
+
+
+            def sequence(xs: Sequence[str]) -> int:
+                return xs.count('b')
+
+
+            def either(x: str | list[str]) -> int:
+                return x.count('b')
+
+
+            strs(['b', S.A, S.B, T.Z])
+            print(either(S.A), either(T.Z), either('abb'), either(['b']))
+            print(S.A.title(), S.A.removeprefix('q'), 'a b'.title(), I.A.real)
+            union(S.A, T.Z, S.A, S.B)
+            union(None, 3, 4, T.Z)
+            union('hello world', 'zed', 'o', T.Z)
+            ints(I.A, I.A, True)
+            ints(P.X, 2.5, False)
+            ints(P(6), 3, True)
+            ints(3, True, False)
+            print(sequence(S.A), sequence(T.Z), sequence('abb'), sequence(['b']))
+        "},
+    );
+}

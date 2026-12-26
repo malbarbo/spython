@@ -25,8 +25,8 @@ use super::{
 use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{
-    ArrayId, Binding, Case, ClassId, CodePointSet, Expr, FuncId, MachineOp, Rep, Site, Stmt, VarId,
-    Wasi,
+    ArrayId, Binding, Case, ClassId, CodePointSet, Expr, FuncId, LogicOp, MachineOp, Rep, Site,
+    Stmt, VarId, Wasi,
 };
 
 /// A method of a list, a `dict`, a `set` or a view of a `dict` whose calls
@@ -272,8 +272,218 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The call `call` of the method `attr` on `receiver`, the value of
-    /// `attr.value`.
+    /// `attr.value`. A member of an `Enum` in an `int` or in a `str`, or a
+    /// `NamedTuple` in a tuple, runs the method of its class.
     pub(super) fn method_call_on(
+        &self,
+        call: &ast::ExprCall,
+        attr: &ast::ExprAttribute,
+        receiver: Expr,
+    ) -> Result<Expr, Error> {
+        let mut own = self.enums_with(&receiver, attr);
+        own.extend(self.named_tuples_with(&receiver, attr));
+        if own.is_empty() {
+            return self.plain_method_call(call, attr, receiver);
+        }
+        let args = arg_values(call);
+        let site = self.site(attr.range());
+        self.hold_after(receiver, &args, |receiver, held| {
+            self.by_own_class(
+                (receiver, own),
+                (attr, site),
+                &|receiver| {
+                    self.substituting(call, held, || self.plain_method_call(call, attr, receiver))
+                },
+                &|object, class| {
+                    self.substituting(call, held, || match self.method(class, &attr.attr) {
+                        // The checker binds the arguments to the method of
+                        // the type of the receiver.
+                        Some(method) if method.kind == MethodKind::Instance => {
+                            self.call_positional(call, object, method)
+                        }
+                        Some(method) => self.call_method(call, attr, object, method),
+                        None => {
+                            for arg in &args {
+                                self.expr(arg)?;
+                            }
+                            let field = (object, class, &*attr.attr);
+                            self.call_of_field(attr, field, self.site(call.range()))
+                        }
+                    })
+                },
+            )
+        })
+    }
+
+    /// The types that the checker gives `node`, a union or one type.
+    fn types_of(&self, node: &ast::Expr) -> Vec<Shape> {
+        match expr_shape(self.model(), node) {
+            Some(Shape::Union(types)) => types,
+            shape => shape.into_iter().collect(),
+        }
+    }
+
+    /// The `NamedTuple`s of the program with a method or a field in place of
+    /// `attr`, a method of `tuple`, whose objects `value`, the value of
+    /// `attr.value`, may be when its type is a tuple.
+    fn named_tuples_with(&self, value: &Expr, attr: &ast::ExprAttribute) -> Vec<ClassId> {
+        let name = attr.attr.as_str();
+        if self.in_prelude() || !matches!(name, "count" | "index") {
+            return Vec::new();
+        }
+        let mut classes = match self.tuple_object(value.rep()) {
+            Some(class) if self.method(class, name).is_none() => self.descendants(class),
+            None if value.rep() == Rep::Uniform => {
+                let types = self.types_of(&attr.value);
+                let takes = |class: ClassId| {
+                    types.iter().any(|shape| match shape {
+                        Shape::Tuple(items) => items.len() == self.field_count(class),
+                        Shape::TupleOf(_) => true,
+                        _ => false,
+                    })
+                };
+                (self.all_classes())
+                    .filter(|&class| self.is_named_tuple_class(class) && takes(class))
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        classes.retain(|&class| self.replaces_tuple_method(class, name));
+        classes
+    }
+
+    /// The `IntEnum`s, `IntFlag`s and `StrEnum`s of the program that
+    /// define the method or the property `attr` of an `int` or of a `str`,
+    /// and whose members `value`, the value of `attr.value`, may be.
+    fn enums_with(&self, value: &Expr, attr: &ast::ExprAttribute) -> Vec<ClassId> {
+        let name = attr.attr.as_str();
+        // The code of CPython in C calls no method of the class.
+        if self.in_prelude() || !matches!(value.rep(), Rep::Uniform | Rep::Str | Rep::StrOrNone) {
+            return Vec::new();
+        }
+        let types = self.types_of(&attr.value);
+        let number = |shape: &Shape| self.is_number_shape(Some(shape.clone()));
+        let str = |shape: &Shape| matches!(self.primitive_shape(shape.clone()), Shape::Str);
+        let int = names::INT_ATTRIBUTES.contains(&name) && types.iter().any(number);
+        let str = names::STR_ATTRIBUTES.contains(&name) && types.iter().any(str);
+        if !int && !str {
+            return Vec::new();
+        }
+        (self.all_classes())
+            .filter(|&class| {
+                (int && self.is_int_enum(class) || str && self.is_str_enum(class))
+                    && self.method(class, name).is_some()
+            })
+            .collect()
+    }
+
+    /// The `StrEnum`s of the program that define the method `name`.
+    pub(super) fn str_enums_with(&self, name: &str) -> Vec<ClassId> {
+        (self.all_classes())
+            .filter(|&class| self.is_str_enum(class) && self.method(class, name).is_some())
+            .collect()
+    }
+
+    /// The test that `value` is a member of `class`, an `IntEnum`, an
+    /// `IntFlag` or a `StrEnum`, or an object of `class`, a `NamedTuple`,
+    /// and the member or the object.
+    fn own_class_test(&self, value: &dyn Fn() -> Expr, class: ClassId, site: Site) -> (Expr, Expr) {
+        if !self.is_str_enum(class) {
+            let object = || Box::new(self.uniform(value()));
+            let cond = Expr::IsExact {
+                value: object(),
+                class,
+            };
+            let object = Expr::AsExact {
+                value: object(),
+                class,
+            };
+            return (cond, object);
+        }
+        let str = || match value().rep() {
+            Rep::Str => value(),
+            _ => self.as_rep(self.uniform(value()), Rep::Str),
+        };
+        let found = generated_call(
+            self.str_member_of(class),
+            vec![str()],
+            Rep::ObjectOrNone(class),
+            Site::NONE,
+        );
+        let mut cond = Expr::Not(Box::new(Expr::IsNone(Box::new(found))));
+        if value().rep() != Rep::Str {
+            let is_str = Expr::IsInstance {
+                value: Box::new(self.uniform(value())),
+                rep: Some(Rep::Str),
+                check: None,
+            };
+            cond = Expr::logic(LogicOp::And, is_str, cond);
+        }
+        (cond, self.member_object(str(), class, site))
+    }
+
+    /// What `own` gives for the object of `value` when its class is one of
+    /// `classes`, and what `plain` gives for another value.
+    pub(super) fn by_own_class(
+        &self,
+        (value, classes): (Expr, Vec<ClassId>),
+        (node, site): (&impl Ranged, Site),
+        plain: &dyn Fn(Expr) -> Result<Expr, Error>,
+        own: &dyn Fn(Expr, ClassId) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        let mut stmts = Vec::new();
+        let held = self.hold(&mut stmts, value);
+        let mut result = plain(read(held))?;
+        for class in classes {
+            let (cond, object) = self.own_class_test(&|| read(held), class, site);
+            let value = own(object, class)?;
+            let rep = (self.join(value.rep(), result.rep()))
+                .ok_or_else(|| unsupported(node, "a method of a subclass with this result"))?;
+            let coerce = |value| self.coerce(value, rep).expect("the join holds both");
+            result = Expr::IfElse {
+                cond: Box::new(cond),
+                then: Box::new(coerce(value)),
+                else_: Box::new(coerce(result)),
+            };
+        }
+        Ok(Expr::block(stmts, result))
+    }
+
+    /// Returns `true` if `class`, a tuple, has a method or a field `name` of
+    /// its own, `false` when `name` is the method of `tuple`.
+    pub(super) fn replaces_tuple_method(&self, class: ClassId, name: &str) -> bool {
+        self.method(class, name).is_some()
+            || self.classes.borrow().field_index(class, name).is_some()
+    }
+
+    /// The call of the field `name` of `object`, an object of `class`, a
+    /// `NamedTuple`, in place of the method of `tuple`, at `node`. CPython
+    /// refuses the call of a number or of a `str`.
+    pub(super) fn call_of_field(
+        &self,
+        node: &impl Ranged,
+        (object, class, name): (Expr, ClassId, &str),
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let (index, shape) = {
+            let classes = self.classes.borrow();
+            let index = classes.field_index(class, name).expect("a field") as usize;
+            (index, classes.get(class).shapes.get(index).cloned())
+        };
+        let value = self.field_at(object, class, index);
+        if !self.is_number_shape(shape.clone()) && shape != Some(Shape::Str) {
+            let what = "a call of a field of a NamedTuple with the name of a method of tuple";
+            return Err(unsupported(node, what));
+        }
+        let args = vec![self.uniform(value)];
+        Ok(self
+            .prelude_call_at("sequence", "not_callable", args, site)
+            .expect("a function of the prelude"))
+    }
+
+    /// [`Self::method_call_on`] for a receiver whose class adds no method
+    /// that its type does not tell.
+    fn plain_method_call(
         &self,
         call: &ast::ExprCall,
         attr: &ast::ExprAttribute,
@@ -387,9 +597,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .member_reps(types)
             .filter(|reps| !reps.contains(&Rep::None))
             .ok_or_else(|| unsupported(call, "a call of a method on this union"))?;
-        let args: Vec<_> = (call.arguments.iter_source_order())
-            .map(|arg| arg.value())
-            .collect();
+        let args = arg_values(call);
         // CPython looks the method up before the arguments run, and an
         // argument that the split holds runs before it.
         if reps.iter().any(|rep| lacks_method(*rep, &attr.attr))
@@ -405,7 +613,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if let Some(raise) = self.missing_method(call, attr, object.rep()) {
                     return Ok(raise);
                 }
-                self.substituting(call, held, || self.method_call_on(call, attr, object))
+                self.substituting(call, held, || self.plain_method_call(call, attr, object))
             })
         })
     }
@@ -458,12 +666,32 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if !value || name.starts_with('_') {
             return Err(unsupported(expr, "this attribute"));
         }
+        let own = self.enums_with(&number, attr);
+        if own.is_empty() {
+            return self.plain_property(expr, attr, number);
+        }
+        self.by_own_class(
+            (number, own),
+            (attr, self.site(attr.range())),
+            &|number| self.plain_property(expr, attr, number),
+            &|object, class| self.object_attribute(expr, attr, object, class),
+        )
+    }
+
+    /// [`Self::number_property`] for a number of a class of Python.
+    fn plain_property(
+        &self,
+        expr: &ast::Expr,
+        attr: &ast::ExprAttribute,
+        number: Expr,
+    ) -> Result<Expr, Error> {
+        let name = attr.attr.as_str();
         if number.rep() == Rep::Uniform {
             let reps = self
                 .number_reps(expr_shape(self.model(), &*attr.value))
                 .expect("a uniform number");
             return self.by_reps_as(expr, [(number, reps)], &|[number]| {
-                self.number_property(expr, attr, number)
+                self.plain_property(expr, attr, number)
             });
         }
         let (module, attributes) = match number.rep() {
@@ -1940,6 +2168,13 @@ pub(super) fn if_rep(value: Expr, rep: Rep, then: Vec<Stmt>) -> Stmt {
         then,
         else_: Vec::new(),
     }
+}
+
+/// The arguments of `call` in the order of the source.
+fn arg_values(call: &ast::ExprCall) -> Vec<&ast::Expr> {
+    (call.arguments.iter_source_order())
+        .map(|arg| arg.value())
+        .collect()
 }
 
 /// Returns `true` if a value of `rep`, a builtin type, has no attribute

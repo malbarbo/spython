@@ -3,7 +3,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, stops_at_the_named_tuple_limit, unsupported};
+use super::{same_as_cpython, stops_at_the_named_tuple_limit, succeeds_as_cpython, unsupported};
 
 #[test]
 fn a_named_tuple_is_a_tuple_with_names() {
@@ -384,6 +384,70 @@ fn a_named_tuple_with_a_field_of_its_class_has_a_hash() {
             d = {No(1, No(2)): 1, No(1): 2}
             print(d[No(1, No(2))], No(1, No(3)) in d, {No(4, No(5))})
             print(len({M(1, (M(2),)), M(1, (M(2),)), M(1)}))
+        "},
+    );
+}
+
+/// A method or a field `index` or `count` of a `NamedTuple` comes first also
+/// when the type of the receiver is a tuple or a `Sequence`.
+#[test]
+fn index_and_count_of_a_named_tuple_replace_the_ones_of_tuple() {
+    succeeds_as_cpython(
+        "index_and_count_of_a_named_tuple_replace_the_ones_of_tuple",
+        indoc! {"
+            from typing import NamedTuple, Sequence
+
+
+            class N(NamedTuple):
+                x: int
+
+                def index(self, v: object, a: object = 0, b: object = 9, /) -> int:
+                    return 42
+
+                def count(self, v: object, /) -> int:
+                    return 43
+
+
+            class F(NamedTuple):
+                count: int
+
+
+            def value(n: int) -> int:
+                print('value', n)
+                return n
+
+
+            def sequence(s: Sequence[int]) -> None:
+                print(s.index(1), s.index(1, 0, 3))
+                print(s.count(value(1)))
+
+
+            def fixed(s: tuple[int], o: tuple[int] | None) -> None:
+                print(s.index(1), s.index(value(1), 0))
+                if o is not None:
+                    print(o.count(1))
+                print(s.count(value(1)))
+
+
+            def union(s: tuple[int] | list[int]) -> None:
+                print(s.index(1), s.count(value(1)))
+
+
+            n = N(1)
+            union(n)
+            union([1])
+            union((1,))
+            print(n.index(1), n.count(1), F(3).count)
+            sequence(n)
+            sequence([1])
+            sequence((1, 1))
+            fixed(n, n)
+            fixed((1,), None)
+            for show in [lambda: sequence(F(1)), lambda: fixed(F(1), None), lambda: fixed((1,), F(1)), lambda: union(F(1))]:
+                try:
+                    show()
+                except TypeError as e:
+                    print(e)
         "},
     );
 }

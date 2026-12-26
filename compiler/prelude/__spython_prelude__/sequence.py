@@ -44,6 +44,11 @@ def index_object(
     raise ValueError("tuple.index(x): x not in tuple")
 
 
+def not_callable(x: object) -> int:
+    """The call of `x`, a field of a `NamedTuple` with the name of a method of `tuple`."""
+    raise TypeError("'" + type_name(x) + "' object is not callable")
+
+
 def range_index_arguments(given: int) -> int:
     """`index` of a `range` with a start or a stop. The method of `range` takes neither."""
     raise TypeError(

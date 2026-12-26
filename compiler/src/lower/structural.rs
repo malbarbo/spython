@@ -11,7 +11,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::KnownModule;
 
 use super::call::is_module;
-use super::class::{generated_call, param, switch, widen};
+use super::class::{Method as ClassMethod, MethodKind, generated_call, param, switch, widen};
 use super::enums::VALUE;
 use super::{Lowering, TypeArg, read, unsupported};
 use crate::Error;
@@ -533,7 +533,11 @@ impl Lowering<'_, '_> {
         object: Object,
         node: TextRange,
     ) -> Result<Option<Expr>, Error> {
-        let value = match self.program_arm(call, object(), node) {
+        let own = match call.method {
+            Method::Index | Method::Count => self.own_sequence_method(call, object, node),
+            _ => self.program_arm(call, object(), node),
+        };
+        let value = match own {
             Some(value) => Some(value?),
             None => match call.method {
                 Method::Iter | Method::IterHinted | Method::IterValue | Method::AsIter => {
@@ -585,6 +589,64 @@ impl Lowering<'_, '_> {
             }
             Method::IterHinted => self.iter_of_class(&node, object, class),
             _ => self.special_unary_at(&node, name, object, Site::NONE),
+        })
+    }
+
+    /// `index` or `count` of `call` on `object`, an object of a `NamedTuple`
+    /// with a method or a field of the name, or a `str` that may be a member
+    /// of a `StrEnum` with such a method, and `None` for another object.
+    fn own_sequence_method(
+        &self,
+        call: &Call,
+        object: Object,
+        node: TextRange,
+    ) -> Option<Result<Expr, Error>> {
+        let name = match call.method {
+            Method::Index => "index",
+            _ => "count",
+        };
+        let method_call = |object: Expr, class: ClassId| -> Result<Expr, Error> {
+            let func = self.method_func(class, name).expect("a method");
+            let args = {
+                let funcs = self.funcs.borrow();
+                let sig = funcs.get(func);
+                let defaults = (sig.fills.iter().zip(&sig.params))
+                    .skip(1 + call.args.len())
+                    .map_while(|(fill, rep)| fill.load(*rep));
+                let args = (0..call.args.len()).map(|i| arg(call, i)).chain(defaults);
+                let args: Vec<Expr> = args.collect();
+                (args.len() + 1 == sig.params.len()).then_some(args)
+            };
+            let instance = |method: ClassMethod<'_>| method.kind == MethodKind::Instance;
+            (args.filter(|_| self.method(class, name).is_some_and(instance)))
+                .and_then(|args| self.arm_call(func, object, args))
+                .ok_or_else(|| unsupported(&node, "a method index or count with these parameters"))
+        };
+        if object().rep() == Rep::Str {
+            let own = self.str_enums_with(name);
+            if own.is_empty() {
+                return None;
+            }
+            return Some(self.by_own_class(
+                (object(), own),
+                (&node, Site::NONE),
+                &|_| {
+                    let value = match call.method {
+                        Method::Index => self.index_arm(object, call),
+                        _ => self.count_arm(object, call),
+                    };
+                    Ok(value.expect("a method of a str"))
+                },
+                &method_call,
+            ));
+        }
+        let class = (object().rep().class()).filter(|class| self.is_tuple(*class))?;
+        if !self.replaces_tuple_method(class, name) {
+            return None;
+        }
+        Some(match self.method(class, name) {
+            Some(_) => method_call(object(), class),
+            None => self.call_of_field(&node, (object(), class, name), Site::NONE),
         })
     }
 
