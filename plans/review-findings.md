@@ -54,23 +54,6 @@ is the rest.
 
   f({}, [1])
   ```
-- **R012**, medium, `compiler/prelude/__spython_prelude__/list.py:255`:
-  `xs.remove(x)` raises IndexError when the `__eq__` that finds the item
-  shortens the list.
-  Also: `compiler/prelude/__spython_prelude__/list.py:250`.
-  Seen: Ran both sides: spython raises IndexError: pop from empty list with
-  exit 1, and CPython prints 0. `list.remove` of CPython deletes the slice
-  i:i+1, clamped to the list. It takes an `__eq__` that shortens the list, so
-  it is rare.
-  Proposal: In `List.remove`, replace `self.pop(i)` with `if i < self.length:
-  self.remove_at(i)`, with a comment that the comparison may have shortened the
-  list, which CPython allows by deleting a slice. Add the test.
-
-  ```python
-  class A:
-      def __eq__(self, other: object) -> bool:
-          xs.clear()
-          return True
 
 
   xs: list[A] = [A(), A()]

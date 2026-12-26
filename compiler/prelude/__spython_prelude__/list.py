@@ -252,7 +252,9 @@ class List[T]:
         i = find_item(self, x, 0, self.length)
         if i < 0:
             raise ValueError("list.remove(x): x not in list")
-        self.pop(i)
+        # The comparison may have shortened the list, and CPython deletes a slice of it.
+        if i < self.length:
+            self.remove_at(i)
 
     def clear(self) -> None:
         """Removes every item, and drops the array, so the items may go."""

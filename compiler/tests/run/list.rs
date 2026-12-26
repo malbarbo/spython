@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{run, same_as_cpython, unsupported};
+use super::{run, same_as_cpython, succeeds_as_cpython, unsupported};
 
 #[test]
 fn a_list_has_a_length_an_identity_and_a_truth() {
@@ -787,6 +787,36 @@ fn index_and_remove_of_a_missing_item_raise_value_error() {
     ] {
         same_as_cpython(name, source);
     }
+}
+
+/// The `__eq__` that finds the item of `remove` may leave the list shorter.
+#[test]
+fn remove_of_an_item_whose_eq_shortens_the_list() {
+    succeeds_as_cpython(
+        "remove_of_an_item_whose_eq_shortens_the_list",
+        indoc! {"
+            class A:
+                def __init__(self, name: str, keep: int) -> None:
+                    self.name = name
+                    self.keep = keep
+
+                def __eq__(self, other: object) -> bool:
+                    while len(xs) > self.keep:
+                        xs.pop()
+                    return self.name == 'b'
+
+
+            def show(keep: int) -> None:
+                xs[:] = [A('a', 9), A('b', keep), A('c', 9), A('d', 9)]
+                xs.remove(A('x', 9))
+                print([x.name for x in xs])
+
+
+            xs: list[A] = []
+            for keep in range(5):
+                show(keep)
+        "},
+    );
 }
 
 #[test]

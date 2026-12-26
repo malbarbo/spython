@@ -242,8 +242,6 @@ standard library meets it, or after plan 014.
 Each one has its program and a proposal in `plans/review-findings.md`, under its
 id. The other findings of the review are only there.
 
-- **R012**, medium: `xs.remove(x)` raises IndexError when the `__eq__` that
-  finds the item shortens the list.
 - **R013**, medium: A StrEnum key does not turn a str-only dict into a general
   one, so a loop over the dict sees other items than in CPython.
 - **R158**, medium: `%d`, `%x`, `%c` and `%f` of an object with `__int__`,
