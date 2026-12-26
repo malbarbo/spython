@@ -40,6 +40,13 @@ pub(crate) mod traceback;
 
 pub(crate) use exception::{Class, Message};
 
+/// The frame of `typing.py` between a call of `C[X]`, where `C` is a generic
+/// class, and the `__init__` of `C`.
+pub(crate) const ALIAS_CALL_FRAME: &str = concat!(
+    frame!("typing.py", 1317, "__call__"),
+    "    result = self.__origin__(*args, **kwargs)\n",
+);
+
 /// Runs python3, or the `PYTHON` of the environment, with `args`, and
 /// gives its standard output.
 #[cfg(test)]

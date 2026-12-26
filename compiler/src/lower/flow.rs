@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 
 use ruff_python_ast as ast;
+use ruff_python_ast::statement_visitor::{self, StatementVisitor};
 use ruff_python_ast::visitor::{Visitor, walk_except_handler, walk_expr, walk_pattern, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
 
@@ -466,6 +467,34 @@ pub(super) fn reads_in<'a>(
     };
     reads.visit_expr(expr);
     reads.found
+}
+
+/// Returns `true` if `name`, in `body`, reads a type parameter of a `def` or
+/// of a `class` around it, `false` otherwise.
+pub(super) fn names_type_param(body: &[ast::Stmt], name: &ast::ExprName) -> bool {
+    struct Around<'n> {
+        name: &'n ast::ExprName,
+        found: bool,
+    }
+    impl<'a> StatementVisitor<'a> for Around<'_> {
+        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+            if !stmt.range().contains_range(self.name.range()) {
+                return;
+            }
+            let params = match stmt {
+                ast::Stmt::FunctionDef(def) => def.type_params.as_deref(),
+                ast::Stmt::ClassDef(def) => def.type_params.as_deref(),
+                _ => None,
+            };
+            self.found |= (params.into_iter())
+                .flat_map(|params| params.iter())
+                .any(|param| param.name().id == self.name.id);
+            statement_visitor::walk_stmt(self, stmt);
+        }
+    }
+    let mut around = Around { name, found: false };
+    around.visit_body(body);
+    around.found
 }
 
 /// The defaults of the parameters of `lambda`, which run in the code around

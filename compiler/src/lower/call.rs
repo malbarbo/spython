@@ -20,7 +20,7 @@ use super::resolve::Named;
 use super::structural::Method;
 use super::{Fill, Lowering, Sig, Unit, bound_param, params_of, read, read_held, unsupported};
 use crate::Error;
-use crate::cpython::Class;
+use crate::cpython::{ALIAS_CALL_FRAME, Class};
 use crate::ir::{
     Binding, Check, ClassId, CmpOp, Expr, FuncId, LogicOp, MinMaxOp, Place, Rep, Site, Stmt, VarId,
 };
@@ -36,6 +36,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         if let Some(class) = self.enum_class_of(&call.func) {
             return self.enum_call(call, class);
+        }
+        if let ast::Expr::Subscript(alias) = &*call.func
+            && let Some(class) = self.subscripted_class(alias)
+        {
+            return self.alias_call(call, class);
         }
         let ast::Expr::Name(name) = &*call.func else {
             return self.call_value(call);
@@ -65,6 +70,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.call_value(call);
         }
         self.named_call(call)
+    }
+
+    /// The class `C` of `sub`, a subscript `C[X]` that gives `C` its type
+    /// arguments, and `None` for the item of a value. The subscript of an
+    /// `Enum` gives a member.
+    pub(super) fn subscripted_class(&self, sub: &ast::ExprSubscript) -> Option<ClassId> {
+        (self.class_read(&*sub.value)).filter(|class| !self.is_enum(*class))
+    }
+
+    /// `call` of `C[X]`, where `C` is the generic class `class`, which makes
+    /// an object of `C`. CPython evaluates `X` before the arguments, and
+    /// `typing.py` calls the class.
+    fn alias_call(&self, call: &ast::ExprCall, class: ClassId) -> Result<Expr, Error> {
+        let reads = self.type_reads(&call.func)?;
+        let object = self.with_frames(call.range(), ALIAS_CALL_FRAME, || {
+            self.construct_object(call, class, true)
+        })?;
+        Ok(Expr::block(reads, object))
     }
 
     /// The class of the object that `call` makes, when it is a copy of a

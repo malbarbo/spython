@@ -126,6 +126,27 @@ pub(super) fn call_bindings(
     Some(erased.collect())
 }
 
+/// Returns `true` if the annotation of `ann` has a type variable of the
+/// program, `false` otherwise.
+pub(super) fn declares_type_var(model: &SemanticModel<'_>, ann: &ast::StmtAnnAssign) -> bool {
+    lowering::declared_shape(model, ann).is_some_and(|shape| has_type_var(model.db(), &shape))
+}
+
+fn has_type_var(db: &dyn Db, shape: &Shape) -> bool {
+    let has = |shape: &Shape| has_type_var(db, shape);
+    match shape {
+        Shape::TypeVar(var) => !is_of_prelude(db, var),
+        Shape::Tuple(shapes) | Shape::Union(shapes) | Shape::Instance(_, shapes) => {
+            shapes.iter().any(has)
+        }
+        Shape::Callable(params, ret, _) => params.iter().any(has) || has(ret),
+        Shape::List(item) | Shape::Set(item) | Shape::TupleOf(item) => has(item),
+        Shape::Dict(key, value) => has(key) || has(value),
+        Shape::BoundMethod(receiver, _) => has(receiver),
+        _ => false,
+    }
+}
+
 /// `shape`, the type of `role`, with the upper bound or `object` in the
 /// place of each type variable that the prelude does not define.
 fn erase(model: &SemanticModel<'_>, shape: Shape, role: Role) -> Shape {

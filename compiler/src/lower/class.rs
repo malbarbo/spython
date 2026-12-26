@@ -9,7 +9,7 @@ use std::convert::Infallible;
 
 use super::shapes::{
     ArgBinding, ClassId as CheckerClass, ClassInfo, Shape, call_bindings, class_info,
-    declared_shape, expr_shape, function_info,
+    declared_shape, declares_type_var, expr_shape, function_info,
 };
 use ruff_db::files::File;
 use ruff_python_ast as ast;
@@ -28,7 +28,7 @@ use super::class_value::{TYPE_FIELDS, object_literals};
 use super::closure::return_body;
 use super::enums::{NAME, StrTest, VALUE};
 use super::expr::int_literal;
-use super::flow::{imported_name, names_in, reads_in};
+use super::flow::{imported_name, names_in, names_type_param, reads_in};
 use super::imported::LibraryRead;
 use super::init::{
     Base, Init, SetterCall, check_enum_init, check_init, check_post_init, may_override,
@@ -40,14 +40,14 @@ use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
 use super::{
     ClassBody, ClassName, ClassValue, Comprehension, Fill, HashSet, Held, Imported, Locals,
-    Lowering, ParamKind, Scope, Sig, TypeArg, Unit, bound_param, fill, func_params, params_of,
-    private, read, read_held, unsupported,
+    Lowering, ParamKind, Scope, Sig, TypeArg, Unit, bound_param, check_type_params, fill,
+    func_params, params_of, private, read, read_held, unsupported,
 };
 use crate::Error;
 use crate::cpython::dataclasses::{
     CLASS_NAMESPACE, DATACLASSES, REPLACE_FRAMES, mutable_default, mutable_default_frames,
 };
-use crate::cpython::{Class, names};
+use crate::cpython::{Class, names, traceback};
 use crate::ir::{
     Binding, ClassId, CmpOp, Expr, FUNCTION_REPR, Func, FuncId, Hinted, Literal, LogicOp, ModuleId,
     Place, Rep, Site, Stmt, Undefined, UserClass, VarId,
@@ -204,6 +204,10 @@ pub(super) struct Slot {
 /// The field with the `str` that a member of a `StrEnum` is. No attribute
 /// of the program has the name.
 const OWN: &str = "$own";
+
+/// Why the lowering refuses a value that every type argument of a generic
+/// class shares.
+const SHARED: &str = "a value of the class for an attribute with a type variable";
 
 /// Where an attribute that may have no value is. An object or its class has
 /// it when the field or one of the globals has a value.
@@ -2096,6 +2100,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             {
                 continue;
             }
+            if let ast::Stmt::AnnAssign(node) = stmt
+                && declares_type_var(self.model(), node)
+            {
+                return Err(unsupported(name, SHARED));
+            }
             let rep = self
                 .value_rep(attribute_shape(self.model(), stmt, name))
                 .ok_or_else(|| unsupported(name, "an attribute of a class of this type"))?;
@@ -3089,7 +3098,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (body, mutable) = body?;
         let mut stmts = Vec::new();
         // The name of a base in the file of `def` always has a value.
-        if let [base] = def.bases()
+        if let [base] = *self.bases(def)
             && let Some(origin) = self.origin(base)
             && (origin.import.is_some() || base.is_attribute_expr())
         {
@@ -3097,17 +3106,41 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .ok_or_else(|| unsupported(base, "a base with two `class` statements"))?;
             stmts.extend(self.name_check(Binding::Class(id), base)?);
         }
+        for base in def.bases().iter().filter_map(ast::Expr::as_subscript_expr) {
+            stmts.extend(self.type_reads(&base.slice)?);
+        }
+        // CPython runs the bases and the body of a class with type parameters
+        // in a function of their own.
+        if let Some(params) = def.type_params.as_deref()
+            && !stmts.is_empty()
+        {
+            return Err(unsupported(
+                params,
+                "a class with type parameters and a base that may have no value",
+            ));
+        }
         if !body.is_empty() {
             let func = self.reserve(Vec::new(), Rep::None);
             // The variables of the body are the hidden ones that hold a
             // value, as for a split of a union by type.
             let code = Func::new(true, 0, scope.vars.vars.list, Rep::None, body);
             self.lowered.borrow_mut().insert(func.index(), code);
+            let range = self.statement_range(def);
+            let site = match &def.type_params {
+                Some(_) => {
+                    let name = format!("<generic parameters of {}>", def.name);
+                    let Unit { path, lines, .. } = self.unit.get();
+                    let number = traceback::line(lines, range);
+                    let inner = traceback::frame(path, &name, number, lines, range);
+                    self.site_with(range, &inner)
+                }
+                None => self.site(range),
+            };
             stmts.push(Stmt::Expr(generated_call(
                 func,
                 Vec::new(),
                 Rep::None,
-                self.site(self.statement_range(def)),
+                site,
             )));
         }
         stmts.extend(mutable);
@@ -6864,6 +6897,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             };
             let id = name.id.as_str();
+            if names_type_param(self.unit.get().suite, name) {
+                continue;
+            }
             let local = self.local_import(id);
             let module = match &local {
                 Some((_, imported)) => matches!(imported, Imported::Module(_)),
@@ -7139,20 +7175,33 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok((members, methods, known))
     }
 
+    /// The bases of `def` without their type arguments and without `Generic`,
+    /// which gives an object nothing.
+    fn bases<'d>(&self, def: &'d ast::StmtClassDef) -> Vec<&'d ast::Expr> {
+        (def.bases().iter())
+            .map(|base| match base {
+                ast::Expr::Subscript(subscript) => &*subscript.value,
+                base => base,
+            })
+            .filter(|base| {
+                self.member_before("typing", base, def.start()).as_deref() != Some("Generic")
+            })
+            .collect()
+    }
+
     /// Returns `true` if `def` names no base, or names `object` alone,
     /// `false` otherwise. `info` is what the checker gives for the class.
     fn has_no_base(&self, def: &ast::StmtClassDef, info: &ClassInfo) -> bool {
         info.mro.len() == 2
-            && def.arguments.as_deref().is_none_or(|arguments| {
-                match (&*arguments.args, &*arguments.keywords) {
-                    ([], []) => true,
-                    ([base @ ast::Expr::Name(_)], []) => matches!(
-                        expr_shape(self.model(), base),
-                        Some(Shape::Class(class)) if class.known == Some(KnownClass::Object)
-                    ),
-                    _ => false,
-                }
-            })
+            && def.keywords().is_empty()
+            && match *self.bases(def) {
+                [] => true,
+                [base @ ast::Expr::Name(_)] => matches!(
+                    expr_shape(self.model(), base),
+                    Some(Shape::Class(class)) if class.known == Some(KnownClass::Object)
+                ),
+                _ => false,
+            }
     }
 
     /// Returns `true` if `expr` reads the class `known` of the standard
@@ -7645,12 +7694,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         options: Option<Options>,
     ) -> Result<Option<ClassId>, Error> {
         self.check_protocol_bases(def, &info.mro)?;
-        let Some(arguments) = def.arguments.as_deref() else {
+        let ([name], []) = (&*self.bases(def), def.keywords()) else {
             return Ok(None);
         };
-        let ([name], []) = (&*arguments.args, &*arguments.keywords) else {
-            return Ok(None);
-        };
+        let name = *name;
         if !name.is_name_expr() && self.class_named(name).is_none() {
             return Ok(None);
         }
@@ -7710,8 +7757,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         info: &ClassInfo,
         base: Option<ClassId>,
     ) -> Result<PlainForm<'a>, Error> {
-        if def.type_params.is_some() && !self.in_prelude() {
-            return Err(unsupported(def, "a generic class"));
+        if let Some(params) = &def.type_params {
+            check_type_params(params)?;
         }
         let mut checked = Vec::new();
         let mut methods: Vec<Method> = Vec::new();

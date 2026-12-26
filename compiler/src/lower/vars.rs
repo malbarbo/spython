@@ -491,7 +491,13 @@ impl<'a> Lowering<'a, '_> {
         // of the `except` loses its value, and the lowering reads the names
         // of a `del` the same way.
         let unbound = (self.namespace().borrow().unbound).contains(name.id.as_str());
-        if self.scope.borrow().is_none() && !unbound && is_definitely_bound(self.model(), name) {
+        // It does not tell it in a comprehension either, nor in the bases of a
+        // class with type parameters.
+        if self.scope.borrow().is_none()
+            && !unbound
+            && (is_definitely_bound(self.model(), name)
+                || self.bound_before(name.id.as_str(), name.start()))
+        {
             return Ok(None);
         }
         self.refuse_class_name(name)?;

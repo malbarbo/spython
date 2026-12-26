@@ -1061,6 +1061,7 @@ impl<'a> Lowering<'a, '_> {
             "typing" => {
                 ANNOTATION_NAMES.contains(&name)
                     || [
+                        "Generic",
                         "NamedTuple",
                         "NewType",
                         "Protocol",

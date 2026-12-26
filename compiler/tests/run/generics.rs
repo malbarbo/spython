@@ -541,3 +541,588 @@ fn a_bound_of_a_protocol_gives_its_methods() {
         "},
     );
 }
+
+/// A class has one copy, whose fields and methods hold the values of every
+/// type argument.
+#[test]
+fn a_generic_class_keeps_the_type_of_the_caller() {
+    same_as_cpython(
+        "a_generic_class_keeps_the_type_of_the_caller",
+        indoc! {"
+            from typing import Callable, Iterator
+
+
+            class Lista[T]:
+                def __init__(self, xs: list[T]) -> None:
+                    self.xs = xs
+
+                def __iter__(self) -> Iterator[T]:
+                    for x in self.xs:
+                        yield x
+
+                def __getitem__(self, i: int) -> T:
+                    return self.xs[i]
+
+                def __setitem__(self, i: int, x: T) -> None:
+                    self.xs[i] = x
+
+                def map[U](self, f: Callable[[T], U]) -> \"Lista[U]\":
+                    return Lista([f(x) for x in self.xs])
+
+                def reduz(self, f: Callable[[T, T], T]) -> T:
+                    r = self.xs[0]
+                    for x in self.xs[1:]:
+                        r = f(r, x)
+                    return r
+
+                @property
+                def primeiro(self) -> T:
+                    return self.xs[0]
+
+                @staticmethod
+                def de[V](x: V) -> \"Lista[V]\":
+                    return Lista([x])
+
+                def __eq__(self, outro: object) -> bool:
+                    return isinstance(outro, Lista) and len(self.xs) == len(outro.xs)
+
+                def __add__(self, outro: \"Lista[T]\") -> \"Lista[T]\":
+                    return Lista(self.xs + outro.xs)
+
+
+            xs = Lista([1, 2, 3])
+            for x in xs:
+                print(x + 1)
+            print(xs[0] + 1, xs.primeiro + 1)
+            xs[0] = 7
+            print(xs.map(lambda x: str(x)).xs, xs.map(lambda x: x * 1.5).xs)
+            print(xs.reduz(lambda a, b: a + b))
+            print((xs + xs).xs, xs == Lista([\"a\", \"b\", \"c\"]))
+            print(Lista.de(\"a\").primeiro.upper())
+        "},
+    );
+}
+
+/// The fields of a container of a type variable, and a property, a setter
+/// and a class method with one.
+#[test]
+fn the_members_of_a_generic_class_take_a_type_variable() {
+    same_as_cpython(
+        "the_members_of_a_generic_class_take_a_type_variable",
+        indoc! {"
+            from typing import Iterator
+
+
+            class Arv[K, V]:
+                def __init__(self, k: K, v: V) -> None:
+                    self.k = k
+                    self.v = v
+                    self.esq: Arv[K, V] | None = None
+                    self.dir: Arv[K, V] | None = None
+
+                def itens(self) -> Iterator[tuple[K, V]]:
+                    if self.esq is not None:
+                        yield from self.esq.itens()
+                    yield (self.k, self.v)
+                    if self.dir is not None:
+                        yield from self.dir.itens()
+
+                @classmethod
+                def nova(cls, k: K, v: V) -> \"Arv[K, V]\":
+                    return cls(k, v)
+
+                @property
+                def par(self) -> tuple[K, V]:
+                    return self.k, self.v
+
+                @par.setter
+                def par(self, p: tuple[K, V]) -> None:
+                    self.k, self.v = p
+
+
+            a = Arv(2, \"b\")
+            a.esq = Arv(1, \"a\")
+            a.dir = Arv(3, \"c\")
+            for k, v in a.itens():
+                print(k + 1, v.upper())
+            print(sorted(a.itens(), key=lambda p: p[1], reverse=True))
+            a.par = (9, \"z\")
+            print(a.par[0] + 1, a.par[1].upper())
+            print(dict(a.itens()))
+
+
+            class Memo[K, V]:
+                def __init__(self) -> None:
+                    self.d: dict[K, V] = {}
+                    self.vistos: set[K] = set()
+
+                def __getitem__(self, k: K) -> V:
+                    return self.d[k]
+
+                def __setitem__(self, k: K, v: V) -> None:
+                    self.d[k] = v
+                    self.vistos.add(k)
+
+                def __len__(self) -> int:
+                    return len(self.d)
+
+                def get(self, k: K, d: V) -> V:
+                    return self.d.get(k, d)
+
+
+            m: Memo[str, list[int]] = Memo()
+            m[\"a\"] = [1]
+            m[\"a\"].append(2)
+            print(m[\"a\"], len(m), m.get(\"b\", [0]), m.vistos)
+        "},
+    );
+}
+
+/// `Generic` is no base of the class, alone or after another base.
+#[test]
+fn generic_is_no_base() {
+    same_as_cpython(
+        "generic_is_no_base",
+        indoc! {"
+            from typing import Generic, TypeVar
+
+            A = TypeVar(\"A\")
+            B = TypeVar(\"B\")
+
+
+            class P(Generic[A]):
+                def __init__(self, a: A) -> None:
+                    self.a = a
+
+
+            class Q(P[A], Generic[A, B]):
+                def __init__(self, a: A, b: B) -> None:
+                    super().__init__(a)
+                    self.b = b
+
+
+            class R(Q[int, B]):
+                pass
+
+
+            class O(object):
+                pass
+
+
+            r = R(1, \"x\")
+            print(r.a + 1, r.b.upper(), isinstance(r, P))
+            x: P[int] = r
+            print(x.a, type(x))
+            if isinstance(x, Q):
+                print(x.b)
+        "},
+    );
+}
+
+/// A subclass gives the base its type arguments, and an attribute that the
+/// base declares.
+#[test]
+fn a_base_takes_type_arguments() {
+    same_as_cpython(
+        "a_base_takes_type_arguments",
+        indoc! {"
+            class A[T]:
+                def __init__(self, x: T) -> None:
+                    self.x = x
+
+                def get(self) -> T:
+                    return self.x
+
+
+            class B(A[int]):
+                def dobro(self) -> int:
+                    return self.get() * 2
+
+
+            class D[U](A[list[U]]):
+                def primeiro(self) -> U:
+                    return self.get()[0]
+
+
+            class E(A[str]):
+                def __init__(self) -> None:
+                    super().__init__(\"e\")
+
+
+            print(B(3).dobro(), D([1, 2]).primeiro() + 1, D([\"x\"]).primeiro().upper(), E().get().upper())
+            a: A[int] = B(4)
+            print(a.get() + 1, isinstance(a, B), isinstance(a, A), issubclass(B, A))
+
+
+            class Base[T]:
+                padrao: T
+
+                def pega(self) -> T:
+                    return self.padrao
+
+
+            class I(Base[int]):
+                padrao = 3
+
+
+            class S(Base[str]):
+                padrao = \"s\"
+
+
+            print(I().pega() + 1, S().pega().upper(), I.padrao + 1)
+        "},
+    );
+}
+
+/// `C[X](...)` reads `X` before the call, and makes an object of `C`.
+#[test]
+fn a_call_with_type_arguments_makes_an_object_of_the_class() {
+    same_as_cpython(
+        "a_call_with_type_arguments_makes_an_object_of_the_class",
+        indoc! {"
+            class C[T]:
+                def __init__(self, x: T) -> None:
+                    self.x = x
+
+
+            def f() -> int:
+                c = C[D](D())
+                return c.x.n
+
+
+            def g() -> None:
+                print(f())
+
+
+            try:
+                g()
+            except NameError as e:
+                print(e)
+
+
+            class D:
+                n = 2
+
+
+            print(f())
+
+
+            class E(C[D]):
+                pass
+
+
+            print(E(D()).x.n)
+        "},
+    );
+}
+
+/// `typing.py` calls the class in `C[X](...)`, and only there.
+#[test]
+fn a_call_with_type_arguments_has_a_frame_of_typing() {
+    same_as_cpython(
+        "a_call_with_type_arguments_has_a_frame_of_typing",
+        indoc! {"
+            class C[T]:
+                def __init__(self, x: T) -> None:
+                    self.x = x
+                    raise ValueError(\"no\")
+
+
+            def f() -> None:
+                C[int](3)
+
+
+            try:
+                f()
+            finally:
+                C(3)
+        "},
+    );
+}
+
+/// The frame of the `with` is the one of the program alone.
+#[test]
+fn a_with_of_type_arguments_has_no_frame_of_typing() {
+    same_as_cpython(
+        "a_with_of_type_arguments_has_no_frame_of_typing",
+        indoc! {"
+            class D:
+                def __init__(self) -> None:
+                    self.n = 1
+
+
+            class C[T]:
+                def __init__(self, x: T) -> None:
+                    self.x = x
+
+                def __enter__(self) -> int:
+                    raise ValueError(\"enter\")
+
+                def __exit__(self, a: object, b: object, c: object) -> None:
+                    pass
+
+
+            def f[D](x: D) -> C[D]:
+                return C[D](x)
+
+
+            print(f(3).x + 1)
+            g = lambda: C[int](4)
+            print([C[int](i).x for i in range(3)], g().x)
+
+
+            def h() -> None:
+                with C[int](3) as n:
+                    print(n)
+
+
+            h()
+        "},
+    );
+}
+
+/// CPython runs the body of a class with type parameters in a function.
+#[test]
+fn the_body_of_a_generic_class_has_a_frame_of_its_parameters() {
+    same_as_cpython(
+        "the_body_of_a_generic_class_has_a_frame_of_its_parameters",
+        indoc! {"
+            def um(n: int) -> int:
+                return 1 // n
+
+
+            class C[T]:
+                n: int = 1
+
+                x: int = um(0)
+        "},
+    );
+}
+
+/// The name of a type parameter hides a class of the module.
+#[test]
+fn a_type_parameter_hides_a_class() {
+    same_as_cpython(
+        "a_type_parameter_hides_a_class",
+        indoc! {"
+            def f() -> None:
+                if True:
+                    def g[D](x: D) -> None:
+                        print(C[D](x).x)
+                    g(1)
+
+
+            class C[T]:
+                def __init__(self, x: T) -> None:
+                    self.x = x
+
+
+            f()
+
+
+            class D:
+                pass
+
+
+            class E[D](C[D]):
+                pass
+
+
+            print(E(3).x)
+        "},
+    );
+}
+
+/// A class with a bound, with constraints and with `__call__`.
+#[test]
+fn a_bound_of_a_generic_class_keeps_the_class_of_the_caller() {
+    same_as_cpython(
+        "a_bound_of_a_generic_class_keeps_the_class_of_the_caller",
+        indoc! {"
+            from typing import Protocol, Callable
+
+
+            class TemNome(Protocol):
+                def nome(self) -> str: ...
+
+
+            class A:
+                def nome(self) -> str:
+                    return \"a\"
+
+
+            class B(A):
+                def b(self) -> int:
+                    return 1
+
+
+            class Reg[T: TemNome]:
+                def __init__(self) -> None:
+                    self.d: dict[str, T] = {}
+
+                def poe(self, x: T) -> T:
+                    self.d[x.nome()] = x
+                    return x
+
+                def par(self, k: str) -> tuple[str, T]:
+                    return k, self.d[k]
+
+
+            r = Reg[B]()
+            print(r.poe(B()).b())
+            k, v = r.par(\"a\")
+            print(k, v.b(), r.par(\"a\")[1].b())
+
+
+            class Fila[T: (int, str)]:
+                def __init__(self, *xs: T, f: Callable[[T], str] | None = None) -> None:
+                    self.xs = list(xs)
+                    self.f = f
+
+                def mostra(self) -> str:
+                    g = self.f
+                    if g is None:
+                        return \"-\"
+                    return \",\".join([g(x) for x in self.xs])
+
+
+            def par(n: int) -> str:
+                return str(n % 2)
+
+
+            print(Fila(1, 2, 3, f=par).mostra(), Fila(\"a\", \"b\").mostra(), Fila[str](*[\"a\"]).xs)
+        "},
+    );
+}
+
+/// An exception, its `except`, and the special methods of a class.
+#[test]
+fn a_generic_exception_is_an_exception() {
+    same_as_cpython(
+        "a_generic_exception_is_an_exception",
+        indoc! {"
+            from typing import Generic, TypeVar
+
+            T = TypeVar(\"T\")
+
+
+            class Erro[T](Exception):
+                def __init__(self, x: T) -> None:
+                    super().__init__(\"erro\")
+                    self.x = x
+
+
+            class Erro2(Exception, Generic[T]):
+                pass
+
+
+            try:
+                raise Erro[int](3)
+            except Erro as e:
+                print(e, repr(e))
+            try:
+                raise Erro([1])
+            except Erro as e:
+                print(e, repr(e))
+
+
+            def f() -> None:
+                raise Erro2[int](\"a\")
+
+
+            f()
+        "},
+    );
+}
+
+/// A class object, `type` and `isinstance` see one class.
+#[test]
+fn the_objects_of_every_type_argument_have_one_class() {
+    same_as_cpython(
+        "the_objects_of_every_type_argument_have_one_class",
+        indoc! {"
+            class Conta[T]:
+                total = 0
+                nome: str = \"conta\"
+
+                def __init__(self, x: T) -> None:
+                    self.x = x
+                    Conta.total += 1
+
+                def __repr__(self) -> str:
+                    return f\"Conta({self.x!r})\"
+
+                def __str__(self) -> str:
+                    return f\"<{self.x}>\"
+
+                def __hash__(self) -> int:
+                    return 3
+
+                def __eq__(self, o: object) -> bool:
+                    return isinstance(o, Conta) and o.x == self.x
+
+
+            a, b = Conta(1), Conta[str](\"a\")
+            print(a, b, [a, b], Conta.total, a.nome, {a: 1}[Conta(1)], a == b, a == Conta(1))
+            print(type(a), type(a) == type(b), Conta)
+            k = Conta
+            print(k(3))
+
+
+            def mostra(c: Conta[int] | Conta[str]) -> None:
+                print(c.x)
+
+
+            def soma(c: Conta[int]) -> int:
+                return c.x + 1
+
+
+            mostra(a)
+            mostra(b)
+            print(soma(a))
+        "},
+    );
+}
+
+/// One value of the class would serve every type argument.
+#[test]
+fn a_value_of_a_generic_class_with_a_type_variable_is_unsupported() {
+    let what = "a value of the class for an attribute with a type variable";
+    for (body, node) in [
+        ("    itens: list[T] = []\n", "itens"),
+        ("    x: T | None = None\n", "x"),
+    ] {
+        let program = format!("class C[T]:\n{body}");
+        assert_eq!(unsupported_at(&program), (what.to_owned(), node));
+    }
+}
+
+/// `C[X]` is a value of `typing` in CPython.
+#[test]
+fn a_class_with_type_arguments_as_a_value_is_unsupported() {
+    let program = indoc! {"
+        class C[T]:
+            @staticmethod
+            def of(n: int) -> int:
+                return n
+
+
+        print(C[int].of(3))
+    "};
+    assert_eq!(
+        unsupported_at(program),
+        (
+            "a class with type arguments as a value".to_owned(),
+            "C[int]"
+        )
+    );
+}
+
+/// A type parameter of a class that stands for many types.
+#[test]
+fn a_class_of_many_type_variables_is_unsupported() {
+    assert_eq!(
+        unsupported_at("class C[*Ts]:\n    pass\n"),
+        ("a TypeVarTuple".to_owned(), "*Ts")
+    );
+}

@@ -393,6 +393,9 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::Dict(dict) => self.dict(expr, dict),
             ast::Expr::Set(set) => self.set(expr, set),
             ast::Expr::Tuple(tuple) => self.tuple(expr, tuple),
+            ast::Expr::Subscript(sub) if self.subscripted_class(sub).is_some() => {
+                Err(unsupported(expr, "a class with type arguments as a value"))
+            }
             ast::Expr::Subscript(sub) => self.after_operands(expr, || {
                 let value = self.items_only(self.expr(&sub.value)?);
                 let index = index_nodes(sub);

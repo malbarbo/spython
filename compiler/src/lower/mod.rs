@@ -658,7 +658,7 @@ struct Lowering<'a, 'db> {
     sites: RefCell<Vec<SiteFrame>>,
     /// The site that [`Lowering::site`] gives each range of the code of a
     /// function, by the file and the function, and the range.
-    known_sites: RefCell<HashMap<(String, TextRange), Site>>,
+    known_sites: RefCell<HashMap<SiteKey, Site>>,
     /// The variables of the module.
     vars: RefCell<Vars>,
     funcs: RefCell<Funcs<'a, 'db>>,
@@ -3505,6 +3505,37 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 None => Site::NONE,
             };
         }
+        let (key, number) = self.site_key(range);
+        if let Some(site) = self.known_sites.borrow().get(&key) {
+            return *site;
+        }
+        let text = self.frame_text(&key, number);
+        let site = self.add_site(key.0.clone(), number, text);
+        self.known_sites.borrow_mut().insert(key, site);
+        site
+    }
+
+    /// Runs `f`, where the frame of the code that the lowering is in comes
+    /// with the frames `after` for the instruction at `range`, as the frames
+    /// of the standard library between a call and the function that it runs.
+    fn with_frames<T>(&self, range: TextRange, after: &str, f: impl FnOnce() -> T) -> T {
+        let (key, number) = self.site_key(range);
+        let text = self.frame_text(&key, number) + after;
+        let site = self.add_site(key.0.clone(), number, text);
+        let known = self.known_sites.borrow_mut().insert(key.clone(), site);
+        let value = f();
+        let mut sites = self.known_sites.borrow_mut();
+        match known {
+            Some(known) => sites.insert(key, known),
+            None => sites.remove(&key),
+        };
+        value
+    }
+
+    /// The file, the function and the range that CPython shows for the
+    /// instructions at `range`, in the code that the lowering is in, with the
+    /// number of the line.
+    fn site_key(&self, range: TextRange) -> (SiteKey, usize) {
         let unit = self.unit.get();
         let range = unit.attr_ranges.get(&range).copied().unwrap_or(range);
         let number = traceback::line(&unit.lines, range);
@@ -3526,14 +3557,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ),
             Some(scope) => (unit.path.to_owned(), scope.name.clone(), number),
         };
-        let key = (format!("{path}\n{name}"), range);
-        if let Some(site) = self.known_sites.borrow().get(&key) {
-            return *site;
-        }
-        let text = traceback::frame(&path, &name, number, &unit.lines, range);
-        let site = self.add_site(key.0.clone(), number, text);
-        self.known_sites.borrow_mut().insert(key, site);
-        site
+        ((format!("{path}\n{name}"), range), number)
+    }
+
+    /// The frame of `key`, which [`Self::site_key`] gives with `number`.
+    fn frame_text(&self, (place, range): &SiteKey, number: usize) -> String {
+        let (path, name) = place.rsplit_once('\n').expect("a file and a function");
+        traceback::frame(path, name, number, &self.unit.get().lines, *range)
     }
 
     /// A new site for the instruction at `range` in the code of the module,
@@ -3558,6 +3588,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Site::new(sites.len() - 1)
     }
 }
+
+/// The file and the function of a site, with a new line between them, and
+/// its range.
+type SiteKey = (String, TextRange);
 
 /// The kind of a parameter of a `def`, in the order of the checker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
