@@ -272,11 +272,7 @@ fn a_call_of_one_of_two_functions_takes_a_keyword_of_the_same_place() {
 
 #[test]
 fn a_keyword_that_no_one_place_of_a_function_value_takes_is_unsupported() {
-    let what = "a call of a function value with these arguments";
     let defs = indoc! {"
-        from typing import Callable
-
-
         def f(x: int, k: int = 0) -> int:
             return x + k
 
@@ -285,52 +281,47 @@ fn a_keyword_that_no_one_place_of_a_function_value_takes_is_unsupported() {
             return x * k
 
 
+    "};
+    let two_places = indoc! {"
         def usa(c: bool) -> None:
             g = f if c else h
-            print(PLACE)
-
-
+            print(g(x=1, k=2))
     "};
-    let two_places = defs.replace("PLACE", "g(x=1, k=2)");
-    assert_eq!(unsupported(&two_places), what);
     // The checker sees `f` alone in the attribute after the assignment.
-    let attribute = format!(
-        "{}{}",
-        defs.replace("PLACE", "g(1, 2)"),
-        indoc! {"
-            class A:
-                def __init__(self) -> None:
-                    self.op = f
+    let attribute = indoc! {"
+        class A:
+            def __init__(self) -> None:
+                self.op = f
 
-                def troca(self) -> None:
-                    self.op = h
+            def troca(self) -> None:
+                self.op = h
 
 
-            a = A()
-            a.op = f
-            a.troca()
-            print(a.op(x=1, k=7))
-        "}
-    );
-    assert_eq!(unsupported(&attribute), what);
+        a = A()
+        a.op = f
+        a.troca()
+        print(a.op(x=1, k=7))
+    "};
     // Here it sees both, since a function changes the global.
-    let global = format!(
-        "{}{}",
-        defs.replace("PLACE", "g(1, 2)"),
-        indoc! {"
-            atual = f
+    let global = indoc! {"
+        atual = f
 
 
-            def troca() -> None:
-                global atual
-                atual = h
+        def troca() -> None:
+            global atual
+            atual = h
 
 
-            troca()
-            print(atual(x=1, k=2))
-        "}
-    );
-    assert_eq!(unsupported(&global), what);
+        troca()
+        print(atual(x=1, k=2))
+    "};
+    for program in [two_places, attribute, global] {
+        assert_eq!(
+            unsupported(&format!("{defs}{program}")),
+            "a call of a function value with these arguments",
+            "{program}"
+        );
+    }
 }
 
 #[test]

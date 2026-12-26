@@ -243,12 +243,12 @@ fn the_members_of_an_enum_in_len_abs_and_iter_as_values() {
     );
 }
 
-/// A variable, an item, a default, a field and the result of a function hold
+/// A variable, an item, a default and the result of a function hold
 /// a function of the builtins or `str`.
 #[test]
-fn a_function_of_the_builtins_in_a_variable_and_a_field() {
+fn a_function_of_the_builtins_in_a_variable() {
     same_as_cpython(
-        "a_function_of_the_builtins_in_a_variable_and_a_field",
+        "a_function_of_the_builtins_in_a_variable",
         indoc! {r#"
             from typing import Callable
 
