@@ -6616,7 +6616,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// that the lowering makes later, and the end of the lowering makes
     /// the `str` of each one.
     pub(super) fn str_classes_in(&self, shape: Option<Shape>) -> Vec<ClassId> {
-        let (classes, any) = self.reading_classes(|| self.classes_in(shape));
+        self.reading_str_classes(|| self.classes_in(shape))
+    }
+
+    /// What `classes` gives, the classes of the objects that a `str` takes.
+    fn reading_str_classes(&self, classes: impl FnOnce() -> Vec<ClassId>) -> Vec<ClassId> {
+        let (classes, any) = self.reading_classes(classes);
         if any {
             self.object_str.set(true);
         }
@@ -6653,6 +6658,32 @@ impl<'a, 'db> Lowering<'a, 'db> {
         found
     }
 
+    /// The class of each object that a uniform value of `shape` may be, for
+    /// the `str` of the value, as [`Self::str_classes_in`] says.
+    pub(super) fn str_classes_in_uniform(&self, shape: Shape) -> Vec<ClassId> {
+        self.reading_str_classes(|| {
+            let mut found = Vec::new();
+            self.add_classes_in_uniform(shape, &mut found);
+            found
+        })
+    }
+
+    /// Adds what [`Self::add_classes_in`] adds for a uniform value. A tuple
+    /// of another class whose type converts to `shape` keeps its class
+    /// there, as `(True,)` does for a `tuple[int] | str`.
+    fn add_classes_in_uniform(&self, shape: Shape, found: &mut Vec<ClassId>) {
+        let is_tuple = matches!(shape, Shape::Tuple(_) | Shape::TupleOf(_));
+        self.add_classes_in(Some(shape), found);
+        if is_tuple {
+            self.reads_classes.set(true);
+            for class in self.made_classes() {
+                if self.is_tuple_like(class) && !found.contains(&class) {
+                    found.push(class);
+                }
+            }
+        }
+    }
+
     fn add_classes_in(&self, shape: Option<Shape>, found: &mut Vec<ClassId>) {
         match shape {
             // A value is an object of a class that the program makes, and
@@ -6661,22 +6692,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.reads_classes.set(true);
                 found.extend(self.made_classes());
             }
-            // A tuple of another class whose type converts to the type of a
-            // member keeps its class in a uniform value, as `(True,)` does
-            // for a `tuple[int] | str`.
             Some(Shape::Union(shapes)) => {
-                let is_tuple = |shape: &Shape| matches!(shape, Shape::Tuple(_) | Shape::TupleOf(_));
-                let tuples = shapes.iter().any(is_tuple);
                 for shape in shapes {
-                    self.add_classes_in(Some(shape), found);
-                }
-                if tuples {
-                    self.reads_classes.set(true);
-                    for class in self.made_classes() {
-                        if self.is_tuple_like(class) && !found.contains(&class) {
-                            found.push(class);
-                        }
-                    }
+                    self.add_classes_in_uniform(shape, found);
                 }
             }
             // An `int` of the program may be a member of an `IntEnum`.
