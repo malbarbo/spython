@@ -1084,6 +1084,401 @@ fn the_objects_of_every_type_argument_have_one_class() {
     );
 }
 
+/// A subclass of `A[str]` overrides a method of a `T` with one of a `str`.
+#[test]
+fn an_override_takes_the_type_argument_of_the_base() {
+    same_as_cpython(
+        "an_override_takes_the_type_argument_of_the_base",
+        indoc! {"
+            class A[T]:
+                def __init__(self, x: T) -> None:
+                    self.x = x
+
+                def get(self) -> T:
+                    return self.x
+
+                def put(self, x: T) -> None:
+                    self.x = x
+
+                def par(self) -> tuple[T, int]:
+                    return self.x, 1
+
+                def usa(self) -> list[T]:
+                    self.put(self.get())
+                    return [self.get()]
+
+
+            class S(A[str]):
+                def get(self) -> str:
+                    return self.x + \"!\"
+
+                def put(self, x: str) -> None:
+                    self.x = x.upper()
+
+                def par(self) -> tuple[str, int]:
+                    return self.x, 2
+
+
+            class B(A[bool]):
+                def get(self) -> bool:
+                    return not self.x
+
+                def put(self, x: bool) -> None:
+                    self.x = not x
+
+
+            class L(A[list[int]]):
+                def get(self) -> list[int]:
+                    return super().get() + [9]
+
+                def put(self, x: list[int]) -> None:
+                    x.append(1)
+                    self.x = x
+
+
+            class C(A[A[int]]):
+                def get(self) -> A[int]:
+                    return A(self.x.get() + 1)
+
+
+            class F(A[float]):
+                def get(self) -> float:
+                    return self.x * 2
+
+                def put(self, x: float) -> None:
+                    self.x = x / 2
+
+
+            class I(A[int]):
+                def get(self) -> int:
+                    return self.x + 1
+
+                def put(self, x: int) -> None:
+                    self.x = x * 2
+
+
+            def ver[T](a: A[T], x: T) -> T:
+                a.put(x)
+                print(a.par()[1], a.usa())
+                return a.get()
+
+
+            print(ver(S(\"a\"), \"b\").upper(), ver(B(True), False), ver(L([1]), [2]))
+            print(ver(C(A(1)), A(3)).get() if False else C(A(1)).get().get())
+            print(ver(F(1.5), 2) + 1, ver(I(1), 5) + 1, ver(A(\"z\"), \"w\").upper())
+            a: A[str] = S(\"q\")
+            p, n = a.par()
+            print(p.upper(), n, a.get().upper())
+        "},
+    );
+}
+
+/// A property, a class method and the special methods.
+#[test]
+fn the_members_of_every_kind_override_the_ones_of_a_generic_base() {
+    same_as_cpython(
+        "the_members_of_every_kind_override_the_ones_of_a_generic_base",
+        indoc! {"
+            from typing import Iterator
+
+
+            class A[T]:
+                def __init__(self, x: T) -> None:
+                    self.x = x
+
+                @property
+                def v(self) -> T:
+                    return self.x
+
+                @v.setter
+                def v(self, x: T) -> None:
+                    self.x = x
+
+                @classmethod
+                def novo(cls, x: T) -> T:
+                    return x
+
+                def __getitem__(self, i: int) -> T:
+                    return self.x
+
+                def __setitem__(self, i: int, x: T) -> None:
+                    self.x = x
+
+                def __iter__(self) -> Iterator[T]:
+                    yield self.x
+
+                def __call__(self, x: T) -> T:
+                    return x
+
+                def __contains__(self, x: T) -> bool:
+                    return x == self.x
+
+
+            class S(A[str]):
+                @property
+                def v(self) -> str:
+                    return self.x + \"?\"
+
+                @v.setter
+                def v(self, x: str) -> None:
+                    self.x = x + \"s\"
+
+                @classmethod
+                def novo(cls, x: str) -> str:
+                    return x.upper()
+
+                def __getitem__(self, i: int) -> str:
+                    return self.x * i
+
+                def __setitem__(self, i: int, x: str) -> None:
+                    self.x = x * i
+
+                def __iter__(self) -> Iterator[str]:
+                    yield self.x
+                    yield \"fim\"
+
+                def __call__(self, x: str) -> str:
+                    return x.lower()
+
+                def __contains__(self, x: str) -> bool:
+                    return x in self.x
+
+
+            def ver(a: A[str]) -> None:
+                a.v = \"k\"
+                print(a.v.upper(), a.novo(\"n\").upper(), a[2].upper())
+                a[3] = \"Z\"
+                print(a[1], [y.upper() for y in a], a(\"QQ\").upper(), \"ZZ\" in a)
+
+
+            ver(A(\"a\"))
+            ver(S(\"a\"))
+        "},
+    );
+}
+
+/// The methods of the operators, of `with` and of `round`.
+#[test]
+fn the_operators_of_a_subclass_of_a_generic_base() {
+    same_as_cpython(
+        "the_operators_of_a_subclass_of_a_generic_base",
+        indoc! {"
+            class Num[T]:
+                def __init__(self, x: T) -> None:
+                    self.x = x
+
+                def __add__(self, o: T) -> T:
+                    return o
+
+                def __lt__(self, o: \"Num[T]\") -> bool:
+                    return False
+
+                def __neg__(self) -> T:
+                    return self.x
+
+                def __iadd__(self, o: T) -> \"Num[T]\":
+                    self.x = o
+                    return self
+
+                def __enter__(self) -> T:
+                    return self.x
+
+                def __exit__(self, a: object, b: object, c: object) -> None:
+                    print(\"sai\")
+
+                def __round__(self, n: int) -> T:
+                    return self.x
+
+
+            class S(Num[str]):
+                def __add__(self, o: str) -> str:
+                    return self.x + o
+
+                def __lt__(self, o: Num[str]) -> bool:
+                    return self.x < o.x
+
+                def __neg__(self) -> str:
+                    return self.x[::-1]
+
+                def __iadd__(self, o: str) -> \"S\":
+                    self.x += o
+                    return self
+
+                def __enter__(self) -> str:
+                    return self.x + \"e\"
+
+                def __round__(self, n: int) -> str:
+                    return self.x[:n]
+
+
+            def ver(a: Num[str]) -> None:
+                print((a + \"b\").upper(), a < Num(\"zz\"), (-a).upper())
+                a += \"xyz\"
+                with a as t:
+                    print(t.upper())
+                print(round(a, 2).upper())
+
+
+            ver(Num(\"ab\"))
+            ver(S(\"ab\"))
+        "},
+    );
+}
+
+/// Defaults, names, `*args` and a bound method.
+#[test]
+fn a_call_of_an_override_of_a_generic_base_binds_by_the_method_that_runs() {
+    same_as_cpython(
+        "a_call_of_an_override_of_a_generic_base_binds_by_the_method_that_runs",
+        indoc! {"
+            class A[T]:
+                def f(self, x: T, n: int = 1, *, k: str = \"k\") -> list[T]:
+                    return [x] * n
+
+                def g(self, *xs: T) -> T:
+                    return xs[0]
+
+                def h(self, x: T, y: T) -> T:
+                    return y
+
+
+            class S(A[str]):
+                def f(self, x: str, n: int = 2, *, k: str = \"s\", z: int = 0) -> list[str]:
+                    return [x + k] * n
+
+                def g(self, *xs: str) -> str:
+                    return \"\".join(xs)
+
+                def h(self, x: str, y: str) -> str:
+                    return x + y
+
+
+            def ver(a: A[str]) -> None:
+                print(a.f(\"a\"), a.f(\"a\", 3), a.f(\"a\", k=\"w\"), a.f(n=1, x=\"u\"), a.f(\"a\", 1, k=\"q\"))
+                print(a.g(\"a\", \"b\").upper(), a.h(\"1\", y=\"2\"), a.h(y=\"1\", x=\"2\"), a.g(*[\"m\", \"n\"]))
+                m = a.h
+                print(m(\"p\", \"q\").upper())
+
+
+            ver(A())
+            ver(S())
+        "},
+    );
+}
+
+/// A base that gives its own type variable to its base.
+#[test]
+fn an_override_in_a_chain_of_generic_bases() {
+    same_as_cpython(
+        "an_override_in_a_chain_of_generic_bases",
+        indoc! {"
+            class Fonte[T]:
+                def ler(self) -> T | None:
+                    return None
+
+                def todos(self) -> dict[str, T]:
+                    return {}
+
+
+            class Texto(Fonte[str]):
+                def ler(self) -> str:
+                    return \"t\"
+
+                def todos(self) -> dict[str, str]:
+                    return {\"a\": \"b\"}
+
+
+            class Inteiro(Fonte[int]):
+                def ler(self) -> int | None:
+                    return 3
+
+
+            class Meio[U](Fonte[tuple[U, U]]):
+                def __init__(self, u: U) -> None:
+                    self.u = u
+
+                def ler(self) -> tuple[U, U]:
+                    return self.u, self.u
+
+
+            class Fim(Meio[str]):
+                def ler(self) -> tuple[str, str]:
+                    a, b = super().ler()
+                    return a.upper(), b + \"f\"
+
+
+            def ver[T](f: Fonte[T]) -> T | None:
+                print(f.todos())
+                return f.ler()
+
+
+            t = ver(Texto())
+            print(t.upper() if t is not None else \"-\", ver(Inteiro()), ver(Fonte[int]()))
+            m = ver(Meio(3))
+            print(m, ver(Fim(\"x\")))
+            fs: list[Meio[str]] = [Meio(\"a\"), Fim(\"b\")]
+            for x in fs:
+                a, b = x.ler()
+                print(a.lower(), b)
+        "},
+    );
+}
+
+/// A function and a tuple convert item by item.
+#[test]
+fn an_override_of_a_method_of_functions_and_tuples() {
+    same_as_cpython(
+        "an_override_of_a_method_of_functions_and_tuples",
+        indoc! {"
+            from typing import Callable
+
+
+            class A[T]:
+                def __init__(self, x: T) -> None:
+                    self.x = x
+
+                def f(self) -> Callable[[T], T]:
+                    def g(y: T) -> T:
+                        return self.x
+                    return g
+
+                def usa(self, f: Callable[[T], bool]) -> tuple[T, bool]:
+                    return self.x, f(self.x)
+
+                def troca(self, p: tuple[T, T]) -> tuple[T, T]:
+                    return p
+
+
+            class S(A[str]):
+                def f(self) -> Callable[[str], str]:
+                    def h(y: str) -> str:
+                        return y + self.x
+                    return h
+
+                def usa(self, f: Callable[[str], bool]) -> tuple[str, bool]:
+                    return self.x + \"s\", f(\"s\")
+
+                def troca(self, p: tuple[str, str]) -> tuple[str, str]:
+                    return p[1], p[0]
+
+
+            def vazio(s: str) -> bool:
+                return s == \"s\"
+
+
+            def ver(a: A[str]) -> None:
+                print(a.f()(\"k\").upper(), a.usa(vazio), a.usa(lambda s: len(s) > 1))
+                p = (\"1\", \"2\")
+                q = a.troca(p)
+                print(q, q == p)
+
+
+            ver(A(\"a\"))
+            ver(S(\"b\"))
+        "},
+    );
+}
+
 /// One value of the class would serve every type argument.
 #[test]
 fn a_value_of_a_generic_class_with_a_type_variable_is_unsupported() {

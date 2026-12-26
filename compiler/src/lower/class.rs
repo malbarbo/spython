@@ -2450,14 +2450,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// a class that the class of `method` descends from, in a call through
     /// a value of that class. A call with an argument for each parameter of
     /// `overridden`, by place, goes through a slot, so the parameters of
-    /// both keep their names, kinds and reps. A method may add parameters
+    /// both keep their names and kinds, and the slot converts the arguments
+    /// and the result of another rep, as a `T` of a generic base. A method may add parameters
     /// with defaults after them, which the slot fills, and a call that
     /// leaves out a default or names an argument binds by the method that
     /// runs, as [`Self::binds_by_method`] says. A method of another kind
     /// than an instance method takes no default.
     fn check_override(&self, method: Method<'a>, overridden: Method<'a>) -> Result<(), Error> {
-        let funcs = self.funcs.borrow();
-        let (ours, theirs) = (funcs.get(method.func()), funcs.get(overridden.func()));
+        // The conversion of a function or of a tuple may add a function.
+        let reps = |method: Method| {
+            let funcs = self.funcs.borrow();
+            let sig = funcs.get(method.func());
+            (sig.params.clone(), sig.ret)
+        };
+        let ((our_reps, our_ret), (their_reps, their_ret)) = (reps(method), reps(overridden));
         let params = |def: &'a ast::StmtFunctionDef| {
             params_of(def)
                 .skip(1)
@@ -2479,8 +2485,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "an override of a method with defaults",
             ));
         }
-        let ret = ours.ret == theirs.ret
-            || (ours.ret.class().is_some() && self.holds(theirs.ret, ours.ret));
+        // The slot converts the arguments and the result, whose types the
+        // checker compares.
+        let converts = |from: Rep, to: Rep| {
+            from == to || self.convert(param(0, from), to, Site::NONE).is_some()
+        };
         let (same, added) = our_params.split_at(their_params.len().min(our_params.len()));
         let same = (same.iter().zip(&their_params)).all(
             |((ours, our_kind, _), (theirs, their_kind, _))| {
@@ -2494,8 +2503,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if our_params.len() < their_params.len()
             || !same
             || !added
-            || ours.params.get(skip..count) != theirs.params.get(skip..)
-            || !ret
+            || !(our_reps.iter().zip(&their_reps))
+                .take(count)
+                .skip(skip)
+                .all(|(ours, theirs)| converts(*theirs, *ours))
+            || !converts(our_ret, their_ret)
         {
             return Err(unsupported(
                 method.def,

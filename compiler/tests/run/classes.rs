@@ -5102,6 +5102,96 @@ fn an_override_takes_its_own_default_of_a_keyword_parameter() {
     );
 }
 
+/// A result and a parameter of another rep than the ones of the base go
+/// through the slot, which converts them.
+#[test]
+fn an_override_may_give_and_take_values_of_another_rep() {
+    same_as_cpython(
+        "an_override_may_give_and_take_values_of_another_rep",
+        indoc! {"
+            class A:
+                def get(self) -> object:
+                    return 1
+
+                def quem(self) -> int | str:
+                    return 1
+
+                def nada(self) -> object:
+                    return 2
+
+                def num(self) -> int:
+                    return 7
+
+
+            class B(A):
+                def get(self) -> str:
+                    return \"b\"
+
+                def quem(self) -> str:
+                    return \"q\"
+
+                def nada(self) -> None:
+                    print(\"nada\")
+
+                def num(self) -> bool:
+                    return True
+
+
+            def f(a: A) -> None:
+                print(a.get(), a.quem(), a.nada(), a.num(), a.num() + 1)
+
+
+            f(A())
+            f(B())
+            print(B().get().upper(), B().num())
+
+
+            class D:
+                def f(self, x: str) -> object:
+                    return x
+
+
+            class E(D):
+                def f(self, x: object) -> str:
+                    return str(x)
+
+
+            class F(E):
+                def f(self, x: object) -> str:
+                    raise ValueError(\"c\")
+
+
+            def h(a: D) -> None:
+                print(a.f(\"u\"))
+
+
+            h(D())
+            h(E())
+            print(E().f(3))
+            h(F())
+
+
+            class G:
+                def f(self, x: str) -> int:
+                    return 1
+
+
+            class H(G):
+                def f(self, x: str | None) -> int:
+                    return 2 if x is None else len(x)
+
+
+            def i(g: G) -> None:
+                print(g.f('abc'))
+
+
+            i(G())
+            i(H())
+            print(H().f(None))
+        "},
+    );
+}
+
 #[test]
 fn a_subclass_outside_the_accepted_form_is_unsupported() {
     for (source, what) in [
@@ -5128,18 +5218,6 @@ fn a_subclass_outside_the_accepted_form_is_unsupported() {
                 class B(A):
                     def f(self, x: int, y: int = 2, *, k: int) -> int:
                         return y
-            "},
-            "an override with other parameters or result",
-        ),
-        (
-            indoc! {"
-                class A:
-                    def f(self, x: str) -> int:
-                        return 1
-
-                class B(A):
-                    def f(self, x: str | None) -> int:
-                        return 2
             "},
             "an override with other parameters or result",
         ),

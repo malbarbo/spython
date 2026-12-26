@@ -264,7 +264,7 @@ only come from a hole of ty, which `read_as_checked` already stops.
 | --- | --- |
 | `def f[T]`, a `TypeVar` in a signature | the function with the upper bounds |
 | `class C[T]`, `Generic[T]` | the class; `Generic[T]` is no base, found by the checker and not by its name, so `typing.Generic[T]` is one too |
-| `class B(A[int])` | the base `A`. An override today needs the reps of the parameters of the base and a result that the base's holds (`check_override` in `class.rs`), so `def get(self) -> str` over `def get(self) -> T` is refused. Here a method that overrides one with a `T` takes the reps of the base: a parameter comes in uniform and narrows to its type at the entry, and the result widens to uniform |
+| `class B(A[int])` | the base `A`. An override today needs the reps of the parameters of the base and a result that the base's holds (`check_override` in `class.rs`), so `def get(self) -> str` over `def get(self) -> T` is refused. Here the slot, the function that a call through the base takes, converts: a parameter comes in uniform and narrows to its type, and the result widens to uniform. The method keeps its own reps, which a call through its class uses |
 | `items: list[T] = []` in the body of a generic class | refused: one value serves every type argument |
 | `C[int](...)` | the call of `C` |
 | `class P[T](Protocol)`, `Protocol[T]` | the Protocol |
