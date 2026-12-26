@@ -672,3 +672,209 @@ fn in_with_a_contains_that_does_not_take_the_item_is_unsupported() {
         ("an argument of this type".to_owned(), "xs")
     );
 }
+
+/// The `__next__` of an `Iterator` is a value that holds the object, of a
+/// class of the program or of a builtin iterator. Each read gives a new
+/// object, equal to another one of the same iterator.
+#[test]
+fn the_next_of_an_iterator_is_a_value() {
+    same_as_cpython(
+        "the_next_of_an_iterator_is_a_value",
+        indoc! {"
+            from typing import Callable, Iterator, Protocol
+
+
+            class C:
+                def __init__(self) -> None:
+                    self.n = 0
+
+                def __iter__(self) -> 'C':
+                    return self
+
+                def __next__(self) -> int:
+                    self.n += 1
+                    if self.n > 3:
+                        raise StopIteration
+                    return self.n
+
+
+            def g() -> Iterator[int]:
+                yield 7
+                yield 8
+
+
+            def todos(f: Callable[[], int]) -> list[int]:
+                xs = []
+                try:
+                    while True:
+                        xs.append(f())
+                except StopIteration:
+                    return xs
+
+
+            its: list[Iterator[int]] = [iter([1, 2]), C(), g(), iter({5: 6}), iter(range(2))]
+            for it in its:
+                f = it.__next__
+                print(f == it.__next__, f is it.__next__, f == its[0].__next__)
+                print(f(), next(it))
+                print(todos(f))
+        "},
+    );
+}
+
+/// The class of the object gives the `__next__`, also when a base has
+/// another one, and an exception goes out of the call of the value.
+#[test]
+fn the_next_of_an_iterator_is_the_one_of_the_class_of_the_object() {
+    same_as_cpython(
+        "the_next_of_an_iterator_is_the_one_of_the_class_of_the_object",
+        indoc! {"
+            from typing import Callable, Iterator
+
+
+            def nome(x: object) -> str:
+                return type(x).__name__
+
+
+            class C:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __iter__(self) -> Iterator[int]:
+                    return self
+
+                def __next__(self) -> int:
+                    self.n -= 1
+                    return 10 // self.n
+
+
+            class E(C):
+                def __next__(self) -> int:
+                    return super().__next__() * 100
+
+
+            def fib() -> Iterator[int]:
+                a, b = 0, 1
+                while True:
+                    yield a
+                    a, b = b, a + b
+
+
+            c = C(4)
+            n = c.__next__
+            print(n(), n(), n == c.__next__, n == C(4).__next__)
+            print(nome(n))
+            m = E(4).__next__
+            print(m())
+            it: Iterator[int] = E(3)
+            k = it.__next__
+            x: object = k
+            print(k(), nome(x))
+            print(x == it.__next__)
+            h = fib().__next__
+            print([h() for _ in range(8)])
+            print(sorted([3, 1, 2], key=lambda _: h()))
+            d: dict[str, Callable[[], int]] = {'a': iter([5, 6]).__next__, 'b': c.__next__}
+            print(d['a'](), d['a']())
+            gen = (i * i for i in range(3))
+            p = gen.__next__
+            print(p(), p(), next(gen))
+            r = reversed([1, 2]).__next__
+            print(r(), r())
+            mm = map(str, [1, 2]).__next__
+            print(mm() + mm())
+            it2 = iter({'a': 1}.items())
+            q = it2.__next__
+            k()
+        "},
+    );
+}
+
+/// A `list` of the `__next__` of many iterators is the stack of a search,
+/// as `graphlib` has it. A generator that calls its own `__next__` raises
+/// the exception of `next`.
+#[test]
+fn a_list_holds_the_next_of_iterators() {
+    same_as_cpython(
+        "a_list_holds_the_next_of_iterators",
+        indoc! {"
+            from typing import Callable, Iterator
+
+
+            def itens(xs: dict[str, list[str]]) -> None:
+                itstack: list[Callable[[], str]] = []
+                itstack.append(iter(xs['a']).__next__)
+                while itstack:
+                    try:
+                        x = itstack[-1]()
+                        print(x)
+                        if x in xs:
+                            itstack.append(iter(xs[x]).__next__)
+                    except StopIteration:
+                        print('fim')
+                        itstack.pop()
+
+
+            class T:
+                def __init__(self, it: Iterator[str]) -> None:
+                    self.it = it
+                    self.prox = it.__next__
+
+                def dois(self) -> str:
+                    return self.prox()
+
+
+            itens({'a': ['b', 'c'], 'b': ['d'], 'c': []})
+            t = T(iter('xyz'))
+            print(t.dois(), t.prox(), t.prox == t.it.__next__)
+
+
+            def g() -> Iterator[int]:
+                yield 1
+                raise ValueError('erro')
+
+
+            n = g().__next__
+            print(n())
+            try:
+                n()
+            except ValueError as e:
+                print(e)
+
+
+            def cont() -> Iterator[int]:
+                x = n2()
+                yield x
+
+
+            it = cont()
+            n2: Callable[[], int] = it.__next__
+            n2()
+        "},
+    );
+}
+
+/// A builtin iterator with a class of its own, as `enumerate`, has the
+/// same `__next__`, and past the last item the call has the traceback of
+/// a builtin.
+#[test]
+fn the_next_of_a_builtin_iterator_is_a_value() {
+    same_as_cpython(
+        "the_next_of_a_builtin_iterator_is_a_value",
+        indoc! {"
+            from typing import Callable
+
+            xs = [3, 4]
+            pares = enumerate(xs).__next__
+            i, x = pares()
+            print(i, x + 1, pares())
+            n = iter('ab').__next__
+            print(n() + n())
+            nexts: list[Callable[[], object]] = [iter([1]).__next__, iter(['a']).__next__]
+            print(nexts[0](), nexts[1]())
+            z = zip([1], 'a').__next__
+            print(z())
+            z()
+        "},
+    );
+}

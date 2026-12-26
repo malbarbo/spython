@@ -130,6 +130,9 @@ pub(super) enum Method {
     /// `next` without a default on an `Iterator`, which gives the item that
     /// `__next__` gives.
     Next,
+    /// The `__next__` of an `Iterator` as a value, of the type
+    /// [`Lowering::next_type`].
+    NextValue,
     /// `reversed`, which gives an iterator of the rep of the function.
     Reversed,
     Len,
@@ -162,6 +165,7 @@ impl Method {
                 | Method::IterValue
                 | Method::AsIter
                 | Method::Next
+                | Method::NextValue
                 | Method::Reversed
                 | Method::Item
                 | Method::Slice
@@ -531,6 +535,7 @@ impl Lowering<'_, '_> {
                 }
                 Method::Reversed => self.iter_arm(object(), call, ("reversed", "StrRevIter")),
                 Method::Next => self.own_method(object, "__next__", Vec::new()),
+                Method::NextValue => self.bind_next(object()),
                 Method::Len => Some(self.len_arm(object())),
                 Method::Item => self.item_arm(object(), call),
                 Method::Slice => self.slice_arm(object(), call, node),
@@ -558,13 +563,15 @@ impl Lowering<'_, '_> {
         let class = object.rep().class()?;
         let name = match call.method {
             Method::Iter | Method::IterValue => "__iter__",
-            Method::Next | Method::AsIter => "__next__",
+            Method::Next | Method::NextValue | Method::AsIter => "__next__",
             Method::Contains => "__contains__",
             _ => return None,
         };
         let method = self.program_method(class, name)?;
         Some(match call.method {
             Method::AsIter => self.next_iter(&node, (object, class), method, Site::NONE),
+            Method::NextValue => (self.check_bound(&node, class, method))
+                .map(|()| self.bind_method(object, class, method)),
             Method::Contains => self.special_contains(&node, arg(call, 0), object, Site::NONE),
             Method::Iter => (self.special_unary_at(&node, name, object, Site::NONE))
                 .and_then(|it| self.program_iter(&node, class, it, Site::NONE)),
@@ -865,7 +872,7 @@ impl Lowering<'_, '_> {
             return false;
         };
         let name = match call.method {
-            Method::Next | Method::AsIter => "__next__",
+            Method::Next | Method::NextValue | Method::AsIter => "__next__",
             _ => "__iter__",
         };
         if self.program_method(class, name).is_some() {

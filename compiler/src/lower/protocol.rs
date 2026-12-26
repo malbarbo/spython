@@ -6,17 +6,18 @@ use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 use super::shapes::{
-    Builtin, ClassId as CheckerClass, Shape, builtins_satisfying, class_info,
+    Builtin, ClassId as CheckerClass, DefId, Shape, builtins_satisfying, class_info,
     class_object_satisfies, expr_shape, function_info, satisfies,
 };
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
-use super::class::{MethodKind, param, try_switch};
+use super::class::{Method, MethodKind, is_special, param, try_switch};
 use super::prelude::PRIMITIVES;
 use super::resolve::TypeForm;
 use super::special::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};
+use super::structural::Kind;
 use super::tuple::is_literal;
 use super::{HeldNode, Lowering, Unit, check_type_params, params_of, read_held, unsupported};
 use crate::Error;
@@ -256,20 +257,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "a call of a special method of a Protocol",
             ));
         }
-        let methods = (self.satisfying(protocol).iter())
-            .map(|&class| {
-                let what = match self.method(class, name) {
-                    // A field or a method that the compiler writes, as
-                    // `_asdict` of a `NamedTuple`, may satisfy the protocol.
-                    None => "a call of a method of a Protocol that a class has without a def",
-                    Some(method) if method.kind != MethodKind::Instance => {
-                        "a call of a method of a Protocol that a class has as a decorated method"
-                    }
-                    Some(method) => return Ok((class, method)),
-                };
-                Err(unsupported(call, what))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let methods = self.protocol_methods(call, protocol, name)?;
         let ret = self.result_rep(call)?;
         let nodes: Vec<&ast::Expr> = call.arguments.args.iter().collect();
         let (args, held) = self.protocol_operands(vec![receiver], &nodes)?;
@@ -297,6 +285,79 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 )
             },
         )
+    }
+
+    /// The method `name` of each class of the program whose objects may be
+    /// values of `protocol`, for `node`, which calls or reads the method.
+    fn protocol_methods(
+        &self,
+        node: &impl Ranged,
+        protocol: &CheckerClass,
+        name: &str,
+    ) -> Result<Vec<(ClassId, Method<'a>)>, Error> {
+        (self.satisfying(protocol).iter())
+            .map(|&class| {
+                let what = match self.method(class, name) {
+                    // A field or a method that the compiler writes, as
+                    // `_asdict` of a `NamedTuple`, may satisfy the protocol.
+                    None => "a method of a Protocol that a class has without a def",
+                    Some(method) if method.kind != MethodKind::Instance => {
+                        "a method of a Protocol that a class has as a decorated method"
+                    }
+                    Some(method) => return Ok((class, method)),
+                };
+                Err(unsupported(node, what))
+            })
+            .collect()
+    }
+
+    /// The value of `attr`, a read of a method of a value of `protocol`. It
+    /// is the bound method of the class of the value.
+    pub(super) fn protocol_method(
+        &self,
+        attr: &ast::ExprAttribute,
+        protocol: &CheckerClass,
+    ) -> Result<Expr, Error> {
+        let ret = (self.rep_of(expr_shape(self.model(), attr)))
+            .ok_or_else(|| unsupported(attr, "a method of this kind as a value"))?;
+        self.protocol_methods(attr, protocol, &attr.attr)?;
+        let object = self.uniform(self.expr(&attr.value)?);
+        self.protocol_unary(attr, protocol, (object, ret), |this, attr, object| {
+            let class = object.rep().class();
+            let method = class.and_then(|class| Some((class, this.method(class, &attr.attr)?)));
+            let (class, method) =
+                method.ok_or_else(|| unsupported(attr, "a method of this type as a value"))?;
+            this.bound_method(attr, object, class, method)
+        })
+    }
+
+    /// The type of the value of `def`, a method of a value of `receiver`,
+    /// a protocol of the program or an `Iterator`. `None` for a value of
+    /// another type, and for a method that has no value.
+    pub(super) fn protocol_method_type(&self, receiver: &Shape, def: &DefId) -> Option<FuncTypeId> {
+        let Shape::Instance(class, _) = receiver else {
+            return None;
+        };
+        if self.structural_kind(class) == Some(Kind::Iterator) && def.name == "__next__" {
+            return Some(self.next_type());
+        }
+        if !self.is_protocol(class) || (is_special(&def.name) && def.name != "__next__") {
+            return None;
+        }
+        let (unit, node) = self.with_protocol(class, |p| {
+            let method = (p.def.body.iter())
+                .filter_map(ast::Stmt::as_function_def_stmt)
+                .find(|method| method.name.as_str() == def.name.as_str())?;
+            Some((p.unit, method))
+        })?;
+        if params_of(node).any(|param| !param.kind.takes_position() || param.default().is_some()) {
+            return None;
+        }
+        let info = function_info(unit.model, node)?;
+        let params = (info.params.into_iter().skip(1))
+            .map(|param| self.rep_of(Some(param.shape)))
+            .collect::<Option<_>>()?;
+        Some(self.func_type(params, self.value_rep(Some(info.ret))?))
     }
 
     /// The rep of the value of `node` by the type that the checker gives

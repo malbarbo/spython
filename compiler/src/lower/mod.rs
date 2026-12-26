@@ -3418,6 +3418,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             {
                 self.bound_builtin(class, &def).map(Rep::Func)
             }
+            Shape::BoundMethod(receiver, def)
+                if let Some(ty) = self.protocol_method_type(&receiver, &def) =>
+            {
+                Some(Rep::Func(ty))
+            }
             // The function of a method has `self` first. A decorated
             // method, as a `classmethod`, has no bound method as a value.
             Shape::BoundMethod(_, def) => {

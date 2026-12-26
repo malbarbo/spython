@@ -17,7 +17,7 @@ against the tree on 2026-11-27, at the commit that edits this line.
   que a fatia entrega"): items 40, 42, 45, 28 to 31, 55 and 56, and
   the `abc` and the `__future__` of item 41.
 - **Waves B and C of the generics**
-  (`plans/016-generic-functions-and-classes.md`): from step 11 on, what the
+  (`plans/016-generic-functions-and-classes.md`): from step 12 on, what the
   modules need, and `bisect`, `graphlib` and `heapq`.
   `operator` waits for the plan of the dynamic values (its decision 4).
 - **The type `bytes`**: a plan of its own, which `json` waits for (decision
@@ -56,6 +56,12 @@ standard library meets it, or after plan 014.
   arguments". So is one after a default that is left out and a keyword-only
   parameter without a default, as `g(1, k=2)` with `g = f` and
   `def f(x: int, a: int = 0, *, k: int)`.
+- A method as a value is refused as "a method of this kind as a value" when it
+  has a default, as `m = p.move` with `def move(self, x: int = 0)`, and a
+  method of a type of `typing` other than `__next__`, as `d.keys` of a
+  `Mapping`, as "a method of a value of a Protocol as a value". The method of
+  a builtin value of a Protocol, as `x.upper` of a `str`, may stop the program
+  with a limit at the read.
 - `xs = [len, abs]` without an annotation is refused as "a list of this type",
   and so is `self.f = len`, "a field of this type": the checker gives them a
   `Callable` that takes a `Sized`, a type without a rep.

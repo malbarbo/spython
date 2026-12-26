@@ -593,7 +593,7 @@ fn a_call_of_a_method_of_a_protocol_of_these_forms_is_unsupported() {
                 def g(p: P) -> int:
                     return p.f(1)
             "},
-            "a call of a method of a Protocol that a class has as a decorated method",
+            "a method of a Protocol that a class has as a decorated method",
             "p.f(1)",
         ),
         (
@@ -635,7 +635,7 @@ fn a_call_of_a_method_of_a_protocol_of_these_forms_is_unsupported() {
     assert_eq!(
         unsupported_at(source),
         (
-            "a call of a method of a Protocol that a class has without a def".to_owned(),
+            "a method of a Protocol that a class has without a def".to_owned(),
             "p._asdict()"
         )
     );
@@ -2249,5 +2249,193 @@ fn a_function_gives_a_narrower_type_than_the_protocol() {
                 return None if x is None else str(x)
             print(ap(l), ap(o))
         "},
+    );
+}
+
+/// A method of a value of a protocol is a value, the bound method of the
+/// class of the object, which the read finds. The parameters and the
+/// result convert, as those of a call do.
+#[test]
+fn a_method_of_a_value_of_a_protocol_is_a_value() {
+    same_as_cpython(
+        "a_method_of_a_value_of_a_protocol_is_a_value",
+        indoc! {"
+            from typing import Callable, Protocol
+
+
+            class P(Protocol):
+                def f(self, x: int, s: str) -> object: ...
+                def g(self) -> float: ...
+
+
+            class A:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def f(self, x: int, s: str) -> str:
+                    return s * (x + self.n)
+
+                def g(self) -> float:
+                    return self.n / 2
+
+
+            class B(A):
+                def f(self, x: int, s: str) -> str:
+                    return 'B' + super().f(x, s)
+
+
+            class D:
+                def f(self, x: float, s: object) -> int:
+                    return int(x) + 1
+
+                def g(self) -> int:
+                    return 3
+
+
+            class Q[T](Protocol):
+                def get(self, k: int) -> T: ...
+
+
+            class R:
+                def get(self, k: int) -> str:
+                    return 'r' * k
+
+
+            class S:
+                def get(self, k: int) -> int:
+                    return k + 1
+
+
+            def aplica(h: Callable[[int, str], object], x: int) -> object:
+                return h(x, 'ab')
+
+
+            def usa[T](q: Q[T]) -> T:
+                h = q.get
+                return h(3)
+
+
+            def conta(q: Q[int]) -> int:
+                h = q.get
+                return h(3) + h(4)
+
+
+            ps: list[P] = [A(1), B(2), D()]
+            fs = [p.f for p in ps]
+            for p in ps:
+                f = p.f
+                print(f(2, 'x'), aplica(p.f, 1), p.g(), f == p.f, f is p.f, f == ps[0].f)
+                g = p.g
+                print(g() + 1, g() * 2, g())
+            print([f(1, 'z') for f in fs])
+            print(usa(R()) + '!', usa(S()) + 1, conta(S()))
+            # the class of the value is looked up at the read
+            p = ps[0]
+            f = p.f
+            p = ps[2]
+            print(f(1, 'k'), p.f(1, 'k'))
+
+
+            class HasNext(Protocol):
+                def __next__(self) -> int: ...
+
+
+            def tira(h: HasNext) -> int:
+                n = h.__next__
+                return n() + n()
+
+
+            print(tira(iter([1, 2, 3])), tira(iter(range(5, 9))))
+        "},
+    );
+}
+
+#[test]
+fn a_method_of_a_protocol_as_a_value_in_these_forms_is_unsupported() {
+    for (method, class, what, at) in [
+        (
+            "def f(self, x: int = 0) -> int: ...",
+            "def f(self, x: int = 0) -> int:\n        return x",
+            "a method of this kind as a value",
+            "p.f",
+        ),
+        (
+            "def f(self, x: int) -> int: ...",
+            "def f(self, x: int, y: int = 1) -> int:\n        return x + y",
+            "a method of this kind as a value",
+            "p.f",
+        ),
+        (
+            "def f(self, x: int, /) -> int: ...",
+            "@property\n    def f(self) -> Callable[[int], int]:\n        return abs",
+            "a method of a Protocol that a class has as a decorated method",
+            "p.f",
+        ),
+        (
+            "def __len__(self) -> int: ...",
+            "def __len__(self) -> int:\n        return 1",
+            "a method of this kind as a value",
+            "p.__len__",
+        ),
+    ] {
+        let source = formatdoc! {"
+            from typing import Callable, Protocol
+
+
+            class P(Protocol):
+                {method}
+
+
+            class A:
+                {class}
+
+
+            def g(p: P) -> bool:
+                h = {at}
+                return h == h
+
+
+            print(g(A()))
+        "};
+        assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{class}");
+    }
+}
+
+/// The value may be of a builtin type whose method the compiler does not
+/// bind for the protocol, and the read stops the program there.
+#[test]
+fn a_method_of_a_builtin_value_of_a_protocol_as_a_value_stops_the_program() {
+    let output = run(
+        "a_method_of_a_builtin_value_of_a_protocol_as_a_value",
+        indoc! {"
+            from typing import Protocol
+
+
+            class Upper(Protocol):
+                def upper(self) -> str: ...
+
+
+            class A:
+                def upper(self) -> str:
+                    return 'A'
+
+
+            def f(x: Upper) -> str:
+                g = x.upper
+                return g()
+
+
+            print(f(A()))
+            print(f('abc'))
+        "},
+    );
+    assert_eq!(output.stdout, b"A\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("line 14, in f")
+            && stderr.ends_with(
+                "spython: the compiler does not take this operation of a Protocol on a value of this builtin type\n"
+            ),
+        "{stderr}"
     );
 }

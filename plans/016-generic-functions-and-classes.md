@@ -411,6 +411,13 @@ Wave B, what the modules need and a program has too:
     `Callable`, whose type has no names, a keyword in two places, and a field
     of an object, whose type the checker keeps without the names.
 11. A method of a value of a Protocol as a value, as `it.__next__`.
+    Done: the read binds the method of the class of the object, for a method
+    of a protocol of the program and for the `__next__` of an `Iterator`, of a
+    builtin iterator and of an object of a class. The value of `__next__` gives
+    a uniform value, so a list holds the ones of iterators of any items.
+    Refused are a method with a default or with a keyword-only parameter,
+    another special method, and another method of a type of `typing`, as
+    `keys` of a `Mapping`.
 12. `object()`, and `default` with `key` in `min` and `max`, and a `key` that
     may be `None` in them and in `sorted`.
 

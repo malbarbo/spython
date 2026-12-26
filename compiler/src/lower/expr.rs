@@ -332,6 +332,26 @@ impl<'a> Lowering<'a, '_> {
                         {
                             self.number_property(expr, attr, self.expr(value)?)
                         }
+                        Some(Rep::Uniform)
+                            if self.reads_bound_method(expr)
+                                && let Some(protocol) = self.protocol_of(value) =>
+                        {
+                            self.protocol_method(attr, &protocol)
+                        }
+                        Some(Rep::Uniform)
+                            if attr.attr.as_str() == "__next__"
+                                && let Some(structure) = self.structure(value)
+                                && structure.kind == Kind::Iterator =>
+                        {
+                            let object = self.uniform(self.expr(value)?);
+                            Ok(self.structural_method(
+                                (attr, structure),
+                                Method::NextValue,
+                                (object, Vec::new()),
+                                (Rep::Func(self.next_type()), None),
+                                Site::NONE,
+                            ))
+                        }
                         rep if self.reads_bound_method(expr) => {
                             let what = match rep {
                                 Some(Rep::Uniform) => {

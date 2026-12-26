@@ -1211,6 +1211,25 @@ fn the_type_of_a_method_of_the_library_stops_the_program() {
     }
 }
 
+/// A value of a function has no names of parameters, so a method with a
+/// parameter that only takes a place is a value as any other.
+#[test]
+fn a_method_with_a_positional_only_parameter_is_a_value() {
+    same_as_cpython(
+        "a_method_with_a_positional_only_parameter_is_a_value",
+        indoc! {"
+            class A:
+                def f(self, x: int, y: str, /, z: int) -> str:
+                    return y * (x + z)
+
+
+            a = A()
+            g = a.f
+            print(g(1, 'a', 2), g == a.f)
+        "},
+    );
+}
+
 #[test]
 fn a_method_of_these_forms_as_a_value_is_unsupported() {
     for (body, what, at) in [
@@ -1239,8 +1258,13 @@ fn a_method_of_these_forms_as_a_value_is_unsupported() {
         ("print(S.X.f)", "a method of this kind as a value", "S.X.f"),
         (
             "print(p.f)",
-            "a method of a value of a Protocol as a value",
+            "an operation on a Protocol that an IntEnum or a StrEnum satisfies",
             "p.f",
+        ),
+        (
+            "print(q.keys)",
+            "a method of a value of a Protocol as a value",
+            "q.keys",
         ),
         (
             "print(xs.pop)",
@@ -1258,7 +1282,7 @@ fn a_method_of_these_forms_as_a_value_is_unsupported() {
     ] {
         let source = formatdoc! {"
             from enum import IntEnum, StrEnum
-            from typing import Protocol
+            from typing import Mapping, Protocol
 
 
             class A:
@@ -1313,7 +1337,7 @@ fn a_method_of_these_forms_as_a_value_is_unsupported() {
             xs = [1]
 
 
-            def g(p: P) -> None:
+            def g(p: P, q: Mapping[str, int]) -> None:
                 {body}
         "};
         assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{body}");

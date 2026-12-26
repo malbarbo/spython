@@ -792,6 +792,9 @@ impl<'a> Lowering<'a, '_> {
     /// that the stub, where the checker finds `def`, says that the method
     /// takes.
     pub(super) fn bound_builtin(&self, class: ClassId, def: &DefId) -> Option<FuncTypeId> {
+        if def.name == "__next__" && self.is_iterator(class) {
+            return Some(self.next_type());
+        }
         // The others may give `NotImplemented`, or have more than one form.
         if is_special(&def.name) && def.name != "__contains__" {
             return None;
@@ -941,12 +944,28 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
+    /// The type of the value of the `__next__` of an iterator of the prelude
+    /// or of a value of `Iterator`, whose item is a value of any type, as
+    /// that of a method of a generic class.
+    pub(super) fn next_type(&self) -> FuncTypeId {
+        self.func_type(Vec::new(), Rep::Uniform)
+    }
+
+    /// The `__next__` of `object` as a value, and `None` when `object` is no
+    /// iterator of the prelude.
+    pub(super) fn bind_next(&self, object: Expr) -> Option<Expr> {
+        let class = (object.rep().class()).filter(|&class| self.is_iterator(class))?;
+        let method = self.method(class, "__next__")?;
+        let kind = (self.next_type(), ValueKind::BuiltinMethod);
+        Some(self.bind_method_as(object, class, method, kind))
+    }
+
     /// Refuses `attr`, a read of `method` of `class` as a value, when the
     /// bound method takes what a value of a function does not, or when the
     /// object is not an object of a class of the program.
-    fn check_bound(
+    pub(super) fn check_bound(
         &self,
-        attr: &ast::ExprAttribute,
+        attr: &impl Ranged,
         class: ClassId,
         method: Method<'a>,
     ) -> Result<(), Error> {
@@ -956,9 +975,9 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(attr, "a method of this type as a value"));
         }
         let plain = method.kind == MethodKind::Instance
-            && !is_special(&method.def.name)
+            && (!is_special(&method.def.name) || method.def.name.as_str() == "__next__")
             && params_of(method.def)
-                .all(|param| param.kind == ParamKind::Positional && param.default().is_none())
+                .all(|param| param.kind.takes_position() && param.default().is_none())
             && !self.is_int_enum(class)
             && !self.is_str_enum(class);
         if !plain {
