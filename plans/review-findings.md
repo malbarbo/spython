@@ -193,32 +193,6 @@ is the rest.
   except TypeError as e:
       print(e)
   ```
-- **R096**, medium, `compiler/src/lower/closure.rs:110`: A def inside a
-  function with the name of a parameter or of another variable ends in an
-  internal error.
-  Also: `compiler/src/lower/mod.rs:2276`.
-  Seen: I ran the program again: CPython prints 4, and spython panics at
-  closure.rs:110 with exit 101. I also ran `g = None` before `if c: def g()`,
-  `def args()` in a function with `*args`, and a `def` repeated with another
-  signature inside an `if`. All three end in the same panic, and CPython runs
-  them. `declare_inner` (mod.rs:2276) passes `Rep::Func` through the join of
-  `declare_var`, and `inner_def` takes the joined rep for a function. A read
-  already gets its own type from `inner_defs` (mod.rs:3402, and call.rs:473 for
-  the callee), so a uniform variable can be narrowed. PENDING.md and plans/
-  have nothing on it.
-  Proposal: In `inner_def`, take the `FuncTypeId` from `inner_defs` by the id
-  of the def, not from the rep of the variable. Convert the `Expr::Closure` to
-  the rep of the variable, as an assignment does, and return `unsupported(def,
-  "a variable with values of two types")` when it does not convert. Tests: a
-  parameter, `*args`, a `None` before the def, a def under an `if`, and two
-  defs of different types with one name. Compare each with CPython.
-
-  ```python
-  def f(a: int) -> int:
-      def a() -> int:
-          return 4
-
-      return a()
 
 
   print(f(1))

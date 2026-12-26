@@ -1653,3 +1653,112 @@ fn a_call_of_itself_after_a_del_of_its_name_raises() {
         "},
     );
 }
+
+/// The variable holds the values of both types.
+#[test]
+fn a_def_may_have_the_name_of_another_variable() {
+    succeeds_as_cpython(
+        "a_def_may_have_the_name_of_another_variable",
+        indoc! {"
+            from typing import Iterator
+
+
+            def parameter(a: int) -> int:
+                k = a
+
+                def a() -> int:
+                    return 4 + k
+
+                return a()
+
+
+            def none(c: bool) -> None:
+                g = None
+                if c:
+
+                    def g() -> int:
+                        return 4
+
+                if g is not None:
+                    print(g())
+                else:
+                    print('none')
+
+
+            def star(*args: int) -> int:
+                n = len(args)
+
+                def args() -> int:
+                    return 4 + n
+
+                return args()
+
+
+            def keywords(**f: int) -> int:
+                print(f)
+
+                def f() -> int:
+                    return 9
+
+                return f()
+
+
+            def two(c: bool) -> None:
+                if c:
+
+                    def g(x: int) -> int:
+                        return x
+
+                    print(g(1))
+                else:
+
+                    def g(x: str) -> str:
+                        return x + '!'
+
+                    print(g('a'))
+
+
+            def generator(f: int) -> Iterator[int]:
+                yield f
+
+                def f() -> int:
+                    return 9
+
+                yield f()
+
+
+            def loop(xs: list[int]) -> None:
+                for f in xs:
+
+                    def f(a: int, b: int = 2) -> int:
+                        return a + b
+
+                    print(f(1), f(b=1, a=1))
+
+
+            def captured(x: int) -> None:
+                def show() -> None:
+                    print('int' if isinstance(x, int) else 'function')
+
+                show()
+
+                def x() -> int:
+                    return 3
+
+                show()
+                print(x())
+
+
+            print(parameter(1))
+            none(True)
+            none(False)
+            print(star(1, 2))
+            print(keywords(a=1))
+            two(True)
+            two(False)
+            print(list(generator(1)))
+            loop([1, 2])
+            captured(1)
+        "},
+    );
+}

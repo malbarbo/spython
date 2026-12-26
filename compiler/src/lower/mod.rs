@@ -2626,11 +2626,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// reads the tuple.
     fn rest_tuple(&self, sig: &Sig<'a, 'db>) -> Option<Stmt> {
         let (first, count) = sig.rest_items?;
-        let name = (self.scope.borrow().as_ref())
+        let (name, item) = (self.scope.borrow().as_ref())
             .and_then(|scope| scope.items.as_ref())
             .filter(|items| items.tuple)
-            .map(|items| items.name.clone())?;
-        let (var, rep) = self.find_var(&name).expect("the variable of *args");
+            .map(|items| (items.name.clone(), items.item.clone()))?;
+        let (var, held) = self.find_var(&name).expect("the variable of *args");
+        let rep = (self.rep_of(Some(Shape::TupleOf(Box::new(item))))).expect("a tuple");
         let class = self.tuple_copy(rep).expect("*args holds a tuple");
         let item = self.copy_item(class);
         let items = (first..first + count)
@@ -2647,7 +2648,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .collect();
         Some(Stmt::Assign {
             targets: vec![var],
-            value: self.copy_of_items(class, items),
+            value: (self.coerce(self.copy_of_items(class, items), held))
+                .expect("a variable that joins the tuple"),
         })
     }
 

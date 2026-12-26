@@ -106,9 +106,7 @@ impl<'a> Lowering<'a, '_> {
             .as_ref()
             .and_then(|scope| scope.vars.find(def.name.as_str()))
             .expect("the variable of the def");
-        let Rep::Func(ty) = rep else {
-            unreachable!("the variable of a def holds a function");
-        };
+        let ty = self.inner_def_type(def);
         let FuncType { params, ret, .. } = self.func_type_of(ty);
         let mut stmts = Vec::new();
         let defaults = (params_of(def).zip(&params))
@@ -136,10 +134,21 @@ impl<'a> Lowering<'a, '_> {
             captures: Some(captured),
             defaults,
         };
+        let value = self
+            .coerce(value, rep)
+            .ok_or_else(|| unsupported(def, "a variable with values of two types"))?;
         Ok(Stmt::Assign {
             targets: vec![Place::Local(var)],
             value: Expr::block(stmts, value),
         })
+    }
+
+    /// The type of the value of `def`, a `def` inside a function.
+    fn inner_def_type(&self, def: &ast::StmtFunctionDef) -> FuncTypeId {
+        (self.inner_defs.borrow().values())
+            .find(|(other, _)| std::ptr::eq(*other, def))
+            .map(|(_, ty)| *ty)
+            .expect("a declared def")
     }
 
     /// The value of each default of `defaults`, the defaults of a function
