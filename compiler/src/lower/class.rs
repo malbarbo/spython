@@ -5808,13 +5808,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let Some(k) = names.iter().position(|n| *n == name) else {
                 return Ok(None);
             };
-            let value = param(1 + k, *reps.get(1 + k).expect("a change"));
+            let value = match changed.get(k).expect("a change") {
+                Rep::None => Expr::None,
+                rep => param(1 + k, *rep),
+            };
             let value = self.coerce(value, rep).ok_or_else(refuse)?;
             Ok(Some(value))
         };
         let [outer_site, inner_site] = REPLACE_FRAMES
             .map(|(name, line, code)| self.library_site(DATACLASSES, name, line, code));
         let object = || param(0, Rep::Object(class));
+        let changed: Vec<Rep> = values.iter().map(Expr::rep).collect();
+        let values: Vec<Expr> = (values.into_iter())
+            .map(|value| self.as_arg(value))
+            .collect();
         let arms = (self.descendants(class).into_iter()).map(|exact| (exact, exact));
         let switch = try_switch(object, arms, |exact, _| {
             let own = || Expr::AsExact {

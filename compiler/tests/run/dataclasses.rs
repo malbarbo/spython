@@ -2665,3 +2665,30 @@ fn the_hash_of_a_frozen_dataclass_has_the_bits_of_cpython() {
         "-6779188579744246035",
     );
 }
+
+/// `None` is a change of a field and of an `InitVar`.
+#[test]
+fn replace_takes_none() {
+    same_as_cpython(
+        "replace_takes_none",
+        indoc! {"
+            from dataclasses import InitVar, dataclass, replace
+
+
+            @dataclass
+            class No:
+                v: int
+                prox: 'No | None' = None
+                nome: str | None = 'n'
+                x: int | None = 1
+                i: InitVar[int | None] = 2
+
+                def __post_init__(self, i: int | None) -> None:
+                    print('post', i)
+
+
+            n = No(1, No(2))
+            print(replace(n, prox=None), replace(n, i=None), replace(n, nome=None, prox=No(3), x=None))
+        "},
+    );
+}
