@@ -74,8 +74,7 @@ pub fn is_synthetic_fn_name(name: &str) -> bool {
 /// same namespace, so they are checked as one function body.
 #[derive(Debug, Clone)]
 pub struct DoctestSnippet {
-    /// Where the statement of the module that has the docstring starts, its
-    /// own `def` or `class` or the `class` around it. `None` for the
+    /// Where the `def` or the `class` of the docstring starts. `None` for the
     /// docstring of the module.
     pub definition: Option<TextSize>,
     /// Human-friendly name of the doctest's container: `"<module>"`, a
@@ -346,7 +345,8 @@ const MODULE_OWNER: &str = "<module>";
 struct DoctestVisitor<'a> {
     source: &'a str,
     scope: String,
-    /// The [`DoctestSnippet::definition`] of a docstring here.
+    /// The [`DoctestSnippet::definition`] of the docstring of the last
+    /// definition that the visitor entered.
     definition: Option<TextSize>,
     /// Whether the runner gets the docstrings of the definitions here: at the
     /// top of the module or of a class, and not in the body of a function,
@@ -364,11 +364,11 @@ impl DoctestVisitor<'_> {
     /// previous scope to restore.
     fn enter_scope(&mut self, definition: &impl Ranged, name: &str) -> String {
         let new_scope = if self.scope == MODULE_OWNER {
-            self.definition = Some(definition.start());
             name.to_owned()
         } else {
             format!("{}.{}", self.scope, name)
         };
+        self.definition = Some(definition.start());
         std::mem::replace(&mut self.scope, new_scope)
     }
 
@@ -463,7 +463,7 @@ fn mentions_name(stmt: &Stmt) -> bool {
 
 /// Read the examples of the docstring `s` the way the runner does, from
 /// `doc`, the value the interpreter gives the docstring. It belongs to
-/// `owner`, in `definition`, as [`DoctestSnippet`] says.
+/// `owner`, at `definition`, as [`DoctestSnippet`] says.
 fn scan_docstring(
     s: &ExprStringLiteral,
     doc: &str,

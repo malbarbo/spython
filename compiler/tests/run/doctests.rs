@@ -6,7 +6,7 @@ use std::process::{Command, Output};
 
 use engine::check::check_source;
 use engine::{Backend, Level};
-use indoc::{formatdoc, indoc};
+use indoc::indoc;
 
 use super::{cpython_command, deno, in_debian_layout, output_within_limit, path, refused};
 
@@ -1142,13 +1142,40 @@ fn an_example_has_a_string_of_more_than_one_line() {
     );
 }
 
-/// CPython finds a docstring in the value that a name has at the end of the
-/// module, so a definition that did not run, or whose name a later one took,
-/// has none. The runner of spython reads the text of the file and runs all.
+/// Asserts that the tests of `source` pass, that they are the docstrings of
+/// `owners`, and that they have as many examples as CPython finds. CPython
+/// finds a docstring in the value that a name has at the end of the module,
+/// so a definition that did not run, or whose name a later one took, has
+/// none. The runner of spython reads the text of the file and runs all.
+fn runs_the_doctests_of(name: &str, source: &str, owners: &[&str]) {
+    let file = path(name, "py");
+    std::fs::write(&file, source).expect("the program written to disk");
+    let mut command = cpython_command();
+    command.args(["-m", "doctest", "-v"]).arg(&file);
+    let theirs = output_within_limit(command);
+    let stdout = String::from_utf8_lossy(&theirs.stdout);
+    assert!(theirs.status.success(), "{stdout}");
+    let passed = (stdout.lines())
+        .find_map(|line| line.strip_suffix(" passed."))
+        .expect("the number of examples that pass");
+    let module = compile_tests(source, &file, false).expect("the program to compile");
+    let ours = deno(name, &module);
+    let owners: String = owners.iter().map(|owner| format!("  {owner}\n")).collect();
+    assert_eq!(
+        String::from_utf8_lossy(&ours.stderr),
+        format!(
+            "Running tests...\n{owners}\
+             {passed} tests, {passed} successes, 0 failures and 0 errors.\n"
+        )
+    );
+    assert_eq!(ours.status.code(), Some(0), "exit code");
+}
+
 #[test]
 fn a_definition_that_the_module_does_not_have_runs_no_example() {
-    let name = "a_definition_that_the_module_does_not_have_runs_no_example";
-    let source = indoc! {r#"
+    runs_the_doctests_of(
+        "a_definition_that_the_module_does_not_have_runs_no_example",
+        indoc! {r#"
             try:
                 n = int('x')
             except ValueError:
@@ -1226,30 +1253,172 @@ fn a_definition_that_the_module_does_not_have_runs_no_example() {
                     1
                     """
                     return 1
-    "#};
-    let file = path(name, "py");
-    std::fs::write(&file, source).expect("the program written to disk");
-    let mut command = cpython_command();
-    command.args(["-m", "doctest", "-v"]).arg(&file);
-    let theirs = output_within_limit(command);
-    let stdout = String::from_utf8_lossy(&theirs.stdout);
-    assert!(theirs.status.success(), "{stdout}");
-    let passed = (stdout.lines())
-        .find_map(|line| line.strip_suffix(" passed."))
-        .expect("the number of examples that pass");
-    let module = compile_tests(source, &file, false).expect("the program to compile");
-    let ours = deno(name, &module);
-    assert_eq!(
-        String::from_utf8_lossy(&ours.stderr),
-        formatdoc! {"
-            Running tests...
-              A
-              A.n
-              f
-              g2
-              h
-            {passed} tests, {passed} successes, 0 failures and 0 errors.
-        "}
+    "#},
+        &["A", "A.n", "f", "g2", "h"],
     );
-    assert_eq!(ours.status.code(), Some(0), "exit code");
+}
+
+#[test]
+fn an_overload_runs_no_example() {
+    runs_the_doctests_of(
+        "an_overload_runs_no_example",
+        indoc! {r#"
+            from typing import overload
+
+
+            def f(x: int) -> int:
+                """
+                >>> 1
+                2
+                """
+                return 1
+
+
+            @overload
+            def f(x: int) -> int:
+                """
+                >>> 1
+                3
+                """
+
+
+            @overload
+            def f(x: str) -> int: ...
+
+
+            def f(x: int | str) -> int:
+                """
+                >>> 1
+                1
+                """
+                return 1
+
+
+            @overload
+            def g(x: int) -> int:
+                """
+                >>> 1
+                4
+                """
+
+
+            @overload
+            def g(x: str) -> int: ...
+
+
+            def g(x: int | str) -> int:
+                """
+                >>> 1
+                1
+                """
+                return 1
+        "#},
+        &["f", "g"],
+    );
+}
+
+#[test]
+fn a_definition_under_a_false_test_runs_no_example() {
+    runs_the_doctests_of(
+        "a_definition_under_a_false_test_runs_no_example",
+        indoc! {r#"
+            if False:
+                def f() -> int:
+                    """
+                    >>> 1
+                    2
+                    """
+                    return 1
+
+                def g() -> int:
+                    """
+                    >>> 1
+                    3
+                    """
+                    return 1
+
+                def h() -> int:
+                    """
+                    >>> 1
+                    4
+                    """
+                    return 1
+
+                class A:
+                    """
+                    >>> 1
+                    5
+                    """
+
+
+            def f() -> int:
+                """
+                >>> 1
+                6
+                """
+                return 1
+
+
+            def f() -> int:
+                """
+                >>> 1
+                1
+                """
+                return 1
+
+
+            def g() -> int:
+                """
+                >>> 1
+                1
+                """
+                return 1
+        "#},
+        &["f", "g"],
+    );
+}
+
+#[test]
+fn an_overload_and_a_setter_of_a_class_run_no_example() {
+    runs_the_doctests_of(
+        "an_overload_and_a_setter_of_a_class_run_no_example",
+        indoc! {r#"
+            from typing import overload
+
+
+            class C:
+                @overload
+                def m(self, x: int) -> int:
+                    """
+                    >>> 1
+                    2
+                    """
+
+                @overload
+                def m(self, x: str) -> int: ...
+
+                def m(self, x: int | str) -> int:
+                    """
+                    >>> 1
+                    1
+                    """
+                    return 1
+
+                @property
+                def p(self) -> int:
+                    """
+                    >>> 1
+                    1
+                    """
+                    return 1
+
+                @p.setter
+                def p(self, v: int) -> None:
+                    """
+                    >>> 1
+                    3
+                    """
+        "#},
+        &["C.m", "C.p"],
+    );
 }

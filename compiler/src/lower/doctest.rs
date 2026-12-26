@@ -2,10 +2,14 @@
 //! as the body of a function, and the lowering runs each example on its
 //! own, as the runner of spython does.
 
+use std::collections::HashMap;
+
 use ruff_python_ast as ast;
-use ruff_text_size::Ranged;
+use ruff_text_size::{Ranged, TextSize};
 
 use super::Lowering;
+use super::class::MethodKind;
+use super::flow::Bindings;
 use crate::cpython::traceback;
 use crate::ir::{ArithOp, Binding, CmpOp, Expr, Place, Rep, Site, Stmt, VarId};
 use crate::{Docstring, Error, Example};
@@ -157,6 +161,7 @@ impl<'a> Lowering<'a, '_> {
         ];
         let mut docstrings: Vec<&Docstring> = tests.docstrings.iter().collect();
         docstrings.sort_by_key(|docstring| (docstring.owner != "<module>", &docstring.owner));
+        let documented = self.documented();
         for docstring in docstrings {
             let func = *self
                 .namespace()
@@ -185,7 +190,13 @@ impl<'a> Lowering<'a, '_> {
                     check: None,
                 }),
             ];
-            stmts.extend(self.when_defined(docstring, run));
+            stmts.extend(match docstring.definition {
+                None => run,
+                Some(definition) => match documented.get(&definition) {
+                    Some(statement) => self.when_defined(&docstring.owner, *statement, run),
+                    None => Vec::new(),
+                },
+            });
         }
         let args = [tests.total, tests.failed, tests.errors];
         let args = args.into_iter().map(load_int).collect();
@@ -194,16 +205,38 @@ impl<'a> Lowering<'a, '_> {
         Ok(stmts)
     }
 
-    /// `run`, which runs the examples of `docstring` at the end of the
-    /// module, when the name of its definition has the value that the
-    /// definition gave it. CPython finds a docstring in that value, so a
-    /// definition that did not run, or whose name a later one took, has none.
-    fn when_defined(&self, docstring: &Docstring, run: Vec<Stmt>) -> Vec<Stmt> {
-        let Some(definition) = docstring.definition else {
-            return run;
-        };
+    /// Where each `def` and each `class` with a value in which CPython finds
+    /// its docstring starts, with the start of the statement of the module
+    /// that has it. An overload, the setter of a `property` and the code
+    /// under a constant test that is false have none.
+    fn documented(&self) -> HashMap<TextSize, TextSize> {
+        let bindings = Bindings::of(self.unit.get().suite);
+        let mut starts: HashMap<_, _> = (self.implementations(&bindings.defs).iter())
+            .map(|def| (def.start(), def.start()))
+            .collect();
+        for class in &bindings.classes {
+            starts.insert(class.start(), class.start());
+            let defs: Vec<_> = (class.body.iter())
+                .filter_map(ast::Stmt::as_function_def_stmt)
+                .collect();
+            let methods = (self.implementations(&defs).into_iter()).filter(|def| {
+                !(def.decorator_list.iter()).any(|decorator| {
+                    self.decorator_kind(def, &decorator.expression) == Some(MethodKind::Setter)
+                })
+            });
+            starts.extend(methods.map(|def| (def.start(), class.start())));
+        }
+        starts
+    }
+
+    /// `run`, which runs the examples of a docstring of `owner` at the end
+    /// of the module, when the name of `statement`, a `def` or a `class` of
+    /// [`Lowering::documented`], has the value that the statement gave it.
+    /// CPython finds a docstring in that value, so a definition that did not
+    /// run, or whose name a later one took, has none.
+    fn when_defined(&self, owner: &str, statement: TextSize, run: Vec<Stmt>) -> Vec<Stmt> {
         let names = self.namespace().borrow();
-        let name = docstring.owner.split('.').next().unwrap_or_default();
+        let name = owner.split('.').next().unwrap_or_default();
         let when = |cond, then| {
             vec![Stmt::If {
                 cond,
@@ -212,9 +245,9 @@ impl<'a> Lowering<'a, '_> {
             }]
         };
         if let Some(class) = names.classes.get(name).and_then(|classes| classes.last()) {
-            let statement = self.classes.borrow().get(*class).statement;
+            let last = self.classes.borrow().get(*class).statement;
             // Each `class` runs, since none is under a condition.
-            return match statement.map(Ranged::start) == Some(definition) {
+            return match last.map(Ranged::start) == Some(statement) {
                 true => run,
                 false => Vec::new(),
             };
@@ -222,7 +255,7 @@ impl<'a> Lowering<'a, '_> {
         if let Some((current, defs)) = names.redefined.get(name) {
             let funcs = self.funcs.borrow();
             let place = (defs.iter())
-                .position(|func| funcs.get(*func).def.map(Ranged::start) == Some(definition))
+                .position(|func| funcs.get(*func).def.map(Ranged::start) == Some(statement))
                 .and_then(|place| i32::try_from(place).ok())
                 .expect("the def of the docstring");
             let is_current = Expr::Compare(
