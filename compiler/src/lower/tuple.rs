@@ -1,10 +1,9 @@
 //! The tuples of a fixed length, each an object of a class that the
 //! compiler makes for the reps of its items.
 
-use super::shapes::{ClassId as CheckerClass, Shape, expr_shape};
+use super::shapes::{Shape, expr_shape, object_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
-use ty_python_semantic::types::KnownClass;
 
 use super::class::{Kind, generated_call, if_exact, param, switch};
 use super::expr::{float_value, int_of};
@@ -1263,7 +1262,7 @@ impl Lowering<'_, '_> {
             return self.primitive_compare(CmpOp::Eq, ours(), theirs());
         }
         // A uniform item may hold an object of any class.
-        let shape = |rep| (rep == Rep::Uniform).then(|| self.object_shape());
+        let shape = |rep| (rep == Rep::Uniform).then(|| object_shape(self.model()));
         let eq = if self.calls_eq((a, || shape(a)), (b, || shape(b)), CmpOp::Eq) {
             self.special_eq(
                 &TextRange::default(),
@@ -1495,18 +1494,6 @@ impl Lowering<'_, '_> {
     /// `false` otherwise.
     pub(super) fn holds_tuple(&self, rep: Rep) -> bool {
         rep.class().is_some_and(|class| self.is_tuple(class))
-    }
-
-    /// The type `object`. The lowering knows a class of the checker by its
-    /// known class, so the file and the range of this one are any.
-    pub(super) fn object_shape(&self) -> Shape {
-        let object = CheckerClass {
-            file: self.unit.get().file,
-            range: TextRange::default(),
-            name: "object".to_owned(),
-            known: Some(KnownClass::Object),
-        };
-        Shape::Instance(object, Vec::new())
     }
 
     /// The length of `operand`, a tuple of `class`, which runs.
