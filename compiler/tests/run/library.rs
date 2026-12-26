@@ -1,26 +1,12 @@
 //! The modules of the library that the compiler compiles from the Python of
 //! CPython.
 
-use std::process::Output;
-
 use indoc::indoc;
 
 use super::modules::{same_as_cpython_files, write_files};
-use super::{assert_same, compile_file_with, python, run_module};
-
-/// Asserts that CPython runs a program to its end, whose output is
-/// `theirs`. An error that the test does not expect ends both programs in
-/// the same place, before the calls that come after it.
-fn assert_runs_to_the_end(theirs: &Output) {
-    let stderr = String::from_utf8_lossy(&theirs.stderr);
-    assert!(theirs.status.success(), "CPython: {stderr}");
-}
-
-/// Asserts that the compiled `source` prints what CPython prints, and that
-/// it runs to its end.
-fn succeeds_as_cpython(name: &str, source: &str) {
-    assert_runs_to_the_end(&same_as_cpython_files(name, &[("main.py", source)]));
-}
+use super::{
+    assert_runs_to_the_end, assert_same, compile_file_with, python, run_module, succeeds_as_cpython,
+};
 
 /// Asserts that the compiled `source` ends with the error of CPython.
 fn fails_as_cpython(name: &str, source: &str) {

@@ -527,6 +527,22 @@ fn same_as_cpython(name: &str, source: &str) {
     assert_same(&run(name, source), &cpython(name, source));
 }
 
+/// [`same_as_cpython`] for a program that runs to its end, as
+/// [`assert_runs_to_the_end`] says.
+fn succeeds_as_cpython(name: &str, source: &str) {
+    let theirs = cpython(name, source);
+    assert_same(&run(name, source), &theirs);
+    assert_runs_to_the_end(&theirs);
+}
+
+/// Asserts that CPython runs a program to its end, whose output is
+/// `theirs`. An error that the test does not expect ends both programs in
+/// the same place, before the calls that come after it.
+fn assert_runs_to_the_end(theirs: &Output) {
+    let stderr = String::from_utf8_lossy(&theirs.stderr);
+    assert!(theirs.status.success(), "CPython: {stderr}");
+}
+
 /// [`same_as_cpython`] with CPython 3.14, as [`python_314`] says.
 fn same_as_cpython_314(name: &str, source: &str) {
     let ours = run(name, source);
