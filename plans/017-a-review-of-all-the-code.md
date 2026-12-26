@@ -87,6 +87,14 @@ or leaves a finding without a verdict.
 - The result in the conversation is cut when it is long. I read it from the
   file of the run, with a script.
 
+### What the pilot gave
+
+6 agents, 910 thousand tokens and 7 minutes gave 26 findings: 19 held, 6 held in
+part and one was refuted. I ran the five bugs again and all are real. The prompts
+of the readers stay as they are. The merge missed two findings with one cause,
+and every bug had a high severity, so the prompts of the merge and of the check
+changed.
+
 ## After the workflow
 
 1. I run every bug again, read all the findings of high severity, the refuted
@@ -127,7 +135,8 @@ the first front that moves code is a decision of the user too.
 
 The limit of 49 agents leaves 11 for the checks, so over 220 findings the
 batches grow, to about 44 at 480. The user agreed to raise `MOST_AGENTS` as
-far as batches of 20 need, up to 65, if the pilot shows that many findings. The
+far as batches of 20 need, up to 65, if the pilot shows that many findings.
+It did: about 9 for each reader, so near 260 in the full run. The
 cost of a check follows its findings, so the tokens should be near the same.
 
 ## Options
@@ -381,7 +390,8 @@ ${REPORT}`
 
 const mergePrompt = (findings) => `Below are the findings of a review of the code in the current directory, by
 agents that did not see each other's work. Group the ones that a single change would close because they
-describe the same problem. Findings that only share a file or a topic stay apart. Return in groups only the
+describe the same problem, also when one calls it a bug and the other a repetition or a comment, or when the
+change of one closes the other. Findings that only share a file or a topic stay apart. Return in groups only the
 groups of two or more ids, the best described first, and no id in two groups. The findings are in the order of
 their main places, but two of the same problem can be far apart. A long proposal is cut. Open the code only
 when the text does not settle it. Do not edit anything.
@@ -402,8 +412,9 @@ Return one verdict for each id:
 - partly: the problem is there, but smaller, in other places, or with another solution.
 - refuted: it is not there, it has no real cost, it is a recorded choice, or the change is worse than it.
 evidence says what you saw that decides it. proposal is the change you would make, corrected where needed; it is
-empty when refuted. severity is yours, by the same scale: high is a wrong result or a design that makes the next
-changes wrong, medium costs time in most changes near it, low is the rest.
+empty when refuted. severity is yours, by a finer scale: high is a wrong result, a crash or an internal error that
+an ordinary program can meet, or a design that already made a change wrong; medium is a wrong result that only
+a rare program meets, or what costs time in most changes near it; low is a message that differs, or the rest.
 same has the findings that another agent joined to a finding because one change closes them all. The verdict
 of the finding counts for them too, so look at their places as well. Give one of them a verdict of its own, by
 its id, only when it is a different problem or your verdict on it differs.
@@ -433,7 +444,7 @@ ${JSON.stringify(known.filter(({ places }) => places.some((place) => gap.files.s
 
 ${REPORT}`
 
-const MOST_AGENTS = 49
+const MOST_AGENTS = 65
 const GAP_READERS = 4
 const GAP_CHECKERS = 2
 // What the readers, the merge and the gaps leave of the agents.
