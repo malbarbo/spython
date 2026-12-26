@@ -14,7 +14,8 @@ one change gives a traceback to every failed cast.
 
 The prototypes are the local branches `prototype-018-a`, `prototype-018-b` and
 `prototype-018-c`. They have no tests and are not to be merged: each step takes
-from them what it checks again.
+from them what it checks again. The programs of the reviewers are in
+`prototype-programs` of each one.
 
 The review of all the code (`plans/017-a-review-of-all-the-code.md`) found 42
 bugs: 7 of high severity, 27 of medium and 8 of low. Each has its place, what
