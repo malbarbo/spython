@@ -1711,3 +1711,107 @@ fn a_class_or_a_function_value_over_the_limit_of_parameters_is_unsupported() {
         succeeds_as_cpython(&format!("at_the_limit_of_parameters_{name}"), &program);
     }
 }
+
+/// The message suggests the nearest parameter that takes a keyword, for a
+/// function, a method, a class and a value of a class.
+#[test]
+fn an_unknown_keyword_argument_suggests_a_parameter() {
+    succeeds_as_cpython(
+        "an_unknown_keyword_argument_suggests_a_parameter",
+        indoc! {"
+            from dataclasses import dataclass
+            @dataclass
+            class P:
+                alpha: int = 0
+                beta: int = 1
+                def m(self, *, gamma: int = 0) -> None: ...
+            class Q:
+                def __init__(self, first: int = 1, /, second: int = 2) -> None: ...
+            def f(name: int = 0, other: int = 1) -> int:
+                return name + other
+            def go(kw: dict[str, int]) -> None:
+                try:
+                    print(f(**kw))
+                except TypeError as e:
+                    print(e)
+                try:
+                    P(**kw)
+                except TypeError as e:
+                    print(e)
+                try:
+                    P().m(**kw)
+                except TypeError as e:
+                    print(e)
+                try:
+                    Q(**kw)
+                except TypeError as e:
+                    print(e)
+                c: type[P] = P
+                try:
+                    c(**kw)
+                except TypeError as e:
+                    print(e)
+            for k in ('nam', 'zzzz', 'slf', 'alph', 'gama', 'Beta', 'secnd', 'firs', 'othér', 'nome'):
+                go({k: 1})
+        "},
+    );
+}
+
+/// `self` is a suggestion, and a parameter by place alone is not. A name of
+/// another length or case has the distance of CPython.
+#[test]
+fn a_suggestion_of_a_parameter_leaves_out_the_positional_only_ones() {
+    succeeds_as_cpython(
+        "a_suggestion_of_a_parameter_leaves_out_the_positional_only_ones",
+        indoc! {"
+            class P:
+                def __init__(self, name: str = 'a') -> None:
+                    self.name = name
+            def go(kw: dict[str, str]) -> None:
+                try:
+                    P(**kw)
+                except TypeError as e:
+                    print(e)
+            go({'slf': 'a'})
+            go({'Name': 'a'})
+            def f(alpha: int, /, beta: int = 1, *, gamma: int = 2) -> None: ...
+            def g(kw: dict[str, int]) -> None:
+                for k in ('alph', 'bta', 'gama', 'gmmaa', 'BETA', 'x' * 60, '', 'be'):
+                    try:
+                        f(1, **{k: 1})
+                    except TypeError as e:
+                        print(e)
+            g({})
+        "},
+    );
+}
+
+/// The first parameter of the `__new__` of a `NamedTuple` is `_cls`.
+#[test]
+fn an_unknown_field_of_a_named_tuple_suggests_a_field() {
+    succeeds_as_cpython(
+        "an_unknown_field_of_a_named_tuple_suggests_a_field",
+        indoc! {"
+            from typing import NamedTuple
+
+
+            class T(NamedTuple):
+                alpha: int = 0
+
+
+            def go(c: type[T], kw: dict[str, int]) -> None:
+                try:
+                    print(c(**kw))
+                except TypeError as e:
+                    print(e)
+                try:
+                    print(T(**kw))
+                except TypeError as e:
+                    print(e)
+
+
+            for k in ('alph', '_cl', 'cls', 'alpha'):
+                go(T, {k: 1})
+        "},
+    );
+}

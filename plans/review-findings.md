@@ -189,36 +189,6 @@ is the rest.
 
   print(f((1, 2)))
   ```
-- **R159**, low, `compiler/prelude/__spython_prelude__/calls.py:12`: The
-  TypeError of an unknown keyword argument leaves out the "Did you mean" of
-  CPython 3.13.
-  Also: `compiler/prelude/__spython_prelude__/calls.py:171`,
-  `compiler/src/lower/class_value.rs:850`.
-  Seen: Ran both sides: CPython adds ". Did you mean 'name'?" to str(e) and to
-  the last line of the traceback, for a function, a method, a keyword-only
-  parameter and P(**kw); spython never does. No plan or line of PENDING.md
-  records the omission (plan 009 speaks of suggestions only for NameError,
-  AttributeError and ImportError). Only the message differs, so low. CPython
-  also offers `self`: `P(**{'slf': 1})` gives "Did you mean 'self'?", and it
-  leaves out the positional-only names.
-  Proposal: Give `unexpected_keyword` a third parameter with
-  `p.names[p.positional_only:]`, the keyword-only names included and `self` too
-  for a method, and add a prelude function with the rule of `suggest.rs` (UTF-8
-  bytes, 40 bytes, 750 candidates, a case costs 1), with a test against
-  CPython. In `binding_error` of class_value.rs both sides are known, so pass a
-  list with 'self' before `by_place` and `params.keyword`, or compute the text
-  with `suggest::distance`.
-
-  ```python
-  def f(name: int = 0, other: int = 1) -> int:
-      return name + other
-  def go(kw: dict[str, int]) -> None:
-      try:
-          print(f(**kw))
-      except TypeError as e:
-          print(e)
-  go({"nam": 1})
-  ```
 - **R168**, low, `engine/src/checker.rs:2090`: The checker never visits the
   expressions of `del` and `type`, so every lint is off inside them.
   Also: `engine/src/checker.rs:2095`, `engine/src/checker.rs:2099`,

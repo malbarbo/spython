@@ -2,6 +2,8 @@
 the parameters of the function. `func` is the name of the function as CPython gives it, as `f`,
 `C.m` or `C.__init__`, and each count of arguments counts `self` as CPython does."""
 
+from __spython_prelude__.intrinsics import code_point
+
 
 def multiple_values(func: str, name: str) -> str:
     """The message of an argument by name for the parameter `name`, which an argument by place
@@ -9,9 +11,104 @@ def multiple_values(func: str, name: str) -> str:
     return func + "() got multiple values for argument '" + name + "'"
 
 
-def unexpected_keyword(func: str, name: str) -> str:
-    """The message of an argument by name without a parameter of its name."""
-    return func + "() got an unexpected keyword argument '" + name + "'"
+def unexpected_keyword(func: str, name: str, possible: list[str]) -> str:
+    """The message of an argument by name without a parameter of its name, with the nearest of
+    `possible`, the parameters that take one."""
+    text = func + "() got an unexpected keyword argument '" + name + "'"
+    found = suggestion(possible, name)
+    if found is None:
+        return text
+    return text + ". Did you mean '" + found + "'?"
+
+
+def suggestion(names: list[str], name: str) -> str | None:
+    """The first of `names` that is the nearest to `name`, as `_Py_CalculateSuggestions` finds
+    it."""
+    if len(names) >= 750:
+        return None
+    a = utf8(name)
+    best: str | None = None
+    least = 1000000
+    for candidate in names:
+        if candidate == name:
+            continue
+        b = utf8(candidate)
+        most = min((len(a) + len(b) + 3) * 2 // 6, least - 1)
+        d = distance(a, b, most)
+        if d <= most:
+            best = candidate
+            least = d
+    return best
+
+
+def utf8(s: str) -> list[int]:
+    """The bytes of `s` in UTF-8."""
+    out: list[int] = []
+    for i in range(len(s)):
+        c = code_point(s, i)
+        if c < 0x80:
+            out.append(c)
+            continue
+        if c < 0x800:
+            out.append(0xC0 | c >> 6)
+        else:
+            if c < 0x10000:
+                out.append(0xE0 | c >> 12)
+            else:
+                out.append(0xF0 | c >> 18)
+                out.append(0x80 | c >> 12 & 63)
+            out.append(0x80 | c >> 6 & 63)
+        out.append(0x80 | c & 63)
+    return out
+
+
+def distance(a: list[int], b: list[int], most: int) -> int:
+    """`levenshtein_distance` of `Python/suggestions.c`: the cost of the edits from `a` to `b`, and
+    a number above `most` when it is above `most`."""
+    start = 0
+    while start < len(a) and start < len(b) and a[start] == b[start]:
+        start += 1
+    a = a[start:]
+    b = b[start:]
+    while len(a) > 0 and len(b) > 0 and a[len(a) - 1] == b[len(b) - 1]:
+        a = a[: len(a) - 1]
+        b = b[: len(b) - 1]
+    if len(a) == 0 or len(b) == 0:
+        return (len(a) + len(b)) * 2
+    if len(a) > 40 or len(b) > 40:
+        return most + 1
+    if len(b) < len(a):
+        a, b = b, a
+    if (len(b) - len(a)) * 2 > most:
+        return most + 1
+    row = [(i + 1) * 2 for i in range(len(a))]
+    result = 0
+    for j in range(len(b)):
+        cost = j * 2
+        result = cost
+        least = 1000000
+        for i in range(len(a)):
+            substitute = cost + substitution(b[j], a[i])
+            cost = row[i]
+            result = min(min(result, cost) + 2, substitute)
+            row[i] = result
+            least = min(least, result)
+        if least > most:
+            return most + 1
+    return result
+
+
+def substitution(a: int, b: int) -> int:
+    """The cost of a change of the byte `a` to `b`, which is 1 between the cases of a letter."""
+    if a == b:
+        return 0
+    if a & 31 == b & 31 and lower(a) == lower(b):
+        return 1
+    return 2
+
+
+def lower(c: int) -> int:
+    return c + 32 if 65 <= c <= 90 else c
 
 
 def positional_only_as_keyword(func: str, names: list[str]) -> str:
@@ -168,7 +265,9 @@ def bind(
             only = [param for param in p.names[: p.positional_only] if param in kw]
             if len(only) > 0:
                 raise TypeError(positional_only_as_keyword(p.func, only))
-            raise TypeError(unexpected_keyword(p.func, name))
+            raise TypeError(
+                unexpected_keyword(p.func, name, p.names[p.positional_only :])
+            )
         if i < taken:
             raise TypeError(multiple_values(p.func, name))
         if i >= p.positional:

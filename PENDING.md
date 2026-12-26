@@ -242,8 +242,6 @@ standard library meets it, or after plan 014.
 Each one has its program and a proposal in `plans/review-findings.md`, under its
 id. The other findings of the review are only there.
 
-- **R159**, low: The TypeError of an unknown keyword argument leaves out the
-  "Did you mean" of CPython 3.13.
 - **R168**, low: The checker never visits the expressions of `del` and `type`,
   so every lint is off inside them.
 

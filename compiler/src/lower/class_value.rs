@@ -824,7 +824,15 @@ impl Lowering<'_, '_> {
                     return Some(match given.is_empty() {
                         true => {
                             let keyword = Expr::Str((*keyword).to_owned());
-                            ("unexpected_keyword", vec![name(), keyword])
+                            let possible: Vec<&str> = (std::iter::once("self"))
+                                .filter(|_| only.is_empty())
+                                .chain(
+                                    (by_place.iter().chain(&params.keyword))
+                                        .map(|(param, _)| param.as_str()),
+                                )
+                                .collect();
+                            let possible = self.str_list(&possible);
+                            ("unexpected_keyword", vec![name(), keyword, possible])
                         }
                         false => {
                             let names = self.str_list(&given);
