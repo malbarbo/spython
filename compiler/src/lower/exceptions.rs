@@ -3,6 +3,8 @@
 
 use super::shapes::{ClassId as CheckerClass, Shape, expr_shape};
 use ruff_python_ast as ast;
+use ruff_python_ast::helpers::ReturnStatementVisitor;
+use ruff_python_ast::statement_visitor::StatementVisitor;
 use ruff_text_size::Ranged;
 
 use super::binding::unpacks;
@@ -211,10 +213,13 @@ impl<'a> Lowering<'a, '_> {
         let handlers = self.change_handlers(std::mem::take);
         let cleanup = self.body(&t.finalbody);
         self.change_handlers(|count| *count = handlers);
-        Ok(Stmt::Finally {
-            body,
-            cleanup: self.keeping_result(cleanup?),
-        })
+        let mut returns = ReturnStatementVisitor::default();
+        returns.visit_body(&t.finalbody);
+        let cleanup = match returns.returns.is_empty() {
+            true => cleanup?,
+            false => self.keeping_result(cleanup?),
+        };
+        Ok(Stmt::Finally { body, cleanup })
     }
 
     /// `try` with `except` and `else`. The handler tests the class of each

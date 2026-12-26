@@ -75,7 +75,7 @@ impl Lowering<'_, '_> {
         Stmt::Return(Some(Expr::block(vec![set], Expr::Bool(false))))
     }
 
-    /// `cleanup`, the code of a `finally`. In a function with `yield`, the
+    /// `cleanup`, the code of a `finally` with a `return`. In a function with `yield`, the
     /// value of a `return` is in the generator while the cleanup runs, so
     /// a cleanup that ends gives the generator its value back, which a
     /// `return` that the cleanup drops may have changed.
