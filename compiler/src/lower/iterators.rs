@@ -199,6 +199,22 @@ impl<'a> Lowering<'a, '_> {
         self.iter_again(iter, it, site)
     }
 
+    /// The iterator of a builtin that calls `iter` on `value`, the value of
+    /// `node`, and then makes a list of the iterator, which calls `iter`
+    /// on it and asks it for its length, as [`Self::iter_hinted`] says.
+    pub(super) fn iter_of_iter(
+        &self,
+        node: &ast::Expr,
+        value: Expr,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        if !self.program_iterators.get() {
+            return self.iter_from(node, value, site);
+        }
+        let it = self.iter_value(node, value, site)?;
+        self.iter_again_by(node, it, Method::IterHinted, site)
+    }
+
     /// Sets [`Self::program_iterators`] after the program declared its
     /// classes.
     pub(super) fn find_program_iterators(&self) {
@@ -286,6 +302,18 @@ impl<'a> Lowering<'a, '_> {
     /// The iterator of the prelude that `iter` gives for `it`, which
     /// [`Self::iter_value`] gave for the value of `node`.
     pub(super) fn iter_again(&self, node: &ast::Expr, it: Expr, site: Site) -> Result<Expr, Error> {
+        self.iter_again_by(node, it, Method::Iter, site)
+    }
+
+    /// [`Self::iter_again`], where `method` is `IterHinted` for a builtin
+    /// that asks for the length, and `Iter` otherwise.
+    fn iter_again_by(
+        &self,
+        node: &ast::Expr,
+        it: Expr,
+        method: Method,
+        site: Site,
+    ) -> Result<Expr, Error> {
         if let Rep::Object(class) = it.rep() {
             if self.is_iterator(class) {
                 return Ok(it);
@@ -301,12 +329,14 @@ impl<'a> Lowering<'a, '_> {
                     && self.class_item_shape(class) != self.method_ret_shape(class, "__next__")
             };
             if classes.into_iter().any(other) {
-                let what = "a comprehension over an iterator whose __iter__ gives other items";
+                let what = "an iterator whose __iter__ gives other items";
                 return Err(unsupported(node, what));
             }
             if own {
-                let again = self.special_unary_at(node, "__iter__", it, site)?;
-                return self.program_iter(node, class, again, site);
+                return match method {
+                    Method::IterHinted => self.iter_hinted(node, it, site),
+                    _ => self.iter_from(node, it, site),
+                };
             }
         }
         // An iterator of a class without `__iter__` may be of a class that
@@ -316,7 +346,7 @@ impl<'a> Lowering<'a, '_> {
             .map(Structure::iterator)
             .ok_or_else(|| unsupported(node, "an iterable of this type"))?;
         let it = widen(it, Rep::Uniform);
-        Ok(self.structural_iter((node, structure), it, Method::Iter, site))
+        Ok(self.structural_iter((node, structure), it, method, site))
     }
 
     /// `iter(iterable)`, of `call`, as a value of the type that the checker
@@ -393,6 +423,12 @@ impl<'a> Lowering<'a, '_> {
         if let Some(protocol) = self.protocol_value(&value, node) {
             return self.protocol_iter(node, (value, protocol), site, true);
         }
+        if value.rep() == Rep::Uniform
+            && let Some(structure) = self.structure(node)
+            && !structure.kind.has_len()
+        {
+            return Ok(self.structural_iter((node, structure), value, Method::IterHinted, site));
+        }
         let hinted = self.has_program_method(&value, "__iter__")
             && self.has_program_method(&value, "__len__");
         if !hinted {
@@ -410,7 +446,12 @@ impl<'a> Lowering<'a, '_> {
     /// keep. As in `PyObject_LengthHint`, a negative length raises
     /// `ValueError`, and a `TypeError` of `__len__` gives no length. The
     /// `try` goes in a function of its own, out of the loop of the caller.
-    fn length_hint(&self, node: &ast::Expr, object: Expr, site: Site) -> Result<Expr, Error> {
+    pub(super) fn length_hint(
+        &self,
+        node: &impl Ranged,
+        object: Expr,
+        site: Site,
+    ) -> Result<Expr, Error> {
         let rep = object.rep();
         let len = self.special_unary_at(node, "__len__", param(0, rep), site)?;
         let len = self

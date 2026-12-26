@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, unsupported_at};
+use super::{same_as_cpython, succeeds_as_cpython, unsupported_at};
 
 /// A class that counts up to `n`, whose `__iter__` gives the object
 /// itself.
@@ -413,6 +413,148 @@ fn a_builtin_asks_for_the_length_of_an_iterable_of_the_program() {
                 for error in ['', 'type', 'value', 'negative']:
                     run(name, error)
             list(Sized('negative'))
+        "},
+    );
+}
+
+/// The same for an object that comes as an `Iterable` or an `Iterator`.
+#[test]
+fn a_builtin_asks_for_the_length_of_an_iterable_of_typing() {
+    succeeds_as_cpython(
+        "a_builtin_asks_for_the_length_of_an_iterable_of_typing",
+        indoc! {"
+            from typing import Iterable, Iterator
+
+
+            class Sized:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __iter__(self) -> Iterator[int]:
+                    print('iter')
+                    return iter([1, 2])
+
+                def __len__(self) -> int:
+                    print('len')
+                    if self.n == 0:
+                        raise TypeError('type')
+                    return self.n
+
+
+            class Own:
+                def __init__(self) -> None:
+                    self.n = 0
+
+                def __iter__(self) -> 'Own':
+                    print('iter')
+                    return self
+
+                def __next__(self) -> int:
+                    self.n += 1
+                    if self.n > 2:
+                        raise StopIteration
+                    return self.n
+
+                def __len__(self) -> int:
+                    print('len')
+                    return 3
+
+
+            def total(*args: int) -> int:
+                return sum(args)
+
+
+            def show(xs: Iterable[int]) -> None:
+                print(list(xs))
+                print(tuple(xs))
+                print(sorted(xs))
+                ys = [0]
+                ys.extend(xs)
+                ys += xs
+                print(ys, [*xs, 3], (*xs,), total(*xs))
+                print(set(xs), sum(xs), max(xs), dict.fromkeys(xs), frozenset(xs))
+                print(list(map(str, xs)), list(enumerate(xs)), list(zip(xs, xs)))
+                a, *b = xs
+                print(a, b)
+
+
+            def iterator(xs: Iterator[int]) -> None:
+                print(list(xs))
+                print([*xs], tuple(xs))
+
+
+            show(Sized(2))
+            show(Sized(0))
+            show([1])
+            show((1, 2))
+            show({1: 2})
+            show({3})
+            try:
+                show(Sized(-1))
+            except ValueError as e:
+                print(e)
+            iterator(Own())
+            iterator(iter([1]))
+            iterator(x for x in [1, 2])
+        "},
+    );
+}
+
+/// `str.join` asks for the length of the iterator that the iterable gives,
+/// and not of the iterable, as `PySequence_Fast` of CPython does.
+#[test]
+fn join_asks_the_iterator_for_the_length() {
+    succeeds_as_cpython(
+        "join_asks_the_iterator_for_the_length",
+        indoc! {"
+            from typing import Iterable, Iterator
+
+
+            class Words:
+                def __iter__(self) -> Iterator[str]:
+                    print('iter')
+                    return iter(['a', 'b'])
+
+                def __len__(self) -> int:
+                    print('len')
+                    return 1
+
+
+            class Own:
+                def __init__(self) -> None:
+                    self.n = 0
+
+                def __iter__(self) -> 'Own':
+                    print('own iter')
+                    return self
+
+                def __next__(self) -> str:
+                    self.n += 1
+                    if self.n > 2:
+                        raise StopIteration
+                    return str(self.n)
+
+                def __len__(self) -> int:
+                    print('own len')
+                    return 1
+
+
+            class Gives:
+                def __iter__(self) -> Own:
+                    print('gives')
+                    return Own()
+
+
+            def join(xs: Iterable[str]) -> str:
+                return ','.join(xs)
+
+
+            print(','.join(Words()))
+            print(join(Words()), join('ab'), join(['c']), join(x for x in 'de'))
+            print(','.join(Own()))
+            print(','.join(Gives()))
+            print(join(Own()))
+            print(join(Gives()))
         "},
     );
 }

@@ -1668,7 +1668,7 @@ fn an_iter_that_gives_other_items_is_unsupported() {
         "};
     assert_eq!(
         unsupported(source),
-        "a comprehension over an iterator whose __iter__ gives other items"
+        "an iterator whose __iter__ gives other items"
     );
 }
 

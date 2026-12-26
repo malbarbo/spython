@@ -389,31 +389,6 @@ is the rest.
 
   print(f(1))
   ```
-- **R094**, medium, `compiler/src/lower/iterators.rs:396`: list, sorted and the
-  other builtins that ask for a length do not call __len__ of an object that
-  comes as an Iterable or an Iterator.
-  Also: `compiler/src/lower/iterators.rs:387`,
-  `compiler/src/lower/consumer.rs:217`, `compiler/src/lower/expr.rs:844`,
-  `compiler/src/lower/expr.rs:1755` and 1 more.
-  Seen: Ran both programs. list(xs) with xs: Iterable[int] prints only 'iter'
-  in spython, and 'iter', 'len' in CPython. A __len__ of -1 gives [1] in
-  spython and ValueError in CPython. sorted, tuple, extend, += and [*xs] of an
-  Iterable[int] also skip __len__, while the same calls on a parameter of the
-  class A match CPython. iter_hinted tests only has_program_method, which needs
-  Rep::Object, and falls to iter_from. plans/009 (from line 4524) says that
-  these consumers call __len__ and records no exception for a structural type.
-  Only a __len__ with an effect or an error shows it.
-  Proposal: Add Method::IterHinted to structural.rs: in structural_method it
-  takes the kind and the types as Method::Iter does, in gives_items too, and in
-  structural_arm the classes without a method of the program use iter_arm. In
-  program_arm it calls iter_hinted's own steps: the __iter__, program_iter, and
-  length_hint when the class has __len__. iter_hinted uses it for a uniform
-  value with a structure of kind Iterable or Iterator. Extend the test in
-  user_iterators.rs with list, sorted, extend and [*xs] on Iterable[int], and
-  with an Iterator[int].
-
-  ```python
-  from typing import Iterable, Iterator
 
 
   class A:

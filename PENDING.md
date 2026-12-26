@@ -247,8 +247,6 @@ id. The other findings of the review are only there.
   when the value is a `Sequence`.
 - **R071**, medium: A nested function that calls itself does not raise
   NameError after `del` of its name.
-- **R094**, medium: list, sorted and the other builtins that ask for a length
-  do not call __len__ of an object that comes as an Iterable or an Iterator.
 - **R096**, medium: A def inside a function with the name of a parameter or of
   another variable ends in an internal error.
 - **R111**, medium: `str % a` ignores a `__getitem__` that only a subclass of

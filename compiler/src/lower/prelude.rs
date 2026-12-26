@@ -475,8 +475,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let params: Vec<Param> = params_of(def).collect();
         let bindings = call_bindings(self.model(), call)
             .ok_or_else(|| unsupported(call, "a call with these arguments"))?;
-        // `join` makes a list of an iterable that is not a list first, as
-        // `PySequence_Fast` does.
+        // `join` makes a list of an iterable that is not a list first, from
+        // its iterator, as `PySequence_Fast` does.
         let join = unit.prelude() == Some("str") && name == "join";
         let mut slots: Vec<Option<u32>> = params.iter().map(|_| None).collect();
         let first = usize::from(receiver.is_some());
@@ -515,7 +515,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     let items = self.expr(value)?;
                     match self.list_class(items.rep()) {
                         Some(_) => items,
-                        None => self.items_list(call, value, items)?,
+                        None => {
+                            let it = self.iter_of_iter(value, items, self.site(call.range()))?;
+                            self.module_call(call, "list", "items_of", vec![it])?
+                        }
                     }
                 }
                 value => self.expr(value)?,
