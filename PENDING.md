@@ -39,7 +39,8 @@ standard library meets it, or after plan 014.
 
 - `C[int].of(x)`, a static or a class method through a class with type
   arguments, is refused as "a class with type arguments as a value". ty gives
-  its type, where `C.of(x)` has `Unknown` in it.
+  its type, where `C.of(x)` has `Unknown` in it. After `A = C[int]`, `A.of(x)`
+  and `B = A` are refused as "a type as a value".
 - An operation of a generic Protocol on a builtin value stops the program with
   a limit when the compiler does not take an operand of a type variable there,
   as `a | b` of two `dict`s with `a: Or[T], b: T`. A program that never runs

@@ -80,6 +80,7 @@ use flow::{
 };
 use library::LibraryFrame;
 use name_error::{Suggestion, unbound_local};
+use resolve::TypeForm;
 use special::{Op, Side};
 use yields::qualified_name;
 
@@ -866,12 +867,12 @@ struct Namespace {
     /// an `except` when the handler ends and the name of a `del`.
     unbound: HashSet<String>,
     /// The globals that hold a type, as `A | B`, a `NewType`, a protocol or
-    /// the alias of a `type` statement, with `true` for a `TypedDict`. The
+    /// the alias of a `type` statement, with what each one gives. The
     /// global of a `TypedDict` holds its class as a value. The global of
     /// another type is a `bool` that no code reads, which tells whether the
     /// module assigned it, and the program reads the type in an annotation
-    /// and in a call of a `NewType` alone.
-    type_forms: HashMap<String, bool>,
+    /// and in a call alone.
+    type_forms: HashMap<String, TypeForm>,
     /// The types that [`Lowering::note_type`] found for the values of each
     /// variable, and `None` for one whose rep does not tell its values
     /// apart.
@@ -2019,10 +2020,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         return Err(unsupported(value, "a type in a variable of a function"));
                     }
                     self.declare_var(name.id.as_str(), Rep::Bool, value)?;
-                    self.namespace()
-                        .borrow_mut()
-                        .type_forms
-                        .insert(name.id.to_string(), false);
+                    let form = match declared {
+                        Declared::TypeAlias => TypeForm::Other,
+                        _ => self.type_form(value),
+                    };
+                    (self.namespace().borrow_mut().type_forms)
+                        .entry(name.id.to_string())
+                        .and_modify(|known| {
+                            if *known != form {
+                                *known = TypeForm::Mixed;
+                            }
+                        })
+                        .or_insert(form);
                     continue;
                 }
                 let declared = match declared {

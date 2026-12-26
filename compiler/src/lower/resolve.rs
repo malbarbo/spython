@@ -22,8 +22,25 @@ pub(super) enum Named {
     /// global.
     Type {
         var: VarId,
-        typed_dict: bool,
+        form: TypeForm,
     },
+}
+
+/// What a type other than a class gives when the program calls it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TypeForm {
+    /// A `TypedDict`, whose call makes a `dict`.
+    TypedDict,
+    /// A class of the program with type arguments, as `C[int]`, whose call
+    /// makes an object of the class.
+    Class(ClassId),
+    /// A `TypedDict` with type arguments.
+    DictAlias,
+    /// A name that takes two of these forms, where the checker does not tell
+    /// the one that a function calls.
+    Mixed,
+    /// Another type, as `A | B` or a `NewType`.
+    Other,
 }
 
 impl Named {
@@ -48,7 +65,7 @@ impl Namespace {
             return Some(Named::Func(*func));
         }
         Some(Named::Type {
-            typed_dict: *self.type_forms.get(name)?,
+            form: *self.type_forms.get(name)?,
             var: *self.vars.get(name)?,
         })
     }
@@ -135,6 +152,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
             _ => None,
         };
         Some(class.map_or(Named::Classes, Named::Class))
+    }
+
+    /// What the assignment of `value`, a type, to a name gives the name.
+    pub(super) fn type_form(&self, value: &ast::Expr) -> TypeForm {
+        let ast::Expr::Subscript(sub) = value else {
+            return TypeForm::Other;
+        };
+        if let Some(class) = self.subscripted_class(sub) {
+            return TypeForm::Class(class);
+        }
+        match self.resolve(&*sub.value) {
+            Some(Named::Type {
+                form: TypeForm::TypedDict | TypeForm::DictAlias,
+                ..
+            }) => TypeForm::DictAlias,
+            _ => TypeForm::Other,
+        }
     }
 
     /// The class that `read` gives, and `None` when it reads no class of

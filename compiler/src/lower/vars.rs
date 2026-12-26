@@ -9,7 +9,7 @@ use super::class::{Method, load_global};
 use super::flow::named_target;
 use super::name_error::may_suggest;
 use super::private::mangled;
-use super::resolve::Named;
+use super::resolve::{Named, TypeForm};
 use super::{ClassValue, Lowering, Scope, read, unbound_local, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -379,11 +379,11 @@ impl<'a> Lowering<'a, '_> {
     fn refuse_type(&self, name: &ast::ExprName) -> Result<(), Error> {
         let what = match self.resolve(name) {
             Some(Named::Type {
-                typed_dict: false, ..
-            }) if self.reads_protocol(name) => "a Protocol as a value",
-            Some(Named::Type {
-                typed_dict: false, ..
-            }) => "a type as a value",
+                form: TypeForm::TypedDict,
+                ..
+            }) => return Ok(()),
+            Some(Named::Type { .. }) if self.reads_protocol(name) => "a Protocol as a value",
+            Some(Named::Type { .. }) => "a type as a value",
             _ => return Ok(()),
         };
         Err(unsupported(name, what))

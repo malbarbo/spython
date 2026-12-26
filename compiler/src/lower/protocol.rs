@@ -14,6 +14,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
 use super::class::{MethodKind, param, try_switch};
+use super::resolve::TypeForm;
 use super::special::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};
 use super::tuple::is_literal;
 use super::{HeldNode, Lowering, Unit, check_type_params, params_of, read_held, unsupported};
@@ -151,7 +152,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         });
         let name = def.name.as_str();
         self.declare_var(name, Rep::Bool, def)?;
-        (self.namespace().borrow_mut().type_forms).insert(name.to_owned(), false);
+        (self.namespace().borrow_mut().type_forms).insert(name.to_owned(), TypeForm::Other);
         Ok(())
     }
 

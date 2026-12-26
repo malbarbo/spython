@@ -12,8 +12,8 @@ use super::flow::{Declared, imported_name, is_added_import, is_pattern, live_bod
 use super::special::is_not_implemented;
 use super::yields::yield_from_value;
 use super::{
-    ClassValue, HeldNode, Lowering, Substitute, dict_part, func_params, read, read_held,
-    unsupported,
+    ClassValue, HeldNode, Lowering, Substitute, check_type_params, dict_part, func_params, read,
+    read_held, unsupported,
 };
 use crate::Error;
 use crate::cpython::Class;
@@ -223,8 +223,8 @@ impl<'a> Lowering<'a, '_> {
                 self.type_assignment(std::slice::from_ref(&*ann.target), Some(value))
             }
             ast::Stmt::TypeAlias(t) => {
-                if t.type_params.is_some() {
-                    return Err(unsupported(stmt, "a generic type alias"));
+                if let Some(params) = &t.type_params {
+                    check_type_params(params)?;
                 }
                 self.type_assignment(std::slice::from_ref(&*t.name), None)
             }

@@ -877,7 +877,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let value = self.named_call(call)?;
                 self.after_module(&attr.value, value)
             }
-            Some(Named::Classes | Named::Type { .. }) | None => self.call_value(call),
+            Some(Named::Type { var, form }) => match self.type_form_call(call, var, form)? {
+                Some(value) => Ok(value),
+                None => self.call_value(call),
+            },
+            Some(Named::Classes) | None => self.call_value(call),
         }
     }
 

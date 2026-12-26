@@ -2722,3 +2722,249 @@ fn a_call_of_a_value_of_a_generic_protocol() {
         "},
     );
 }
+
+#[test]
+fn a_call_of_an_alias_makes_an_object_of_the_class() {
+    same_as_cpython(
+        "a_call_of_an_alias_makes_an_object_of_the_class",
+        indoc! {"
+            class C[T]:
+                def __init__(self, x: T) -> None:
+                    self.x = x
+            A = C[int]
+            B = C[str]
+            print(A(2).x + 1, B('a').x + 'b')
+            def f() -> C[int]:
+                return A(3)
+            print(f().x + 1, isinstance(f(), C))
+            y: A = A(4)
+            print(y.x)
+        "},
+    );
+}
+
+#[test]
+fn an_alias_of_every_kind_of_class() {
+    same_as_cpython(
+        "an_alias_of_every_kind_of_class",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import NamedTuple, TypedDict, TypeVar, Generic, TypeAlias
+            T = TypeVar('T')
+            @dataclass
+            class D(Generic[T]):
+                x: T
+                y: int = 1
+            class P[A, B](NamedTuple):
+                a: A
+                b: B
+            class TD[V](TypedDict):
+                v: V
+            DI = D[int]
+            PI: TypeAlias = P[int, str]
+            TI = TD[int]
+            DT = D[list[T]]
+            Par = tuple[T, T]
+            print(DI(3), DI(x=4, y=5), PI(1, 'a'), PI(b='z', a=2).b, TI(v=3))
+            def g(p: Par[int]) -> int:
+                return p[0] + p[1]
+            print(g((1, 2)), DT[int]([1]))
+            class E[T](Exception):
+                def __init__(self, x: T) -> None:
+                    super().__init__(x)
+                    self.x = x
+            EI = E[int]
+            try:
+                raise EI(3)
+            except E as e:
+                print(e, e.args)
+        "},
+    );
+}
+
+#[test]
+fn a_call_of_an_alias_has_a_frame_of_typing() {
+    same_as_cpython(
+        "a_call_of_an_alias_has_a_frame_of_typing",
+        indoc! {"
+            class C[T]:
+                def __init__(self, x: T) -> None:
+                    self.x = x
+                    if x == 0:
+                        raise ValueError('zero')
+            A = C[int]
+            def f(n: int) -> None:
+                A(n)
+            f(1)
+            f(0)
+        "},
+    );
+}
+
+/// The read of the alias comes before the arguments.
+#[test]
+fn a_call_of_an_alias_before_its_assignment_raises_name_error() {
+    same_as_cpython(
+        "a_call_of_an_alias_before_its_assignment_raises_name_error",
+        indoc! {"
+            class C[T]:
+                def __init__(self, x: T) -> None:
+                    self.x = x
+            def f() -> int:
+                return A(1).x
+            def h() -> int:
+                print('h')
+                return 2
+            def g() -> C[int]:
+                return A(h())
+            try:
+                g()
+            except NameError as e:
+                print(e)
+            A = C[int]
+            print(f())
+            f2 = g()
+            print(f2.x)
+        "},
+    );
+}
+
+#[test]
+fn a_generic_alias_annotates_as_its_type() {
+    same_as_cpython(
+        "a_generic_alias_annotates_as_its_type",
+        indoc! {"
+            type Lista[T] = list[T]
+            type Par[A, B] = tuple[A, B]
+            type Talvez[T] = T | None
+            type F[A, R] = 'Callable[[A], R]'
+            from typing import Callable
+            type G[T] = dict[str, Lista[T]]
+            class No[T]:
+                def __init__(self, x: T, n: 'Talvez[No[T]]') -> None:
+                    self.x = x
+                    self.n = n
+            type Arv[T] = No[T] | None
+            def cab(xs: Lista[int]) -> Talvez[int]:
+                return xs[0] if xs else None
+            def par[A, B](a: A, b: B) -> Par[A, B]:
+                return a, b
+            def troca[A, B](p: Par[A, B]) -> Par[B, A]:
+                return p[1], p[0]
+            def ap[A, R](f: F[A, R], x: A) -> R:
+                return f(x)
+            def soma(n: Arv[int]) -> int:
+                return 0 if n is None else n.x + soma(n.n)
+            def pega[T](d: G[T], k: str) -> T:
+                return d[k][0]
+            xs: Lista[str] = ['a']
+            print(cab([1]), cab([]), par(1, 'x')[1] + 'y', troca(par(1, 'x'))[1] + 1, xs)
+            def dob(x: int) -> str:
+                return str(x) * 2
+            print(ap(dob, 4) + '!', soma(No(1, No(2, None))), pega({'k': [3]}, 'k') + 1)
+        "},
+    );
+}
+
+#[test]
+fn an_alias_with_two_assignments_of_one_class() {
+    same_as_cpython(
+        "an_alias_with_two_assignments_of_one_class",
+        indoc! {"
+            class C[T]:
+                def __init__(self, x: T) -> None:
+                    self.x = x
+            class D[T]:
+                def __init__(self, x: T) -> None:
+                    self.x = x
+            import math
+            if math.pi > 3:
+                A = C[int]
+            else:
+                A = C[int]
+            print(A(1).x)
+        "},
+    );
+}
+
+#[test]
+fn an_alias_takes_every_form_of_argument() {
+    same_as_cpython(
+        "an_alias_takes_every_form_of_argument",
+        indoc! {"
+            from typing import TypedDict
+            class D[T](TypedDict):
+                x: T
+            class C[T]:
+                def __init__(self, x: T, *r: T, k: int = 0) -> None:
+                    self.x = x
+                    self.n = len(r) + k
+            A = C[int]
+            B = D[int]
+            def f() -> D[int]:
+                return B(x=1)
+            if False:
+                f()
+            else:
+                print(0)
+            xs = [1, 2]
+            a = A(1, *xs, k=3)
+            print(a.n, A(5, 6).n, f(), [A(i).x for i in xs])
+        "},
+    );
+}
+
+#[test]
+fn an_alias_of_a_generic_protocol_annotates_as_the_protocol() {
+    same_as_cpython(
+        "an_alias_of_a_generic_protocol_annotates_as_the_protocol",
+        indoc! {"
+            from typing import Protocol, TypedDict
+            class P[T](Protocol):
+                def f(self) -> T: ...
+            class X:
+                def f(self) -> int:
+                    return 1
+            PI = P[int]
+            type Q[T] = P[T] | None
+            def g(p: PI, q: Q[int]) -> int:
+                return p.f() + (0 if q is None else q.f())
+            print(g(X(), None), g(X(), X()))
+        "},
+    );
+}
+
+/// A function calls the class that the name has when it runs, which the
+/// checker does not tell.
+#[test]
+fn a_call_of_an_alias_of_two_classes_is_unsupported() {
+    let program = indoc! {"
+        class C[T]:
+            def __init__(self, x: T) -> None:
+                self.x = x
+        class D[T]:
+            def __init__(self, x: T) -> None:
+                self.x = x
+        def f() -> None:
+            print(type(A(1)))
+        A = C[int]
+        f()
+        A = D[int]
+        f()
+    "};
+    assert_eq!(
+        unsupported_at(program),
+        ("a call of a name of two types".to_owned(), "A(1)")
+    );
+}
+
+/// A type parameter of an alias that stands for many types.
+#[test]
+fn an_alias_of_many_type_variables_is_unsupported() {
+    for (program, what, node) in [
+        ("type A[*Ts] = tuple[*Ts]\n", "a TypeVarTuple", "*Ts"),
+        ("type A[**P] = int\n", "a ParamSpec", "**P"),
+    ] {
+        assert_eq!(unsupported_at(program), (what.to_owned(), node));
+    }
+}

@@ -9550,3 +9550,40 @@ fn an_import_that_a_constant_test_leaves_out_loads_nothing() {
         ],
     );
 }
+
+/// The names of a generic class, of its aliases and of a generic `type`
+/// statement of a module.
+#[test]
+fn a_module_gives_the_aliases_of_a_generic_class() {
+    same_as_cpython_files(
+        "aliases_through_module",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import lib
+                    from lib import A, C, L
+                    Z = lib.C[str]
+                    W = C[str]
+                    print(A(1).x + 1, lib.A(2).x + 1, Z('a').x + 'b', W('q').x)
+                    def f(x: L[int], y: lib.L[str]) -> int:
+                        return x[0] + len(y)
+                    print(f([1], ['a']))
+                    def g() -> int:
+                        return A(3).x + lib.A(4).x
+                    print(g())
+                "},
+            ),
+            (
+                "lib.py",
+                indoc! {"
+                    class C[T]:
+                        def __init__(self, x: T) -> None:
+                            self.x = x
+                    A = C[int]
+                    type L[T] = list[T]
+                "},
+            ),
+        ],
+    );
+}

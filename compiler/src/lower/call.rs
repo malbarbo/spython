@@ -16,7 +16,7 @@ use super::binding::unpacks;
 use super::class::{MethodKind, generated_call, param};
 use super::expr::float_value;
 use super::iterators::builtin_collection;
-use super::resolve::Named;
+use super::resolve::{Named, TypeForm};
 use super::structural::Method;
 use super::{Fill, Lowering, Sig, Unit, bound_param, params_of, read, read_held, unsupported};
 use crate::Error;
@@ -41,10 +41,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if let Some(class) = self.subscripted_class(alias) {
                 return self.alias_call(call, |call| self.construct_object(call, class, true));
             }
-            if let Some(Named::Type {
-                typed_dict: true, ..
-            }) = self.resolve(&*alias.value)
-            {
+            if self.type_form(&call.func) == TypeForm::DictAlias {
                 return self.alias_call(call, |call| self.dict_call(call));
             }
         }
@@ -57,9 +54,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         {
             return self.class_call(call, method, true);
         }
-        if let Some(Named::Type { var, typed_dict }) = self.resolve(name) {
-            if typed_dict {
-                return self.typed_dict_call(call, name, var);
+        if let Some(Named::Type { var, form }) = self.resolve(name) {
+            if let Some(value) = self.type_form_call(call, var, form)? {
+                return Ok(value);
             }
             // The alias of a class makes an object of the class, as
             // `list[int](xs)` copies `xs`, where a `NewType` gives back its
@@ -82,7 +79,39 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// arguments, and `None` for the item of a value. The subscript of an
     /// `Enum` gives a member.
     pub(super) fn subscripted_class(&self, sub: &ast::ExprSubscript) -> Option<ClassId> {
+        if let Some(Named::Type {
+            form: TypeForm::Class(class),
+            ..
+        }) = self.resolve(&*sub.value)
+        {
+            return Some(class);
+        }
         (self.class_read(&*sub.value)).filter(|class| !self.is_enum(*class))
+    }
+
+    /// `call` of a name with the type `form` in the global `var`, which makes
+    /// the `dict` of a `TypedDict` or the object of a class, and `None` for
+    /// another type. The read of the name raises `NameError` before its
+    /// assignment.
+    pub(super) fn type_form_call(
+        &self,
+        call: &ast::ExprCall,
+        var: VarId,
+        form: TypeForm,
+    ) -> Result<Option<Expr>, Error> {
+        let value = match form {
+            TypeForm::TypedDict => self.dict_call(call)?,
+            TypeForm::DictAlias => {
+                self.with_frames(call.range(), ALIAS_CALL_FRAME, || self.dict_call(call))?
+            }
+            TypeForm::Class(class) => self.with_frames(call.range(), ALIAS_CALL_FRAME, || {
+                self.construct_object(call, class, true)
+            })?,
+            TypeForm::Mixed => return Err(unsupported(call, "a call of a name of two types")),
+            TypeForm::Other => return Ok(None),
+        };
+        self.after(Binding::Global(var), &*call.func, value)
+            .map(Some)
     }
 
     /// `call` of `C[X]`, where `C` is a generic class and `construct` makes
@@ -252,19 +281,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let value = self
             .coerce(value, rep)
             .ok_or_else(|| unsupported(arg, "an argument of this type"))?;
-        self.after(Binding::Global(var), name, value)
-    }
-
-    /// `call` of `name`, a `TypedDict` in the global `var`, which makes a
-    /// `dict` from its arguments, as `dict` does. The read of `name`
-    /// raises `NameError` before the `class` statement.
-    fn typed_dict_call(
-        &self,
-        call: &ast::ExprCall,
-        name: &ast::ExprName,
-        var: VarId,
-    ) -> Result<Expr, Error> {
-        let value = self.dict_call(call)?;
         self.after(Binding::Global(var), name, value)
     }
 

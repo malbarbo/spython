@@ -35,7 +35,7 @@ use super::init::{
 };
 use super::modules::without_literals;
 use super::prelude::prelude_fills;
-use super::resolve::Named;
+use super::resolve::{Named, TypeForm};
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
 use super::{
@@ -7575,7 +7575,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// otherwise.
     pub(super) fn is_typed_dict_name(&self, name: &str) -> bool {
         let origin = self.origin_of(self.unit.get(), name);
-        origin.unit.names.borrow().type_forms.get(&origin.name) == Some(&true)
+        origin.unit.names.borrow().type_forms.get(&origin.name) == Some(&TypeForm::TypedDict)
     }
 
     /// Declares the global of `def`, a `TypedDict`, which is a type form.
@@ -7604,7 +7604,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let name = def.name.as_str();
         self.declare_var(name, Rep::Object(self.type_class()), def)?;
-        (self.namespace().borrow_mut().type_forms).insert(name.to_owned(), true);
+        (self.namespace().borrow_mut().type_forms).insert(name.to_owned(), TypeForm::TypedDict);
         Ok(())
     }
 
