@@ -150,14 +150,17 @@ fn execute(
     // a `deno.json` of the directory of the program. The runner reads
     // `WASI_TIMES`, which deno refuses without `--allow-env`. Deno keeps a
     // copy of the runner in `DENO_DIR` for each path it runs, so the
-    // directory of the run holds it. The standard error waits for the end,
-    // because the error of a program that a trap stopped becomes a
-    // traceback.
+    // directory of the run holds it. The runner writes only the file of a
+    // trap.
     let mut allow_read = OsString::from("--allow-read=");
     allow_read.push(dir.path());
+    let trap = dir.path().join("module.wasm.trap");
+    let mut allow_write = OsString::from("--allow-write=");
+    allow_write.push(&trap);
     let output = Command::new("deno")
         .args(["run", "--quiet", "--no-prompt", "--no-config"])
         .arg(allow_read)
+        .arg(allow_write)
         .arg("--allow-env=WASI_TIMES")
         .arg(&runner)
         .arg(&wasm)
@@ -171,16 +174,21 @@ fn execute(
         .map_err(|err| other(format!("cannot run deno: {err}")))?;
     // The module wrote the traceback of a program that failed, unless a
     // trap stopped it.
-    let error = String::from_utf8_lossy(&output.stderr);
     let mut stderr = std::io::stderr();
-    let traceback = module
-        .memory_error(&error)
-        .or_else(|| module.recursion_error(&error));
-    let written = match traceback {
-        Some(traceback) => stderr.write_all(traceback.as_bytes()),
-        None => stderr.write_all(&output.stderr),
-    };
+    let written = stderr.write_all(&output.stderr);
     written.map_err(|err| other(format!("cannot write the error: {err}")))?;
+    match std::fs::read_to_string(&trap) {
+        Ok(error) => {
+            let traceback = (module.memory_error(&error))
+                .or_else(|| module.recursion_error(&error))
+                .unwrap_or(error);
+            stderr
+                .write_all(traceback.as_bytes())
+                .map_err(|err| other(format!("cannot write the error: {err}")))?;
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(other(format!("cannot read the trap: {err}"))),
+    }
     Ok(NonZeroU8::new(exit_code(output.status)))
 }
 

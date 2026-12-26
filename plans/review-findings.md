@@ -651,35 +651,6 @@ is the rest.
 
   print("ok")
   ```
-- **R143**, medium, `compiler/src/trap.rs:56`: A program that a trap stops
-  loses all that it wrote to stdout and stderr before the trap.
-  Also: `cli/src/wasmgc.rs:177`, `compiler/runner/wasi.ts:235`,
-  `compiler/tests/run/main.rs:768`.
-  Seen: Run again: print('out') and then [0] * 200000000 gives an empty stdout
-  and MemoryError. With 20000 printed lines before it, the output is cut in the
-  middle of line 19634. The 900-parameter recursion loses 'out' and the flushed
-  line 'a line' of stderr. wasi.ts writes the trap line and exits with no
-  flush, and execute writes the traceback in place of the whole stderr. An
-  ordinary deep recursion is right, since the compiler raises that
-  RecursionError itself. The doc of runs_out_of_memory describes the loss as
-  what wasmtime does, not as a choice, and the plans have nothing on it. A trap
-  needs an array too large or very large frames, so I put it at medium, though
-  the loss is silent.
-  Proposal: Export flush_io from the module and have wasi.ts call it before the
-  trap line, ignoring its error, and start that line with a newline of its own
-  when needed. Today a stderr that ends without a newline would also hide the
-  trap line from runner_trap, which reads the last line. trap.rs returns the
-  text before the trap line with the traceback, and the CLI and with_traceback
-  write both. The tests of runs_out_of_memory run in wasmtime with --invoke
-  _start, which cannot call the export after a trap, so they keep the empty
-  stdout; the new behavior gets tests in deno, one for an array too large and
-  one in recursion.rs for the full stack.
-
-  ```python
-  print('out')
-  xs = [0] * 200000000
-  print(len(xs))
-  ```
 - **R144**, medium, `compiler/src/cpython/constants.rs:175`: 0 << n with n of
   128 or more is no constant, so a set display with it has another order than
   in CPython.

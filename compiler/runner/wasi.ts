@@ -218,6 +218,8 @@ try {
     endTimes();
     Deno.exit(error.code);
   }
+  // CPython loses the error of this flush too.
+  (instance.exports.flush_io as () => number)();
   const kind = trapKind(error);
   if (kind === null) {
     throw error;
@@ -232,7 +234,10 @@ try {
     // traceback ends at the call in its caller.
     offsets.shift();
   }
-  console.error(`wasm trap: ${[kind, ...offsets].join(" ")}`);
+  Deno.writeTextFileSync(
+    `${Deno.args[0]}.trap`,
+    `wasm trap: ${[kind, ...offsets].join(" ")}\n`,
+  );
   Deno.exit(1);
 }
 endTimes();

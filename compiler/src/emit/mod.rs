@@ -257,6 +257,9 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
     init.extend(e.m.take_init());
     e.m.define_frame(start, f, &init);
     e.m.export_func("_start", start);
+    // The runner calls it after a trap, which leaves in the buffers what the
+    // program wrote.
+    e.m.export_func("flush_io", e.host.flush_io);
     e.m.finish(start)
 }
 

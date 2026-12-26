@@ -22,30 +22,31 @@ const OUT_OF_MEMORY: [&str; 2] = ["GC heap out of memory", "allocation size too 
 const STACK_EXHAUSTED: [&str; 1] = ["call stack exhausted"];
 
 impl Module {
-    /// The traceback that CPython writes for a `MemoryError`, for the
-    /// standard error of a run that stopped because the program asked for
-    /// more memory than its heap holds.
+    /// The traceback that CPython writes for a `MemoryError`, for a run that
+    /// stopped because the program asked for more memory than its heap
+    /// holds. `error` is the line that the runner wrote for the trap, or the
+    /// standard error of wasmtime.
     ///
     /// Returns `None` for any other error, and when the backtrace lacks a
     /// frame that the traceback needs.
-    pub fn memory_error(&self, stderr: &str) -> Option<String> {
-        self.uncaught_trap(stderr, Trap::Memory, &MEMORY_ERROR)
+    pub fn memory_error(&self, error: &str) -> Option<String> {
+        self.uncaught_trap(error, Trap::Memory, &MEMORY_ERROR)
     }
 
-    /// The traceback that CPython writes for a `RecursionError`, for the
-    /// standard error of a run that stopped because the calls filled the
-    /// native stack. A function with large frames fills it
-    /// before the recursion limit, so the traceback has fewer frames than
-    /// the one of CPython.
+    /// The traceback that CPython writes for a `RecursionError`, for a run
+    /// that stopped because the calls filled the native stack, with `error`
+    /// as [`Self::memory_error`] takes it. A function with large frames fills
+    /// the stack before the recursion limit, so the traceback has fewer
+    /// frames than the one of CPython.
     ///
     /// Returns `None` for any other error, and when the backtrace lacks a
     /// frame that the traceback needs.
-    pub fn recursion_error(&self, stderr: &str) -> Option<String> {
-        self.uncaught_trap(stderr, Trap::Stack, &RECURSION_ERROR)
+    pub fn recursion_error(&self, error: &str) -> Option<String> {
+        self.uncaught_trap(error, Trap::Stack, &RECURSION_ERROR)
     }
 
-    /// The traceback of the exception of `message`, for the standard error
-    /// of a run that `kind` stopped.
+    /// The traceback of the exception of `message`, for the `error` of a run
+    /// that `kind` stopped, as [`Self::memory_error`] takes it.
     ///
     /// Returns `None` for any other error, when a frame stopped in code
     /// without a site, and when the backtrace lacks the frame of the
@@ -53,8 +54,8 @@ impl Module {
     /// site, and neither has the code that builds the literals. Wasmtime
     /// keeps 20 frames of the backtrace unless `-D max-backtrace` asks for
     /// more.
-    fn uncaught_trap(&self, stderr: &str, kind: Trap, message: &Message) -> Option<String> {
-        let (trap, offsets) = runner_trap(stderr).or_else(|| wasmtime_trap(stderr))?;
+    fn uncaught_trap(&self, error: &str, kind: Trap, message: &Message) -> Option<String> {
+        let (trap, offsets) = runner_trap(error).or_else(|| wasmtime_trap(error))?;
         if trap != kind {
             return None;
         }
@@ -84,19 +85,14 @@ impl Module {
     }
 }
 
-/// The trap of the last line of `stderr`, as `wasm trap: stack 0x241f
-/// 0x240d`, which the runner writes, and the offsets of its frames, from
-/// the innermost. The innermost frame has the offset of the instruction
-/// that trapped, and every other frame the offset of its call. `None` when
-/// the last line is not the line of a trap.
-fn runner_trap(stderr: &str) -> Option<(Trap, Vec<u32>)> {
-    let stderr = stderr.strip_suffix('\n').unwrap_or(stderr);
-    // What the program wrote comes first, so the line of the trap is the
-    // last one.
-    let line = stderr
-        .rsplit_once('\n')
-        .map_or(stderr, |(_, line)| line)
-        .strip_prefix("wasm trap: ")?;
+/// The trap of `line`, as `wasm trap: stack 0x241f 0x240d`, which the
+/// runner writes, and the offsets of its frames, from the innermost. The
+/// innermost frame has the offset of the instruction that trapped, and every
+/// other frame the offset of its call. `None` when `line` is not the line of
+/// a trap.
+fn runner_trap(line: &str) -> Option<(Trap, Vec<u32>)> {
+    let line = line.strip_suffix('\n').unwrap_or(line);
+    let line = line.strip_prefix("wasm trap: ")?;
     let mut words = line.split(' ');
     let trap = match words.next()? {
         "memory" => Trap::Memory,
@@ -148,7 +144,7 @@ mod tests {
     #[test]
     fn the_line_of_the_runner_gives_the_trap_and_its_offsets() {
         assert_eq!(
-            runner_trap("Traceback\nwasm trap: stack 0x241f 0x240d\n"),
+            runner_trap("wasm trap: stack 0x241f 0x240d\n"),
             Some((Trap::Stack, vec![0x241f, 0x240d]))
         );
         assert_eq!(
@@ -158,8 +154,9 @@ mod tests {
     }
 
     #[test]
-    fn a_line_of_the_runner_that_is_not_the_last_is_no_trap() {
+    fn a_line_of_the_runner_with_more_text_is_no_trap() {
         assert_eq!(runner_trap("wasm trap: stack 0x241f\nmore\n"), None);
+        assert_eq!(runner_trap("more\nwasm trap: stack 0x241f\n"), None);
     }
 
     #[test]

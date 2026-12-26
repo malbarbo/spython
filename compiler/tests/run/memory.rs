@@ -27,6 +27,34 @@ fn a_str_longer_than_an_array_raises_memory_error() {
     assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
+/// V8 stops the module, whose buffers still have most of the lines.
+#[test]
+fn a_memory_error_comes_after_what_the_program_wrote() {
+    let output = run(
+        "a_memory_error_comes_after_what_the_program_wrote",
+        indoc! {"
+            import sys
+
+            for i in range(20000):
+                print(i)
+            sys.stderr.write('a line\\nno newline')
+            xs = [0] * 200000000
+        "},
+    );
+    let lines: String = (0..20000).map(|i| format!("{i}\n")).collect();
+    assert!(output.stdout == lines.as_bytes(), "stdout");
+    let path = path("a_memory_error_comes_after_what_the_program_wrote", "py");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!(
+            "a line\nno newlineTraceback (most recent call last):\n  File \"{}\", line 6, in <module>\n    xs = [0] * 200000000\n         ~~~~^~~~~~~~~~~\nMemoryError\n",
+            path.display()
+        ),
+        "stderr"
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
+}
+
 #[test]
 fn a_str_too_long_for_memory_raises_memory_error() {
     runs_out_of_memory(

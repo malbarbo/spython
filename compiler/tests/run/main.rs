@@ -1,7 +1,7 @@
 //! Each test compiles a program, runs it in deno and in CPython, and
 //! compares what the two print and how they exit.
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::OnceLock;
@@ -624,7 +624,23 @@ fn run_module_with(name: &str, module: &compiler::Module, input: Input) -> Outpu
     command.args(input.args);
     let limit = Duration::from_secs(10);
     let output = output_with_limit(command, Stdio::piped(), limit, input.stdin);
-    with_traceback(module, output)
+    with_trap(name, module, output)
+}
+
+/// `output` of a run in deno of `module`, the module of the test `name`,
+/// with the traceback of the trap that stopped it, if one did, after what
+/// the program wrote, as the CLI does.
+fn with_trap(name: &str, module: &compiler::Module, mut output: Output) -> Output {
+    let error = match std::fs::read_to_string(path(name, "wasm.trap")) {
+        Ok(error) => error,
+        Err(error) if error.kind() == ErrorKind::NotFound => return output,
+        Err(error) => panic!("the file of the trap: {error}"),
+    };
+    let traceback = (module.memory_error(&error))
+        .or_else(|| module.recursion_error(&error))
+        .unwrap_or(error);
+    output.stderr.extend(traceback.into_bytes());
+    output
 }
 
 /// Asserts that `source`, the file of the test `name`, which the checker
@@ -644,14 +660,19 @@ fn same_as_cpython_with(name: &str, source: &str, input: Input) {
 }
 
 /// Runs `module`, the module of the test `name`, in the deno on the
-/// `PATH`, or in the one that `DENO` names, as [`with_traceback`] says.
+/// `PATH`, or in the one that `DENO` names, as [`with_trap`] says.
 fn deno(name: &str, module: &compiler::Module) -> Output {
-    with_traceback(module, output_within_limit(module_command(name, module)))
+    let output = output_within_limit(module_command(name, module));
+    with_trap(name, module, output)
 }
 
 /// Writes `module`, the module of the test `name`, to disk, and gives the
-/// command that runs it in deno, as [`deno_command`] says.
+/// command that runs it in deno, as [`deno_command`] says. The trap of an
+/// earlier run goes away.
 fn module_command(name: &str, module: &compiler::Module) -> Command {
+    if let Err(error) = std::fs::remove_file(path(name, "wasm.trap")) {
+        assert_eq!(error.kind(), ErrorKind::NotFound, "{error}");
+    }
     std::fs::write(path(name, "wasm"), &module.bytes).expect("the module written to disk");
     deno_command(name)
 }
@@ -677,7 +698,8 @@ fn deno_command_of(wasm: &Path, argv0: &Path) -> Command {
     let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("runner/wasi.ts");
     let mut command = Command::new(deno_program());
     command
-        .args(["run", "--quiet", "--allow-read", "--allow-env=WASI_TIMES"])
+        .args(["run", "--quiet", "--allow-read", "--allow-write"])
+        .arg("--allow-env=WASI_TIMES")
         .env("DENO_DIR", path("deno", "cache"))
         .arg(runner)
         .arg(wasm)

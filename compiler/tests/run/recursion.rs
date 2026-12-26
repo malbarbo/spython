@@ -79,9 +79,13 @@ fn a_recursion_that_fills_the_stack_raises_recursion_error() {
     let params = (0..900).map(|i| format!("p{i}: int")).collect::<Vec<_>>();
     let args = (0..900).map(|i| format!("p{i}")).collect::<Vec<_>>();
     let source = formatdoc! {"
+        import sys
+
         def f({params}) -> int:
             return f({args})
 
+        print('out')
+        sys.stderr.write('a line\\nno newline')
         print(f({zeros}))
         ",
         params = params.join(", "),
@@ -99,6 +103,7 @@ fn a_recursion_that_fills_the_stack_raises_recursion_error() {
         without_repeat_count(&String::from_utf8_lossy(&theirs.stderr)),
         "stderr"
     );
+    assert_eq!(ours.stdout, theirs.stdout, "stdout");
     assert_eq!(ours.status.code(), theirs.status.code(), "exit code");
 }
 

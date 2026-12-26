@@ -64,8 +64,9 @@ pub const CPYTHON_LIBRARY: &str = cpython::lib_path!("");
 
 /// The script that runs a compiled module in deno, `runner/wasi.ts`, with
 /// the path of the module, then the arguments of the program, the first
-/// one the path of its source. A trap of V8 ends it with a line that
-/// [`Module::memory_error`] and [`Module::recursion_error`] read.
+/// one the path of its source. A trap of V8 writes a line that
+/// [`Module::memory_error`] and [`Module::recursion_error`] read to a file
+/// with the path of the module and `.trap` at its end.
 pub const RUNNER: &str = include_str!("../runner/wasi.ts");
 
 /// Why a program did not compile.

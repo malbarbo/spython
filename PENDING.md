@@ -255,8 +255,6 @@ id. The other findings of the review are only there.
   left and an `IntFlag` on the right give a member of the flag, not an `int`.
 - **R129**, medium: spread::widest overflows the stack on a NamedTuple whose
   field has its own class.
-- **R143**, medium: A program that a trap stops loses all that it wrote to
-  stdout and stderr before the trap.
 - **R144**, medium: 0 << n with n of 128 or more is no constant, so a set
   display with it has another order than in CPython.
 - **R158**, medium: `%d`, `%x`, `%c` and `%f` of an object with `__int__`,
