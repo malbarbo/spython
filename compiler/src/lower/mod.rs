@@ -13,6 +13,7 @@ mod closure;
 mod comprehension;
 mod consumer;
 mod declare;
+mod dict;
 mod doctest;
 mod enums;
 mod exceptions;

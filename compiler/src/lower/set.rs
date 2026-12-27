@@ -4,12 +4,29 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
-use super::build::read;
+use super::build::{generated_call, read};
+use super::list::first_starred;
 use super::shapes::{Shape, expr_shape};
 use super::special::{arith_methods, inplace_method};
 use super::{Lowering, unsupported};
 use crate::Error;
+use crate::cpython::constants::is_constant;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
+
+/// The most items that a display of a `set` puts in at once, as
+/// `STACK_USE_GUIDELINE` says in CPython. A longer display puts each item
+/// in right after it runs.
+pub(super) const BIG_SET: usize = 30;
+
+/// What takes a display of a `set`, which CPython makes a `frozenset` of
+/// when its items are constants.
+#[derive(Clone, Copy)]
+pub(super) enum SetUse {
+    /// A `for` or a comprehension, which iterates the `frozenset`.
+    Iterated,
+    /// The right operand of `in`, which tests the `frozenset`.
+    Tested,
+}
 
 /// An argument of a method of a `set`, as `setobject.c` tells them apart.
 pub(super) enum Other {
@@ -802,6 +819,168 @@ impl Lowering<'_, '_> {
                 self.call_own(self.set_method(class, "from_iter"), target, vec![it], site)
             }
         })
+    }
+
+    /// `node`, which `used` takes when it is a display of a `set`.
+    pub(super) fn display_in(&self, node: &ast::Expr, used: SetUse) -> Result<Expr, Error> {
+        let value = match node {
+            ast::Expr::Set(set) => self.expr_by(node, || match self.substitute(node) {
+                Some(value) => Ok(value),
+                None => self.set(node, set, Some(used)),
+            })?,
+            _ => self.expr(node)?,
+        };
+        Ok(self.items_only(value))
+    }
+
+    /// A display of a `set`. The items go in in order, as `BUILD_SET` puts
+    /// them. CPython makes a `frozenset` of a display of constants, once
+    /// from the items and once more from the order of the first one, as
+    /// the merge of the constants of the code does. A `for` takes that
+    /// `frozenset`, and a display of more than two items puts its items in
+    /// an empty `set`, as `set_merge` does. A display of more than
+    /// `BIG_SET` items whose `hash` may call a method starts from an empty
+    /// `set`, and each item goes in right after it runs. `used` is what takes
+    /// the display, when it is a `for`, a comprehension or an `in`.
+    pub(super) fn set(
+        &self,
+        expr: &ast::Expr,
+        set: &ast::ExprSet,
+        used: Option<SetUse>,
+    ) -> Result<Expr, Error> {
+        let class = self
+            .copy_of(expr)
+            .ok_or_else(|| unsupported(set, "a set of this type"))?;
+        let site = self.site(expr.range());
+        let done = self.method_func(class, "done").expect("Set has done");
+        let params = self.funcs.borrow().get(done).params.clone();
+        let [_, Rep::Array(array)] = params[..] else {
+            unreachable!("done takes an array");
+        };
+        let item = self.array_arg(array).rep;
+        let constant = set.elts.iter().all(is_constant);
+        let seen = match expr_shape(self.model(), expr) {
+            Some(Shape::Set(item)) => self.hash_may_call(*item),
+            _ => true,
+        };
+        let first = if set.elts.len() > BIG_SET && seen {
+            0
+        } else {
+            first_starred(&set.elts)
+        };
+        let (before, after) = set.elts.split_at(first);
+        let items = before
+            .iter()
+            .map(|elt| self.literal_item(elt, item))
+            .collect::<Result<_, _>>()?;
+        let args = vec![
+            self.new_copy(class, Vec::new(), site),
+            Expr::Array { array, items },
+        ];
+        let built = generated_call(done, args, Rep::Object(class), site);
+        if !after.is_empty() {
+            return self.starred_set(class, built, after, site);
+        }
+        let method = |name, value| {
+            let func = self.method_func(class, name).expect("a method of Set");
+            generated_call(func, vec![value], Rep::Object(class), site)
+        };
+        Ok(match used {
+            Some(SetUse::Tested) => built,
+            Some(SetUse::Iterated) if constant => method("frozen", built),
+            None if constant && set.elts.len() > 2 => method("copy", method("frozen", built)),
+            _ => built,
+        })
+    }
+
+    /// `built`, a `set` of `class`, with the items of `elts` after it, the
+    /// rest of a display from its first starred item on, or the whole of a
+    /// long display. As `SET_UPDATE` and `SET_ADD` do, a starred item puts
+    /// its items in the `set` as `update` does, and another one goes in as
+    /// `add` does.
+    fn starred_set(
+        &self,
+        class: ClassId,
+        built: Expr,
+        elts: &[ast::Expr],
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let item = self.iterator_item(Rep::Object(class)).expect("a set");
+        let add = self.method_func(class, "add").expect("Set has add");
+        let put_item = |set, elt: &ast::Expr| {
+            let value = self.literal_item(elt, item)?;
+            Ok(self.call_own(add, read(set), vec![value], site))
+        };
+        let spread = |stmts: &mut Vec<Stmt>, set, (node, value): (&ast::Expr, Expr)| {
+            let put = self.each_other(class, (node, value), &|other| {
+                let put = self.set_update_from(class, read(set), (node, other), site)?;
+                Ok(Expr::after(put, Expr::None))
+            })?;
+            stmts.push(Stmt::Expr(put));
+            Ok(())
+        };
+        self.put_rest(built, elts, &put_item, &spread)
+    }
+
+    /// A call of `set`, which makes a `set` of the type that the checker
+    /// gives, as [`Self::new_set`] fills it.
+    pub(super) fn set_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let class = self
+            .copy_of(call)
+            .ok_or_else(|| unsupported(call, "a set of this type"))?;
+        let arg = match (&call.arguments.args[..], &call.arguments.keywords[..]) {
+            ([], []) => None,
+            ([arg], []) if !arg.is_starred_expr() => Some(arg),
+            _ => return Err(unsupported(call, "a call of set with these arguments")),
+        };
+        self.new_set(call, class, arg)
+    }
+
+    /// `frozenset()` or `frozenset(x)` of an iterable, a `frozenset` that
+    /// holds a new `set` of the items. A `frozenset` gives itself, as in
+    /// CPython.
+    pub(super) fn frozenset_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let class = self
+            .copy_of(call)
+            .ok_or_else(|| unsupported(call, "a frozenset of this type"))?;
+        let arg = match (&call.arguments.args[..], &call.arguments.keywords[..]) {
+            ([], []) => None,
+            ([arg], []) if !arg.is_starred_expr() => Some(arg),
+            _ => {
+                return Err(unsupported(
+                    call,
+                    "a call of frozenset with these arguments",
+                ));
+            }
+        };
+        let site = self.site(call.range());
+        let set = self.prelude_class_named("set", "Set");
+        let set = match arg {
+            Some(arg) if self.copy_of(arg) == Some(class) => return self.expr(arg),
+            arg => self.new_set(call, set, arg)?,
+        };
+        Ok(self.new_copy(class, vec![set], site))
+    }
+
+    /// A new `set` of `class`, empty, or with the items of the iterable
+    /// `arg`, for `call`.
+    fn new_set(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+        arg: Option<&ast::Expr>,
+    ) -> Result<Expr, Error> {
+        let site = self.site(call.range());
+        let empty = || self.new_copy(class, Vec::new(), site);
+        let Some(arg) = arg else {
+            return Ok(empty());
+        };
+        let value = self.expr(arg)?;
+        let mut stmts = Vec::new();
+        let held = self.hold(&mut stmts, empty());
+        let put = self.set_update_with(class, read(held), (arg, value), site)?;
+        stmts.push(Stmt::Expr(put));
+        Ok(Expr::block(stmts, read(held)))
     }
 }
 

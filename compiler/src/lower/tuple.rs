@@ -1502,6 +1502,39 @@ impl Lowering<'_, '_> {
             Expr::Int(i32::try_from(count).expect("fewer than 2^31 items")),
         )
     }
+
+    /// `tuple()`, the empty tuple, or `tuple(x)`, a new tuple of the items
+    /// of the iterable `x`. A tuple that is never a `NamedTuple` gives
+    /// itself, as CPython does for an exact `tuple`. The checker gives the
+    /// call a fixed length when it knows the length, as for a `str` literal.
+    pub(super) fn tuple_builtin(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let rep = self
+            .rep_of(expr_shape(self.model(), call))
+            .ok_or_else(|| unsupported(call, "a tuple of this type"))?;
+        let arg = match (&call.arguments.args[..], &call.arguments.keywords[..]) {
+            ([], []) => {
+                let class = self
+                    .tuple_object(rep)
+                    .ok_or_else(|| unsupported(call, "a tuple of this type"))?;
+                return Ok(self.new_tuple(class, Vec::new()));
+            }
+            ([arg], []) if !arg.is_starred_expr() => arg,
+            _ => return Err(unsupported(call, "a call of tuple with these arguments")),
+        };
+        let value = self.expr(arg)?;
+        let value = match value.rep() {
+            Rep::Object(class) if self.is_plain_tuple(class) => value,
+            rep if self.list_class(rep).is_some() => {
+                self.module_call(call, "tuple", "list_tuple", vec![value])?
+            }
+            _ => {
+                let it = self.iter_hinted(arg, value, self.site(arg.range()))?;
+                self.module_call(call, "tuple", "tuple_of", vec![it])?
+            }
+        };
+        self.coerce(value, rep)
+            .ok_or_else(|| unsupported(call, "a tuple of this type"))
+    }
 }
 
 /// Returns `true` if `expr` is a number or a `bool` in the text, which
