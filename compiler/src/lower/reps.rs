@@ -348,9 +348,10 @@ impl Lowering<'_, '_> {
     }
 
     /// Returns `true` if a uniform value may hold a value of `rep`, `false`
-    /// otherwise. An array of the prelude is never a value of the program.
+    /// otherwise. An array and an integer of the machine are values of the
+    /// prelude alone.
     pub(super) fn in_uniform(&self, rep: Rep) -> bool {
-        !matches!(rep, Rep::Array(_))
+        !matches!(rep, Rep::Array(_) | Rep::I64 | Rep::I32)
     }
 
     /// `value`, which every rep with a class or a number has, as a uniform

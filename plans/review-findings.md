@@ -1107,21 +1107,6 @@ is the rest.
   categories finds the ranges by `, First>` and `, Last>`, or has to be built
   after those pairs are joined, which must keep out of the decimal and case
   readers. A helper for a set from a Vec<bool>.
-- **R226**, low, in part, `compiler/src/lower/mod.rs:3537`: Which rep fits in
-  which is decided in the lowering and again in the emitter, and the two do not
-  agree on I64 and I32.
-  Also: `compiler/src/lower/mod.rs:3941`, `compiler/src/emit/repr/mod.rs:1458`.
-  Seen: `in_uniform` is `!matches!(rep, Rep::Array(_))`, so `holds(Uniform,
-  I64)` is true, and `widen` has no arm for I64 or I32 and ends in
-  `unreachable!`. No program reaches it, only a mistake in the prelude, which
-  stops the compiler in its own tests. The rest of the relation depends on
-  `descends` of the classes and on the types of functions, which each side
-  keeps in another structure, and `widen` already has an `unreachable!` with
-  the two reps as its assertion, so a shared function in ir.rs would hold few
-  pairs.
-  Proposal: Make `in_uniform` also exclude `Rep::I64` and `Rep::I32` and
-  correct its doc, so the lowering refuses the pair with a range of the
-  prelude. Leave the emitter as it is.
 - **R258**, low, `compiler/src/lower/protocol.rs:930`: The arms of a Protocol
   drop the error of the lowering and stop the program with a text that names no
   operation and no type.
