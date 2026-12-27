@@ -29,16 +29,6 @@ is the rest.
   method of Trap that gives its Message. Remove the two methods and the two
   parameters, and update the docs of RUNNER in lib.rs and of with_traceback. Do
   it with R143, which changes the same interface.
-- **R186**, low, `cli/src/wasmgc.rs:108`: A refusal inside a doctest has no
-  line, since the engine drops the map that would give it, and the CLI guesses
-  that it is a doctest.
-  Also: `cli/src/wasmgc.rs:119`, `engine/src/check.rs:454`,
-  `engine/src/check.rs:535`.
-  Proposal: Keep the SyntheticMap and the snippets in DoctestProgram, and offer
-  the place in the original file for an offset of the synthetic source, with
-  the code that remap_diagnostics uses (the whole docstring when the snippet is
-  not `exact`). `test` passes that to compile_error, which prints
-  path:line:column. A read that fails becomes an error of its own.
 
 ## Where the code lives
 

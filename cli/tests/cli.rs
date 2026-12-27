@@ -4528,3 +4528,31 @@ fn the_wasmgc_backend_takes_a_long_expression() {
         );
     }
 }
+
+/// A docstring with an escape has no place for each of its lines, and a name
+/// of the module that an example assigns is copied by a line of its own.
+#[test]
+fn a_refusal_in_a_doctest_has_its_place() {
+    let program = |docstring: &str| {
+        format!(
+            "def f(n: int) -> int:\n    \"\"\"\n    >>> f(1)\n    1\n{docstring}    \"\"\"\n    return n\n"
+        )
+    };
+    for (docstring, place) in [
+        (
+            "    >>> é = [1]; sorted(é, key=lambda i: -i)\n    [1]\n",
+            "main.py:5:32: ",
+        ),
+        (
+            "    >>> (lambda: '\\\\n')()\n    '\\\\n'\n",
+            "main.py:2:5: ",
+        ),
+        ("    >>> def f() -> None: pass\n", "main.py:3:9: "),
+    ] {
+        let source = program(docstring);
+        let dir = new_dir_with("doctest_refusal", &[("main.py", source.as_str())]);
+        let (out, err, success) = run_spython_native(&["test", "main.py"], dir.path());
+        assert!(!success, "the program compiled: {source}\n{out}");
+        assert!(err.contains(place), "expected {place:?} in {err:?}");
+    }
+}

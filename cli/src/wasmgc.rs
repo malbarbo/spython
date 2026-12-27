@@ -9,6 +9,7 @@ use std::process::{Command, ExitStatus, Stdio};
 
 use compiler::NOT_SUPPORTED;
 use engine::check::{check_file, import_dir};
+use engine::doctests::DoctestPlaces;
 use engine::{Backend, Level, SpythonError, color_stderr, read_file};
 
 /// Checks `file` at `level`, compiles it, and runs the module with `args`
@@ -30,7 +31,7 @@ pub fn run(file: &Path, level: Level, args: &[OsString]) -> Result<(), SpythonEr
         dir: &import_dir(file)?,
     };
     let module = compiler::compile(&checked.db, main, compiler::Options::default())
-        .map_err(|error| compile_error(&error))?;
+        .map_err(|error| compile_error(&error, None))?;
     match execute(&module, file.as_os_str(), args)? {
         None => Ok(()),
         Some(code) => Err(SpythonError::ProgramFailed(code)),
@@ -91,7 +92,7 @@ pub fn test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), Spytho
             verbose,
             compiler::Options::default(),
         )
-        .map_err(|error| compile_error(&error))?;
+        .map_err(|error| compile_error(&error, Some((&name, &program.places))))?;
         passed &= execute(&module, file.as_os_str(), &[])?.is_none();
     }
     if passed {
@@ -102,8 +103,12 @@ pub fn test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), Spytho
 }
 
 /// The error of a program that the compiler does not compile. An invalid
-/// module panics, since it is a bug of spython.
-fn compile_error(error: &compiler::Error) -> SpythonError {
+/// module panics, since it is a bug of spython. `doctests` has the path of the
+/// file whose doctests are the program, and the places of its code.
+fn compile_error(
+    error: &compiler::Error,
+    doctests: Option<(&str, &DoctestPlaces)>,
+) -> SpythonError {
     match error {
         compiler::Error::Unsupported(compiler::Unsupported {
             path,
@@ -112,20 +117,19 @@ fn compile_error(error: &compiler::Error) -> SpythonError {
             what,
             ..
         }) => {
-            let start = usize::from(range.start());
-            let place = match source {
-                Some(source) => line_and_column(source, start),
-                None => (read_file(Path::new(path)).ok())
-                    .and_then(|source| line_and_column(&source, start)),
-            };
-            match place {
-                Some((line, column)) => {
-                    other(format!("{path}:{line}:{column}: {NOT_SUPPORTED}{what}"))
-                }
-                // The code of a doctest comes after the file for the
-                // compiler.
-                None => other(format!("{path}: {NOT_SUPPORTED}{what} in a doctest")),
+            let mut offset = range.start();
+            if let Some((_, places)) = doctests.filter(|(file, _)| file == path) {
+                offset = places.in_file(offset);
             }
+            let place = match source {
+                Some(source) => line_and_column(source, offset.into()),
+                None => match read_file(Path::new(path)) {
+                    Ok(source) => line_and_column(&source, offset.into()),
+                    Err(error) => return error,
+                },
+            };
+            let place = place.map_or(String::new(), |(line, column)| format!(":{line}:{column}"));
+            other(format!("{path}{place}: {NOT_SUPPORTED}{what}"))
         }
         compiler::Error::Invalid(err) => panic!("the compiler made an invalid module: {err}"),
     }

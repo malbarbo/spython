@@ -26,6 +26,7 @@ use ty_python_semantic::Db as _;
 use ty_python_semantic::lint::Level as TyLevel;
 
 use crate::depth::deep_expressions;
+use crate::doctests::DoctestPlaces;
 use crate::{Backend, Level, checker, doctests, spython_lib};
 
 /// The check of an input of the REPL.
@@ -102,6 +103,7 @@ impl Checked {
             file: self.file,
             docstrings: Vec::new(),
             copies: Vec::new(),
+            places: DoctestPlaces::of_the_file(),
         })
     }
 
@@ -423,27 +425,20 @@ pub fn check_file_doctests(
         return (diagnostics, None);
     }
 
-    let (scratch, syn_file, syn_source, syn_map) =
+    let (scratch, syn_file, syn_map) =
         synthetic_project(db, file, root, &extraction.snippets, backend);
 
     let raw = run_checks(&scratch, level, None, backend).unwrap_or_else(|deep| deep);
 
-    let remapped = doctests::remap_diagnostics(
-        raw,
-        syn_file,
-        file,
-        &extraction.snippets,
-        &syn_map,
-        &syn_source,
-    );
+    let remapped = doctests::remap_diagnostics(raw, syn_file, file, &extraction.snippets, &syn_map);
     diagnostics.extend(remapped);
-    let program = doctest_program(scratch, syn_file, &extraction.snippets, syn_map);
+    let program = doctest_program(scratch, syn_file, extraction.snippets, syn_map);
     (diagnostics, Some(program))
 }
 /// The project of the synthetic source of `file`, which has the examples of
 /// each of `snippets` as the body of a function, as
 /// [`doctests::build_synthetic_source`] writes it. Returns the project, the
-/// file of the synthetic source in it, the source and its map.
+/// file of the synthetic source in it, and its map.
 ///
 /// `root` is the directory of the main file, which the imports of every
 /// file resolve from, and `backend` runs the doctests.
@@ -453,7 +448,7 @@ fn synthetic_project(
     root: &SystemPath,
     snippets: &[doctests::DoctestSnippet],
     backend: Backend,
-) -> (ProjectDatabase, File, String, doctests::SyntheticMap) {
+) -> (ProjectDatabase, File, doctests::SyntheticMap) {
     let source = ruff_db::source::source_text(db, file);
     let module_names: HashSet<&str> = place_table(db, global_scope(db, db.program_file(file)))
         .symbols()
@@ -481,7 +476,7 @@ fn synthetic_project(
         ),
         None => in_memory_project_at(SystemPath::new(USER_FILE), &syn_source, &modules, backend),
     };
-    (scratch, syn_file, syn_source, syn_map)
+    (scratch, syn_file, syn_map)
 }
 
 /// The doctests of a file as a program, for a compiler of the file.
@@ -496,6 +491,8 @@ pub struct DoctestProgram {
     /// The variables of the module where the source copies a name of the
     /// module for the examples.
     pub copies: Vec<String>,
+    /// Where the code of the synthetic source is in the file.
+    pub places: DoctestPlaces,
 }
 
 /// The function of the synthetic source that has the examples of a
@@ -518,7 +515,7 @@ pub struct DoctestFunction {
 fn doctest_program(
     db: ProjectDatabase,
     file: File,
-    snippets: &[doctests::DoctestSnippet],
+    snippets: Vec<doctests::DoctestSnippet>,
     map: doctests::SyntheticMap,
 ) -> DoctestProgram {
     // The line, from 1, where the code of each snippet starts.
@@ -561,7 +558,8 @@ fn doctest_program(
         db,
         file,
         docstrings,
-        copies: map.copies,
+        copies: map.copies.clone(),
+        places: DoctestPlaces::new(snippets, map),
     }
 }
 

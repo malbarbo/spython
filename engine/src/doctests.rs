@@ -947,8 +947,8 @@ fn remap_range_within_line(
     line_starts: &[u32],
     line_range: TextRange,
     indent: u32,
-    byte_to_line: impl Fn(u32) -> usize,
 ) -> TextRange {
+    let byte_to_line = |byte: u32| line_starts.partition_point(|start| *start <= byte) - 1;
     let line_start = line_starts.get(line_idx).copied().unwrap_or(0);
     let body_len: u32 = line_range.len().into();
     let prim_start: u32 = prim_range.start().into();
@@ -999,10 +999,10 @@ pub enum SyntheticLine {
         line: usize,
         indent: u32,
     },
-    /// A line that copies a name of the module for a snippet that assigns
-    /// it. `remap_diagnostics` drops the diagnostics here, because the
-    /// snippet does not have the line.
-    ModuleCopy,
+    /// A line that copies a name of the module for the snippet `usize`, the
+    /// first one that assigns it. [`remap_diagnostics`] drops the diagnostics
+    /// here, because the snippet does not have the line.
+    ModuleCopy(usize),
 }
 
 /// Maps lines of the synthetic source (produced by `build_synthetic_source`)
@@ -1011,6 +1011,8 @@ pub enum SyntheticLine {
 pub struct SyntheticMap {
     /// One entry per 0-based line index in the synthetic source.
     pub lines: Vec<SyntheticLine>,
+    /// The byte offset where each line of the synthetic source starts.
+    line_starts: Vec<u32>,
     /// Byte offset in the synthetic source where the verbatim copy of the
     /// original ends (i.e. where the appended lines begin).
     pub original_len: u32,
@@ -1057,7 +1059,8 @@ pub fn build_synthetic_source(
     for name in all_copies {
         let copy = format!("{MODULE_COPY_PREFIX}{name}__");
         syn.push_str(&format!("{copy} = {name}\n"));
-        line_map.push(SyntheticLine::ModuleCopy);
+        let first = copies.iter().position(|copies| copies.contains(name));
+        line_map.push(SyntheticLine::ModuleCopy(first.unwrap_or_default()));
         module_copies.push(copy);
     }
 
@@ -1073,7 +1076,7 @@ pub fn build_synthetic_source(
         line_map.push(SyntheticLine::SyntheticHeader(idx));
         for name in copies {
             syn.push_str(&format!("    {name} = {MODULE_COPY_PREFIX}{name}__\n"));
-            line_map.push(SyntheticLine::ModuleCopy);
+            line_map.push(SyntheticLine::ModuleCopy(idx));
         }
 
         let strings = multiline_strings(&snippet.code, parsed);
@@ -1094,14 +1097,97 @@ pub fn build_synthetic_source(
         }
     }
 
-    (
-        syn,
-        SyntheticMap {
-            lines: line_map,
-            original_len,
-            copies: module_copies,
-        },
-    )
+    let map = SyntheticMap {
+        lines: line_map,
+        line_starts: line_starts_of(&syn),
+        original_len,
+        copies: module_copies,
+    };
+    (syn, map)
+}
+
+/// The byte offset where each line of `source` starts.
+fn line_starts_of(source: &str) -> Vec<u32> {
+    let after_each_line = source.match_indices('\n').map(|(at, _)| at + 1);
+    (std::iter::once(0).chain(after_each_line))
+        .map(|at| text_size(at).to_u32())
+        .collect()
+}
+
+impl SyntheticMap {
+    /// The line of the synthetic source, from 0, that has the byte `offset`.
+    /// A parse error of ty can point past the last line, which takes it.
+    fn line_of(&self, offset: u32) -> usize {
+        let after = self.line_starts.partition_point(|start| *start <= offset);
+        (after - 1).min(self.lines.len().saturating_sub(1))
+    }
+
+    /// The origin of the line that has the byte `offset`.
+    fn line_at(&self, offset: u32) -> Option<SyntheticLine> {
+        self.lines.get(self.line_of(offset)).copied()
+    }
+
+    /// The snippet of `snippets`, the ones of the source, that has `range` of
+    /// the synthetic source, and its range in the original one: the one of the
+    /// docstring for a line that the docstring does not have. `None` for a
+    /// range of the original.
+    fn place<'a>(
+        &self,
+        snippets: &'a [DoctestSnippet],
+        range: TextRange,
+    ) -> Option<(&'a DoctestSnippet, TextRange)> {
+        let line_idx = self.line_of(range.start().into());
+        match *self.lines.get(line_idx)? {
+            SyntheticLine::SyntheticBody {
+                snippet,
+                line,
+                indent,
+            } => {
+                let snippet = snippets.get(snippet)?;
+                let line_range = (snippet.line_ranges.get(line)).copied();
+                let line_range = line_range.unwrap_or(snippet.anchor_range);
+                // A column of the code is a column of the file only when the
+                // line is the text of its range.
+                let range = if snippet.exact {
+                    remap_range_within_line(range, line_idx, &self.line_starts, line_range, indent)
+                } else {
+                    line_range
+                };
+                Some((snippet, range))
+            }
+            SyntheticLine::SyntheticHeader(snippet) | SyntheticLine::ModuleCopy(snippet) => {
+                let snippet = snippets.get(snippet)?;
+                Some((snippet, snippet.anchor_range))
+            }
+            SyntheticLine::Original => None,
+        }
+    }
+}
+
+/// Where the code of the synthetic source of a file is in the file.
+pub struct DoctestPlaces(Option<(Vec<DoctestSnippet>, SyntheticMap)>);
+
+impl DoctestPlaces {
+    /// The places of the source that has the examples of `snippets`, with
+    /// `map` as its map.
+    pub fn new(snippets: Vec<DoctestSnippet>, map: SyntheticMap) -> Self {
+        Self(Some((snippets, map)))
+    }
+
+    /// The places of a file without examples, whose source is the file.
+    pub fn of_the_file() -> Self {
+        Self(None)
+    }
+
+    /// The offset in the file of `offset` of the synthetic source, which is
+    /// the start of the docstring for a line that the docstring does not have.
+    pub fn in_file(&self, offset: TextSize) -> TextSize {
+        let place = self.0.as_ref().and_then(|(snippets, map)| {
+            (u32::from(offset) >= map.original_len)
+                .then(|| map.place(snippets, TextRange::empty(offset)))?
+        });
+        place.map_or(offset, |(_, range)| range.start())
+    }
 }
 
 /// The range of each string over more than one line of `parsed`, whose source
@@ -1160,25 +1246,7 @@ pub fn remap_diagnostics(
     original_file: File,
     snippets: &[DoctestSnippet],
     map: &SyntheticMap,
-    synthetic_source: &str,
 ) -> Vec<Diagnostic> {
-    // Precompute line-start byte offsets in the synthetic source.
-    let mut line_starts: Vec<u32> = Vec::with_capacity(synthetic_source.len() / 40 + 1);
-    line_starts.push(0);
-    for (i, b) in synthetic_source.bytes().enumerate() {
-        if b == b'\n' {
-            line_starts.push(text_size(i + 1).to_u32());
-        }
-    }
-
-    let byte_to_line = |byte: u32| -> usize {
-        // binary search: last line_start <= byte
-        match line_starts.binary_search(&byte) {
-            Ok(i) => i,
-            Err(i) => i.saturating_sub(1),
-        }
-    };
-
     let mut out: Vec<Diagnostic> = Vec::new();
     for diag in diags {
         // Only process diagnostics whose primary annotation points at the synthetic file.
@@ -1206,54 +1274,20 @@ pub fn remap_diagnostics(
             // Diagnostic in the verbatim-original region; already reported.
             continue;
         }
-        // ty's parse errors can point at EOF (a byte position one past the
-        // last newline). `byte_to_line` then returns an index past
-        // `map.lines`, so clamp to the last real line. That line is always one
-        // of the appended doctest body / scaffold lines for `prim_start >=
-        // original_len`.
-        let line_idx = byte_to_line(prim_start).min(map.lines.len().saturating_sub(1));
-        let (snippet, original_range) = match map.lines.get(line_idx).copied() {
-            Some(SyntheticLine::SyntheticBody {
-                snippet: idx,
-                line,
-                indent,
-            }) => {
-                let Some(snippet) = snippets.get(idx) else {
-                    continue;
-                };
-                let line_range = snippet
-                    .line_ranges
-                    .get(line)
-                    .copied()
-                    .unwrap_or(snippet.anchor_range);
-                // A column of the code is a column of the file only when the
-                // line is the text of its range.
-                let range = if snippet.exact {
-                    remap_range_within_line(
-                        prim_range,
-                        line_idx,
-                        &line_starts,
-                        line_range,
-                        indent,
-                        byte_to_line,
-                    )
-                } else {
-                    line_range
-                };
-                (snippet, range)
+        let dropped = match map.line_at(prim_start) {
+            // The name of the function is one that the check of the doctests
+            // generates.
+            Some(SyntheticLine::SyntheticHeader(_)) => {
+                diag.id() == DiagnosticId::Lint(RESERVED_NAME.name())
             }
-            // The name of the function on a header line is one that the
-            // check of the doctests generates.
-            Some(SyntheticLine::SyntheticHeader(_))
-                if diag.id() == DiagnosticId::Lint(RESERVED_NAME.name()) =>
-            {
-                continue;
-            }
-            Some(SyntheticLine::SyntheticHeader(idx)) => match snippets.get(idx) {
-                Some(snippet) => (snippet, snippet.anchor_range),
-                None => continue,
-            },
-            Some(SyntheticLine::Original | SyntheticLine::ModuleCopy) | None => continue,
+            Some(SyntheticLine::ModuleCopy(_)) => true,
+            _ => false,
+        };
+        if dropped {
+            continue;
+        }
+        let Some((snippet, original_range)) = map.place(snippets, prim_range) else {
+            continue;
         };
 
         let id = diag.id();
@@ -1402,9 +1436,7 @@ mod tests {
         let line_starts = vec![0u32, 16];
         let line_range = TextRange::new(TextSize::new(100), TextSize::new(111)); // 11-byte original body
         let prim = TextRange::new(TextSize::new(8), TextSize::new(11));
-        let remapped = remap_range_within_line(prim, 0, &line_starts, line_range, 4, |b| {
-            line_starts.partition_point(|&s| s <= b).saturating_sub(1)
-        });
+        let remapped = remap_range_within_line(prim, 0, &line_starts, line_range, 4);
         assert_eq!(u32::from(remapped.start()), 100 + 4);
         assert_eq!(u32::from(remapped.end()), 100 + 7);
     }
@@ -1416,9 +1448,7 @@ mod tests {
         let line_starts = vec![0u32, 16, 32];
         let line_range = TextRange::new(TextSize::new(100), TextSize::new(111));
         let prim = TextRange::new(TextSize::new(8), TextSize::new(20));
-        let remapped = remap_range_within_line(prim, 0, &line_starts, line_range, 4, |b| {
-            line_starts.partition_point(|&s| s <= b).saturating_sub(1)
-        });
+        let remapped = remap_range_within_line(prim, 0, &line_starts, line_range, 4);
         assert_eq!(u32::from(remapped.start()), 100 + 4);
         assert_eq!(u32::from(remapped.end()), 111);
     }
@@ -1430,9 +1460,7 @@ mod tests {
         let line_starts = vec![0u32, 16];
         let line_range = TextRange::new(TextSize::new(100), TextSize::new(111));
         let prim = TextRange::new(TextSize::new(2), TextSize::new(6));
-        let remapped = remap_range_within_line(prim, 0, &line_starts, line_range, 4, |b| {
-            line_starts.partition_point(|&s| s <= b).saturating_sub(1)
-        });
+        let remapped = remap_range_within_line(prim, 0, &line_starts, line_range, 4);
         assert_eq!(u32::from(remapped.start()), 100);
         assert_eq!(u32::from(remapped.end()), 100 + 2);
     }
@@ -1518,7 +1546,7 @@ mod tests {
         assert_eq!(
             map.lines
                 .iter()
-                .filter(|l| **l == SyntheticLine::ModuleCopy)
+                .filter(|l| matches!(l, SyntheticLine::ModuleCopy(0)))
                 .count(),
             2
         );
