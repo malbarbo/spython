@@ -228,7 +228,9 @@ In each step the renames come last.
     - R004 with R074, on the same functions. `bound_param` has the rule of
       CPython, so the branch that asks the checker, and the `bool` that chooses
       it, go away if the bytes stay. The enum of the finding is for the case
-      that they do not.
+      that they do not. They stay: `keyword_only_fields` finds the keyword-only
+      fields of a dataclass, which only the checker gave, in the statements of
+      its classes.
     - R044: the move to `split.rs` is a commit of its own.
     - R045: `pow(x, y)` takes the path of `x ** y`. `pow(2, x)` with `x` of
       `bool | float` is refused today and `2 ** x` runs, so it has a test.
@@ -243,7 +245,9 @@ In each step the renames come last.
       refused today.
     - R063: the prelude already tests a uniform value with `isinstance`, so try
       it in place of `kind_of(x) == 4`, and measure the size. Constants with
-      names are the other way.
+      names are the other way. It works for `str` alone: `isinstance(x, int)`
+      of an `object` is refused, since a member of an `IntEnum` is one. The
+      other tests are `is_int` and `is_bool` of `int.py`.
     - R241 changes the bytes only where a conversion was missing.
 11. Special methods and protocols: R066, R068, R070, R223, R257, R258.
     - R066 may turn a trap into a refusal, so all the tests run on it.
