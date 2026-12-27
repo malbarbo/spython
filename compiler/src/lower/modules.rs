@@ -796,7 +796,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Place::Global(_) => value,
                 Place::Local(_) => {
                     let value = self.checked_variable(alias, value)?;
-                    (self.convert(value, rep, self.site(alias.range())))
+                    (self.coerce_or_narrow(value, rep, self.site(alias.range())))
                         .ok_or_else(|| unsupported(alias, "an import of this name of a module"))?
                 }
             };

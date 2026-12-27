@@ -1252,26 +1252,6 @@ is the rest.
   `number_as_float` and `number_as_int`. Do it last, after the moves of the
   other fronts. `int_value` is a conversion and not a variant of an operation,
   so it can keep its name.
-- **R246**, low, in part, `compiler/src/lower/mod.rs:3941`: Five predicates and
-  seven converters from a rep to another have names that do not tell them
-  apart.
-  Also: `compiler/src/lower/mod.rs:3934`, `compiler/src/lower/vars.rs:102`,
-  `compiler/src/lower/tuple.rs:728`, `compiler/src/lower/structural.rs:918` and
-  10 more.
-  Seen: The family is there: about 137 mentions of `coerce(` and 25 of
-  `convert(`, with `converted`, `coerced`, `as_rep` and `narrow` beside them.
-  The docs are not the same sentence as claimed, though: the one of
-  `variable_takes` goes on to say that a function goes through an adapter, the
-  one of `convert` says that a uniform value narrows and may stop the program
-  at `site`, and `convert` takes a `Site` that `coerce` does not, so the
-  signatures differ. The names that do mislead are `converts`, about tuples
-  alone, `converted`, for the arm of a generic protocol, and `coerced`, for an
-  attribute.
-  Proposal: Rename only what misleads: `converts` to `tuple_converts`,
-  `may_widen` to `checker_may_widen`, `converted` to `convert_in_arm`,
-  `coerced` to `coerce_attribute`, and `convert` to `coerce_or_narrow`. Keep
-  `coerce`, `holds`, `narrow` and `variable_takes`, and complete the doc of the
-  last one with the tuples and the narrowing that its body also takes.
 - **R248**, low, in part, `compiler/src/lower/mod.rs:830`: "conversion" is a
   change of rep, a call of __index__, and the str or repr of an object, and
   converts is both a field and a method.

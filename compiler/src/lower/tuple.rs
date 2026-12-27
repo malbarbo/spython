@@ -706,7 +706,7 @@ impl Lowering<'_, '_> {
 
     /// Returns `true` if a tuple of `from`, which may be `None` too,
     /// converts to a value of `rep`, `false` otherwise.
-    pub(super) fn converts(&self, rep: Rep, from: Rep) -> bool {
+    pub(super) fn tuple_converts(&self, rep: Rep, from: Rep) -> bool {
         match (from, rep) {
             (Rep::Object(class), Rep::Object(target) | Rep::ObjectOrNone(target))
             | (Rep::ObjectOrNone(class), Rep::ObjectOrNone(target)) => {
@@ -790,7 +790,9 @@ impl Lowering<'_, '_> {
         }
         let fields = (self.field_ids(class))
             .zip(&to)
-            .map(|(field, to)| self.convert(self.param_field(0, class, field), *to, Site::Caller))
+            .map(|(field, to)| {
+                self.coerce_or_narrow(self.param_field(0, class, field), *to, Site::Caller)
+            })
             .collect::<Option<Vec<_>>>()?;
         Some(vec![Stmt::Return(Some(self.new_tuple(target, fields)))])
     }

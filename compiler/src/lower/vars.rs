@@ -35,7 +35,7 @@ impl<'a> Lowering<'a, '_> {
         // A function goes to a variable of another type through an
         // adapter, which some types of function do not have.
         let value = self
-            .convert(value, rep, self.site(target.range()))
+            .coerce_or_narrow(value, rep, self.site(target.range()))
             .ok_or_else(|| unsupported(target, "a variable with values of two types"))?;
         Ok((place, value))
     }
@@ -100,13 +100,15 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if a variable of `rep` takes a value of `value`,
     /// `false` otherwise. A variable of a type of function takes a function
     /// of another type, or the class `str`, through an adapter, which the
-    /// assignment looks for.
+    /// assignment looks for. A tuple goes to a tuple of another class
+    /// through a conversion, and a uniform value narrows, which may stop the
+    /// program.
     fn variable_takes(&self, rep: Rep, value: Rep) -> bool {
         rep == value
             || self.holds(rep, value)
             || matches!((rep, value), (Rep::Func(_), Rep::Func(_)))
             || matches!((rep, value), (Rep::Func(_), Rep::Object(class)) if self.is_type_class(class))
-            || self.converts(rep, value)
+            || self.tuple_converts(rep, value)
             || (value == Rep::Uniform && self.narrows_to(rep))
     }
 

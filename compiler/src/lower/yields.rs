@@ -218,7 +218,7 @@ impl Lowering<'_, '_> {
         })?;
         let body = |it, item| {
             let item = (self.rep_of(self.iterated_shape(iterable)))
-                .and_then(|rep| self.convert(item, rep, site))
+                .and_then(|rep| self.coerce_or_narrow(item, rep, site))
                 .ok_or_else(|| self.unsupported_type(iterable, "items of this type"))?;
             let delegate = |on| {
                 let args = vec![widen(read(it), iter), Expr::Bool(on)];
@@ -257,7 +257,7 @@ impl Lowering<'_, '_> {
             let args = vec![it, Expr::Bool(self.takes_none(&shape))];
             let result = self.module_call_at("iterators", node, "result_of", args, site)?;
             let value = (self.rep_of(Some(shape)))
-                .and_then(|rep| self.convert(result, rep, site))
+                .and_then(|rep| self.coerce_or_narrow(result, rep, site))
                 .ok_or_else(|| unsupported(node, what))?;
             match self.hold(&mut stmts, value) {
                 (Place::Local(var), rep) => Substitute::Local(var, rep),

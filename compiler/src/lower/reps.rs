@@ -404,7 +404,7 @@ impl Lowering<'_, '_> {
     /// `value` as a value of `rep`, and `None` when no conversion gives
     /// it. A uniform value narrows to `rep`, a type that the checker gives
     /// the value, which may stop the program at `site`.
-    pub(super) fn convert(&self, value: Expr, rep: Rep, site: Site) -> Option<Expr> {
+    pub(super) fn coerce_or_narrow(&self, value: Expr, rep: Rep, site: Site) -> Option<Expr> {
         match value.rep() {
             Rep::Uniform if self.narrows_to(rep) => Some(self.narrow(value, rep, site)),
             _ => self.coerce(value, rep),

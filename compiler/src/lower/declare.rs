@@ -416,14 +416,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             {
                 shapes
             }
-            _ => return self.convert(item, rep, site),
+            _ => return self.coerce_or_narrow(item, rep, site),
         };
         if !elts.iter().any(is_pattern) {
             return match from {
                 Rep::Uniform if self.narrows_to(rep) => {
                     Some(self.narrow_for(item, rep, site, TupleUse::Items))
                 }
-                _ => self.convert(item, rep, site),
+                _ => self.coerce_or_narrow(item, rep, site),
             };
         }
         let item = match from {
@@ -436,7 +436,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let Some(class) = (self.fixed_tuple(item.rep()))
             .filter(|class| self.field_reps(*class).len() == elts.len())
         else {
-            return self.convert(item, rep, site);
+            return self.coerce_or_narrow(item, rep, site);
         };
         let mut stmts = Vec::new();
         let held = self.hold(&mut stmts, item);

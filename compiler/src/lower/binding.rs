@@ -327,7 +327,7 @@ impl<'a> Lowering<'a, '_> {
                 _ => {
                     let index = vec![Expr::Int(small(i))];
                     let item = self.call_own(get, read(bound), index, Site::Caller);
-                    let value = self.convert(item, param.rep, Site::Caller);
+                    let value = self.coerce_or_narrow(item, param.rep, Site::Caller);
                     value.expect("a value of the rep of the parameter")
                 }
             };

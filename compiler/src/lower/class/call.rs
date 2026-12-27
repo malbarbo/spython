@@ -181,14 +181,15 @@ impl<'a> Lowering<'a, '_> {
                 (own.iter().zip(&fills).skip(params.len())).map(|(rep, fill)| fill.load(*rep));
             let args = std::iter::once(Some(widen(object, self.self_rep(func))))
                 .chain(
-                    (params.iter().zip(&own).enumerate().skip(1))
-                        .map(|(i, (rep, own))| self.convert(param(i, *rep), *own, Site::Caller)),
+                    (params.iter().zip(&own).enumerate().skip(1)).map(|(i, (rep, own))| {
+                        self.coerce_or_narrow(param(i, *rep), *own, Site::Caller)
+                    }),
                 )
                 .chain(added)
                 .collect::<Option<_>>()
                 .ok_or_else(unsupported)?;
             let value = self
-                .convert(
+                .coerce_or_narrow(
                     generated_call(func, args, own_ret, Site::Caller),
                     ret,
                     Site::Caller,

@@ -317,7 +317,7 @@ impl<'a> Lowering<'a, '_> {
                         Site::Caller,
                     )
                     .expect("the str of a uniform value");
-                let body = return_body(self.convert(text, ty.ret, Site::Caller)?, ty.ret);
+                let body = return_body(self.coerce_or_narrow(text, ty.ret, Site::Caller)?, ty.ret);
                 let code = self.reserve(ty.params.clone(), ty.ret);
                 self.define_value(code, (to, ValueKind::Adapter), &[value.rep()], body);
                 self.str_adapters.borrow_mut().insert(to, code);

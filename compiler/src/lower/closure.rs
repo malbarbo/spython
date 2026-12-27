@@ -523,7 +523,9 @@ impl<'a> Lowering<'a, '_> {
                         })
                     });
                 let args = (outer.params.iter().zip(&inner.params).enumerate())
-                    .map(|(i, (outer, inner))| self.convert(param(i, *outer), *inner, Site::Caller))
+                    .map(|(i, (outer, inner))| {
+                        self.coerce_or_narrow(param(i, *outer), *inner, Site::Caller)
+                    })
                     .chain(defaults)
                     .collect::<Option<Vec<_>>>()?;
                 let call = Expr::CallValue {
@@ -533,7 +535,10 @@ impl<'a> Lowering<'a, '_> {
                     site: Site::Caller,
                     limit: Site::Caller,
                 };
-                let body = return_body(self.convert(call, outer.ret, Site::Caller)?, outer.ret);
+                let body = return_body(
+                    self.coerce_or_narrow(call, outer.ret, Site::Caller)?,
+                    outer.ret,
+                );
                 let code = self.reserve(outer.params.clone(), outer.ret);
                 self.define_value(code, (to, ValueKind::Adapter), &[Rep::Func(from)], body);
                 self.func_values

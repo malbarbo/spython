@@ -506,7 +506,7 @@ impl<'a> Lowering<'a, '_> {
         let rep = object.rep();
         let len = self.special_unary_at(node, "__len__", param(0, rep), site)?;
         let len = self
-            .convert(len, Rep::Int, site)
+            .coerce_or_narrow(len, Rep::Int, site)
             .ok_or_else(|| unsupported(node, "a __len__ that gives a value of this type"))?;
         let text = Expr::Str("__len__() should return >= 0".to_owned());
         let error =
@@ -789,7 +789,7 @@ impl<'a> Lowering<'a, '_> {
             _ => return Err(self.unsupported_type(it, "next over a value of this type")),
         }
         let as_item = |item: Expr| {
-            self.convert(item, item_rep, site)
+            self.coerce_or_narrow(item, item_rep, site)
                 .ok_or_else(|| self.unsupported_type(it, "next over a value of this type"))
         };
         let Some(default) = default else {
@@ -828,7 +828,7 @@ impl<'a> Lowering<'a, '_> {
             }
             _ => return Err(unsupported(call, "next over a value of this type")),
         };
-        self.convert(item, ret, site)
+        self.coerce_or_narrow(item, ret, site)
             .ok_or_else(|| unsupported(call, "a __next__ that gives a value of this type"))
     }
 

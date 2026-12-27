@@ -160,7 +160,7 @@ impl<'a> Lowering<'a, '_> {
         value: Expr,
     ) -> Result<Stmt, Error> {
         let (var, rep) = self.own_attribute(attr, class)?;
-        let value = self.not_staticmethod(attr, self.coerced(attr, value, rep)?)?;
+        let value = self.not_staticmethod(attr, self.coerce_attribute(attr, value, rep)?)?;
         let checks = self.name_check(Binding::Class(class), &*attr.value)?;
         let value = if checks.is_empty() {
             value
@@ -274,7 +274,7 @@ impl<'a> Lowering<'a, '_> {
         let assign = |value: Expr| -> Result<Vec<Stmt>, Error> {
             Ok(vec![Stmt::Assign {
                 targets: vec![result],
-                value: self.coerced(attr, value, rep)?,
+                value: self.coerce_attribute(attr, value, rep)?,
             }])
         };
         let shared = |value: Expr| -> Result<Vec<Stmt>, Error> {
@@ -395,7 +395,7 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// `value` as a value of `rep`, the rep of the attribute `attr`.
-    pub(in crate::lower) fn coerced(
+    pub(in crate::lower) fn coerce_attribute(
         &self,
         attr: &ast::ExprAttribute,
         value: Expr,
@@ -613,7 +613,7 @@ impl<'a> Lowering<'a, '_> {
             .ok_or_else(|| unsupported(attr, "an assignment to a property without a setter"))?;
         let rep = *(self.funcs.borrow().get(setter.func()).params.get(1))
             .expect("a setter takes a value");
-        let value = self.coerced(attr, value, rep)?;
+        let value = self.coerce_attribute(attr, value, rep)?;
         let params = vec![Rep::Object(class), rep];
         let func = self.slot(
             class,

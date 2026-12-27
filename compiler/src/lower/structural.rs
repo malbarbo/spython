@@ -566,7 +566,7 @@ impl Lowering<'_, '_> {
                 Method::Items => self.call_own_method(object, "items", Vec::new()),
             },
         };
-        Ok(value.and_then(|value| self.convert(value, call.ret, Site::Caller)))
+        Ok(value.and_then(|value| self.coerce_or_narrow(value, call.ret, Site::Caller)))
     }
 
     /// The call of `call` on `object`, an object of a class of the program
@@ -976,7 +976,7 @@ impl Lowering<'_, '_> {
             // The checker gives no item to an `__iter__` that gives a value
             // of an unknown type, which may hold any item.
             return (self.program_item(class, name == "__next__"))
-                .is_none_or(|from| self.may_widen(item.rep, from));
+                .is_none_or(|from| self.checker_may_widen(item.rep, from));
         }
         let items = match self.is_fixed_tuple(class) {
             true => self.field_reps(class),
@@ -985,7 +985,9 @@ impl Lowering<'_, '_> {
                 None => return false,
             },
         };
-        items.into_iter().all(|from| self.may_widen(item.rep, from))
+        items
+            .into_iter()
+            .all(|from| self.checker_may_widen(item.rep, from))
     }
 
     /// [`Self::may_reach`] for `class`, a copy of `Dict` or of a view of
@@ -1004,7 +1006,7 @@ impl Lowering<'_, '_> {
             .enumerate()
             .all(|(i, (to, from))| match (call.kind, i) {
                 (Kind::Mapping, 0) => to.rep == from.rep,
-                _ => self.may_widen(to.rep, from.rep),
+                _ => self.checker_may_widen(to.rep, from.rep),
             })
     }
 
@@ -1012,7 +1014,7 @@ impl Lowering<'_, '_> {
     /// of `to`, `false` otherwise. A variable of `to` may not hold the value,
     /// as a tuple that may be a `NamedTuple` in a tuple of another class,
     /// or a function in a function of another type.
-    fn may_widen(&self, to: Rep, from: Rep) -> bool {
+    fn checker_may_widen(&self, to: Rep, from: Rep) -> bool {
         if self.holds(to, from) || matches!((to, from), (Rep::Func(_), Rep::Func(_))) {
             return true;
         }
@@ -1028,18 +1030,18 @@ impl Lowering<'_, '_> {
             if self.is_fixed_tuple(to) && self.is_fixed_tuple(from) {
                 return to_items.len() == from_items.len()
                     && (to_items.iter().zip(&from_items))
-                        .all(|(to, from)| self.may_widen(*to, *from));
+                        .all(|(to, from)| self.checker_may_widen(*to, *from));
             }
             return from_items
                 .iter()
-                .all(|from| to_items.iter().all(|to| self.may_widen(*to, *from)));
+                .all(|from| to_items.iter().all(|to| self.checker_may_widen(*to, *from)));
         }
         if self.is_iterator(from) && self.is_prelude_class(to, PreludeClass::Iter) {
             let item = self.copy_args(to).map(|mut args| args.remove(0).rep);
             let from = self.iterator_item(Rep::Object(from));
             return item
                 .zip(from)
-                .is_some_and(|(to, from)| self.may_widen(to, from));
+                .is_some_and(|(to, from)| self.checker_may_widen(to, from));
         }
         false
     }

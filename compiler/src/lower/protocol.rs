@@ -496,7 +496,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     false => [left, other],
                 };
                 let arm = self.arith_arm(range, (op, augmented), operands, ret, lower)?;
-                let arm = (self.converted(arm, ret))
+                let arm = (self.convert_in_arm(arm, ret))
                     .ok_or_else(|| unsupported(&range, "results of two types"))?;
                 value = Expr::IfElse {
                     cond: Box::new(test),
@@ -665,7 +665,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 None => self.expr(operand)?,
             };
             let value = match rep {
-                Some(rep) => (self.converted(value, rep))
+                Some(rep) => (self.convert_in_arm(value, rep))
                     .ok_or_else(|| self.unsupported_type(operand, "an argument of this type"))?,
                 None => value,
             };
@@ -754,26 +754,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Option<Expr> {
         let params = self.arm_params(protocol, "__setitem__", object, 2);
         match params.as_deref() {
-            Some([_, Some(rep)]) => self.converted(value, *rep),
+            Some([_, Some(rep)]) => self.convert_in_arm(value, *rep),
             _ => Some(value),
         }
     }
 
     /// `value` as a value of `rep` in the arm of a type of a generic
-    /// protocol, and
-    /// `None` when no conversion gives it. The code of the arm of a generic
-    /// one may never run, so a value of any other rep goes through a uniform
+    /// protocol, and `None` when no conversion gives it. The code of the arm
+    /// may never run, so a value of any other rep goes through a uniform
     /// value.
-    fn converted(&self, value: Expr, rep: Rep) -> Option<Expr> {
+    fn convert_in_arm(&self, value: Expr, rep: Rep) -> Option<Expr> {
         let from = value.rep();
         if from == Rep::Uniform || self.holds(rep, from) {
-            return self.convert(value, rep, Site::Caller);
+            return self.coerce_or_narrow(value, rep, Site::Caller);
         }
         if rep == Rep::None {
             return Some(Expr::block(vec![Stmt::Expr(value)], Expr::None));
         }
         let value = self.coerce(value, Rep::Uniform)?;
-        self.convert(value, rep, Site::Caller)
+        self.coerce_or_narrow(value, rep, Site::Caller)
     }
 
     /// The operation that `arm` gives for `args`, the lowered operands,
@@ -933,8 +932,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Err(_) => return Ok(Vec::new()),
             };
             let value = match generic {
-                true => self.converted(value, ret),
-                false => self.convert(value, ret, Site::Caller),
+                true => self.convert_in_arm(value, ret),
+                false => self.coerce_or_narrow(value, ret, Site::Caller),
             };
             let value = value.ok_or_else(|| unsupported(&node, "results of two types"))?;
             Ok::<_, Error>(vec![Stmt::Return(Some(value))])
