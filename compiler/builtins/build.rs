@@ -2,7 +2,9 @@
 //! Character Database in `ucd/`, which are the ones of Unicode 15.1, the
 //! version of CPython 3.13.
 
+use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
 /// One past the last code point.
@@ -18,8 +20,10 @@ fn main() {
             .unwrap_or_else(|error| panic!("ucd/{name}: {error}"))
     };
 
-    let categories = categories(&read("UnicodeData.txt"));
+    let data = read("UnicodeData.txt");
+    let data = characters(&data);
     let mut code = String::new();
+    let categories = categories(&data);
     // CPython takes a code point as printable when its category is not
     // `C` or `Z`, and the space as printable too.
     set(&mut code, "PRINTABLE", |cp| {
@@ -30,29 +34,22 @@ fn main() {
     set(&mut code, "ALPHA", |cp| {
         category(&categories, cp).starts_with('L')
     });
-    let data = read("UnicodeData.txt");
-    for (name, field) in [("DECIMAL", 6), ("DIGIT", 7)] {
-        let members = field_members(&data, field);
-        set(&mut code, name, |cp| {
-            members.get(cp as usize).copied().unwrap_or(false)
-        });
-    }
+    let with_value = |value: for<'a> fn(&Character<'a>) -> &'a str| {
+        members((data.iter().filter(|c| !value(c).is_empty())).map(|c| c.cp..=c.cp))
+    };
+    set_of(&mut code, "DECIMAL", &with_value(|c| c.decimal));
+    set_of(&mut code, "DIGIT", &with_value(|c| c.digit));
     // Each decimal digit is in a run of the ten digits from its zero.
-    let zeros: Vec<u32> = data
-        .lines()
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split(';').collect();
-            (fields.get(6) == Some(&"0")).then(|| code_point(fields.first().expect("a code point")))
-        })
+    let zeros: Vec<u32> = (data.iter().filter(|c| c.decimal == "0"))
+        .map(|c| c.cp)
         .collect();
     code.push_str(&format!(
         "static DECIMAL_ZEROS: [u32; {}] = {zeros:?};\n",
         zeros.len()
     ));
-    let numeric = listed(&read("DerivedNumericValues.txt"));
-    set(&mut code, "NUMERIC", |cp| {
-        numeric.get(cp as usize).copied().unwrap_or(false)
-    });
+    let numeric = read("DerivedNumericValues.txt");
+    let numeric = members(ranges(&numeric).map(|(range, _)| range));
+    set_of(&mut code, "NUMERIC", &numeric);
     let derived = read("DerivedCoreProperties.txt");
     for (name, property) in [
         ("CASED", "Cased"),
@@ -62,12 +59,10 @@ fn main() {
         ("XID_START", "XID_Start"),
         ("XID_CONTINUE", "XID_Continue"),
     ] {
-        let members = property_members(&derived, property);
-        set(&mut code, name, |cp| {
-            members.get(cp as usize).copied().unwrap_or(false)
-        });
+        let listed = ranges(&derived).filter(|(_, value)| *value == property);
+        set_of(&mut code, name, &members(listed.map(|(range, _)| range)));
     }
-    let cases = Cases::new(&read("UnicodeData.txt"), &read("SpecialCasing.txt"));
+    let cases = Cases::new(&data, &read("SpecialCasing.txt"));
     mapping(&mut code, "UPPER", &cases.upper);
     mapping(&mut code, "LOWER", &cases.lower);
     mapping(&mut code, "TITLE", &cases.title);
@@ -80,59 +75,74 @@ fn code_point(text: &str) -> u32 {
     u32::from_str_radix(text.trim(), 16).expect("a code point in hexadecimal")
 }
 
-/// Whether each code point has a value in the field `field` of
-/// `UnicodeData.txt`. A range of code points has no such value.
-fn field_members(data: &str, field: usize) -> Vec<bool> {
-    let mut members = vec![false; END as usize];
-    for line in data.lines() {
-        let fields: Vec<&str> = line.split(';').collect();
-        if fields.get(field).is_some_and(|value| !value.is_empty()) {
-            let cp = code_point(fields.first().expect("a code point"));
-            *members.get_mut(cp as usize).expect("a code point") = true;
-        }
-    }
-    members
+/// A line of `UnicodeData.txt`, with the fields that a table needs. A field
+/// without a value is empty.
+struct Character<'a> {
+    cp: u32,
+    name: &'a str,
+    category: &'a str,
+    decimal: &'a str,
+    digit: &'a str,
+    upper: &'a str,
+    lower: &'a str,
+    title: &'a str,
 }
 
-/// Whether a line of `data`, a file of the UCD whose lines start with a
-/// code point or a range, lists each code point.
-fn listed(data: &str) -> Vec<bool> {
-    let mut members = vec![false; END as usize];
-    for line in data.lines() {
-        let line = line.split('#').next().unwrap_or_default();
-        let Some((range, _)) = line.split_once(';') else {
-            continue;
-        };
-        let (first, last) = match range.split_once("..") {
-            Some((first, last)) => (code_point(first), code_point(last)),
-            None => (code_point(range), code_point(range)),
-        };
-        for cp in first..=last {
-            *members.get_mut(cp as usize).expect("a code point") = true;
-        }
-    }
-    members
+/// The lines of `data`, which is `UnicodeData.txt`.
+fn characters(data: &str) -> Vec<Character<'_>> {
+    data.lines()
+        .map(|line| {
+            let fields: Vec<&str> = line.split(';').collect();
+            let &[
+                cp,
+                name,
+                category,
+                _,
+                _,
+                _,
+                decimal,
+                digit,
+                _,
+                _,
+                _,
+                _,
+                upper,
+                lower,
+                title,
+            ] = fields.as_slice()
+            else {
+                panic!("a line of UnicodeData.txt without 15 fields: {line}");
+            };
+            Character {
+                cp: code_point(cp),
+                name,
+                category,
+                decimal,
+                digit,
+                upper,
+                lower,
+                title,
+            }
+        })
+        .collect()
 }
 
-/// Whether each code point has `property` in `DerivedCoreProperties.txt`,
-/// whose lines are a code point or a range, `;`, and the property.
-fn property_members(data: &str, property: &str) -> Vec<bool> {
-    let mut members = vec![false; END as usize];
-    for line in data.lines() {
+/// The lines of `data`, a file of the UCD whose lines are a code point or a
+/// range, `;` and a value, without the comments.
+fn ranges(data: &str) -> impl Iterator<Item = (RangeInclusive<u32>, &str)> {
+    data.lines().filter_map(|line| {
         let line = line.split('#').next().unwrap_or_default();
-        let Some((range, name)) = line.split_once(';') else {
-            continue;
-        };
-        if name.trim() != property {
-            continue;
-        }
-        let (first, last) = match range.split_once("..") {
-            Some((first, last)) => (code_point(first), code_point(last)),
-            None => (code_point(range), code_point(range)),
-        };
-        for cp in first..=last {
-            *members.get_mut(cp as usize).expect("a code point") = true;
-        }
+        let (range, value) = line.split_once(';')?;
+        let (first, last) = range.split_once("..").unwrap_or((range, range));
+        Some((code_point(first)..=code_point(last), value.trim()))
+    })
+}
+
+/// Whether one of `ranges` has each code point.
+fn members(ranges: impl Iterator<Item = RangeInclusive<u32>>) -> Vec<bool> {
+    let mut members = vec![false; END as usize];
+    for cp in ranges.flatten() {
+        *members.get_mut(cp as usize).expect("a code point") = true;
     }
     members
 }
@@ -150,19 +160,19 @@ impl Cases {
     /// and 14 of `UnicodeData.txt`, and the mapping of `SpecialCasing.txt`
     /// for a code point that has one there without a condition. A code
     /// point without a title case takes its upper case.
-    fn new(data: &str, special: &str) -> Cases {
-        let mut upper = std::collections::BTreeMap::new();
-        let mut lower = std::collections::BTreeMap::new();
-        let mut title = std::collections::BTreeMap::new();
-        for line in data.lines() {
-            let fields: Vec<&str> = line.split(';').collect();
-            let cp = code_point(fields.first().expect("a code point"));
-            for (map, field) in [(&mut upper, 12), (&mut lower, 13), (&mut title, 14)] {
-                match fields.get(field) {
-                    Some(mapped) if !mapped.is_empty() => {
-                        map.insert(cp, vec![code_point(mapped)]);
-                    }
-                    _ => {}
+    fn new(data: &[Character], special: &str) -> Cases {
+        let mut upper = BTreeMap::new();
+        let mut lower = BTreeMap::new();
+        let mut title = BTreeMap::new();
+        for character in data {
+            let cp = character.cp;
+            for (map, mapped) in [
+                (&mut upper, character.upper),
+                (&mut lower, character.lower),
+                (&mut title, character.title),
+            ] {
+                if !mapped.is_empty() {
+                    map.insert(cp, vec![code_point(mapped)]);
                 }
             }
             if let (None, Some(mapped)) = (title.get(&cp), upper.get(&cp)) {
@@ -185,7 +195,7 @@ impl Cases {
                 map.insert(cp, mapped.split_whitespace().map(code_point).collect());
             }
         }
-        let changed = |map: std::collections::BTreeMap<u32, Vec<u32>>| {
+        let changed = |map: BTreeMap<u32, Vec<u32>>| {
             map.into_iter()
                 .filter(|(cp, mapped)| mapped.as_slice() != [*cp])
                 .collect()
@@ -272,23 +282,20 @@ fn mapping(code: &mut String, name: &str, map: &[(u32, Vec<u32>)]) {
 }
 
 /// The general category of `cp`, which is `Cn` when no file gives one.
-fn category(categories: &[String], cp: u32) -> &str {
-    categories.get(cp as usize).map_or("Cn", String::as_str)
+fn category<'a>(categories: &[&'a str], cp: u32) -> &'a str {
+    categories.get(cp as usize).copied().unwrap_or("Cn")
 }
 
-/// The general category of each code point of `UnicodeData.txt`. A pair of
+/// The general category of each code point of `data`. A pair of
 /// lines whose names end in `First>` and `Last>` gives the category of every
 /// code point between the two.
-fn categories(data: &str) -> Vec<String> {
-    let mut categories = vec!["Cn".to_owned(); END as usize];
+fn categories<'a>(data: &[Character<'a>]) -> Vec<&'a str> {
+    let mut categories = vec!["Cn"; END as usize];
     let mut first = None;
-    for line in data.lines() {
-        let mut fields = line.split(';');
-        let (Some(cp), Some(name), Some(category)) = (fields.next(), fields.next(), fields.next())
-        else {
-            panic!("a line of UnicodeData.txt without three fields: {line}");
-        };
-        let cp = u32::from_str_radix(cp, 16).expect("a code point in hexadecimal");
+    for &Character {
+        cp, name, category, ..
+    } in data
+    {
         if name.ends_with(", First>") {
             first = Some(cp);
             continue;
@@ -299,11 +306,17 @@ fn categories(data: &str) -> Vec<String> {
             cp
         };
         for cp in start..=cp {
-            let slot = categories.get_mut(cp as usize).expect("a code point");
-            category.clone_into(slot);
+            *categories.get_mut(cp as usize).expect("a code point") = category;
         }
     }
     categories
+}
+
+/// [`set`] of the code points of `members`.
+fn set_of(code: &mut String, name: &str, members: &[bool]) {
+    set(code, name, |cp| {
+        members.get(cp as usize).copied().unwrap_or(false)
+    });
 }
 
 /// Writes the statics `{name}_BMP` and `{name}_ASTRAL`, the two lists of a

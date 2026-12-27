@@ -318,16 +318,6 @@ is the rest.
   over Command that gives the name of each variant, or at least a comment on
   Command that the cut reads the list, with a unit test that the parser knows
   each name of COMMANDS.
-- **R197**, low, `compiler/builtins/build.rs:99`: `build.rs` parses the lines
-  of the Unicode files again in each function.
-  Also: `compiler/builtins/build.rs:122`, `compiler/builtins/build.rs:82`,
-  `compiler/builtins/build.rs:47`, `compiler/builtins/build.rs:163` and 1 more.
-  Proposal: One parser of the files of ranges that gives (range, value), with
-  listed and property_members over it, and one parse of UnicodeData.txt to
-  records that the four readers use. The record also needs the name, since
-  categories finds the ranges by `, First>` and `, Last>`, or has to be built
-  after those pairs are joined, which must keep out of the decimal and case
-  readers. A helper for a set from a Vec<bool>.
 
 ## Tests
 
