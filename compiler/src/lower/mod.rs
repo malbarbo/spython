@@ -17,6 +17,7 @@ mod exceptions;
 mod expr;
 mod flow;
 mod format;
+mod funcs;
 mod generator;
 mod hash;
 mod identity;
@@ -63,34 +64,34 @@ use ruff_text_size::{Ranged, TextRange, TextSize};
 use ty_python_semantic::types::KnownClass;
 use ty_python_semantic::{Db, HasType, SemanticModel};
 
+use crate::cpython::names;
 use crate::cpython::traceback::FileLines;
-use crate::cpython::{Class, names};
 use crate::ir::{
     ArrayId, ArrayType, Capture, ClassId, Expr, Func, FuncId, FuncType, FuncTypeId, Identity,
     Import, ImportId, ModuleId, Place, Program, Raising, Rep, Site, SiteFrame, Stmt, ValueKind,
-    Var, VarId, Wasi,
+    VarId, Wasi,
 };
 use crate::{Docstring, Error, MainFile, Options, Unsupported};
 use build::{read, read_held};
 use builtin_value::BuiltinFunc;
 use capture::rebound;
 use class::Classes;
-use doctest::{DoctestScope, Tests};
+use doctest::Tests;
 use flow::{
-    Assigned, Bindings, Declared, always_returns, bindings_within, global_names, has_annotation,
-    is_pattern, pattern_elts,
+    Assigned, Bindings, Declared, bindings_within, global_names, has_annotation, is_pattern,
+    pattern_elts,
 };
+use funcs::Funcs;
 use name_error::{Suggestion, unbound_local};
-use params::{Fill, MAX_PARAMS, ParamKind, Sig, check_self, check_value_params, fill, params_of};
+use params::{MAX_PARAMS, ParamKind, Sig, check_self, check_value_params, fill, params_of};
 use resolve::TypeForm;
-use scope::{Comprehension, Locals, Namespace, Scope, Vars, extended};
+use scope::{Comprehension, Namespace, Scope, Vars, extended};
 use shapes::{
-    DefId, Shape, class_info, declared_shape, expr_shape, function_info, named_shape,
-    shared_constraints, slot_shape,
+    DefId, Shape, class_info, declared_shape, expr_shape, named_shape, shared_constraints,
+    slot_shape,
 };
 use sites::{SiteKey, attr_ranges};
 use special::{Op, Side};
-use yields::qualified_name;
 
 /// The program of `main`. With `tests`, the docstrings of the file and
 /// whether the report shows every example, the program runs the doctests
@@ -882,39 +883,6 @@ struct Arrays {
 struct FuncTypes {
     ids: HashMap<FuncType, FuncTypeId>,
     list: Vec<FuncType>,
-}
-
-#[derive(Default)]
-struct Funcs<'a, 'db> {
-    ids: HashMap<DefId, FuncId>,
-    sigs: Vec<Sig<'a, 'db>>,
-    /// [`Func::ordered`] of each function, by its id.
-    ordered: Vec<Option<ModuleId>>,
-    /// Whether a call of the function may raise, by the id of the function.
-    raises: Vec<bool>,
-}
-
-impl<'a, 'db> Funcs<'a, 'db> {
-    fn get(&self, id: FuncId) -> &Sig<'a, 'db> {
-        self.sigs.get(id.index()).expect("a function of the module")
-    }
-
-    /// Adds the function of `def` to the end of the queue of the lowering.
-    fn add(&mut self, def: DefId, sig: Sig<'a, 'db>) -> FuncId {
-        let id = self.add_generated(sig, true);
-        self.ids.insert(def, id);
-        id
-    }
-
-    /// Adds a function that no `def` of the program names, which may raise
-    /// when `raises` is `true`.
-    fn add_generated(&mut self, sig: Sig<'a, 'db>, raises: bool) -> FuncId {
-        let id = FuncId::new(self.sigs.len());
-        self.sigs.push(sig);
-        self.ordered.push(None);
-        self.raises.push(raises);
-        id
-    }
 }
 
 /// What an import binds.
@@ -1751,16 +1719,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (names.borrow_mut().imports).insert(name.to_owned(), (id, imported));
     }
 
-    /// The body of the function, lowered in its own scope and in its file,
-    /// with the reps of its type variables, together with `true` if the code
-    /// has an instruction of the prelude that may raise, `false` otherwise.
-    fn func(&self, id: FuncId) -> (Result<Func, Error>, bool) {
-        let sig = self.funcs.borrow().get(id).clone();
-        let context = self.context_in(sig.unit, sig.types.clone(), sig.ops.clone());
-        let (func, context) = self.entering(context, || self.func_of(&sig));
-        (sig.unit.name_file(func), context.raises.get())
-    }
-
     /// Runs `f`, which lowers other code than the one that the lowering is
     /// at, in `context`, and returns its result with the context at its end.
     fn entering<T>(
@@ -1804,152 +1762,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         f: impl FnOnce() -> T,
     ) -> T {
         self.entering(self.context_in(unit, types, ops), f).0
-    }
-
-    fn func_of(&self, sig: &Sig<'a, 'db>) -> Result<Func, Error> {
-        let def = sig.def.expect("a function with a def");
-        let (mut scope, bindings) = self.def_scope(
-            def,
-            sig.cls.is_some(),
-            (&sig.params, sig.rest_items),
-            sig.ret,
-            Vec::new(),
-        );
-        // `cls` is a local without a variable, and `class_of_cls` reads it.
-        if let Some(class) = sig.cls {
-            let cls = params_of(def).next().expect("a classmethod has cls");
-            let name = cls.name().to_string();
-            scope.locals.insert(name.clone());
-            scope.cls = Some((name, class));
-        }
-        scope.doctest = sig.doctest.map(|docstring| DoctestScope {
-            owner: docstring.owner.clone(),
-            example: None,
-        });
-        scope.frame = self.library_frame(def);
-        scope.not_implemented = sig.declared.is_some();
-        scope.items = match sig.rest_items {
-            Some((first, count)) => Some(self.items(def, &sig.params, (first, count))?),
-            None => None,
-        };
-        *self.context.scope.borrow_mut() = Some(scope);
-        if (self.context.scope.borrow().as_ref())
-            .and_then(|scope| scope.items.as_ref())
-            .is_some_and(|items| items.tuple)
-        {
-            self.declare_rest_tuple(def)?;
-        }
-        let body = self.def_body(def, &bindings, sig.ret, sig.doctest)?;
-        let rest = self.rest_tuple(sig);
-        let body = rest.into_iter().chain(body).collect();
-        let scope = self
-            .context
-            .scope
-            .take()
-            .expect("the scope of the function");
-        let frame = !self.in_prelude() || scope.frame.is_some();
-        let (vars, body) = match scope.yields {
-            Some(yields) => {
-                let name = qualified_name(self.context.unit.get().suite, def);
-                self.generator_maker(name, (scope, body), (&sig.params, sig.ret), yields)
-            }
-            None => (scope.vars.vars.list, body),
-        };
-        Ok(Func::new(frame, sig.params.len(), vars, sig.ret, body))
-    }
-
-    /// The code of `def`, whose result has `ret`, in the scope of its body,
-    /// which `bindings` gives. The body of a function of a docstring runs
-    /// the examples of `doctest`.
-    fn def_body(
-        &self,
-        def: &'a ast::StmtFunctionDef,
-        bindings: &Bindings<'a>,
-        ret: Rep,
-        doctest: Option<&'a Docstring>,
-    ) -> Result<Vec<Stmt>, Error> {
-        let yields = match doctest {
-            Some(_) => None,
-            None => self.yields_of(def)?,
-        };
-        if let Some(scope) = self.context.scope.borrow_mut().as_mut() {
-            scope.yields = yields;
-        }
-        self.declare_local_imports(bindings)?;
-        self.declare_vars(bindings)?;
-        self.declare_cells(def)?;
-        let mut body = match doctest {
-            Some(docstring) => self.doctest_body(def, docstring)?,
-            None => self.body(&def.body)?,
-        };
-        // The checker gives `Never` to a name in code that it sees as
-        // unreachable, which may still run, so a call of `assert_never`, of
-        // `exit` or of `quit` counts there by its name, and any other call
-        // counts when the checker types the call `Never` and not its callee.
-        let never = |expr: &ast::Expr| {
-            let ast::Expr::Call(call) = expr else {
-                return false;
-            };
-            self.member_of("typing", &call.func)
-                .is_some_and(|(_, member)| member == "assert_never")
-                || matches!(
-                    self.builtin_name(&call.func).as_deref(),
-                    Some("exit" | "quit")
-                )
-                || expr_shape(self.model(), call) == Some(Shape::Never)
-                    && expr_shape(self.model(), &*call.func) != Some(Shape::Never)
-        };
-        // An `__exit__` of `None` never keeps an exception of the body from
-        // going on.
-        // The value of a protocol is an object of a class of the program
-        // that satisfies it.
-        let suppresses = |w: &ast::StmtWith| {
-            !w.items.iter().all(|item| {
-                let node = &item.context_expr;
-                let classes = match self.protocol_of(node) {
-                    Some(protocol) => self.satisfying(&protocol),
-                    None => (expr_shape(self.model(), node))
-                        .and_then(|shape| self.class_of_shape(&shape))
-                        .into_iter()
-                        .collect(),
-                };
-                !classes.is_empty()
-                    && classes.iter().all(|&class| {
-                        self.method(class, "__exit__").is_some_and(|exit| {
-                            exit.def
-                                .returns
-                                .as_deref()
-                                .is_some_and(ast::Expr::is_none_literal_expr)
-                        })
-                    })
-            })
-        };
-        if ret != Rep::None && yields.is_none() && !always_returns(&def.body, &never, &suppresses) {
-            // The rep of a union without `None` holds `None` too.
-            let none = function_info(self.model(), def)
-                .filter(|info| self.takes_none(&info.ret))
-                .and_then(|_| self.coerce(Expr::None, ret));
-            body.push(match none {
-                Some(none) => Stmt::Return(Some(none)),
-                // typeshed says that the function gives a value, as the
-                // comment at the end of `hsv_to_rgb` does.
-                None if self.context.unit.get().library.is_some() => {
-                    let text = format!("{} of the library ended without a return", def.name);
-                    self.raise_stmt(
-                        Class::Limit,
-                        Some(Expr::Str(text)),
-                        self.site(def.name.range()),
-                    )
-                }
-                None => {
-                    return Err(unsupported(
-                        &def.name,
-                        "a function that may end without a return",
-                    ));
-                }
-            });
-        }
-        Ok(body)
     }
 
     /// A new variable of `rep` that no name of the program reads, local to
@@ -2289,142 +2101,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// A function that the compiler writes, without a frame in a
-    /// traceback, with a parameter of each rep of `params` and the code of
-    /// `body`, which reads the parameters as the first locals.
-    pub(super) fn generated(&self, params: Vec<Rep>, ret: Rep, body: Vec<Stmt>) -> FuncId {
-        let id = self.reserve(params, ret);
-        self.define(id, false, body);
-        id
-    }
-
-    /// [`Self::generated`] whose code `lower` gives in a scope of its own,
-    /// where each hidden variable that the code needs is a local of the
-    /// function.
-    fn generated_in_scope(
-        &self,
-        params: Vec<Rep>,
-        ret: Rep,
-        lower: impl FnOnce() -> Result<Vec<Stmt>, Error>,
-    ) -> Result<FuncId, Error> {
-        let (locals, body) = self.in_own_scope(params.clone(), ret, lower);
-        let body = body?;
-        let id = self.reserve(params, ret);
-        self.define_with(id, false, &locals, body);
-        Ok(id)
-    }
-
-    /// What `lower` gives in the scope of a function with a parameter of
-    /// each rep of `params` and a result of `ret`, together with the rep of
-    /// each local that it adds after the parameters.
-    fn in_own_scope<T>(
-        &self,
-        params: Vec<Rep>,
-        ret: Rep,
-        lower: impl FnOnce() -> Result<T, Error>,
-    ) -> (Vec<Rep>, Result<T, Error>) {
-        let count = params.len();
-        let mut vars = Locals::default();
-        for rep in &params {
-            vars.add_unnamed(*rep);
-        }
-        let scope = Scope::function(String::new(), count, ret, vars, Vec::new(), Vec::new());
-        let (scope, value) = self.in_scope(scope, lower);
-        let locals = (scope.vars.vars.list.iter().skip(count))
-            .map(|var| var.rep)
-            .collect();
-        (locals, value)
-    }
-
-    /// A function that the compiler writes, with a parameter of each rep of
-    /// `params`, whose code [`Self::define`] gives later. The code may call
-    /// the function.
-    fn reserve(&self, params: Vec<Rep>, ret: Rep) -> FuncId {
-        let fills = params.iter().map(|_| Fill::Required).collect();
-        self.reserve_with(params, ret, fills, true)
-    }
-
-    /// [`Self::reserve`] of a function that never raises.
-    fn reserve_quiet(&self, params: Vec<Rep>, ret: Rep) -> FuncId {
-        let fills = params.iter().map(|_| Fill::Required).collect();
-        self.reserve_with(params, ret, fills, false)
-    }
-
-    /// [`Self::reserve`] of a function with the fill of each parameter in
-    /// `fills`, which may raise when `raises` is `true`.
-    fn reserve_with(&self, params: Vec<Rep>, ret: Rep, fills: Vec<Fill>, raises: bool) -> FuncId {
-        self.funcs.borrow_mut().add_generated(
-            Sig::new(self.context.unit.get(), None, (params, fills, ret)),
-            raises,
-        )
-    }
-
-    /// Gives `id`, a function of [`Self::reserve`], the code of `body`,
-    /// which reads the parameters as the first locals. A function with a
-    /// `frame` has a frame in a traceback, from the sites of its code.
-    fn define(&self, id: FuncId, frame: bool, body: Vec<Stmt>) {
-        self.define_with(id, frame, &[], body);
-    }
-
-    /// [`Self::define`] of a function with a local of each rep of
-    /// `locals` after the parameters.
-    fn define_with(&self, id: FuncId, frame: bool, locals: &[Rep], body: Vec<Stmt>) {
-        let func = self.func_of_sig(id, frame, locals, body);
-        self.lowered.borrow_mut().insert(id.index(), func);
-    }
-
-    /// [`Self::define`] of the code of a value of the type of function
-    /// `ty`, without a frame, which captures a value of each rep of
-    /// `captures`.
-    fn define_value(
-        &self,
-        id: FuncId,
-        (ty, kind): (FuncTypeId, ValueKind),
-        captures: &[Rep],
-        body: Vec<Stmt>,
-    ) {
-        let func = Func {
-            value: Some(ty),
-            kind,
-            captures: (captures.iter())
-                .map(|rep| Capture {
-                    rep: *rep,
-                    cell: false,
-                })
-                .collect(),
-            ..self.func_of_sig(id, false, &[], body)
-        };
-        self.lowered.borrow_mut().insert(id.index(), func);
-    }
-
-    /// Makes `id`, a function of [`Self::reserve`], call `target` in its
-    /// place.
-    fn alias(&self, id: FuncId, target: FuncId) {
-        let func = Func {
-            alias: Some(target),
-            ..self.func_of_sig(id, false, &[], Vec::new())
-        };
-        self.lowered.borrow_mut().insert(id.index(), func);
-    }
-
-    /// The function `id` with `body`, whose variables are its parameters,
-    /// from its signature, and a local of each rep of `locals`.
-    fn func_of_sig(&self, id: FuncId, frame: bool, locals: &[Rep], body: Vec<Stmt>) -> Func {
-        let sig = self.funcs.borrow().get(id).clone();
-        let params = sig.params.iter().map(|rep| (rep, false));
-        let vars = params
-            .chain(locals.iter().map(|rep| (rep, true)))
-            .map(|(rep, hidden)| Var {
-                rep: *rep,
-                flagged: false,
-                ordered: None,
-                cell: None,
-                hidden,
-            })
-            .collect();
-        Func::new(frame, sig.params.len(), vars, sig.ret, body)
-    }
-
     /// [`Self::rep_of`], with the rep [`Rep::None`] for the value `None`.
     fn value_rep(&self, shape: Option<Shape>) -> Option<Rep> {
         match shape {
@@ -2750,45 +2426,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn list_item_of(&self, rep: Rep) -> Option<Rep> {
         let args = self.copy_args(self.list_class(rep)?)?;
         Some(args.first().expect("the type of the items").rep)
-    }
-
-    /// Lowers the functions of the queue after the ones in `funcs`. The
-    /// lowering of a function may declare another one, which goes to the
-    /// end of the queue.
-    /// A function that the compiler writes and has no code yet, as the
-    /// function of a slot, keeps its place with an empty function until
-    /// the code comes.
-    fn lower_queue(&self, funcs: &mut Vec<Func>) -> Result<(), Error> {
-        for (i, func) in funcs.iter_mut().enumerate() {
-            if let Some(lowered) = self.lowered.borrow_mut().remove(&i) {
-                *func = lowered;
-            }
-        }
-        while funcs.len() < self.funcs.borrow().sigs.len() {
-            let id = FuncId::new(funcs.len());
-            let lowered = self.lowered.borrow_mut().remove(&id.index());
-            let has_def = self.funcs.borrow().get(id).def.is_some();
-            funcs.push(match lowered {
-                Some(func) => func,
-                None if has_def => self.func(id).0?,
-                None => Func::new(false, 0, Vec::new(), Rep::None, Vec::new()),
-            });
-        }
-        Ok(())
-    }
-
-    /// Makes the function that gives the `repr` of a `str` and of an object
-    /// of each class in `classes`, which the `repr` of a uniform value
-    /// calls, and returns the one of the `str`. A class whose `repr` needs
-    /// the `repr` of a function gets none, and the `repr` of a uniform
-    /// value stops the program for its object.
-    fn uniform_reprs(&self, classes: std::ops::Range<usize>) -> Result<Option<FuncId>, Error> {
-        for class in classes.map(ClassId::new) {
-            if self.has_repr(class) {
-                self.class_conversion(class, true);
-            }
-        }
-        self.prelude_named("str", "repr_of")
     }
 }
 
