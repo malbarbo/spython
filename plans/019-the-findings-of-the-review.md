@@ -183,6 +183,10 @@ and where the work differs from the proposal.
      "Decisions of the user"). About 180 places have one of 86 texts, so it goes
      by text, the ones with the most places first.
 
+Wave A landed on 2026-12-27, in b003b474. `/code-review` found two bugs, both
+fixed, and 13 of the changes of `/simplify` keep the bytes. The corpus has
+1466443 bytes before and after the wave.
+
 ### Wave B, the low findings of `lower/`
 
 In each step the renames come last.
