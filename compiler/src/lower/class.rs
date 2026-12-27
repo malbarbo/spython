@@ -36,16 +36,14 @@ use super::params::{
 };
 use super::prelude::prelude_fills;
 use super::resolve::{Named, TypeForm};
+use super::scope::{ClassBody, ClassName, ClassValue, Comprehension, Locals, Scope};
 use super::shapes::{
     ArgBinding, ClassId as CheckerClass, ClassInfo, Shape, call_bindings, class_info,
     declared_shape, declares_type_var, expr_shape, function_info, is_module,
 };
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
-use super::{
-    ClassBody, ClassName, ClassValue, Comprehension, HashSet, Held, Imported, Locals, Lowering,
-    Scope, TypeArg, Unit, private, unsupported,
-};
+use super::{HashSet, Held, Imported, Lowering, TypeArg, Unit, private, unsupported};
 use crate::Error;
 use crate::cpython::dataclasses::{
     CLASS_NAMESPACE, DATACLASSES, REPLACE_FRAMES, mutable_default, mutable_default_frames,

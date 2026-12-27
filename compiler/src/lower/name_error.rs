@@ -11,8 +11,9 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{param, read};
 use super::class::{Holder, Listed};
+use super::scope::{ClassValue, Scope};
 use super::shapes::{Shape, expr_shape, is_builtins};
-use super::{ClassValue, Lowering, Scope, Unit, unsupported};
+use super::{Lowering, Unit, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names, suggest};
 use crate::ir::{

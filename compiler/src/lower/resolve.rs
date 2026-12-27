@@ -1,10 +1,11 @@
 //! The class, the function or the type of a module that an expression reads
 //! by its name or through the module.
 
-use super::shapes::{Shape, expr_shape};
 use ruff_python_ast as ast;
 
-use super::{Imported, Lowering, Namespace, Unit, unsupported};
+use super::scope::Namespace;
+use super::shapes::{Shape, expr_shape};
+use super::{Imported, Lowering, Unit, unsupported};
 use crate::Error;
 use crate::ir::{Binding, Check, ClassId, Expr, FuncId, Stmt, VarId};
 

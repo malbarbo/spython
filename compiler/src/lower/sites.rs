@@ -9,7 +9,8 @@ use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use super::doctest::DoctestScope;
 use super::library::LibraryFrame;
-use super::{Lowering, Scope, flow};
+use super::scope::Scope;
+use super::{Lowering, flow};
 use crate::cpython::traceback::{self, FileLines};
 use crate::ir::{Site, SiteFrame};
 

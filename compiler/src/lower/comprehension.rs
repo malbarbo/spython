@@ -8,8 +8,9 @@ use ruff_text_size::{Ranged, TextRange};
 use super::build::generated_call;
 use super::capture::inner_reads;
 use super::flow::names_in;
+use super::scope::{Comprehension, ComprehensionVar, OpenComprehension};
 use super::shapes::expr_shape;
-use super::{Comprehension, ComprehensionVar, Lowering, OpenComprehension, unsupported};
+use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::{CellStart, ClassId, Expr, Place, Rep, Stmt};
 

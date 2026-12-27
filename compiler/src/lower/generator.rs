@@ -7,9 +7,10 @@ use ruff_text_size::Ranged;
 use super::build::param;
 use super::capture::{Captures, free_names_of_generator, inner_reads};
 use super::flow::names_in;
+use super::scope::{Locals, Scope};
 use super::shapes::{Shape, expr_shape};
 use super::yields::Around;
-use super::{Locals, Lowering, Scope, Yields, unsupported};
+use super::{Lowering, Yields, unsupported};
 use crate::Error;
 use crate::ir::{Expr, Rep};
 

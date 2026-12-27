@@ -16,9 +16,10 @@ use super::name_error::free_variable;
 use super::params::{ParamKind, check_value_params, params_of};
 use super::prelude::builtin_module;
 use super::resolve::Named;
+use super::scope::{Locals, Scope, ScopeCapture};
 use super::shapes::{Builtin, DefId, Param as CheckerParam, Shape, expr_shape, function_info};
 use super::yields::qualified_name;
-use super::{Loaded, Locals, Lowering, Scope, ScopeCapture, ValueGetter, unsupported};
+use super::{Loaded, Lowering, ValueGetter, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{
