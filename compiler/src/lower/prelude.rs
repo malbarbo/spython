@@ -13,6 +13,7 @@ use ty_python_semantic::Db;
 use super::build::{generated_call, if_exact, if_rep, param, read, switch};
 use super::call::{in_place, one_arg, push_arg};
 use super::class::MethodKind;
+use super::declare::is_enum_def;
 use super::enums::StrTest;
 use super::expr::machine;
 use super::params::{Fill, Param, ParamKind, Sig, params_of};
@@ -22,7 +23,7 @@ use super::shapes::{
 use super::special::{class_pairs_body, same_pairs};
 use super::{
     Bindings, CopyArgs, Loaded, Lowering, Op, PreludeParams, Side, TypeArg, Unit, arg_rep,
-    is_enum_def, is_plain, unsupported,
+    is_plain, unsupported,
 };
 use crate::Error;
 use crate::cpython::{Class, names};

@@ -20,6 +20,7 @@ use super::build::{
 };
 use super::class_flow::{Flow, Held as HeldNames, attribute_names, changed_names, runs_in_body};
 use super::class_value::{TYPE_FIELDS, object_literals};
+use super::declare::Imported;
 use super::enums::{NAME, StrTest, VALUE};
 use super::expr::int_literal;
 use super::flow::{
@@ -43,7 +44,7 @@ use super::shapes::{
 };
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
-use super::{HashSet, Held, Imported, Lowering, TypeArg, Unit, private, unsupported};
+use super::{HashSet, Held, Lowering, TypeArg, Unit, private, unsupported};
 use crate::Error;
 use crate::cpython::dataclasses::{
     CLASS_NAMESPACE, DATACLASSES, REPLACE_FRAMES, mutable_default, mutable_default_frames,

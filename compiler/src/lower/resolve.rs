@@ -3,9 +3,10 @@
 
 use ruff_python_ast as ast;
 
+use super::declare::Imported;
 use super::scope::Namespace;
 use super::shapes::{Shape, expr_shape};
-use super::{Imported, Lowering, Unit, unsupported};
+use super::{Lowering, Unit, unsupported};
 use crate::Error;
 use crate::ir::{Binding, Check, ClassId, Expr, FuncId, Stmt, VarId};
 

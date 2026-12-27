@@ -3,8 +3,9 @@
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextSize};
 
+use super::declare::Imported;
 use super::shapes::{Shape, expr_shape};
-use super::{Imported, Lowering, unsupported};
+use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::{Binding, Check, Expr, Place};
 

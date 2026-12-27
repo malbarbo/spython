@@ -13,13 +13,14 @@ use ty_python_semantic::types::KnownClass;
 use ty_python_semantic::{Db, HasType, SemanticModel};
 
 use super::build::{generated_call, load_global, read};
+use super::declare::Imported;
 use super::flow::{Bindings, imported_name, is_added_import, live_clauses};
 use super::module_names::is_reserved;
 use super::resolve::Named;
 use super::scope::Scope;
 use super::shapes::{Shape, expr_shape, function_info};
 use super::stmt::is_library;
-use super::{Imported, Loaded, Lowering, TESTED, Unit, unsupported};
+use super::{Loaded, Lowering, TESTED, Unit, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{

@@ -9,13 +9,14 @@ use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use super::build::param;
 use super::capture::{self, Captures};
+use super::declare::Imported;
 use super::doctest::DoctestScope;
 use super::flow::{self, Bindings};
 use super::library::LibraryFrame;
 use super::params::{ParamKind, Sig, func_params, params_of};
 use super::resolve::TypeForm;
 use super::shapes::{Shape, class_info, function_info};
-use super::{Imported, Lowering, Unit, Yields, modules, unsupported};
+use super::{Lowering, Unit, Yields, modules, unsupported};
 use crate::Error;
 use crate::ir::{
     Binding, CellStart, ClassId, FuncId, ImportId, ModuleId, Place, Rep, Stmt, Var, VarId,
