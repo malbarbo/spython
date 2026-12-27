@@ -18,6 +18,7 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 mod div;
 mod gamma;
 pub mod hash;
+mod limits;
 mod log;
 mod math;
 mod pow;
@@ -27,9 +28,10 @@ pub mod unicode;
 
 pub use div::{floor_div, fmod, modulo};
 pub use gamma::{gamma, lgamma};
+pub use limits::DIGITS_TEXT_MAX;
 pub use log::log;
 pub use pow::{exp, exp2, pow};
-pub use round::{DIGITS_TEXT_MAX, digits, round};
+pub use round::{digits, round};
 pub use tanh::tanh;
 
 /// The `float` of the `len` bytes of ASCII at `text`, which have the form of

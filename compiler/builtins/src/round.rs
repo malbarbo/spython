@@ -9,19 +9,14 @@
 //!
 //! The notice of CPython is in `NOTICE`.
 
+use crate::limits::{DIGITS, DIGITS_TEXT_MAX};
+
 /// Above this many digits, every float is already round. CPython calls it
 /// `NDIGITS_MAX`.
 const DIGITS_MAX: i32 = 323;
 /// Below this many digits, every float rounds to 0. CPython calls it
 /// `NDIGITS_MIN`.
 const DIGITS_MIN: i32 = -308;
-/// The most digits of the exact value of a float, which `m * 5^1074` of
-/// the least normal float has. A float of at least 1 has at most 309.
-const DIGITS: usize = 767;
-
-/// The longest text of [`digits`], with each digit of the exact value of a
-/// float, a carry in front, and `e` with the place of the point.
-pub const DIGITS_TEXT_MAX: usize = DIGITS + 13;
 
 /// Writes the digits of `|x|`, a finite float, to `out` as [`digits`]
 /// says, and returns their length.

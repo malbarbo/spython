@@ -201,14 +201,6 @@ is the rest.
   Error::Stub keeps only the text of a statement. Put file.path in the panic of
   modules(). The test what_the_join_does_not_take_is_an_error changes with
   them, and gets the case of the decorator, which it does not have.
-- **R118**, low, `compiler/src/emit/repr/float.rs:20`: The check that the
-  digits of a float fit in the scratch area tests a copied number, not the
-  constant of the builtins.
-  Also: `compiler/src/emit/repr/float.rs:434`,
-  `compiler/builtins/src/round.rs:24`.
-  Proposal: Move DIGITS and DIGITS_TEXT_MAX to compiler/builtins/src/limits.rs,
-  a file with constants only. Include it from the compiler with `#[path]`, with
-  a comment that says why, and delete the copy in float.rs.
 - **R121**, low, `compiler/src/emit/repr/mod.rs:2362`: The facade of int relies
   on an int being an i32 in several places, though IntRepr is there to take
   another variant.

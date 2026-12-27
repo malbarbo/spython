@@ -15,9 +15,11 @@ use crate::emit::runtime::exc::Exceptions;
 use crate::emit::runtime::host::{self, Host, SCRATCH_SIZE};
 use crate::ir::{CmpOp, DivOp, FloatFunc2, FloatOp, MathFunc, MathFunc2};
 
-/// The longest text that `f64_digits` writes, `DIGITS_TEXT_MAX` of the
-/// builtins.
-const DIGITS_TEXT_MAX: usize = 780;
+/// The sizes of the texts of the builtins. The crate of the builtins has
+/// the panic handler and the profile of the wasm, outside the workspace, so
+/// the emitter includes the file.
+#[path = "../../../builtins/src/limits.rs"]
+mod limits;
 
 pub(super) enum FloatRepr {
     /// An `f64`.
@@ -417,7 +419,7 @@ impl FloatRepr {
     pub fn digits(&self, m: &mut ModuleState, f: &mut FuncState, str: &mut StrRepr) {
         match self {
             FloatRepr::F64 { scratch, .. } => {
-                const { assert!(DIGITS_TEXT_MAX <= SCRATCH_SIZE) };
+                const { assert!(limits::DIGITS_TEXT_MAX <= SCRATCH_SIZE) };
                 let digits = m.builtin("f64_digits");
                 f.ins().i32_const(*scratch).call(digits);
                 str.scratch_ascii(m, f);
