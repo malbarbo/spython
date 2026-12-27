@@ -185,6 +185,7 @@ fn lower_program(
         classes: RefCell::new(Classes::default()),
         arrays: RefCell::new(Arrays::default()),
         func_types: RefCell::new(FuncTypes::default()),
+        exception_funcs: exceptions::ExceptionFuncs::default(),
         func_values: closure::FuncValues::default(),
         rest_copies: RefCell::new(HashMap::new()),
         builtin_funcs: RefCell::new(Vec::new()),
@@ -204,10 +205,6 @@ fn lower_program(
         structurals: RefCell::default(),
         protocols: RefCell::default(),
         prelude_params: RefCell::new(HashMap::new()),
-        exception_news: RefCell::new(HashMap::new()),
-        copy_news: RefCell::new(HashMap::new()),
-        arg_str: Cell::new(None),
-        cached_exceptions: RefCell::default(),
         uniform_repr: Cell::new(false),
         chained: Cell::new(false),
         context_written: Cell::new(false),
@@ -656,6 +653,7 @@ struct Lowering<'a, 'db> {
     classes: RefCell<Classes<'a, 'db>>,
     arrays: RefCell<Arrays>,
     func_types: RefCell<FuncTypes>,
+    exception_funcs: exceptions::ExceptionFuncs,
     func_values: closure::FuncValues,
     /// The copy of a function with `*args` for the reps of the items of
     /// `*args` in a call, by the file and the range of the `def`.
@@ -712,19 +710,6 @@ struct Lowering<'a, 'db> {
     structurals: RefCell<Vec<structural::Structural>>,
     /// The protocols of the program, in the order of their statements.
     protocols: RefCell<Vec<protocol::Protocol<'a, 'db>>>,
-    /// The function that creates an exception of each class of
-    /// `exceptions.py` that the program raises, by the class.
-    exception_news: RefCell<HashMap<ClassId, FuncId>>,
-    /// The function that creates an object of each class whose nearest
-    /// `__init__` is one of `exceptions.py` other than the one of
-    /// `Raisable`, from the tuple of its arguments.
-    copy_news: RefCell<HashMap<ClassId, FuncId>>,
-    /// The function that every call of `arg_str` of the intrinsics calls,
-    /// after the first call.
-    arg_str: Cell<Option<FuncId>>,
-    /// The classes of `exceptions.py` that [`Self::cached_exception`] has
-    /// found, by name.
-    cached_exceptions: RefCell<HashMap<&'static str, ClassId>>,
     /// Whether the program gives the `repr` of a uniform value.
     uniform_repr: Cell<bool>,
     /// Whether the program sets the cause of an exception, which

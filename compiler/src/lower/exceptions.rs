@@ -1,6 +1,9 @@
 //! `try` and `raise`, and the functions that create the exceptions of the
 //! classes of `exceptions.py` of the prelude.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+
 use ruff_python_ast as ast;
 use ruff_python_ast::helpers::ReturnStatementVisitor;
 use ruff_python_ast::statement_visitor::StatementVisitor;
@@ -29,6 +32,24 @@ enum Raised {
     Class(Vec<Stmt>, ClassId),
     /// A class value.
     Value(Expr, HeldClass),
+}
+
+/// The functions and the classes that the lowering found for the exceptions.
+#[derive(Default)]
+pub(super) struct ExceptionFuncs {
+    /// The function that creates an exception of each class of
+    /// `exceptions.py` that the program raises, by the class.
+    news: RefCell<HashMap<ClassId, FuncId>>,
+    /// The function that creates an object of each class whose nearest
+    /// `__init__` is one of `exceptions.py` other than the one of
+    /// `Raisable`, from the tuple of its arguments.
+    copy_news: RefCell<HashMap<ClassId, FuncId>>,
+    /// The function that every call of `arg_str` of the intrinsics calls,
+    /// after the first call.
+    arg_str: Cell<Option<FuncId>>,
+    /// The classes of `exceptions.py` that [`Lowering::cached_exception`] has
+    /// found, by name.
+    classes: RefCell<HashMap<&'static str, ClassId>>,
 }
 
 impl<'a> Lowering<'a, '_> {
@@ -637,13 +658,16 @@ impl<'a> Lowering<'a, '_> {
     /// arguments, which runs `init`, the `__init__` of `exceptions.py` of
     /// the class.
     fn copy_new(&self, class: ClassId, init: FuncId) -> FuncId {
-        if let Some(func) = self.copy_news.borrow().get(&class) {
+        if let Some(func) = self.exception_funcs.copy_news.borrow().get(&class) {
             return *func;
         }
         let tuple = Rep::Object(self.uniform_tuple_class());
         let object = Rep::Object(class);
         let func = self.reserve_quiet(vec![tuple], object);
-        self.copy_news.borrow_mut().insert(class, func);
+        self.exception_funcs
+            .copy_news
+            .borrow_mut()
+            .insert(class, func);
         let body = vec![
             Stmt::Assign {
                 targets: vec![Place::Local(VarId::new(1))],
@@ -724,11 +748,11 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn arg_str(&self, call: &ast::ExprCall, value: Expr) -> Expr {
         let site = self.site(call.range());
         let args = vec![self.uniform(value)];
-        if let Some(func) = self.arg_str.get() {
+        if let Some(func) = self.exception_funcs.arg_str.get() {
             return generated_call(func, args, Rep::Str, site);
         }
         let func = self.reserve(vec![Rep::Uniform], Rep::Str);
-        self.arg_str.set(Some(func));
+        self.exception_funcs.arg_str.set(Some(func));
         let any_args = |this: &Self| this.any_args.get();
         self.define_later(func, false, any_args, |this, any_args| {
             let value = param(0, Rep::Uniform);
@@ -757,11 +781,14 @@ impl<'a> Lowering<'a, '_> {
     /// The class `name` of `exceptions.py`, which the first call finds. The
     /// module has to have the class.
     pub(super) fn cached_exception(&self, name: &'static str) -> ClassId {
-        if let Some(class) = self.cached_exceptions.borrow().get(name) {
+        if let Some(class) = self.exception_funcs.classes.borrow().get(name) {
             return *class;
         }
         let class = (self.exception_named(name)).expect("a class of exceptions.py");
-        self.cached_exceptions.borrow_mut().insert(name, class);
+        self.exception_funcs
+            .classes
+            .borrow_mut()
+            .insert(name, class);
         class
     }
 
@@ -771,13 +798,13 @@ impl<'a> Lowering<'a, '_> {
     /// frame and no test of the depth of the calls, so the emitter may call
     /// it to raise a `RecursionError` at the limit.
     pub(super) fn exception_new(&self, object: ClassId) -> FuncId {
-        if let Some(func) = self.exception_news.borrow().get(&object) {
+        if let Some(func) = self.exception_funcs.news.borrow().get(&object) {
             return *func;
         }
         let root = self.raisable();
         let tuple = self.uniform_tuple_class();
         let func = self.reserve_quiet(vec![Rep::StrOrNone], Rep::Object(root));
-        self.exception_news.borrow_mut().insert(object, func);
+        self.exception_funcs.news.borrow_mut().insert(object, func);
         self.classes.borrow_mut().instantiated.insert(object);
         let text = || param(0, Rep::StrOrNone);
         let arg = Expr::Narrow {
