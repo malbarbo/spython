@@ -90,7 +90,7 @@ impl<'a> Lowering<'a, '_> {
             .classes
             .borrow()
             .get(class)
-            .members
+            .members()
             .iter()
             .position(|member| member.is_named(&attr.attr));
         let value = match member {

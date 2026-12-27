@@ -5,6 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{generated_call, param, read, widen};
+use super::class::KindData;
 use super::class::enum_members::Boundary;
 use super::class::enum_members::{OWN, VALUE};
 use super::shapes::{ClassId as CheckerClass, Shape, expr_shape};
@@ -32,11 +33,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The first read may run out of memory at `site`.
     pub(super) fn enum_value(&self, class: ClassId, site: Site) -> Expr {
         let rep = Rep::Object(self.enum_type());
-        if let Some(func) = self.classes.borrow().get(class).value {
+        if let Some(func) = self
+            .classes
+            .borrow()
+            .get(class)
+            .enum_data()
+            .and_then(|data| data.value)
+        {
             return generated_call(func, Vec::new(), rep, site);
         }
         let func = self.reserve(Vec::new(), rep);
-        self.classes.borrow_mut().get_mut(class).value = Some(func);
+        match &mut self.classes.borrow_mut().get_mut(class).data {
+            KindData::Enum(data) => data.value = Some(func),
+            _ => unreachable!("the value of a class that is not an Enum"),
+        }
         let (name, module) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
@@ -51,7 +61,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let (mut members, mut values, mut names, mut named) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        for (i, declared) in self.classes.borrow().get(class).members.iter().enumerate() {
+        for (i, declared) in self
+            .classes
+            .borrow()
+            .get(class)
+            .members()
+            .iter()
+            .enumerate()
+        {
             members.push(member(i));
             values.push(
                 self.coerce(literal(&declared.value), Rep::Uniform)
@@ -68,7 +85,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (flag, global_enum) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
-            (declared.flag, declared.global_enum)
+            let data = declared.enum_data().expect("an Enum");
+            (data.flag, data.global_enum)
         };
         let flags = [
             Expr::Bool(flag.is_some()),
@@ -101,7 +119,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         let member = self.classes.borrow().ids.get(class).and_then(|id| {
             let classes = self.classes.borrow();
-            let members = &classes.get(*id).members;
+            let members = classes.get(*id).members();
             let member = members
                 .iter()
                 .position(|member| member.is_named(&attr.attr))?;
@@ -126,7 +144,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let decorator = (def.decorator_list.iter()).find(|d| self.is_unique(def, d))?;
         let duplicates: Vec<String> = {
             let classes = self.classes.borrow();
-            let members = &classes.get(class).members;
+            let members = classes.get(class).members();
             (def.body.iter())
                 .filter_map(|stmt| match stmt {
                     ast::Stmt::Assign(assign) => match &*assign.targets {
@@ -147,7 +165,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (kind, name) = {
             let classes = self.classes.borrow();
             let info = classes.get(class);
-            let kind = if info.flag.is_some() { "flag" } else { "enum" };
+            let kind = if info.flag().is_some() {
+                "flag"
+            } else {
+                "enum"
+            };
             (kind, info.name().to_owned())
         };
         Some(self.raise_stmt(
@@ -180,7 +202,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, what));
         };
-        if arg.is_starred_expr() || self.classes.borrow().get(class).members.is_empty() {
+        if arg.is_starred_expr() || self.classes.borrow().get(class).members().is_empty() {
             return Err(unsupported(call, what));
         }
         if !expr_shape(self.model(), arg).is_some_and(|shape| self.finds_member(&shape, class)) {
@@ -254,7 +276,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(func) = self.classes.borrow().str_members.get(&class) {
             return *func;
         }
-        let count = self.classes.borrow().get(class).members.len();
+        let count = self.classes.borrow().get(class).members().len();
         let rep = Rep::ObjectOrNone(class);
         let none = || {
             self.coerce(Expr::None, rep)
@@ -396,7 +418,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (this.all_classes())
                     .filter(|class| {
                         let declared = classes.get(*class);
-                        declared.flag.is_some() && !declared.members.is_empty()
+                        declared.flag().is_some() && !declared.members().is_empty()
                     })
                     .collect::<Vec<_>>()
             },
@@ -430,7 +452,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// object of the class, and `None` for another value.
     pub(super) fn flag_of(&self, node: &ast::Expr) -> Option<ClassId> {
         (self.class_of_shape(&expr_shape(self.model(), node)?))
-            .filter(|class| self.classes.borrow().get(*class).flag.is_some())
+            .filter(|class| self.classes.borrow().get(*class).flag().is_some())
     }
 
     /// The value of `value`, the lowered `node`, as an `int`. A member of a
@@ -473,7 +495,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // [`Self::int_flag_binary`] takes a uniform value of the type `int`,
         // so one here is a `bool` or a member of an `IntEnum`.
         let exact = self.flag_of(left_node).is_some()
-            || self.classes.borrow().get(class).flag != Some(Boundary::Keep)
+            || self.classes.borrow().get(class).flag() != Some(Boundary::Keep)
             || left.rep() == Rep::Int;
         let bits = Expr::Bits {
             op,
@@ -622,7 +644,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn int_flags(&self) -> Vec<ClassId> {
         let classes = self.classes.borrow();
         (self.all_classes())
-            .filter(|class| classes.get(*class).flag == Some(Boundary::Keep))
+            .filter(|class| classes.get(*class).flag() == Some(Boundary::Keep))
             .collect()
     }
 
@@ -753,7 +775,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let params = self.funcs.borrow().get(func).params.clone();
         let site = self.site_with(range, INIT_FRAMES);
-        let values: Vec<Literal> = (self.classes.borrow().get(class).members.iter())
+        let values: Vec<Literal> = (self.classes.borrow().get(class).members().iter())
             .map(|member| member.value.clone())
             .collect();
         let mut stmts = Vec::new();

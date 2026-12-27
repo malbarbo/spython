@@ -663,7 +663,7 @@ impl Lowering<'_, '_> {
         if self.is_iterator(class) {
             return (call.method != Method::Reversed).then_some(object);
         }
-        if self.classes.borrow().get(class).flag.is_some() {
+        if self.classes.borrow().get(class).flag().is_some() {
             let bits = self.field_at(object, class, VALUE);
             return (call.method != Method::Reversed)
                 .then(|| self.flag_iter_of(class, bits, Site::NONE));
@@ -768,7 +768,7 @@ impl Lowering<'_, '_> {
         {
             return Ok(self.object_method(object, call, names, Vec::new));
         }
-        if self.classes.borrow().get(class).flag.is_some() {
+        if self.classes.borrow().get(class).flag().is_some() {
             return Ok(Some(self.flag_contains_any(class, &x, object)));
         }
         // CPython goes over the items of the iterator of the object.

@@ -139,7 +139,7 @@ impl<'a> Lowering<'a, '_> {
             } else if let Some(func) = self.method_func(class, "__len__") {
                 let len = as_int(self.call_own(func, object, Vec::new(), Site::NONE));
                 self.prelude_call_at("int", "length", vec![len], Site::NONE)?
-            } else if self.classes.borrow().get(class).flag.is_some() {
+            } else if self.classes.borrow().get(class).flag().is_some() {
                 let bits = self.field_at(object, class, VALUE);
                 self.prelude_call_at("int", "bit_count", vec![bits], Site::NONE)?
             } else {

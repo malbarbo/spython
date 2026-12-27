@@ -76,7 +76,7 @@ impl<'a> Lowering<'a, '_> {
                 name,
                 declared.kind,
                 declared.funcs.str,
-                declared.global_enum,
+                declared.global_enum(),
             )
         };
         if kind != Kind::Enum || global_enum {
@@ -164,7 +164,10 @@ impl<'a> Lowering<'a, '_> {
             let (name, global_enum) = {
                 let classes = self.classes.borrow();
                 let declared = classes.get(class);
-                (Expr::Str(declared.name().to_owned()), declared.global_enum)
+                (
+                    Expr::Str(declared.name().to_owned()),
+                    declared.global_enum(),
+                )
             };
             let value = self.own_field(class, VALUE);
             let text = if global_enum {
@@ -341,7 +344,7 @@ impl<'a> Lowering<'a, '_> {
             self.classes.borrow_mut().get_mut(class).funcs.repr = Some(func);
             return Ok(func);
         }
-        if self.classes.borrow().get(class).global_enum {
+        if self.classes.borrow().get(class).global_enum() {
             return self.global_flag_repr(class);
         }
         // The local after the object holds the `repr` of the value, which

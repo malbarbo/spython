@@ -186,30 +186,6 @@ is the rest.
 
 ## Types and state
 
-- **R031**, medium, in part, `compiler/src/lower/class.rs:677`: Declared has
-  the data of every kind of class side by side, with only comments to say which
-  kind uses each field.
-  Also: `compiler/src/lower/class.rs:1006`, `compiler/src/lower/class.rs:1273`,
-  `compiler/src/lower/class.rs:1349`, `compiler/src/lower/class.rs:974` and 1
-  more.
-  Seen: Declared (class.rs:677-783) has about 38 flat fields, and the comments
-  say which kind uses many of them. statement and unit are both Some or both
-  None, read through def() and unit() that expect. declare_class has seven
-  accumulators and a tuple of five values. But some fields are shared by kinds:
-  declare_class sets init_escapes for a dataclass with __post_init__ too
-  (1376), checked is of a dataclass, a plain class, a NamedTuple and the copies
-  of the prelude, and init serves the dataclass and the plain class. Kind is
-  Copy and is compared by == in many places, so data that is not Copy inside it
-  changes about 95 uses.
-  Proposal: In steps: (1) source: Option<Source { def, unit }> in place of
-  statement and unit, with copy beside it, or an origin enum { Program,
-  Prelude, Tuple }; (2) the memo functions in a struct ClassFuncs; (3) EnumForm
-  { members, flag, global_enum, value } and DataclassInfo { options,
-  own_init_vars, init_vars, init_order, reinit, orders, eq, eq_or_none } in a
-  separate enum form, or in Kind with methods is_enum() and is_plain() in place
-  of ==. Keep checked, init_escapes and init common.
-  Joined: R219, `Declared` has fields that only some kinds of class use, told
-  apart by comments.
 - **R073**, medium, `compiler/src/lower/call.rs:1893`: The arguments of a call
   are two parallel vectors and a range that each caller keeps in step.
   Also: `compiler/src/lower/call.rs:604`, `compiler/src/lower/call.rs:576`,

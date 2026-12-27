@@ -11,7 +11,10 @@ use ty_python_semantic::types::KnownClass;
 use super::dataclass::{FieldOptions, dataclass_fields, field_declaration};
 use super::enum_members::{Boundary, member_fields};
 use super::init::InitCalls;
-use super::{Attribute, Declared, Field, Kind, Method, MethodKind, SHARED, Source};
+use super::{
+    Attribute, DataclassData, Declared, EnumData, Field, Kind, KindData, Method, MethodKind,
+    SHARED, Source,
+};
 use crate::Error;
 use crate::ir::{ClassId, FuncId, Rep, Site};
 use crate::lower::build::param;
@@ -131,39 +134,38 @@ impl<'a> Lowering<'a, '_> {
         self.check_class_object(def)?;
         let info = class_info(self.model(), def).ok_or_else(|| unsupported(def, "this class"))?;
         let mut base = self.program_base(def, &info, options)?;
-        let mut init_escapes = false;
-        let mut init_calls = InitCalls::default();
-        let mut implicit = Vec::new();
-        let mut unset = Vec::new();
-        let mut own_init_vars = Vec::new();
-        let mut init_order = Vec::new();
-        let mut flag = None;
-        let (kind, checked, fields, members, methods) = if self.is_named_tuple(def) {
+        let mut declared = if self.is_named_tuple(def) {
             if options.is_some() {
                 return Err(unsupported(def, "a NamedTuple with a decorator"));
             }
             let (checked, methods) = self.named_tuple_form(def)?;
-            (Kind::NamedTuple, checked, Vec::new(), Vec::new(), methods)
+            Declared {
+                checked,
+                methods,
+                ..Declared::new(Kind::NamedTuple, Vec::new())
+            }
         } else if let Some(options) = options {
             let form = self.dataclass_form(def, &info, base, options)?;
-            own_init_vars = form.init_vars;
-            init_order = form.init_order;
-            let (checked, methods) = (form.checked, form.methods);
-            let kind = Kind::Dataclass(options);
-            (kind, checked, Vec::new(), Vec::new(), methods)
+            Declared {
+                checked: form.checked,
+                methods: form.methods,
+                data: KindData::Dataclass(DataclassData {
+                    own_init_vars: form.init_vars,
+                    init_order: form.init_order,
+                }),
+                ..Declared::new(Kind::Dataclass(options), Vec::new())
+            }
         } else if base.is_some() || self.has_no_base(def, &info) {
             let form = self.plain_form(def, &info, base)?;
-            init_escapes = form.escapes;
-            init_calls = form.calls;
-            implicit = form.implicit;
-            unset = form.unset;
-            (
-                Kind::Plain,
-                form.checked,
-                Vec::new(),
-                Vec::new(),
-                form.methods,
-            )
+            Declared {
+                init_escapes: form.escapes,
+                init_calls: form.calls,
+                implicit: form.implicit,
+                unset: form.unset,
+                checked: form.checked,
+                methods: form.methods,
+                ..Declared::new(Kind::Plain, Vec::new())
+            }
         } else {
             let (members, methods, known) =
                 self.enum_members(def, &info.mro, info.enum_members.as_deref())?;
@@ -176,7 +178,7 @@ impl<'a> Lowering<'a, '_> {
                 KnownClass::Flag | KnownClass::IntFlag | KnownClass::IntEnum => Rep::StrOrNone,
                 _ => Rep::Str,
             };
-            flag = match known {
+            let flag = match known {
                 KnownClass::Flag => Some(Boundary::Strict),
                 KnownClass::IntFlag => Some(Boundary::Keep),
                 _ => None,
@@ -188,8 +190,17 @@ impl<'a> Lowering<'a, '_> {
                 KnownClass::StrEnum => base = Some(self.str_member()),
                 _ => {}
             }
-            (Kind::Enum, Vec::new(), fields, members, methods)
+            Declared {
+                methods,
+                data: KindData::Enum(EnumData {
+                    members,
+                    flag,
+                    ..EnumData::default()
+                }),
+                ..Declared::new(Kind::Enum, fields)
+            }
         };
+        let kind = declared.kind;
         if kind != Kind::Enum
             && let Some(unique) = (def.decorator_list.iter()).find(|d| self.is_unique(def, d))
         {
@@ -197,36 +208,26 @@ impl<'a> Lowering<'a, '_> {
         }
         // The prelude writes `global_enum` only on the `IntFlag` of `re`.
         let global_enum = (def.decorator_list.iter()).find(|d| self.is_global_enum(d));
-        if let Some(decorator) = global_enum
-            && flag != Some(Boundary::Keep)
-        {
-            return Err(unsupported(decorator, "this decorator of a class"));
+        if let Some(decorator) = global_enum {
+            match &mut declared.data {
+                KindData::Enum(data) if data.flag == Some(Boundary::Keep) => {
+                    data.global_enum = true;
+                }
+                _ => return Err(unsupported(decorator, "this decorator of a class")),
+            }
         }
+        declared.source = Some(Source {
+            def,
+            unit: self.context.unit.get(),
+        });
+        declared.base = base;
         let mut classes = self.classes.borrow_mut();
         let id = ClassId::new(classes.list.len());
-        classes.list.push(Declared {
-            source: Some(Source {
-                def,
-                unit: self.context.unit.get(),
-            }),
-            flag,
-            global_enum: global_enum.is_some(),
-            base,
-            init_escapes,
-            init_calls,
-            checked,
-            own_init_vars,
-            init_order,
-            implicit,
-            unset,
-            members,
-            methods,
-            ..Declared::new(kind, fields)
-        });
+        classes.list.push(declared);
         if matches!(kind, Kind::Dataclass(options) if options.eq) {
             classes.eq_dataclasses = true;
         }
-        if kind == Kind::Enum && !classes.get(id).members.is_empty() {
+        if kind == Kind::Enum && !classes.get(id).members().is_empty() {
             classes.instantiated.insert(id);
         }
         // The `__init__` that the decorator writes passes `self` to
@@ -816,7 +817,7 @@ impl<'a> Lowering<'a, '_> {
                         (classes.get(class).attributes.iter())
                             .any(|attribute| attribute.name == name)
                     })
-                    || (classes.get(object).members.iter()).any(|member| member.is_named(name))
+                    || (classes.get(object).members().iter()).any(|member| member.is_named(name))
             }) {
                 return Err(unsupported(
                     method.def,

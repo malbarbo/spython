@@ -381,10 +381,10 @@ impl<'a> Lowering<'a, '_> {
                 source: InitSource::Field(i),
             })
         };
-        if !declared.kind.is_dataclass() {
+        let Some(data) = declared.dataclass_data() else {
             return (0..declared.fields.len()).filter_map(field).collect();
-        }
-        (declared.init_order.iter())
+        };
+        (data.init_order.iter())
             .filter_map(|(name, _)| {
                 if let Some(i) = declared.fields.iter().position(|field| field.name == *name) {
                     return field(i);
@@ -768,7 +768,10 @@ impl<'a> Lowering<'a, '_> {
             let base = declared
                 .base
                 .map(|base| classes.get(base).init_vars.clone());
-            (declared.def(), base, declared.own_init_vars.clone())
+            let own = declared
+                .dataclass_data()
+                .map(|data| data.own_init_vars.clone());
+            (declared.def(), base, own.unwrap_or_default())
         };
         let mut init_vars = base.unwrap_or_default();
         // CPython keeps the place of a name that the base declares, with
@@ -1088,8 +1091,8 @@ impl<'a> Lowering<'a, '_> {
             let classes = self.classes.borrow();
             (base.into_iter())
                 .flat_map(|base| classes.chain(base))
-                .find(|class| classes.get(*class).kind.is_dataclass())
-                .map(|class| classes.get(class).init_order.clone())
+                .find_map(|class| classes.get(class).dataclass_data())
+                .map(|data| data.init_order.clone())
                 .unwrap_or_default()
         };
         for (name, default) in &fields {

@@ -256,7 +256,7 @@ impl<'a, 'db> Classes<'a, 'db> {
             // The members of an `Enum` are attributes of each member.
             || (declared.kind == Kind::Enum
                 && (names::ENUM_ATTRIBUTES.binary_search(&name).is_ok()
-                    || declared.members.iter().any(|member| member.is_named(name))))
+                    || declared.members().iter().any(|member| member.is_named(name))))
             || (declared.base.is_some() && declared.base == self.int_member)
                 && names::INT_ATTRIBUTES.binary_search(&name).is_ok()
             || (declared.base.is_some() && declared.base == self.str_member)
@@ -608,7 +608,11 @@ impl<'a, 'db> Classes<'a, 'db> {
                 unset: *unset.get(id).expect("a class"),
                 members: {
                     let str = self.str_member.is_some() && class.base == self.str_member;
-                    (class.members.into_iter())
+                    let members = match class.data {
+                        KindData::Enum(data) => data.members,
+                        _ => Vec::new(),
+                    };
+                    (members.into_iter())
                         .map(|member| {
                             let own = match &member.value {
                                 Literal::Str(text) if str => Some(Literal::Own(text.clone())),
@@ -665,6 +669,8 @@ pub(super) struct Declared<'a, 'db> {
     /// As [`crate::ir::Var::ordered`].
     pub ordered: Option<ModuleId>,
     pub kind: Kind,
+    /// What only a class of this `kind` has.
+    pub data: KindData<'a>,
     /// The class that the class extends, of the program or of the prelude.
     pub base: Option<ClassId>,
     /// `true` when the `__init__` of a class of [`Kind::Plain`], its own
@@ -676,9 +682,6 @@ pub(super) struct Declared<'a, 'db> {
     /// The fields that the body of a dataclass or of a class of
     /// [`Kind::Plain`] annotates, in the order of the body.
     pub checked: Checked,
-    /// The `InitVar`s that the body of a dataclass annotates, in the order
-    /// of the body.
-    pub own_init_vars: Checked,
     /// Each `InitVar` of a dataclass and of the classes that it descends
     /// from, in order.
     pub init_vars: Vec<InitVar>,
@@ -695,22 +698,8 @@ pub(super) struct Declared<'a, 'db> {
     /// The fields of an object of the class, the ones of the base first. A
     /// member of an `Enum` has `name` and `value`.
     pub fields: Vec<Field>,
-    pub members: Vec<Member>,
-    /// How a `Flag` or an `IntFlag` takes a value with a bit of no member,
-    /// and `None` for another class.
-    pub flag: Option<Boundary>,
-    /// Whether the class has `global_enum`, as the `RegexFlag` of `re`
-    /// does. Its members use `global_flag_repr`.
-    pub global_enum: bool,
-    /// The function that gives an `Enum` as a value, once a read of the
-    /// class needs it.
-    pub value: Option<FuncId>,
     /// The methods of the class, in the order of the body.
     pub methods: Vec<Method<'a>>,
-    /// The name of each field and of each `InitVar` of a dataclass, those
-    /// of its bases first, as the `__init__` takes them, and whether the
-    /// `__init__` may leave it out.
-    pub init_order: Vec<(&'a str, bool)>,
     /// The attributes that the body of a class of [`Kind::Plain`] assigns.
     pub attributes: Vec<Attribute>,
     /// What the class copies, for a copy of a generic class of the prelude.
@@ -727,26 +716,60 @@ impl Declared<'_, '_> {
             source: None,
             ordered: None,
             kind,
+            data: match kind {
+                Kind::Enum => KindData::Enum(EnumData::default()),
+                Kind::Dataclass(_) => KindData::Dataclass(DataclassData::default()),
+                Kind::Plain | Kind::NamedTuple | Kind::Tuple => KindData::Other,
+            },
             base: None,
             init_escapes: false,
             init_calls: InitCalls::default(),
             checked: Vec::new(),
-            own_init_vars: Vec::new(),
             init_vars: Vec::new(),
             implicit: Vec::new(),
             unset: Vec::new(),
             fields,
-            members: Vec::new(),
-            flag: None,
-            global_enum: false,
-            value: None,
             methods: Vec::new(),
-            init_order: Vec::new(),
             attributes: Vec::new(),
             copy: None,
             funcs: ClassFuncs::default(),
         }
     }
+}
+
+/// What only some kinds of class have, beside [`Kind`], which is `Copy`.
+pub(super) enum KindData<'a> {
+    Enum(EnumData),
+    Dataclass(DataclassData<'a>),
+    /// A class of another kind.
+    Other,
+}
+
+/// What an `Enum` has. The base of the members of each `IntEnum` or of each
+/// `StrEnum` is an `Enum` without members.
+#[derive(Default)]
+pub(super) struct EnumData {
+    pub members: Vec<Member>,
+    /// How a `Flag` or an `IntFlag` takes a value with a bit of no member,
+    /// and `None` for another `Enum`.
+    pub flag: Option<Boundary>,
+    /// Whether the class has `global_enum`, as the `RegexFlag` of `re`
+    /// does. Its members use `global_flag_repr`.
+    pub global_enum: bool,
+    /// The function that gives the class as a value, once a read of it
+    /// needs the function.
+    pub value: Option<FuncId>,
+}
+
+/// What a dataclass has.
+#[derive(Default)]
+pub(super) struct DataclassData<'a> {
+    /// The `InitVar`s that the body annotates, in the order of the body.
+    pub own_init_vars: Checked,
+    /// The name of each field and of each `InitVar`, those of the bases
+    /// first, as the `__init__` takes them, and whether the `__init__` may
+    /// leave it out.
+    pub init_order: Vec<(&'a str, bool)>,
 }
 
 /// The functions that the compiler writes for a class, each one once the
@@ -932,6 +955,39 @@ impl<'a, 'db> Declared<'a, 'db> {
     pub fn has_init_fields(&self) -> bool {
         self.kind == Kind::Enum
             && (self.methods.iter()).any(|method| method.def.name.as_str() == "__init__")
+    }
+
+    /// What the class has as an `Enum`, and `None` for another class.
+    pub fn enum_data(&self) -> Option<&EnumData> {
+        match &self.data {
+            KindData::Enum(data) => Some(data),
+            _ => None,
+        }
+    }
+
+    /// The members of an `Enum`, and none for another class.
+    pub fn members(&self) -> &[Member] {
+        self.enum_data().map_or(&[], |data| &data.members)
+    }
+
+    /// The boundary of a `Flag` or of an `IntFlag`, and `None` for another
+    /// class.
+    pub fn flag(&self) -> Option<Boundary> {
+        self.enum_data()?.flag
+    }
+
+    /// Returns `true` if the class is an `Enum` with `global_enum`, `false`
+    /// otherwise.
+    pub fn global_enum(&self) -> bool {
+        self.enum_data().is_some_and(|data| data.global_enum)
+    }
+
+    /// What the class has as a dataclass, and `None` for another class.
+    pub fn dataclass_data(&self) -> Option<&DataclassData<'a>> {
+        match &self.data {
+            KindData::Dataclass(data) => Some(data),
+            _ => None,
+        }
     }
 
     /// The `class` statement of the class, and `None` for a class that the

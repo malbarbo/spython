@@ -1145,7 +1145,7 @@ impl Lowering<'_, '_> {
     fn has_truth(&self, class: ClassId) -> bool {
         self.truth_method(class).is_some()
             || self.is_empty_tuple(class)
-            || self.classes.borrow().get(class).flag.is_some()
+            || self.classes.borrow().get(class).flag().is_some()
     }
 
     /// The method that gives the truth of an object of `class`, `__bool__`
@@ -1184,7 +1184,7 @@ impl Lowering<'_, '_> {
             // A member of an `IntEnum` or of a `Flag` has the truth of its
             // value.
             None if self.classes.borrow().int_member == Some(owner)
-                || self.classes.borrow().get(owner).flag.is_some() =>
+                || self.classes.borrow().get(owner).flag().is_some() =>
             {
                 Expr::Compare(
                     Box::new(self.own_field(owner, VALUE)),
