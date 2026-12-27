@@ -6,8 +6,8 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{generated_call, if_exact, param, switch};
 use super::call::one_arg;
+use super::class_test::Leaf;
 use super::enums::StrTest;
-use super::prelude::Leaf;
 use super::reps::arg_rep;
 use super::shapes::{Shape, expr_shape};
 use super::special::{class_pairs_body, same_pairs};

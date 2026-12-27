@@ -168,33 +168,6 @@ is the rest.
   arguments. A move alone gives the same bytes.
   Joined: R076, The builtin functions are lowered in call.rs, and builtins as
   values are split between closure.rs and builtin_value.rs.
-- **R209**, medium, `compiler/src/lower/prelude.rs:2304`: prelude.rs mixes the
-  copies of the prelude with the intrinsics, and has 150 lines of code after
-  its tests.
-  Also: `compiler/src/lower/prelude.rs:2707`,
-  `compiler/src/lower/prelude.rs:2726`, `compiler/src/lower/prelude.rs:2762`,
-  `compiler/src/lower/prelude.rs:2773` and 13 more.
-  Seen: The second `impl Lowering` (prelude_global, load_prelude_globals,
-  prelude_place, ordered_prelude_loads, order_load) and four free functions are
-  at the end of the file, after two `#[cfg(test)]` modules (from lines 2303 and
-  2535), out of 2850 lines. In the other files of lower/ that have tests, the
-  test module is the last item. The same file holds the dispatch of the method
-  calls of the program (method_call to number_property), the class tests
-  (type_name, class_test, Leaf), and `intrinsic`, a match of about 300 lines,
-  whose machine helpers (machine_binary, machine_compare, machine,
-  count_in_width) are in expr.rs. type_map has no doc, as in R059.
-  Proposal: In commits that only move code: (1) the globals after the tests go
-  to lower/prelude_globals.rs, or at least above the tests; (2) intrinsic,
-  operator_intrinsic, operator_code, machine_of_int, annotated_array, kind_of,
-  as_rep, OperatorIntrinsic, machine_literal with its tests, and the machine
-  functions of expr.rs go to lower/intrinsics.rs; (3) the dispatch of method
-  calls (method_call, special_method, special_call, method_call_on,
-  union_method_call, missing_method, number_property) goes to
-  lower/method_call.rs; (4) class_test, type_of and Leaf go to class_value.rs.
-  prelude.rs keeps the loading, the copies, type_map, and the calls with their
-  arguments. The doc of type_map is R059.
-  Joined: R058, lower/prelude.rs holds five subjects, and an impl of the module
-  comes after its tests.
 - **R047**, low, `compiler/src/lower/expr.rs:2297`: compare holds the whole
   rule of `is` in its body, while identity.rs has only its helpers.
   Also: `compiler/src/lower/expr.rs:2271`, `compiler/src/lower/expr.rs:2330`,
@@ -265,22 +238,6 @@ is the rest.
   Decimal holds its digits in a Buffer<17>, and repr writes to a
   Buffer<REPR_MAX> that it copies to `out` at the end, as `digits` already
   does. Writer and Decimal::push go.
-- **R205**, low, in part, `compiler/src/lower/call.rs:1283`: The test of the
-  class of a value is written in call.rs, prelude.rs and exceptions.rs.
-  Also: `compiler/src/lower/call.rs:1313`, `compiler/src/lower/call.rs:1346`,
-  `compiler/src/lower/call.rs:1369`, `compiler/src/lower/call.rs:1402` and 13
-  more.
-  Seen: The tests of a class are in call.rs (1283-1560) and prelude.rs
-  (973-1200), so a file of their own is a good move. The second half does not
-  hold: classes_in flattens nested tuples for isinstance, while except_reads
-  reads one level only, and an except gives class ids of exceptions with the
-  statements that check each read, run lazily. The two readers differ on
-  purpose.
-  Proposal: Create lower/class_test.rs with isinstance, issubclass,
-  instance_test and its helpers, type_name, type_of, class_test,
-  class_test_body, func_class, Leaf, kind_of and the primitive names. Leave
-  except_classes and instance_of_class in exceptions.rs, and do not join the
-  two readers. Do it as part of R199.
 - **R206**, low, `compiler/src/lower/expr.rs:1968`: The read, the assignment
   and the deletion of a subscript are in four files, and index.rs is about
   another subject.

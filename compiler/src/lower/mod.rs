@@ -7,6 +7,7 @@ mod call;
 mod capture;
 mod class;
 mod class_flow;
+mod class_test;
 mod class_value;
 mod closure;
 mod comprehension;

@@ -7,8 +7,8 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{generated_call, param, read_held, switch};
+use super::class_test::{PRIMITIVES, primitive_tests};
 use super::expr::{joined, push_literal};
-use super::prelude::{PRIMITIVES, primitive_tests};
 use super::{Error, Held, Lowering, expr_shape, unsupported};
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 

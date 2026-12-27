@@ -9,14 +9,13 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::{ImportingFile, ModuleName, resolve_module};
 use ty_python_semantic::Db;
 
-use super::build::{generated_call, if_rep, param, read, switch};
 use super::params::{Fill, ParamKind, Sig, params_of};
 use super::reps::TypeArg;
-use super::shapes::{ClassId as CheckerClass, DefId, Shape, expr_shape, function_info};
+use super::shapes::{ClassId as CheckerClass, DefId, Shape, function_info};
 use super::{CopyArgs, Loaded, Lowering, Op, PreludeParams, Unit, unsupported};
 use crate::Error;
-use crate::cpython::{Class, names};
-use crate::ir::{ArrayId, ClassId, Expr, FuncId, Rep, Site, Stmt};
+use crate::cpython::names;
+use crate::ir::{ArrayId, ClassId, Expr, FuncId, Rep, Site};
 
 /// The modules of the library whose code is in modules of the prelude of
 /// their own, which the prelude has only for a program that imports them.
@@ -83,35 +82,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .prelude_named(module, name)?
             .expect("a function of the prelude of the compiler");
         Ok(self.prelude_call_of(func, args, Some(site)))
-    }
-
-    /// The test that `value` is a member of `class`, an `IntEnum`, an
-    /// `IntFlag` or a `StrEnum`, or an object of `class`, a `NamedTuple`,
-    /// and the member or the object.
-    pub(super) fn own_class_test(
-        &self,
-        value: &dyn Fn() -> Expr,
-        class: ClassId,
-        site: Site,
-    ) -> (Expr, Expr) {
-        if !self.is_str_enum(class) {
-            let object = || Box::new(self.uniform(value()));
-            let cond = Expr::IsExact {
-                value: object(),
-                class,
-            };
-            let object = Expr::AsExact {
-                value: object(),
-                class,
-            };
-            return (cond, object);
-        }
-        let str = || match value().rep() {
-            Rep::Str => value(),
-            _ => self.as_rep(self.uniform(value()), Rep::Str),
-        };
-        let cond = self.str_member_test(value(), class, None, site);
-        (cond, self.member_object(str(), class, site))
     }
 
     /// A call of `def`, a generic function of the prelude, from the code of
@@ -282,255 +252,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .find(|unit| unit.file == def.file)
             .and_then(|unit| unit.defs.get(def.name.as_str()))
             .is_some_and(|def| def.type_params.is_some())
-    }
-
-    /// The name of the class of `value`, the argument at `node`, as
-    /// `type(x).__name__` gives it. `site` is the site of the call of the
-    /// function that tests the class.
-    pub(super) fn type_name(
-        &self,
-        value: Expr,
-        node: &ast::Expr,
-        site: Site,
-    ) -> Result<Expr, Error> {
-        self.class_test(Leaf::Name, value, node, site)
-    }
-
-    /// The class of `value`, the argument at `node`, as `type(x)` and
-    /// `x.__class__` give it, where `result` is the shape of the whole
-    /// expression. `site` is the site of the call of the function that
-    /// tests the class.
-    pub(super) fn type_of(
-        &self,
-        value: Expr,
-        node: &ast::Expr,
-        result: Option<Shape>,
-        site: Site,
-    ) -> Result<Expr, Error> {
-        // The checker gives `type` for the class of a `TypedDict`.
-        if let Some(Shape::Class(class)) = expr_shape(self.model(), node)
-            && self.is_typed_dict_class(&class)
-        {
-            return Ok(Expr::after(value, self.builtin_object("_TypedDictMeta")));
-        }
-        // The checker knows the exact class.
-        if let Some(Shape::Class(class)) = result {
-            let id = self.classes.borrow().ids.get(&class).copied();
-            if let Some(id) = id
-                && self.has_value(id)
-            {
-                return Ok(Expr::after(value, self.value_of_class(id, site)));
-            }
-            if self.is_builtin_class(&class) {
-                return Ok(Expr::after(value, self.builtin_object(&class.name)));
-            }
-        }
-        self.class_test(Leaf::Object, value, node, site)
-    }
-
-    /// What `leaf` gives for the class of `value`, the argument at `node`.
-    /// `site` is the site of the call of the function that tests the
-    /// class.
-    pub(super) fn class_test(
-        &self,
-        leaf: Leaf,
-        value: Expr,
-        node: &ast::Expr,
-        site: Site,
-    ) -> Result<Expr, Error> {
-        let rep = value.rep();
-        if let Rep::Func(_) = rep {
-            let mut stmts = Vec::new();
-            let held = self.hold(&mut stmts, value);
-            return Ok(Expr::block(
-                stmts,
-                self.func_class(leaf, site, || read(held)),
-            ));
-        }
-        let fixed = match rep {
-            Rep::Int => Some("int"),
-            Rep::Float => Some("float"),
-            Rep::Bool => Some("bool"),
-            Rep::None => Some("NoneType"),
-            _ => None,
-        };
-        if let Some(name) = fixed {
-            return Ok(Expr::after(value, self.leaf_named(leaf, name)));
-        }
-        if rep == Rep::Str {
-            return Ok(self.leaf_str(leaf, value));
-        }
-        if let Rep::Object(class) = rep
-            && !self.has_subclass(class)
-        {
-            return Ok(self.leaf_class(leaf, class, value));
-        }
-        let shape = expr_shape(self.model(), node);
-        // Only an object of a class that the program makes reaches the
-        // test, and the late function sees a class that the program makes
-        // later.
-        let classes = move |this: &Self| {
-            let classes = this.classes_of(rep, || shape.clone());
-            match rep {
-                Rep::Object(_) | Rep::ObjectOrNone(_) => {
-                    this.reads_classes.set(true);
-                    let made = this.made_classes();
-                    classes
-                        .into_iter()
-                        .filter(|class| made.contains(class))
-                        .collect()
-                }
-                _ => classes,
-            }
-        };
-        let found = self.reading_classes(|| classes(self));
-        let ret = match leaf {
-            Leaf::Name | Leaf::Traceback => Rep::Str,
-            Leaf::Object => Rep::Object(self.type_class()),
-        };
-        self.late_call(
-            node,
-            (vec![value], ret, site),
-            found,
-            classes,
-            move |this, classes| Ok(this.class_test_body(leaf, rep, classes)),
-        )
-    }
-
-    /// The code of a function that gives what `leaf` gives for the class
-    /// of its parameter, a value of `rep` that may be an object of each
-    /// class of `classes`.
-    fn class_test_body(&self, leaf: Leaf, rep: Rep, classes: Vec<ClassId>) -> Vec<Stmt> {
-        let give = |value: Expr| Stmt::Return(Some(value));
-        let mut body = Vec::new();
-        if matches!(rep, Rep::StrOrNone | Rep::ObjectOrNone(_) | Rep::Uniform) {
-            body.push(Stmt::If {
-                cond: Expr::IsNone(Box::new(param(0, rep))),
-                then: vec![give(self.leaf_named(leaf, "NoneType"))],
-                else_: Vec::new(),
-            });
-        }
-        let str = || self.leaf_str(leaf, self.narrow(param(0, rep), Rep::Str, Site::NONE));
-        if rep == Rep::StrOrNone {
-            body.push(give(str()));
-        }
-        let object = || match rep {
-            Rep::ObjectOrNone(class) => Expr::Narrow {
-                value: Box::new(param(0, rep)),
-                rep: Rep::Object(class),
-            },
-            _ => param(0, rep),
-        };
-        let arms = classes.into_iter().map(|class| (class, class));
-        body.push(switch(object, arms, |class, found| {
-            vec![give(self.leaf_class(leaf, class, found))]
-        }));
-        if rep == Rep::Uniform {
-            body.extend(primitive_tests(
-                || param(0, rep),
-                |primitive| match primitive {
-                    Rep::Str => vec![give(str())],
-                    _ => vec![give(self.leaf_named(leaf, primitive_name(primitive)))],
-                },
-            ));
-            // A uniform value that is no object and no primitive is a function.
-            body.push(give(self.func_class(leaf, Site::NONE, || param(0, rep))));
-        } else {
-            body.push(Stmt::Unreachable);
-        }
-        body
-    }
-
-    /// What `leaf` gives for the class of `func`, a function or a bound
-    /// method. CPython has two classes for the methods of the objects of C,
-    /// `builtin_function_or_method` and `builtin_method`, which depend on
-    /// how the C declares the method, so such a method stops the program.
-    fn func_class(&self, leaf: Leaf, site: Site, func: impl Fn() -> Expr) -> Expr {
-        Expr::IfElse {
-            cond: Box::new(Expr::IsBound(Box::new(func()))),
-            then: Box::new(Expr::block(
-                vec![Stmt::If {
-                    cond: Expr::IsBuiltinMethod(Box::new(func())),
-                    then: vec![self.raise_stmt(
-                        Class::Limit,
-                        Some(Expr::Str(
-                            "the type of a method of a builtin type".to_owned(),
-                        )),
-                        site,
-                    )],
-                    else_: Vec::new(),
-                }],
-                self.leaf_named(leaf, "method"),
-            )),
-            else_: Box::new(match leaf {
-                Leaf::Name | Leaf::Traceback => self.func_type_name(func()),
-                Leaf::Object => self.builtin_named(self.func_type_name(func())),
-            }),
-        }
-    }
-
-    /// What `leaf` gives for the builtin class `name`.
-    fn leaf_named(&self, leaf: Leaf, name: &str) -> Expr {
-        match leaf {
-            Leaf::Name | Leaf::Traceback => Expr::Str(name.to_owned()),
-            Leaf::Object => self.builtin_object(name),
-        }
-    }
-
-    /// What `leaf` gives for the class of `value`, a `str`, which is a
-    /// `StrEnum` for a member.
-    fn leaf_str(&self, leaf: Leaf, value: Expr) -> Expr {
-        match leaf {
-            Leaf::Name | Leaf::Traceback => self.str_type_name(value),
-            Leaf::Object => self.str_type(value),
-        }
-    }
-
-    /// What `leaf` gives for `class`, the exact class of `object`.
-    fn leaf_class(&self, leaf: Leaf, class: ClassId, object: Expr) -> Expr {
-        match leaf {
-            // The last line of CPython writes the `tp_name` of a class of C,
-            // which is `re.PatternError` for the error of `re`.
-            Leaf::Name => self.type_name_of(class, object),
-            Leaf::Traceback if self.copy_file(class).is_some() => self.type_name_of(class, object),
-            Leaf::Traceback => {
-                let name = {
-                    let classes = self.classes.borrow();
-                    let declared = classes.get(class);
-                    declared.unit().traceback_name(declared.name())
-                };
-                Expr::after(object, Expr::Str(name))
-            }
-            Leaf::Object => self.class_of_object(class, object),
-        }
-    }
-
-    /// The kind of `value` that `kind_of` of the intrinsics gives.
-    pub(super) fn kind_of(&self, value: Expr) -> Expr {
-        let rep = value.rep();
-        let mut body = Vec::new();
-        if PRIMITIVES.contains(&rep) {
-            return Expr::after(value, Expr::Int(primitive_kind(rep)));
-        }
-        match rep {
-            Rep::StrOrNone => body.push(Stmt::If {
-                cond: Expr::IsNone(Box::new(param(0, rep))),
-                then: vec![Stmt::Return(Some(Expr::Int(0)))],
-                else_: vec![Stmt::Return(Some(Expr::Int(4)))],
-            }),
-            Rep::Uniform => {
-                body = primitive_tests(
-                    || param(0, rep),
-                    |primitive| vec![Stmt::Return(Some(Expr::Int(primitive_kind(primitive))))],
-                );
-                body.push(Stmt::Return(Some(Expr::Int(0))));
-            }
-            _ => {
-                return Expr::after(value, Expr::Int(0));
-            }
-        }
-        let func = self.generated(vec![rep], Rep::Int, body);
-        generated_call(func, vec![value], Rep::Int, Site::NONE)
     }
 
     /// The module of the prelude in `file`.
@@ -806,59 +527,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 }
 
-/// The rep of each type variable of `names` for a call with arguments of
-/// `args` of a function whose parameters have the declared types `params`.
-/// `item` gives the rep of the items of a type of array, and `func` the
-/// parameters and the result of a type of function. A variable inside
-/// `list[...]`, `Array[...]` or `Callable[...]` takes the rep of the
-/// argument, since a list of one type holds no item of another, and a bare variable takes
-/// the argument as a value of that rep. A variable that only bare
-/// parameters have takes the rep of their argument, unless it is uniform,
-/// whose classes the call does not know, or `None`, which no parameter
-/// holds. `None` when a variable gets no rep or two.
-/// The reps of the primitive types, in the order that tells them apart in a
-/// uniform value. A `bool` is an `int` too, so its test comes first.
-pub(super) const PRIMITIVES: [Rep; 4] = [Rep::Bool, Rep::Int, Rep::Float, Rep::Str];
-
-/// One test of a uniform `value` for each type of `PRIMITIVES`, in that
-/// order, which runs the statements that `then` gives for the type.
-pub(super) fn primitive_tests(
-    value: impl Fn() -> Expr,
-    mut then: impl FnMut(Rep) -> Vec<Stmt>,
-) -> Vec<Stmt> {
-    PRIMITIVES
-        .into_iter()
-        .map(|primitive| if_rep(value(), primitive, then(primitive)))
-        .collect()
-}
-
 /// The arguments of `call` in the order of the source.
 pub(super) fn arg_values(call: &ast::ExprCall) -> Vec<&ast::Expr> {
     (call.arguments.iter_source_order())
         .map(|arg| arg.value())
         .collect()
-}
-
-/// The name of the type of a primitive `rep`.
-pub(super) fn primitive_name(rep: Rep) -> &'static str {
-    match rep {
-        Rep::Bool => "bool",
-        Rep::Int => "int",
-        Rep::Float => "float",
-        Rep::Str => "str",
-        _ => unreachable!("a primitive rep"),
-    }
-}
-
-/// The kind of a primitive `rep` that `kind_of` of the intrinsics gives.
-fn primitive_kind(rep: Rep) -> i32 {
-    match rep {
-        Rep::Bool => 1,
-        Rep::Int => 2,
-        Rep::Float => 3,
-        Rep::Str => 4,
-        _ => unreachable!("a primitive rep"),
-    }
 }
 
 fn type_map(
@@ -1123,18 +796,6 @@ fn type_args(
         }
         _ => Vec::new(),
     }
-}
-
-/// What a test of the class of a value gives.
-#[derive(Clone, Copy)]
-pub(super) enum Leaf {
-    /// The name of the class, as `type(x).__name__` gives it.
-    Name,
-    /// The class as an object of `Type`, as `type(x)` gives it.
-    Object,
-    /// The name of the class of an exception in the last line of a
-    /// traceback.
-    Traceback,
 }
 
 #[cfg(test)]

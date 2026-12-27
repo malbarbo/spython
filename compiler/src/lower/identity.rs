@@ -6,7 +6,7 @@ use ty_python_semantic::types::KnownClass;
 
 use super::build::{generated_call, param, quiet_call, switch};
 use super::call::one_arg;
-use super::prelude::primitive_tests;
+use super::class_test::primitive_tests;
 use super::shapes::{Shape, expr_shape};
 use super::{Error, Lowering, unsupported};
 use crate::ir::{ArithOp, ClassId, Expr, FuncId, LogicOp, Rep, Site, Stmt};

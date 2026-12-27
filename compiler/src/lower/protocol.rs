@@ -11,8 +11,8 @@ use ty_python_semantic::HasType;
 
 use super::build::{if_rep, param, read_held, try_switch};
 use super::class::{Method, MethodKind, is_special};
+use super::class_test::PRIMITIVES;
 use super::params::{check_type_params, params_of};
-use super::prelude::PRIMITIVES;
 use super::resolve::TypeForm;
 use super::shapes::{
     Builtin, ClassId as CheckerClass, DefId, Shape, builtins_satisfying, class_info,

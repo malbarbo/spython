@@ -6,13 +6,11 @@ use std::ops::Range;
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::SemanticModel;
-use ty_python_semantic::types::KnownClass;
 
 use super::binding::unpacks;
-use super::build::{generated_call, param, read, read_held};
+use super::build::{generated_call, param, read};
 use super::class::MethodKind;
 use super::expr::float_value;
-use super::iterators::builtin_collection;
 use super::params::{Fill, Sig, bound_param, params_of};
 use super::prelude::arg_values;
 use super::resolve::{Named, TypeForm};
@@ -21,12 +19,10 @@ use super::shapes::{
     is_builtins, is_site_builtins, slot_shape,
 };
 use super::structural::Method;
-use super::{Lowering, Unit, unsupported};
+use super::{Lowering, unsupported};
 use crate::Error;
-use crate::cpython::{ALIAS_CALL_FRAME, Class};
-use crate::ir::{
-    Binding, Check, ClassId, CmpOp, Expr, FuncId, LogicOp, MinMaxOp, Place, Rep, Site, Stmt, VarId,
-};
+use crate::cpython::ALIAS_CALL_FRAME;
+use crate::ir::{Binding, ClassId, CmpOp, Expr, FuncId, MinMaxOp, Place, Rep, Site, Stmt, VarId};
 
 impl<'a, 'db> Lowering<'a, 'db> {
     /// A call of a function of the module, with positional arguments.
@@ -1282,284 +1278,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// `isinstance(x, t)` of a class of the program, or of `int`, `float`,
-    /// `bool`, `str`, `list`, `dict`, `set`, `tuple` or `object`, or of a
-    /// tuple of them in the text, as `isinstance(x, (int, float))`.
-    pub(super) fn isinstance(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
-        let ([value, class], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
-            return Err(unsupported(call, "this call of isinstance"));
-        };
-        let lowered = self.expr(value)?;
-        if !class.is_tuple_expr() {
-            return self.instance_test(call, value, lowered, class);
-        }
-        // The tuple runs whole, with the check of each name of a class,
-        // before the first test, so each test runs, and in order.
-        let mut stmts = Vec::new();
-        let held = self.hold_value(&mut stmts, lowered);
-        let mut tests = Vec::new();
-        for class in classes_in(class) {
-            let held = read_held(held);
-            let test = self.instance_test(call, value, held, class)?;
-            tests.push(read(self.hold(&mut stmts, test)));
-        }
-        let value = tests
-            .into_iter()
-            .reduce(|any, test| Expr::logic(LogicOp::Or, any, test))
-            .unwrap_or(Expr::Bool(false));
-        Ok(Expr::Block {
-            stmts,
-            value: Box::new(value),
-        })
-    }
-
-    /// `issubclass(b, a)`, where `b` is a class or an object of a class of
-    /// the program and `a` is a class of the program or `object`.
-    pub(super) fn issubclass(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
-        let ([b, a], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
-            return Err(unsupported(call, "this call of issubclass"));
-        };
-        // Two names of classes give the answer without their values.
-        if let (Some(b_class), Some(a_class)) = (self.class_named(b), self.class_named(a)) {
-            let value = Expr::Bool(self.descends(b_class, a_class));
-            let value = self.after(Binding::Class(a_class), a, value)?;
-            return self.after(Binding::Class(b_class), b, value);
-        }
-        let b_value = self.expr(b)?;
-        let Rep::Object(b_class) = b_value.rep() else {
-            return Err(unsupported(b, "issubclass of this class"));
-        };
-        if !self.is_type_copy(b_class) {
-            return self.issubclass_of_object(call, b_value, a);
-        }
-        if let Some(Shape::Class(id)) = expr_shape(self.model(), a)
-            && self.is_object(&id)
-        {
-            return Ok(Expr::after(b_value, Expr::Bool(true)));
-        }
-        if self.class_value_of(a).is_none() {
-            return Err(unsupported(a, "issubclass with this class"));
-        }
-        let a = self.expr(a)?;
-        self.prelude_call(call, "type", "is_subclass", vec![b_value, a])
-    }
-
-    /// `issubclass(b, a)`, where `object` is the value of `b`, an object
-    /// of a class of the program, which no class is, and raises
-    /// `TypeError`. The checker takes it after `isinstance(b, type)`, which
-    /// gives `False` first.
-    fn issubclass_of_object(
-        &self,
-        call: &ast::ExprCall,
-        object: Expr,
-        a: &ast::Expr,
-    ) -> Result<Expr, Error> {
-        if self.class_value_of(a).is_none() {
-            return Err(unsupported(a, "issubclass with this class"));
-        }
-        let stmts = vec![
-            Stmt::Expr(object),
-            Stmt::Expr(self.expr(a)?),
-            self.raise_stmt(
-                Class::TypeError,
-                Some(Expr::Str("issubclass() arg 1 must be a class".to_owned())),
-                self.site(call.range()),
-            ),
-        ];
-        Ok(Expr::block(stmts, Expr::Bool(false)))
-    }
-
-    /// `isinstance(x, class)`, where `lowered` is the value of `x` at
-    /// `value`, and `class` is no tuple.
-    fn instance_test(
-        &self,
-        call: &ast::ExprCall,
-        value: &ast::Expr,
-        lowered: Expr,
-        class: &ast::Expr,
-    ) -> Result<Expr, Error> {
-        if let ast::Expr::Attribute(attr) = class
-            && self.class_named(class).is_some()
-        {
-            // The read of the module runs after the value.
-            let mut stmts = Vec::new();
-            let held = self.hold_value(&mut stmts, lowered);
-            let test = self.instance_test_of(call, value, read_held(held), class)?;
-            return Ok(Expr::block(stmts, self.after_module(&attr.value, test)?));
-        }
-        if let Some(Shape::Class(id)) = expr_shape(self.model(), class)
-            && is_builtins(self.model().db(), id.file)
-        {
-            let reads = self.alias_check(class)?;
-            if !reads.is_empty() {
-                let mut stmts = Vec::new();
-                let held = self.hold_value(&mut stmts, lowered);
-                stmts.extend(reads);
-                let test = self.instance_test_of(call, value, read_held(held), class)?;
-                return Ok(Expr::block(stmts, test));
-            }
-        }
-        self.instance_test_of(call, value, lowered, class)
-    }
-
-    /// [`Self::instance_test`] without the read of the module of `class` or
-    /// of the alias of a builtin.
-    fn instance_test_of(
-        &self,
-        call: &ast::ExprCall,
-        value: &ast::Expr,
-        lowered: Expr,
-        class: &ast::Expr,
-    ) -> Result<Expr, Error> {
-        // The class `str` as a function is an adapter that holds the class.
-        let is_type = matches!(expr_shape(self.model(), class),
-            Some(Shape::Class(id)) if id.known == Some(KnownClass::Type));
-        let lowered = match lowered.rep() {
-            Rep::Uniform | Rep::Func(_) if is_type => Expr::Unwrap(Box::new(self.uniform(lowered))),
-            _ => lowered,
-        };
-        let from = lowered.rep();
-        // A name of a class tests its class without its value, as a
-        // builtin class does.
-        let builtin = matches!(expr_shape(self.model(), class),
-            Some(Shape::Class(id)) if is_builtins(self.model().db(), id.file));
-        let named = builtin || self.class_named(class).is_some();
-        if !named && self.class_value_of(class).is_some() {
-            let x = (self.coerce(lowered, Rep::Uniform))
-                .ok_or_else(|| unsupported(value, "isinstance of this type"))?;
-            let c = self.expr(class)?;
-            return self.prelude_call(call, "type", "is_instance", vec![x, c]);
-        }
-        let Some(Shape::Class(id)) = expr_shape(self.model(), class) else {
-            return Err(unsupported(class, "isinstance with this class"));
-        };
-        let (rep, check) = if is_builtins(self.model().db(), id.file) {
-            let rep = match id.name.as_str() {
-                "object" => Some(from),
-                // A `bool` is an `int`, which a value narrowed to `int`
-                // would no longer write as `True`.
-                "int" if self.is_object_shape(value) => {
-                    return Err(unsupported(call, "isinstance of an object with int"));
-                }
-                "int" => instance_of(from, Rep::Int, &[Rep::Bool]),
-                "float" => instance_of(from, Rep::Float, &[]),
-                "bool" => instance_of(from, Rep::Bool, &[]),
-                "str" => instance_of(from, Rep::Str, &[]),
-                // No class of the program descends from `type`.
-                "type" => self.instance_rep(from, self.type_class()),
-                "tuple" if from == Rep::Uniform => return Ok(self.tuple_test(lowered)),
-                "tuple" => (from.class())
-                    .filter(|class| self.is_tuple_like(*class))
-                    .map(Rep::Object),
-                name if let Some((module, generic)) = builtin_collection(name) => {
-                    let unit = self
-                        .prelude_unit(module)
-                        .ok_or_else(|| unsupported(class, "isinstance with this class"))?;
-                    self.copy_instance_rep(from, unit, generic)
-                }
-                _ if let Some(copy) = self.exception_copy(&id) => self.instance_rep(from, copy),
-                _ => return Err(unsupported(class, "isinstance with this class")),
-            };
-            (rep, None)
-        } else if let Some(unit) = self.generic_unit(&id) {
-            (self.copy_instance_rep(from, unit, &id.name), None)
-        } else {
-            let target = match class {
-                ast::Expr::Name(_) => self.classes.borrow().ids.get(&id).copied(),
-                _ => self.class_named(class),
-            };
-            let Some(target) = target else {
-                return Err(unsupported(class, "isinstance with this class"));
-            };
-            let check = self.read_check(Binding::Class(target), class)?;
-            if self.is_str_enum(target) {
-                let site = self.site(call.range());
-                return Ok(self.str_member_test(lowered, target, check, site));
-            }
-            (self.instance_rep(from, target), check)
-        };
-        Ok(Expr::IsInstance {
-            value: Box::new(lowered),
-            rep,
-            check,
-        })
-    }
-
-    /// `isinstance(x, class)`, where `lowered` is the value of `x` and
-    /// `class` is a `StrEnum`, whose members are `str`s that the function of
-    /// [`Self::str_member_of`] finds.
-    pub(super) fn str_member_test(
-        &self,
-        lowered: Expr,
-        class: ClassId,
-        check: Option<(Binding, Check)>,
-        site: Site,
-    ) -> Expr {
-        let member = |value, check| Expr::IsInstance {
-            value: Box::new(generated_call(
-                self.str_member_of(class),
-                vec![value],
-                Rep::ObjectOrNone(class),
-                site,
-            )),
-            rep: Some(Rep::Object(class)),
-            check,
-        };
-        match lowered.rep() {
-            Rep::Str => member(lowered, check),
-            Rep::Uniform | Rep::StrOrNone => {
-                let mut stmts = Vec::new();
-                let held = self.hold_value(&mut stmts, lowered);
-                let str = Expr::IsInstance {
-                    value: Box::new(read_held(held)),
-                    rep: Some(Rep::Str),
-                    check,
-                };
-                let value = self.narrow(read_held(held), Rep::Str, site);
-                Expr::block(stmts, Expr::logic(LogicOp::And, str, member(value, None)))
-            }
-            _ => Expr::IsInstance {
-                value: Box::new(lowered),
-                rep: None,
-                check,
-            },
-        }
-    }
-
-    /// The rep of a value of `from` after `isinstance` finds an object of
-    /// `target` in it. `None` when no value of `from` is an object of
-    /// `target`.
-    fn instance_rep(&self, from: Rep, target: ClassId) -> Option<Rep> {
-        match from {
-            Rep::Object(class) if self.descends(class, target) => Some(from),
-            Rep::ObjectOrNone(class) if self.descends(class, target) => Some(Rep::Object(class)),
-            Rep::Object(class) | Rep::ObjectOrNone(class) if self.descends(target, class) => {
-                Some(Rep::Object(target))
-            }
-            Rep::Uniform => Some(Rep::Object(target)),
-            _ => None,
-        }
-    }
-
-    /// [`Self::instance_rep`] for the copy of the generic class `name` of
-    /// `unit`, a module of the prelude. Only a uniform value creates the
-    /// copy, since a value of another rep is an object of the copy only
-    /// when the copy already exists.
-    fn copy_instance_rep(&self, from: Rep, unit: &'a Unit<'a, 'db>, name: &str) -> Option<Rep> {
-        let copy = if from == Rep::Uniform {
-            self.prelude_class_of(unit, name)
-        } else {
-            from.class().and_then(|_| self.existing_copy(unit, name))
-        };
-        self.instance_rep(from, copy?)
-    }
-
-    /// Returns `true` if the checker gives `node` the type `object`, `false`
-    /// otherwise.
-    fn is_object_shape(&self, node: &ast::Expr) -> bool {
-        matches!(expr_shape(self.model(), node), Some(Shape::Instance(class, _)) if self.is_object(&class))
-    }
-
     /// `float()`, which is `0.0`, or `float(x)` of a number.
     pub(super) fn float(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         match (&*call.arguments.args, &*call.arguments.keywords) {
@@ -1827,27 +1545,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             _ => None,
         }
-    }
-}
-
-/// The rep that [`Expr::IsInstance`] tests for a value of `from` and the
-/// builtin type of the values of `rep`, whose values are also the values
-/// of `others`.
-fn instance_of(from: Rep, rep: Rep, others: &[Rep]) -> Option<Rep> {
-    match from {
-        _ if from == rep || others.contains(&from) => Some(from),
-        Rep::Uniform => Some(rep),
-        Rep::StrOrNone if rep == Rep::Str => Some(rep),
-        _ => None,
-    }
-}
-
-/// Each class of `classes`, the tuple of classes of an `isinstance`, with
-/// the classes of an inner tuple in their place.
-fn classes_in(classes: &ast::Expr) -> Vec<&ast::Expr> {
-    match classes {
-        ast::Expr::Tuple(tuple) => tuple.elts.iter().flat_map(classes_in).collect(),
-        class => vec![class],
     }
 }
 
