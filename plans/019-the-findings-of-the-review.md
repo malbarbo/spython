@@ -314,7 +314,7 @@ In each step the renames come last.
     - R255: plan 018 gave a traceback to a failed cast and to `unreachable`.
       Left are the other errors of WebAssembly, as a null reference, which deno
       prints on its own, and the raw line `wasm trap: ...` that the user sees
-      when no traceback can be built. The exit code waits for decision R255.
+      when no traceback can be built. Decision R255 gives the exit code.
 18. The tables of CPython: R149, R150, R151. R149 comes before R164, which
     changes rows of the same table.
 19. The prelude: R016, R017, R018, R019, R020, R155, R156, R157, R160, R162,
@@ -411,6 +411,9 @@ three findings that wait for the user; without them the file is deleted.
   and the declaration, and says itself to wait for a change of `super()`.
 - R007: the seven stores are one line each, and none is missing. To reserve
   first changes the numbers of the functions and needs a new type for the body.
+- R018: `sequence.py` has the `isinstance` since R014. In `range.py`, `index`
+  has a copy for a member of an `IntEnum`, where the compiler does not support
+  `isinstance(x, int)`, and its message needs the `bool` apart from the `int`.
 - R106: the two functions share two tests. An enum, its function and two matches
   are longer, and the texts differ on purpose.
 - R145: closed by plan 018, in commit 013e4c73.

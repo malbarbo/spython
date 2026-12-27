@@ -114,18 +114,6 @@ is the rest.
   func_of when the function has no doctest. super_method reads it from the
   scope and enclosing_method goes away. It is worth doing with the next change
   to Sig or super(), not as a fix.
-- **R018**, low, `compiler/prelude/__spython_prelude__/range.py:64`: range.py
-  and sequence.py test an `object` with the numbers of `kind_of`, where
-  `isinstance` narrows it.
-  Also: `compiler/prelude/__spython_prelude__/range.py:71`,
-  `compiler/prelude/__spython_prelude__/range.py:83`,
-  `compiler/prelude/__spython_prelude__/range.py:255`,
-  `compiler/prelude/__spython_prelude__/sequence.py:57` and 2 more.
-  Proposal: `if isinstance(x, str): return is_in(x, s)` in the three functions
-  of sequence.py. In range.py, `if isinstance(x, int):` with `x` as the int,
-  keeping the `repr` of the object for the message, and remove `int_of`. Do it
-  together with R014, which changes `index_object`. `kind_of` stays in
-  percent.py and enum.py.
 - **R104**, low, in part, `compiler/library/src/stub.rs:151`: The join takes a
   name that a stub binds in a form it does not read for a builtin, and copies
   it into the text.
