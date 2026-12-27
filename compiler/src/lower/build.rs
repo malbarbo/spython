@@ -169,14 +169,7 @@ pub(super) fn return_body(value: Expr, ret: Rep) -> Vec<Stmt> {
 
 /// The call of `func`, a function that never raises, with `args`.
 pub(super) fn quiet_call(func: FuncId, args: Vec<Expr>, rep: Rep) -> Expr {
-    Expr::Call {
-        func,
-        args,
-        order: None,
-        rep,
-        site: Site::Never,
-        check: None,
-    }
+    generated_call(func, args, rep, Site::Never)
 }
 
 /// The read of a variable that [`Lowering::hold`] gives.

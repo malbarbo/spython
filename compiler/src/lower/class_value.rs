@@ -8,7 +8,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::HasType;
 
 use super::binding::unpacks;
-use super::build::{generated_call, load_global, param, read, widen};
+use super::build::{generated_call, load_global, param, quiet_call, read, widen};
 use super::class::{Kind, Objects};
 use super::params::{Param, ParamKind, params_of};
 use super::prelude_class::PreludeClass;
@@ -584,7 +584,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 func
             }
         };
-        generated_call(func, Vec::new(), rep, Site::Never)
+        quiet_call(func, Vec::new(), rep)
     }
 
     /// [`Self::builtin_object`] for the name that `name` gives.
@@ -602,7 +602,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 func
             }
         };
-        let table = generated_call(func, Vec::new(), rep, Site::Never);
+        let table = quiet_call(func, Vec::new(), rep);
         let of = (self.method(builtins, "of"))
             .and_then(|method| method.func)
             .expect("the method of of Builtins");

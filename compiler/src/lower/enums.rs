@@ -4,7 +4,7 @@
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
-use super::build::{generated_call, param, read, widen};
+use super::build::{generated_call, param, quiet_call, read, widen};
 use super::class::KindData;
 use super::class::enum_members::{Boundary, OWN, VALUE};
 use super::prelude_class::PreludeClass;
@@ -315,7 +315,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Expr::after(value, Expr::Str("str".to_owned()));
         }
         let func = self.str_test(StrTest::TypeName);
-        generated_call(func, vec![value], Rep::Str, Site::Never)
+        quiet_call(func, vec![value], Rep::Str)
     }
 
     /// The class of `value`, a `str`, as `type(x)` gives it. A member of a
@@ -325,7 +325,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Expr::after(value, self.builtin_object("str"));
         }
         let ret = Rep::Object(self.type_class());
-        generated_call(self.str_test(StrTest::Type), vec![value], ret, Site::Never)
+        quiet_call(self.str_test(StrTest::Type), vec![value], ret)
     }
 
     /// The function that gives what `test` gives for its argument, a

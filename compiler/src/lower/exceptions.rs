@@ -7,7 +7,7 @@ use ruff_python_ast::statement_visitor::StatementVisitor;
 use ruff_text_size::Ranged;
 
 use super::binding::unpacks;
-use super::build::{generated_call, param, read, read_held, widen};
+use super::build::{generated_call, param, quiet_call, read, read_held, widen};
 use super::class::Method;
 use super::class_value::Copies;
 use super::prelude_class::PreludeClass;
@@ -620,14 +620,7 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn new_with_args(&self, class: ClassId, args: Expr) -> Expr {
         self.classes.borrow_mut().instantiated.insert(class);
         match self.copy_init(class) {
-            Some(init) => Expr::Call {
-                func: self.copy_new(class, init),
-                order: None,
-                args: vec![args],
-                rep: Rep::Object(class),
-                site: Site::Never,
-                check: None,
-            },
+            Some(init) => quiet_call(self.copy_new(class, init), vec![args], Rep::Object(class)),
             None => Expr::New {
                 class,
                 fields: vec![args],
@@ -651,12 +644,7 @@ impl<'a> Lowering<'a, '_> {
     /// with `args`, the tuple of the arguments.
     fn init_call(&self, init: FuncId, object: Expr, args: Expr) -> Expr {
         let self_rep = *(self.funcs.borrow().get(init).params.first()).expect("a method has self");
-        generated_call(
-            init,
-            vec![widen(object, self_rep), args],
-            Rep::None,
-            Site::Never,
-        )
+        quiet_call(init, vec![widen(object, self_rep), args], Rep::None)
     }
 
     /// The function that creates an object of `class` from the tuple of its

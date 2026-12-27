@@ -4,7 +4,7 @@
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
-use super::build::{generated_call, if_exact, param, switch};
+use super::build::{generated_call, if_exact, param, quiet_call, switch};
 use super::call::one_arg;
 use super::class_test::Leaf;
 use super::enums::StrTest;
@@ -75,7 +75,7 @@ impl Lowering<'_, '_> {
             )),
         ];
         let func = self.generated(vec![Rep::Uniform], rep, body);
-        generated_call(func, vec![other], rep, Site::Never)
+        quiet_call(func, vec![other], rep)
     }
 
     /// `intrinsic` at `range` of `x`, one of the classes `xs`, and `y`,

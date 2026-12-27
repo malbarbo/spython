@@ -6,7 +6,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{
-    generated_call, param, return_body, try_switch, unwrap_first, when, when_is, widen,
+    param, quiet_call, return_body, try_switch, unwrap_first, when, when_is, widen,
 };
 use super::class::enum_members::VALUE;
 use super::class_test::PRIMITIVES;
@@ -236,7 +236,7 @@ impl<'a> Lowering<'a, '_> {
             );
             func
         });
-        generated_call(func, vec![self.uniform(value)], Rep::Str, Site::Never)
+        quiet_call(func, vec![self.uniform(value)], Rep::Str)
     }
 
     /// Declares the function that gives the `repr` of a uniform value that

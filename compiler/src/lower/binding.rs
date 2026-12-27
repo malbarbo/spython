@@ -6,7 +6,7 @@ use std::mem::take;
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextSize};
 
-use super::build::{generated_call, param, read, widen};
+use super::build::{generated_call, param, quiet_call, read, widen};
 use super::class::{Key, Method, MethodKind};
 use super::params::{ParamKind, Sig, params_of};
 use super::prelude_class::PreludeClass;
@@ -93,7 +93,7 @@ impl<'a> Lowering<'a, '_> {
                 // Only an argument by name reads the name, and each of them
                 // reads the one that the object gives once.
                 let held = (!call.arguments.keywords.is_empty()).then(|| {
-                    let name = generated_call(named, vec![read(object)], Rep::Str, Site::Never);
+                    let name = quiet_call(named, vec![read(object)], Rep::Str);
                     self.hold(&mut stmts, name)
                 });
                 let name = move || read(held.expect("an argument by name"));

@@ -9,7 +9,7 @@ use super::{Inherited, Key, Method, MethodKind};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{Binding, ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
-use crate::lower::build::{generated_call, if_has_value, own, read, read_held, try_switch};
+use crate::lower::build::{if_has_value, own, quiet_call, read, read_held, try_switch};
 use crate::lower::shapes::{Shape, expr_shape};
 use crate::lower::{Held, Lowering, unsupported};
 
@@ -350,7 +350,7 @@ impl<'a> Lowering<'a, '_> {
         }
         let func = self.is_function();
         Ok(Some(Stmt::If {
-            cond: generated_call(func, vec![read(held)], Rep::Bool, Site::Never),
+            cond: quiet_call(func, vec![read(held)], Rep::Bool),
             then: vec![self.raise_stmt(
                 Class::Limit,
                 Some(Expr::Str(what.to_owned())),

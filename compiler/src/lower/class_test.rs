@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::KnownClass;
 
-use super::build::{generated_call, if_rep, param, read, read_held, switch};
+use super::build::{generated_call, if_rep, param, quiet_call, read, read_held, switch};
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape, is_builtins};
 use super::{Lowering, Unit, unsupported};
@@ -315,7 +315,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         let func = self.generated(vec![rep], Rep::Int, body);
-        generated_call(func, vec![value], Rep::Int, Site::Never)
+        quiet_call(func, vec![value], Rep::Int)
     }
 
     /// `isinstance(x, t)` of a class of the program, or of `int`, `float`,

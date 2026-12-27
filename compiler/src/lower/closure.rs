@@ -6,8 +6,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
 use super::build::{
-    generated_call, if_rep, load_global, param, read, return_body, unwrap_first, when, when_is,
-    widen,
+    if_rep, load_global, param, quiet_call, read, return_body, unwrap_first, when, when_is, widen,
 };
 use super::capture::{free_names_of_def, free_names_of_lambda};
 use super::class::{Method, MethodKind};
@@ -683,7 +682,7 @@ impl<'a> Lowering<'a, '_> {
             func
         });
         let value = (self.coerce(value, Rep::Uniform)).expect("a uniform value");
-        generated_call(func, vec![value], Rep::Bool, Site::Never)
+        quiet_call(func, vec![value], Rep::Bool)
     }
 
     /// `value`, which goes to the attribute of a class at `node`. A read of
@@ -890,14 +889,7 @@ impl<'a> Lowering<'a, '_> {
                     .collect();
                 // The method checks the limit of the recursion and has the
                 // frame of its code.
-                let call = Expr::Call {
-                    func: slot,
-                    args,
-                    order: None,
-                    rep: inner_ret,
-                    site: Site::Never,
-                    check: None,
-                };
+                let call = quiet_call(slot, args, inner_ret);
                 let call = self.coerce(call, ret).expect("a result of the method");
                 let code = self.reserve(params, ret);
                 let captures = [Rep::Object(class), Rep::Int];
@@ -990,14 +982,7 @@ impl<'a> Lowering<'a, '_> {
                 .collect();
             // The function of the module checks the limit of the recursion
             // and has the frame of its code.
-            let call = Expr::Call {
-                func,
-                args,
-                order: None,
-                rep: ret,
-                site: Site::Never,
-                check: None,
-            };
+            let call = quiet_call(func, args, ret);
             let body = return_body(call, ret);
             let code = self.reserve(params, ret);
             self.define_value(code, (ty, ValueKind::Plain), &[], body);
@@ -1032,7 +1017,7 @@ impl<'a> Lowering<'a, '_> {
             },
             |known| known.getter,
         );
-        generated_call(getter, Vec::new(), Rep::Func(ty), Site::Never)
+        quiet_call(getter, Vec::new(), Rep::Func(ty))
     }
 
     /// A new value of `func`, a function of the module, whose code is
@@ -1079,7 +1064,7 @@ impl<'a> Lowering<'a, '_> {
             );
             refresher
         });
-        generated_call(refresher, Vec::new(), Rep::None, Site::Never)
+        quiet_call(refresher, Vec::new(), Rep::None)
     }
 }
 
