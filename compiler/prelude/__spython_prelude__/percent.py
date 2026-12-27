@@ -8,7 +8,13 @@ from typing import Callable
 
 from __spython_prelude__.builtins import ascii_of, in_base
 from __spython_prelude__.dict import Dict
-from __spython_prelude__.format import above, short
+from __spython_prelude__.format import (
+    above,
+    count_value,
+    short,
+    stop_float_precision,
+    stop_width,
+)
 from __spython_prelude__.intrinsics import (
     array_get,
     as_bool,
@@ -59,9 +65,9 @@ class Percent:
     width: int
     wide: bool
     precision: int
-    # 0 when the precision fits in an `int`, 1 above it, and 2 above the precision that
-    # `_PyUnicode_FormatLong` takes.
-    long_precision: int
+    # How far the precision is past an `int`: 0 when it fits, 1 above it, and 2 above the precision
+    # that `_PyUnicode_FormatLong` takes.
+    precision_excess: int
 
     def __init__(self, text: str, arglen: int, mapping: bool) -> None:
         self.text = text
@@ -86,7 +92,7 @@ class Percent:
         self.width = -1
         self.wide = False
         self.precision = -1
-        self.long_precision = 0
+        self.precision_excess = 0
 
     def read(self) -> int:
         """The code point at `pos`, or 0 at the end, as CPython reads the end of a `str`."""
@@ -137,7 +143,7 @@ class Percent:
             self.width = -1
             self.wide = False
             self.precision = -1
-            self.long_precision = 0
+            self.precision_excess = 0
             if self.ch == 40:  # (
                 return self.key_part()
             return self.flags()
@@ -250,9 +256,9 @@ class Percent:
                 self.precision = number_of(digits)
                 if self.precision < 0:
                     self.precision = 1073741823
-                    self.long_precision = 1
+                    self.precision_excess = 1
                     if above(digits, 0, len(digits), "2147483644"):
-                        self.long_precision = 2
+                        self.precision_excess = 2
         return self.conversion()
 
     def conversion(self) -> int:
@@ -340,9 +346,7 @@ class Percent:
                 number = False
         width = max(self.width, n)
         if width > n and self.wide:
-            stop(
-                "the width of a format does not fit in an int, which goes up to 1073741823"
-            )
+            stop_width()
         out = ""
         prefixed = self.alternate and is_index(c)
         if number:
@@ -399,10 +403,7 @@ def number_of(digits: str) -> int:
     """The number of the ASCII `digits`, or -1 above the largest `int`."""
     if above(digits, 0, len(digits), "1073741823"):
         return -1
-    value = 0
-    for i in range(len(digits)):
-        value = value * 10 + code_point(digits, i) - 48
-    return value
+    return count_value(digits, 0, len(digits), 0)
 
 
 def give[T](p: Percent, x: T) -> None:
@@ -543,7 +544,7 @@ def wrong_type(c: int, name: str) -> None:
 
 def int_text(p: Percent, n: int) -> str:
     """`n` as `_PyUnicode_FormatLong` writes it, with zeros in front up to the precision."""
-    if p.long_precision == 2:
+    if p.precision_excess == 2:
         raise OverflowError("precision too large")
     c = p.ch
     digits = ""
@@ -563,7 +564,7 @@ def int_text(p: Percent, n: int) -> str:
     if not p.alternate:
         prefix = ""
     if p.precision > len(digits):
-        if p.long_precision != 0:
+        if p.precision_excess != 0:
             stop(
                 "the precision of a format does not fit in an int, which goes up to "
                 + "1073741823"
@@ -583,11 +584,8 @@ def float_text(p: Percent, x: float) -> str:
         precision = 6
     # A precision that does not fit gives zeros past what an `int` holds, except for `g`, which
     # drops them.
-    if p.long_precision != 0 and (p.alternate or (c != 103 and c != 71)):
-        stop(
-            "the precision of the format of a float does not fit in an int, which goes up to "
-            + "1073741823"
-        )
+    if p.precision_excess != 0 and (p.alternate or (c != 103 and c != 71)):
+        stop_float_precision()
     return short(x, c, precision, p.alternate, False, False)
 
 

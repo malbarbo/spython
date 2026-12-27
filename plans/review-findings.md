@@ -395,39 +395,6 @@ is the rest.
   loops as they are. Name the states with module constants such as _EMPTY,
   _USED and _REMOVED, as re_engine.py does with its steps, instead of methods.
   Measure a loop over a set and over a dict before and after.
-- **R025**, low, in part, `compiler/src/emit/repr/int.rs:17`: The limits of
-  `int` are literal numbers in seven modules of the prelude and constants in
-  two files of the compiler.
-  Also: `compiler/src/lower/expr.rs:24`,
-  `compiler/prelude/__spython_prelude__/int.py:217`,
-  `compiler/prelude/__spython_prelude__/int.py:223`,
-  `compiler/prelude/__spython_prelude__/int.py:281` and 13 more.
-  Seen: The copies are real: MIN/MAX in emit/repr/int.rs, INT_MIN/INT_MAX in
-  lower/expr.rs, the range test written three times in int.rs, VALUE and
-  INT_MEMBER_VALUE, about 30 numbers in the prelude, and the texts of the width
-  and the precision in format.py and percent.py. plans/010 plans the wider int.
-  Two parts of the proposal do not work as written. The default of a parameter
-  of a library method has to be a literal (lower/prelude.rs:527 refuses the
-  call otherwise), so `endpos: int = 1073741823` in re.py stays. A constant of
-  a prelude module is a global that a load function of the module sets, so
-  using it in int.py, list.py and format.py adds that load to most programs and
-  a global read in hot code such as list.grow. Messages built with str(INT_MAX)
-  add code too.
-  Proposal: In Rust, put INT_MIN and INT_MAX in ir.rs and use them in int.rs
-  and lower/expr.rs. Add push_outside for add_check, add_pow and add_lshift,
-  and one function for the end of the range text. Pass the place of the value
-  of an int member to the emitter from enums::VALUE and delete
-  INT_MEMBER_VALUE. In the prelude, give the texts of the width and the
-  precision one function each in format.py, which percent.py imports, make
-  number_of use count_value, and rename Percent.long_precision. Put the numbers
-  in one small module with only the limits, and measure the size and the time
-  of list.grow before using it there. Keep the literal defaults of re.py, with
-  a comment that names the constant.
-  Joined: R117, The range of an int, its test and the text of its error are
-  each written in several places; R216, The range of int and the place of the
-  value of an int member are written in lower and again in emit, not in ir.rs;
-  R163, The largest `int` and the message of a format past it are written by
-  hand in each reader.
 - **R106**, low, in part, `compiler/src/lower/modules.rs:706`: The case of a
   missing name of a module is chosen twice, once for `ImportError` and once for
   `AttributeError`.

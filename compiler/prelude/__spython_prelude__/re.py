@@ -360,6 +360,8 @@ class Pattern[T: str = str]:
         """The number of capturing groups in the pattern."""
         return self._groups
 
+    # The default of `endpos` here and below is the largest `int`, as `sys.maxsize` in CPython. The
+    # compiler takes only a literal there.
     def match(
         self, string: str, pos: int = 0, endpos: int = 1073741823
     ) -> Match[T] | None:

@@ -349,10 +349,7 @@ def float_with(x: float, spec: Spec) -> str:
     # A precision of an `int` of C that does not fit gives zeros past what an `int` holds, except
     # for `g`, which drops them.
     if spec.long_precision == 1 and (spec.alternate or (k != 103 and k != 71)):
-        stop(
-            "the precision of the format of a float does not fit in an int, which goes up to "
-            + "1073741823"
-        )
+        stop_float_precision()
     text = short(x, k, precision, spec.alternate, spec.no_neg_0, dot_0)
     if percent:
         text = text + "%"
@@ -510,15 +507,23 @@ def format_object(name: str, text: str) -> None:
         raise TypeError("unsupported format string passed to " + name + ".__format__")
 
 
+def stop_width() -> None:
+    stop("the width of a format does not fit in an int, which goes up to 1073741823")
+
+
+def stop_float_precision() -> None:
+    stop(
+        "the precision of the format of a float does not fit in an int, which goes up to 1073741823"
+    )
+
+
 def padded(spec: Spec, s: str, n: int) -> str:
     """`s`, of `n` code points, with the fill of `spec` up to its width, as `calc_padding`
     places it."""
     if spec.width <= n:
         return s
     if spec.wide:
-        stop(
-            "the width of a format does not fit in an int, which goes up to 1073741823"
-        )
+        stop_width()
     fill = chr_of(spec.fill)
     total = spec.width - n
     left = 0
@@ -547,9 +552,7 @@ def number(
         fixed += 1
     width = spec.width
     if spec.wide:
-        stop(
-            "the width of a format does not fit in an int, which goes up to 1073741823"
-        )
+        stop_width()
     least = 0
     if spec.fill == 48 and spec.align == 61:
         least = width - fixed
