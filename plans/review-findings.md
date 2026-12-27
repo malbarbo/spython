@@ -316,24 +316,6 @@ is the rest.
   of the match, or check the parameters inside each arm. Taking the writing of
   the overloads out to a function of its own is a fair second step. No struct
   is needed.
-- **R150**, low, in part, `compiler/src/cpython/names.rs:52`: Which table of
-  attributes a builtin type has is decided in four places.
-  Also: `compiler/src/cpython/names.rs:82`,
-  `compiler/src/lower/name_error.rs:1147`,
-  `compiler/src/lower/prelude.rs:1921`, `compiler/src/lower/prelude.rs:444` and
-  1 more.
-  Seen: has_attribute (name_error.rs:1147) and lacks_method (prelude.rs:1921)
-  are the same match from four reps to four tables, and BOOL_ATTRIBUTES is
-  equal to INT_ATTRIBUTES, which I checked. The other two are different
-  questions. number_property also picks the module of the prelude and takes
-  only numbers, and builtin_module goes from the name of a class and the name
-  of a method to a module, with translate as a special case and `bool` sent to
-  `int`. A shared function by rep does not serve builtin_module without a
-  change of its argument.
-  Proposal: Write `primitive_attributes(rep) -> Option<&'static [&'static
-  str]>` once in lower/, used by has_attribute and lacks_method, and by
-  number_property for its list. Leave builtin_module as it is. Define `pub
-  const BOOL_ATTRIBUTES: &[&str] = INT_ATTRIBUTES;`.
 - **R155**, low, in part,
   `compiler/prelude/__spython_prelude__/re_engine.py:750`: _match writes by
   hand at each site the failure of an arm and the entry in an inner context,

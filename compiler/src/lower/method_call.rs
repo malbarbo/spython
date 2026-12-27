@@ -10,7 +10,7 @@ use super::call::named_param;
 use super::call_args::CallArgs;
 use super::class::MethodKind;
 use super::class::attribute::Access;
-use super::class_test::primitive_name;
+use super::class_test::{primitive_attributes, primitive_name};
 use super::params::{Param, params_of};
 use super::prelude::{ArgKind, arg_values, builtin_module, literal};
 use super::prelude_class::PreludeClass;
@@ -620,13 +620,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.plain_property(expr, attr, number)
             });
         }
-        let (module, attributes) = match number.rep() {
-            Rep::Float => ("float", names::FLOAT_ATTRIBUTES),
-            _ => ("int", names::INT_ATTRIBUTES),
-        };
-        if !attributes.contains(&name) {
+        if lacks_method(number.rep(), name) {
             return Err(unsupported(expr, "this attribute"));
         }
+        let module = match number.rep() {
+            Rep::Float => "float",
+            _ => "int",
+        };
         self.prelude_call(expr, (module, name), vec![number])
     }
 
@@ -853,12 +853,5 @@ fn fill_defaults(
 /// Returns `true` if a value of `rep`, a builtin type, has no attribute
 /// `name`, `false` otherwise.
 fn lacks_method(rep: Rep, name: &str) -> bool {
-    let attributes = match rep {
-        Rep::Bool => names::BOOL_ATTRIBUTES,
-        Rep::Int => names::INT_ATTRIBUTES,
-        Rep::Float => names::FLOAT_ATTRIBUTES,
-        Rep::Str => names::STR_ATTRIBUTES,
-        _ => return false,
-    };
-    !attributes.contains(&name)
+    primitive_attributes(rep).is_some_and(|attributes| attributes.binary_search(&name).is_err())
 }

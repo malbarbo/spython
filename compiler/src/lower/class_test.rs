@@ -10,7 +10,7 @@ use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape, is_builtins};
 use super::{Lowering, Unit, unsupported};
 use crate::Error;
-use crate::cpython::Class;
+use crate::cpython::{Class, names};
 use crate::ir::{Binding, Check, ClassId, Expr, LogicOp, Rep, Site, Stmt};
 
 /// The reps of the primitive types, in the order that tells them apart in a
@@ -606,6 +606,18 @@ pub(super) fn primitive_name(rep: Rep) -> &'static str {
         Rep::Float => "float",
         Rep::Str => "str",
         _ => unreachable!("a primitive rep"),
+    }
+}
+
+/// The attributes of the type of `rep`, sorted for a binary search, or `None`
+/// when `rep` is not of a primitive type.
+pub(super) fn primitive_attributes(rep: Rep) -> Option<&'static [&'static str]> {
+    match rep {
+        Rep::Bool => Some(names::BOOL_ATTRIBUTES),
+        Rep::Int => Some(names::INT_ATTRIBUTES),
+        Rep::Float => Some(names::FLOAT_ATTRIBUTES),
+        Rep::Str => Some(names::STR_ATTRIBUTES),
+        _ => None,
     }
 }
 

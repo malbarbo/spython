@@ -12,6 +12,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{param, read};
 use super::class::{Holder, Listed};
+use super::class_test::primitive_attributes;
 use super::scope::{BodyName, Scope};
 use super::shapes::{Shape, expr_shape, is_builtins};
 use super::{Lowering, Unit, unsupported};
@@ -1146,23 +1147,7 @@ struct Group {
 /// otherwise. A `rep` of `None` stands for a function.
 fn has_attribute(rep: Option<Rep>, name: &str) -> bool {
     let attributes = match rep {
-        Some(Rep::Int) => names::INT_ATTRIBUTES,
-        Some(Rep::Float) => names::FLOAT_ATTRIBUTES,
-        Some(Rep::Bool) => names::BOOL_ATTRIBUTES,
-        Some(Rep::Str) => names::STR_ATTRIBUTES,
-        Some(Rep::None) => unreachable!("a variable of rep None"),
-        Some(
-            Rep::StrOrNone
-            | Rep::Uniform
-            | Rep::Object(_)
-            | Rep::ObjectOrNone(_)
-            | Rep::Array(_)
-            | Rep::I64
-            | Rep::I32
-            | Rep::Func(_),
-        ) => {
-            unreachable!("a self of a union, of a class, of an I64 or of a function")
-        }
+        Some(rep) => primitive_attributes(rep).expect("a self of a primitive type"),
         None => names::FUNCTION_ATTRIBUTES,
     };
     attributes.binary_search(&name).is_ok()
