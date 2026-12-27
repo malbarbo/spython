@@ -228,12 +228,7 @@ impl Lowering<'_, '_> {
             .into_iter()
             .map(|class| Ok((class, self.eq_or_none(class)?)))
             .collect::<Result<_, Error>>()?;
-        let uniform = |value| {
-            Box::new(
-                self.coerce(value, Rep::Uniform)
-                    .expect("a uniform value holds any value"),
-            )
-        };
+        let uniform = |value| Box::new(self.uniform(value));
         Ok(Expr::UniformEq {
             left: uniform(left),
             right: uniform(right),
@@ -309,7 +304,7 @@ impl Lowering<'_, '_> {
         }
         // A union compares by the types of its values.
         if matches!(rep, Rep::StrOrNone | Rep::Uniform) {
-            let uniform = |value| self.coerce(value, Rep::Uniform).expect("a uniform value");
+            let uniform = |value| self.uniform(value);
             return Ok(Expr::Compare(
                 Box::new(uniform(ours)),
                 vec![(CmpOp::Eq, uniform(theirs))],

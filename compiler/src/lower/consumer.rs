@@ -62,9 +62,7 @@ impl Lowering<'_, '_> {
             (None, _) => return Err(unsupported(arg, "sum of this iterable")),
         };
         let start = match name {
-            "sum_numbers" => self
-                .coerce(start, Rep::Uniform)
-                .expect("a number in a union"),
+            "sum_numbers" => self.uniform(start),
             _ => start,
         };
         let start = read(self.hold(&mut stmts, start));

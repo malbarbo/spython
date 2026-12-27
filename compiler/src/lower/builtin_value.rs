@@ -179,7 +179,7 @@ impl<'a> Lowering<'a, '_> {
             };
             let abs = if let Some(func) = self.method_func(class, "__abs__") {
                 let abs = self.call_own(func, object, Vec::new(), Site::Caller);
-                (self.coerce(abs, Rep::Uniform)).expect("a uniform value holds a result")
+                self.uniform(abs)
             } else if self.is_int_enum(class) {
                 absolute(widen(self.field_at(object, class, VALUE), Rep::Uniform))?
             } else {

@@ -247,9 +247,7 @@ impl<'a> Lowering<'a, '_> {
             Some(start) => self.expr(start)?,
             None => Expr::Int(1),
         };
-        let start = self
-            .coerce(start, Rep::Uniform)
-            .expect("a number in a union");
+        let start = self.uniform(start);
         let start = read(self.hold(&mut stmts, start));
         let it = self.iter_from(arg, value, self.site(arg.range()))?;
         let value = self.module_call(call, "math", "prod", vec![it, start])?;

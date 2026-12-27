@@ -55,10 +55,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 declared.unit().name().to_owned(),
             )
         };
-        let member = |i: usize| {
-            self.coerce(self.member_value(class, i), Rep::Uniform)
-                .expect("a member as a uniform value")
-        };
+        let member = |i: usize| self.uniform(self.member_value(class, i));
         let (mut members, mut values, mut names, mut named) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for (i, declared) in self
@@ -70,10 +67,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .enumerate()
         {
             members.push(member(i));
-            values.push(
-                self.coerce(literal(&declared.value), Rep::Uniform)
-                    .expect("a value as a uniform value"),
-            );
+            values.push(self.uniform(literal(&declared.value)));
             for name in std::iter::once(&declared.name).chain(&declared.aliases) {
                 names.push(Expr::Str(name.clone()));
                 named.push(member(i));
@@ -214,9 +208,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let receiver = self.expr(&call.func)?;
         let value = self.expr(arg)?;
-        let value = self
-            .coerce(value, Rep::Uniform)
-            .expect("a value of a builtin type or a member as a uniform value");
+        let value = self.uniform(value);
         let site = self.site(call.range());
         let member = self.enum_method(receiver, "call", vec![value], site);
         Ok(self.seen_member(member, class, site))
@@ -237,9 +229,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.field_at(object, class, OWN);
         }
         if self.is_int_enum(class) {
-            return self
-                .coerce(object, Rep::Uniform)
-                .expect("an object as a uniform value");
+            return self.uniform(object);
         }
         object
     }
@@ -439,10 +429,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             value: Box::new(param(0, Rep::Uniform)),
                             class,
                         },
-                        then: vec![Stmt::Return(Some(
-                            this.coerce(member, Rep::Uniform)
-                                .expect("an object as a uniform value"),
-                        ))],
+                        then: vec![Stmt::Return(Some(this.uniform(member)))],
                         else_: Vec::new(),
                     });
                 }
@@ -806,10 +793,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The test that `a` and `b`, two `str`s, are the same `str`.
     fn same_str(&self, a: Expr, b: Expr) -> Expr {
-        let uniform = |value| {
-            self.coerce(value, Rep::Uniform)
-                .expect("a str as a uniform value")
-        };
+        let uniform = |value| self.uniform(value);
         Expr::Is(Box::new(uniform(a)), Box::new(uniform(b)))
     }
 

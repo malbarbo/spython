@@ -201,10 +201,7 @@ impl<'a> Lowering<'a, '_> {
             };
             if slice.step.is_some() {
                 let args = (self.list_slice_bounds(slice)?.into_iter())
-                    .map(|part| {
-                        self.coerce(part, Rep::Uniform)
-                            .expect("a uniform value holds any value")
-                    })
+                    .map(|part| self.uniform(part))
                     .collect::<Vec<_>>();
                 let args = std::iter::once(value).chain(args).collect();
                 return self.prelude_call(sub, "str", "slice_step", args);

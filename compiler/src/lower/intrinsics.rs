@@ -57,7 +57,7 @@ impl Lowering<'_, '_> {
     /// is exactly `class`, and `None` otherwise, as an object or `None`.
     fn exact_of(&self, class: ClassId, other: Expr) -> Expr {
         let rep = Rep::ObjectOrNone(class);
-        let other = self.coerce(other, Rep::Uniform).expect("a value as object");
+        let other = self.uniform(other);
         let body = vec![
             if_exact(
                 || param(0, Rep::Uniform),
@@ -380,8 +380,7 @@ impl Lowering<'_, '_> {
                 let (like, name, value) = (arg(), arg(), arg());
                 like.zip(name).zip(value).map(|((like, name), value)| {
                     let args = vec![
-                        self.coerce(*like, Rep::Uniform)
-                            .expect("a member as a uniform value"),
+                        self.uniform(*like),
                         self.coerce(*name, Rep::StrOrNone).expect("a str or None"),
                         *value,
                     ];
@@ -394,18 +393,18 @@ impl Lowering<'_, '_> {
                 })
             }
             "class_id" => arg().map(|value| {
-                let value = self.coerce(*value, Rep::Uniform).expect("a uniform value");
+                let value = self.uniform(*value);
                 Expr::ClassIdOf(Box::new(value))
             }),
             "identity" => arg().map(|value| {
                 let object = match value.rep() {
                     Rep::Object(_) => *value,
-                    _ => self.coerce(*value, Rep::Uniform).expect("a uniform value"),
+                    _ => self.uniform(*value),
                 };
                 self.identity(object, Site::Caller)
             }),
             "is_int_member" => arg().map(|value| {
-                let value = self.coerce(*value, Rep::Uniform).expect("a uniform value");
+                let value = self.uniform(*value);
                 match self.classes.borrow().int_member {
                     Some(class) => Expr::IsInstance {
                         value: Box::new(value),

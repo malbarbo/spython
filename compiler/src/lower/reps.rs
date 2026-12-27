@@ -332,7 +332,7 @@ impl Lowering<'_, '_> {
     /// parameter of the rep of [`arg_rep`].
     pub(super) fn as_arg(&self, value: Expr) -> Expr {
         match value.rep() {
-            Rep::None => (self.coerce(value, Rep::Uniform)).expect("a uniform value holds None"),
+            Rep::None => self.uniform(value),
             _ => value,
         }
     }

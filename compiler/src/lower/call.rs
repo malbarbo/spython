@@ -709,10 +709,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         // `None` has no value of the wasm for a parameter of its own.
         for arg in args.rest_mut() {
-            if arg.rep() == Rep::None {
-                let none = std::mem::replace(arg, Expr::None);
-                *arg = self.coerce(none, Rep::Uniform).expect("a uniform None");
-            }
+            *arg = self.as_arg(std::mem::replace(arg, Expr::None));
         }
         let rest = sig.rest().expect("a function with *args");
         let reps: Vec<Rep> = args.rest_mut().iter().map(|arg| arg.rep()).collect();

@@ -409,9 +409,7 @@ impl Lowering<'_, '_> {
         let args: Vec<Expr> = operands
             .into_iter()
             .map(|(value, _)| match value.rep() {
-                Rep::None => self
-                    .coerce(value, Rep::Uniform)
-                    .expect("a uniform value holds None"),
+                Rep::None => self.uniform(value),
                 _ => value,
             })
             .chain([Expr::Int(op.code())])
@@ -658,9 +656,7 @@ impl Lowering<'_, '_> {
                 .filter(|other| takes.contains(other))
             {
                 let value = self.primitive_compare(cmp, operand(0, kind), operand(1, other))?;
-                let value = self
-                    .coerce(value, Rep::Uniform)
-                    .expect("a uniform value holds a bool");
+                let value = self.uniform(value);
                 then.extend(test(1, other, vec![Stmt::Return(Some(value))]));
             }
             if !then.is_empty() {
@@ -742,10 +738,7 @@ impl Lowering<'_, '_> {
             return Ok(None);
         }
         let func = self.uniform_order(node, cmp)?;
-        let args = [0, 1].map(|i| {
-            self.coerce(operand_param(reps, i), Rep::Uniform)
-                .expect("a uniform value holds any value")
-        });
+        let args = [0, 1].map(|i| self.uniform(operand_param(reps, i)));
         Ok(Some(generated_call(
             func,
             args.into(),
@@ -800,10 +793,7 @@ impl Lowering<'_, '_> {
             .params
             .get(1)
             .expect("a method of an operator has self and other");
-        let uniform = |value| {
-            self.coerce(value, Rep::Uniform)
-                .expect("a uniform value holds any value")
-        };
+        let uniform = |value| self.uniform(value);
         // The `__ne__` of `object` gives `NotImplemented` when `__eq__`
         // gives it, and the `not` of the result otherwise.
         let finish = |call: Expr| {
@@ -819,12 +809,7 @@ impl Lowering<'_, '_> {
         let builtin = self.is_builtin(Rep::Object(receiver));
         let value = other();
         if fixed && self.tuple_copy(Rep::Object(receiver)).is_some() {
-            let uniform = |value| {
-                Box::new(
-                    self.coerce(value, Rep::Uniform)
-                        .expect("a uniform value holds any value"),
-                )
-            };
+            let uniform = |value| Box::new(self.uniform(value));
             let eq = Expr::Compare(uniform(object), vec![(CmpOp::Eq, *uniform(value))]);
             return finish(eq);
         }

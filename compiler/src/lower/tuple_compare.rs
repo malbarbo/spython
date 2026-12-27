@@ -123,10 +123,7 @@ impl Lowering<'_, '_> {
             };
             return self.copy_order(c, op, left, right, site);
         }
-        let uniform = |value| {
-            self.coerce(value, Rep::Uniform)
-                .expect("a uniform value holds any value")
-        };
+        let uniform = |value| self.uniform(value);
         Ok(Expr::Compare(
             Box::new(uniform(left)),
             vec![(op, uniform(right))],
@@ -440,9 +437,7 @@ impl Lowering<'_, '_> {
             class: uniforms,
         };
         let order = self.copy_order(node, op, tuple(0), tuple(1), Site::Caller)?;
-        let order = self
-            .coerce(order, Rep::Uniform)
-            .expect("a uniform value holds a bool");
+        let order = self.uniform(order);
         let both = if_exact(|| held(1), uniforms, |_| vec![Stmt::Return(Some(order))]);
         let body = vec![
             normalize(0),

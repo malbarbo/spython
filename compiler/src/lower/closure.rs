@@ -664,7 +664,7 @@ impl<'a> Lowering<'a, '_> {
                             Some(known) => load_global(known.var, Rep::Func(known.ty)),
                             None => this.value_of(func),
                         };
-                        let value = (this.coerce(value, Rep::Uniform)).expect("a uniform value");
+                        let value = this.uniform(value);
                         let mut test = when_is(value, Expr::Bool(true));
                         if let Some(known) = getter {
                             test = Stmt::If {
@@ -681,7 +681,7 @@ impl<'a> Lowering<'a, '_> {
             );
             func
         });
-        let value = (self.coerce(value, Rep::Uniform)).expect("a uniform value");
+        let value = self.uniform(value);
         quiet_call(func, vec![value], Rep::Bool)
     }
 

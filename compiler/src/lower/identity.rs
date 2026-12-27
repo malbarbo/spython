@@ -112,7 +112,7 @@ impl Lowering<'_, '_> {
         } else if !fixed && (may_be_func(l) && may_be_class(r) || may_be_class(l) && may_be_func(r))
         {
             let unwrap = |value| {
-                let value = self.coerce(value, Rep::Uniform).expect("a uniform value");
+                let value = self.uniform(value);
                 Expr::Unwrap(Box::new(value))
             };
             Expr::Is(Box::new(unwrap(left)), Box::new(unwrap(right)))

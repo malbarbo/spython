@@ -290,7 +290,7 @@ impl<'a> Lowering<'a, '_> {
             ))
         };
         let has = |kind: ParamKind| Expr::Bool(params.iter().any(|param| param.kind == kind));
-        let uniform = |value: Expr| self.coerce(value, Rep::Uniform).expect("a uniform value");
+        let uniform = |value: Expr| self.uniform(value);
         let names = named().map(|param| Expr::Str(param.name.clone())).collect();
         let required = named()
             .map(|param| uniform(Expr::Bool(param.default.is_none())))

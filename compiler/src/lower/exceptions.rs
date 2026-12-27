@@ -790,9 +790,7 @@ impl<'a> Lowering<'a, '_> {
             value: Box::new(text()),
             rep: Rep::Str,
         };
-        let arg = self
-            .coerce(arg, Rep::Uniform)
-            .expect("a str as a uniform value");
+        let arg = self.uniform(arg);
         let new = |items: Vec<Expr>| {
             let args = self.copy_of_items(tuple, items);
             let new = self.new_with_args(object, args);
