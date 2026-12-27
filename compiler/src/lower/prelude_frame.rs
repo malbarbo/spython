@@ -14,7 +14,7 @@ use crate::ir::Site;
 /// The frame of a function of the prelude that a traceback shows as a
 /// function of the standard library.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct LibraryFrame {
+pub(super) struct PreludeFrame {
     /// The site of every instruction of the function.
     pub site: Site,
     /// The range of a call in the code of the function, with the site of
@@ -27,7 +27,7 @@ impl Lowering<'_, '_> {
     /// standard library, and `None` otherwise. A method of `Pattern` may
     /// have the name of a function of `re.py`, so the tables take the
     /// qualified name.
-    pub(super) fn library_frame(&self, def: &ast::StmtFunctionDef) -> Option<LibraryFrame> {
+    pub(super) fn prelude_frame(&self, def: &ast::StmtFunctionDef) -> Option<PreludeFrame> {
         let unit = self.context.unit.get();
         let qualname = qualified_name(unit.suite, def);
         let path = match unit.prelude()? {
@@ -45,7 +45,7 @@ impl Lowering<'_, '_> {
                 let range = self.text_range(def.range(), text);
                 (range, self.library_site(path, name, *line, code))
             });
-        Some(LibraryFrame {
+        Some(PreludeFrame {
             site: self.library_site(path, name, *line, code),
             call,
         })
@@ -58,10 +58,10 @@ impl Lowering<'_, '_> {
         path: &str,
         frames: &[(&str, &str, usize, &str)],
         qualname: &str,
-    ) -> Option<LibraryFrame> {
+    ) -> Option<PreludeFrame> {
         let (_, name, line, code) = frames.iter().find(|(own, ..)| *own == qualname)?;
         let site = self.library_site(path, name, *line, code);
-        Some(LibraryFrame { site, call: None })
+        Some(PreludeFrame { site, call: None })
     }
 
     /// The range of the first `text` inside `range` of the source.

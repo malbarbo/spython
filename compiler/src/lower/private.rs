@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use ::library::RESERVED_PREFIX;
+use library::RESERVED_PREFIX;
 use ruff_python_ast as ast;
 use ruff_python_ast::visitor::source_order::{self, SourceOrderVisitor};
 use ruff_text_size::{Ranged, TextRange};

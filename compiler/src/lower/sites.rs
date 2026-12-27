@@ -8,7 +8,7 @@ use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use super::doctest::DoctestScope;
-use super::library::LibraryFrame;
+use super::prelude_frame::PreludeFrame;
 use super::scope::Scope;
 use super::{Lowering, flow};
 use crate::cpython::traceback::{self, FileLines};
@@ -35,7 +35,7 @@ impl Lowering<'_, '_> {
                 return Site::Never;
             };
             return match &scope.frame {
-                Some(LibraryFrame {
+                Some(PreludeFrame {
                     call: Some((call, site)),
                     ..
                 }) if range == *call => *site,

@@ -12,8 +12,8 @@ use super::capture::{self, Captures};
 use super::declare::Imported;
 use super::doctest::DoctestScope;
 use super::flow::{self, Bindings};
-use super::library::LibraryFrame;
 use super::params::{ParamKind, Sig, func_params, params_of};
+use super::prelude_frame::PreludeFrame;
 use super::resolve::TypeForm;
 use super::shapes::{Shape, class_info, function_info};
 use super::{Lowering, Unit, Yields, modules, unsupported};
@@ -108,7 +108,7 @@ impl Namespace {
             .chain(self.funcs.keys().map(String::as_str))
             // The names that the checker adds for the doctests are not names
             // of the program.
-            .filter(|name| !name.starts_with(::library::RESERVED_PREFIX))
+            .filter(|name| !name.starts_with(library::RESERVED_PREFIX))
             .chain(self.imports.keys().map(String::as_str))
             .chain(self.classes.keys().map(String::as_str))
             .filter_map(|name| Some((self.binding(name)?, name.to_owned())))
@@ -256,7 +256,7 @@ pub(super) struct Scope {
     pub(super) cls: Option<(String, ClassId)>,
     /// The frame of a function of the prelude that stands for a function
     /// of the standard library, which a traceback shows.
-    pub(super) frame: Option<LibraryFrame>,
+    pub(super) frame: Option<PreludeFrame>,
     /// Whether a `return NotImplemented` of the body gives the singleton,
     /// in a method of an operator that may give it.
     pub(super) not_implemented: bool,

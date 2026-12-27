@@ -31,7 +31,6 @@ mod init;
 mod intrinsics;
 mod iterators;
 mod late;
-mod library;
 mod list;
 mod math;
 mod method_call;
@@ -45,6 +44,7 @@ mod params;
 mod percent;
 mod prelude;
 mod prelude_class;
+mod prelude_frame;
 mod prelude_globals;
 mod private;
 mod protocol;
@@ -314,7 +314,7 @@ struct Loaded<'db> {
     model: SemanticModel<'db>,
     source: SourceText,
     /// The module of the library of CPython that the file is.
-    library: Option<&'static ::library::Module>,
+    library: Option<&'static library::Module>,
 }
 
 impl<'db> Loaded<'db> {
@@ -354,7 +354,7 @@ struct Unit<'a, 'db> {
     /// The path of the file in a traceback.
     path: &'a str,
     /// The module of the library of CPython that the file is.
-    library: Option<&'static ::library::Module>,
+    library: Option<&'static library::Module>,
     module: Module<'a>,
     /// The statements of the module.
     suite: &'a [ast::Stmt],

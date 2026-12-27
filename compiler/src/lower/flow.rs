@@ -304,7 +304,7 @@ pub(super) fn is_added_import(stmt: &ast::Stmt) -> bool {
     else {
         return false;
     };
-    (names.iter()).all(|alias| imported_name(alias).starts_with(::library::RESERVED_PREFIX))
+    (names.iter()).all(|alias| imported_name(alias).starts_with(library::RESERVED_PREFIX))
 }
 
 /// Returns `true` if `body` never reaches its end, `false` when it may.

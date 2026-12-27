@@ -271,7 +271,7 @@ struct ModuleFile {
     /// CPython.
     relative: String,
     /// The module of the library of CPython that the file is.
-    library: Option<&'static ::library::Module>,
+    library: Option<&'static library::Module>,
 }
 
 /// The file of the module `name`, which `alias`, of an import in the file
@@ -295,7 +295,7 @@ fn module_source(
         return Ok(None);
     };
     if !search_path.is_first_party() {
-        let library = ::library::module(&relative);
+        let library = library::module(&relative);
         return Ok(library.is_some().then_some(ModuleFile {
             file,
             relative,

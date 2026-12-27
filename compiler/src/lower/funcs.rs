@@ -83,7 +83,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             owner: docstring.owner.clone(),
             example: None,
         });
-        scope.frame = self.library_frame(def);
+        scope.frame = self.prelude_frame(def);
         scope.not_implemented = sig.declared.is_some();
         scope.items = match sig.rest_items {
             Some((first, count)) => Some(self.items(def, &sig.params, (first, count))?),
