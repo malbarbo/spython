@@ -343,7 +343,7 @@ impl Lowering<'_, '_> {
             let value = (lowered, Rep::Int);
             return self.protocol_unary(
                 &operand.range(),
-                &protocol,
+                (&protocol, "__index__"),
                 value,
                 |this, range, value| this.index_or_int(value, range),
             );

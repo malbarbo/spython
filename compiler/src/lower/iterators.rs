@@ -276,9 +276,12 @@ impl<'a> Lowering<'a, '_> {
     fn iter_value(&self, node: &ast::Expr, value: Expr, site: Site) -> Result<Expr, Error> {
         if let Some(protocol) = self.protocol_value(&value, node) {
             let value = (value, Rep::Uniform);
-            return self.protocol_unary(node, &protocol, value, move |this, node, object| {
-                Ok(this.uniform(this.iter_value(node, object, site)?))
-            });
+            return self.protocol_unary(
+                node,
+                (&protocol, "iter"),
+                value,
+                move |this, node, object| Ok(this.uniform(this.iter_value(node, object, site)?)),
+            );
         }
         if let Rep::Object(class) = value.rep()
             && self.program_method(class, "__iter__").is_some()
@@ -540,9 +543,12 @@ impl<'a> Lowering<'a, '_> {
         site: Site,
     ) -> Result<Expr, Error> {
         let ret = Rep::Object(self.prelude_class(PreludeClass::Iter));
-        self.protocol_unary(node, &protocol, (value, ret), move |this, node, object| {
-            this.iter_by(node, object, hinted, site)
-        })
+        self.protocol_unary(
+            node,
+            (&protocol, "iter"),
+            (value, ret),
+            move |this, node, object| this.iter_by(node, object, hinted, site),
+        )
     }
 
     /// The iterator of the prelude over `it`, what the `__iter__` of
@@ -760,11 +766,12 @@ impl<'a> Lowering<'a, '_> {
         if protocol.is_some() || self.has_program_method(&value, "__next__") {
             let ret = ret()?;
             let next = |value| match &protocol {
-                Some(protocol) => {
-                    self.protocol_unary(call, protocol, (value, ret), move |this, call, v| {
-                        this.next_lowered(v, call, ret)
-                    })
-                }
+                Some(protocol) => self.protocol_unary(
+                    call,
+                    (protocol, "next"),
+                    (value, ret),
+                    move |this, call, v| this.next_lowered(v, call, ret),
+                ),
                 None => self.next_lowered(value, call, ret),
             };
             return self.next_or_caught(call, (value, default), (ret, site), next);

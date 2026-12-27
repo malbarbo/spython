@@ -65,7 +65,7 @@ impl<'a> Lowering<'a, '_> {
                 then(this, value, &owned)
             };
             match &protocol {
-                Some(protocol) => self.protocol_op(node, protocol, (args, 0, ret), arm),
+                Some(protocol) => self.protocol_op(node, (protocol, name), (args, 0, ret), arm),
                 None => arm(self, args),
             }
         };

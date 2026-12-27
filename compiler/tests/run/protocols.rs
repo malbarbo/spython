@@ -1132,7 +1132,7 @@ fn a_method_of_a_protocol_that_the_compiler_does_not_take_on_a_copy_stops_the_pr
              File \"{file}\", line 9, in note\n    \
              n.add_note('a')\n    \
              ~~~~~~~~~~^^^^^\n\
-             spython: the compiler does not take this operation of a Protocol on a value of this builtin type\n",
+             spython: the wasmgc backend does not support the method add_note on a value of the type ValueError\n",
             file = path(name, "py").display()
         ),
         "stderr"
@@ -1172,10 +1172,44 @@ fn an_operator_on_copies_that_the_compiler_does_not_hold_together_stops_the_prog
              ~~~~^^^^^^^^^^^^^^^^\n  \
              File \"{file}\", line 9, in bump\n    \
              a |= b\n\
-             spython: the operator has operands of types that the compiler does not take together\n",
+             spython: the wasmgc backend does not support |= on these values of the types dict and dict\n",
             file = path(name, "py").display()
         ),
         "stderr"
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
+}
+
+/// The other operand is of a type variable, whose type only the program
+/// knows.
+#[test]
+fn an_operator_on_an_operand_of_another_type_says_the_type() {
+    let output = run(
+        "an_operator_on_an_operand_of_another_type_says_the_type",
+        indoc! {"
+            from typing import Protocol
+
+
+            class Or[T](Protocol):
+                def __or__(self, other: T, /) -> object: ...
+
+
+            def both[T](a: Or[T], b: T) -> object:
+                return a | b
+
+
+            print(both(1, 2))
+            print(both({1: 2}.keys(), [1]))
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "3\n", "stdout");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("line 9, in both")
+            && stderr.ends_with(
+                "\nspython: the wasmgc backend does not support | with an operand of the type list\n"
+            ),
+        "{stderr}"
     );
     assert_eq!(output.status.code(), Some(1), "exit code");
 }
@@ -2434,7 +2468,7 @@ fn a_method_of_a_builtin_value_of_a_protocol_as_a_value_stops_the_program() {
     assert!(
         stderr.contains("line 14, in f")
             && stderr.ends_with(
-                "spython: the compiler does not take this operation of a Protocol on a value of this builtin type\n"
+                "spython: the wasmgc backend does not support the method upper on a value of the type str\n"
             ),
         "{stderr}"
     );

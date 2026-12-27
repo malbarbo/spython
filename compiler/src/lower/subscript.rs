@@ -26,14 +26,19 @@ impl<'a> Lowering<'a, '_> {
         let at = leading.len() - 1;
         let (args, held) = self.protocol_operands(leading, &index_nodes(sub))?;
         let (owned, class) = (sub.clone(), protocol.clone());
-        self.protocol_op(sub, protocol, (args, at, ret), move |this, mut ops| {
-            ops.truncate(at + 1);
-            let object = ops.pop().expect("the object of the subscript");
-            let operands = (vec![&*owned.slice], &*held);
-            this.in_arm(&owned, (&class, method), operands, object, |object| {
-                arm(this, &owned, ops.pop(), object)
-            })
-        })
+        self.protocol_op(
+            sub,
+            (protocol, method),
+            (args, at, ret),
+            move |this, mut ops| {
+                ops.truncate(at + 1);
+                let object = ops.pop().expect("the object of the subscript");
+                let operands = (vec![&*owned.slice], &*held);
+                this.in_arm(&owned, (&class, method), operands, object, |object| {
+                    arm(this, &owned, ops.pop(), object)
+                })
+            },
+        )
     }
 
     /// The slice `sub` of `value`, an object of a copy of a class of the

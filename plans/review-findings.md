@@ -914,20 +914,6 @@ is the rest.
   categories finds the ranges by `, First>` and `, Last>`, or has to be built
   after those pairs are joined, which must keep out of the decimal and case
   readers. A helper for a set from a Vec<bool>.
-- **R258**, low, `compiler/src/lower/protocol.rs:930`: The arms of a Protocol
-  drop the error of the lowering and stop the program with a text that names no
-  operation and no type.
-  Also: `compiler/src/lower/protocol.rs:949`,
-  `compiler/src/lower/protocol.rs:459`, `compiler/src/lower/protocol.rs:487`,
-  `compiler/src/lower/protocol.rs:902`.
-  Proposal: Add a helper that builds the limit from the dropped error, as `the
-  compiler does not support {what} on a value of the type {type}`, and use it
-  for the arm of a builtin, of a function and of arith_arm. For the copies,
-  give each failed class an arm with its own limit in place of the shared
-  `failed` cell, or keep the one shared arm and list the reasons in its text if
-  the size matters, since each operation of a protocol writes a function of its
-  own. An error other than Unsupported should be propagated, not dropped.
-  Update the texts of the tests.
 
 ## Names
 

@@ -96,12 +96,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (args, held) = self.protocol_operands(vec![value], &rest)?;
         let owned = call.clone();
         let first = first.range();
-        let value = self.protocol_op(call, &protocol, (args, 0, ret), move |this, mut ops| {
-            let value = ops.swap_remove(0);
-            this.substituting_value(first, value, || {
-                this.substituting(&owned, &held, || this.call_expr(&owned, Some(name)))
-            })
-        })?;
+        let value = self.protocol_op(
+            call,
+            (&protocol, name),
+            (args, 0, ret),
+            move |this, mut ops| {
+                let value = ops.swap_remove(0);
+                this.substituting_value(first, value, || {
+                    this.substituting(&owned, &held, || this.call_expr(&owned, Some(name)))
+                })
+            },
+        )?;
         Ok(Some(value))
     }
 

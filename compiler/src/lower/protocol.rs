@@ -11,7 +11,7 @@ use ty_python_semantic::HasType;
 
 use super::build::{if_rep, param, read_held, try_switch};
 use super::class::{Method, MethodKind};
-use super::class_test::PRIMITIVES;
+use super::class_test::{PRIMITIVES, primitive_name};
 use super::expr::is_literal;
 use super::modules::Known;
 use super::operators::{Op, inplace_method, operator_symbol};
@@ -274,7 +274,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let refusal = "a call of this method of a Protocol on a value of a builtin type";
         self.protocol_op_with(
             call,
-            protocol,
+            (protocol, &format!("the method {name}")),
             (args, 0, ret),
             (refusal, None),
             move |this, mut operands| {
@@ -331,14 +331,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .ok_or_else(|| unsupported(attr, "a method of this kind as a value"))?;
         self.protocol_methods(attr, protocol, &attr.attr)?;
         let object = self.uniform(self.expr(&attr.value)?);
-        self.protocol_unary(attr, protocol, (object, ret), |this, attr, object| {
-            let class = object.rep().class();
-            let method = class.and_then(|class| Some((class, this.method(class, &attr.attr)?)));
-            let (class, method) = method.ok_or_else(|| {
-                this.unsupported_type_of(attr, "a method of this type as a value", &*attr.value)
-            })?;
-            this.bound_method(attr, object, class, method)
-        })
+        let what = format!("the method {}", attr.attr);
+        self.protocol_unary(
+            attr,
+            (protocol, &what),
+            (object, ret),
+            |this, attr, object| {
+                let class = object.rep().class();
+                let method = class.and_then(|class| Some((class, this.method(class, &attr.attr)?)));
+                let (class, method) = method.ok_or_else(|| {
+                    this.unsupported_type_of(attr, "a method of this type as a value", &*attr.value)
+                })?;
+                this.bound_method(attr, object, class, method)
+            },
+        )
     }
 
     /// The type of the value of `def`, a method of a value of `receiver`,
@@ -428,7 +434,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let range = node.range();
         self.protocol_op(
             node,
-            &protocol,
+            (&protocol, &operator_symbol(op, augmented)),
             (vec![left, right], at, ret),
             move |this, operands| {
                 let Ok(operands) = <[Expr; 2]>::try_from(operands) else {
@@ -450,7 +456,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         lower: &dyn Fn(&Self, Expr, Expr) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
         let site = self.site(range);
-        let limit = |text| self.raising(self.limit(text, site), ret);
         let types = [left.rep(), right.rep()].map(|rep| self.builtin_type(rep));
         if let [Some(x), Some(y)] = types {
             if builtins_have(op, augmented, x, y) {
@@ -458,7 +463,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // list of `int` and a `str` for `+=`, stop the program when
                 // it runs.
                 return Ok(lower(self, left, right).unwrap_or_else(|_| {
-                    limit("the operator has operands of types that the compiler does not take together")
+                    let what = format!(
+                        "{} on these values of the types {} and {}",
+                        operator_symbol(op, augmented),
+                        x.name(),
+                        y.name(),
+                    );
+                    self.raising(self.limit_unsupported(&what, site), ret)
                 }));
             }
             let text = self.type_error_text(range, (op, augmented), (x, y), [left, right])?;
@@ -484,8 +495,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         if let Some((own, other, is_left)) = other {
             let own = matches!(own, Rep::Object(_)).then_some(own);
-            let mut value =
-                limit("the compiler does not take this operator on an operand of this type");
+            let symbol = operator_symbol(op, augmented);
+            let what = format!("{symbol} with an operand of the type");
+            let limit = self.limit_of_type(&range, &what, read_held(other))?;
+            let mut value = self.raising(limit, ret);
             // The last test of the loop is the first that runs.
             for rep in own.into_iter().chain(PRIMITIVES.into_iter().rev()) {
                 let test = self.rep_test(other, rep);
@@ -550,6 +563,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// does not support `what`, a name as the one of a refusal.
     pub(super) fn limit_unsupported(&self, what: &str, site: Site) -> Stmt {
         self.limit(&format!("{NOT_SUPPORTED}{what}"), site)
+    }
+
+    /// [`Self::limit_unsupported`] of `what` and then the name of the type
+    /// of `value`, which the program finds when it runs, at `node`.
+    fn limit_of_type(&self, node: &impl Ranged, what: &str, value: Expr) -> Result<Stmt, Error> {
+        let args = vec![Expr::Str(format!("{NOT_SUPPORTED}{what} ")), value];
+        let text =
+            self.prelude_call_at(node, ("operators", "with_type_name"), args, Site::Caller)?;
+        Ok(self.raise_stmt(Class::Limit, Some(text), self.site(node.range())))
     }
 
     /// `raise`, a statement that raises, as a value of `ret` that never
@@ -783,8 +805,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The operation that `arm` gives for `args`, the lowered operands,
-    /// where the operand at `at` is a value of `protocol`, as a value of
-    /// `ret`. The operands run once, before the test of the type of the
+    /// where the operand at `at` is a value of a protocol, as a value of
+    /// `ret`. `operation` is the protocol with the name of the operation in
+    /// the text of a limit. The operands run once, before the test of the type of the
     /// value. The operation is a late function with an arm for each class
     /// of the program, each copy of the prelude and each builtin type whose
     /// values may be values of the protocol, since a copy that the lowering
@@ -795,27 +818,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn protocol_op(
         &self,
         node: &impl Ranged,
-        protocol: &CheckerClass,
+        operation: (&CheckerClass, &str),
         operands: (Vec<Expr>, usize, Rep),
         arm: impl Fn(&Self, Vec<Expr>) -> Result<Expr, Error> + 'a,
     ) -> Result<Expr, Error> {
-        self.protocol_op_with(node, protocol, operands, (BUILTIN_REFUSAL, None), arm)
+        self.protocol_op_with(node, operation, operands, (BUILTIN_REFUSAL, None), arm)
     }
 
     /// [`Self::protocol_op`] of an operation of one operand, `value`, a
-    /// value of `protocol`, as a value of `ret`, where `arm` takes a copy
+    /// value of the protocol, as a value of `ret`, where `arm` takes a copy
     /// of `node` and the value of the arm.
     pub(super) fn protocol_unary<N: Clone + Ranged + 'a>(
         &self,
         node: &N,
-        protocol: &CheckerClass,
+        operation: (&CheckerClass, &str),
         (value, ret): (Expr, Rep),
         arm: impl Fn(&Self, &N, Expr) -> Result<Expr, Error> + 'a,
     ) -> Result<Expr, Error> {
         let owned = node.clone();
         self.protocol_op(
             node,
-            protocol,
+            operation,
             (vec![value], 0, ret),
             move |this, mut ops| arm(this, &owned, ops.swap_remove(0)),
         )
@@ -828,7 +851,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn protocol_op_with(
         &self,
         node: &impl Ranged,
-        protocol: &CheckerClass,
+        (protocol, what): (&CheckerClass, &str),
         (args, at, ret): (Vec<Expr>, usize, Rep),
         (refusal, given): (&'static str, Option<usize>),
         arm: impl Fn(&Self, Vec<Expr>) -> Result<Expr, Error> + 'a,
@@ -883,6 +906,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let reps: Vec<Rep> = args.iter().map(Expr::rep).collect();
         let site = self.site(node.range());
         let range = node.range();
+        let what = what.to_owned();
         self.late_call(
             node,
             (args, ret, site),
@@ -890,7 +914,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             copies,
             move |this, (copies, funcs)| {
                 let arms = (&*classes, builtins.as_slice(), copies, funcs);
-                this.protocol_body((range, refusal, generic), (&reps, at, ret), arms, &arm)
+                this.protocol_body(
+                    (range, &what, refusal, generic),
+                    (&reps, at, ret),
+                    arms,
+                    &arm,
+                )
             },
         )
     }
@@ -900,17 +929,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `builtins` and for each copy of `copies`.
     fn protocol_body(
         &self,
-        (node, refusal, generic): (TextRange, &str, bool),
+        (node, what, refusal, generic): (TextRange, &str, &str, bool),
         (reps, at, ret): (&[Rep], usize, Rep),
         (classes, builtins, copies, funcs): (&[ClassId], &[Builtin], Vec<ClassId>, Vec<FuncTypeId>),
         arm: &impl Fn(&Self, Vec<Expr>) -> Result<Expr, Error>,
     ) -> Result<Vec<Stmt>, Error> {
         let value = || param(at, Rep::Uniform);
         let site = self.site(node);
-        let limit = || {
-            let text = "the compiler does not take this operation of a Protocol on a value of this builtin type";
-            self.limit(text, site)
-        };
         let give = |object: Expr, program: bool| {
             // A tuple of a fixed length goes as a tuple of the copy of
             // `Tuple`, since the class of the tuple has no methods.
@@ -931,8 +956,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .collect();
             // A copy may take an arm that does not lower, for a method of
             // CPython that the prelude lacks or for a method of another type
-            // in the same table of `names.rs`. The arm of a copy goes on to
-            // the end of the function, which stops the program.
+            // in the same table of `names.rs`. Such an arm goes on to the
+            // end of the function, which stops the program.
             let value = match arm(self, operands) {
                 Ok(value) => value,
                 Err(error) if program => return Err(error),
@@ -952,12 +977,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // A function of this type that the lowering does not call with
             // the operands is no value of the protocol, which the checker
             // rules out, unless the compiler does not take the call.
-            let then = give(self.as_rep(value(), rep), false).unwrap_or_else(|_| {
-                let text =
-                    "the function takes arguments of types that the compiler does not give it here";
-                vec![self.limit(text, site)]
-            });
-            body.push(test(rep, then));
+            let then = give(self.as_rep(value(), rep), false).unwrap_or_default();
+            if !then.is_empty() {
+                body.push(test(rep, then));
+            }
         }
         for &builtin in builtins {
             let rep = match builtin {
@@ -968,11 +991,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Builtin::Function => continue,
                 Builtin::None => return Err(unsupported(&node, refusal)),
             };
-            let then = give(self.as_rep(value(), rep), false)?;
-            body.push(test(
-                rep,
-                if then.is_empty() { vec![limit()] } else { then },
-            ));
+            let mut then = give(self.as_rep(value(), rep), false)?;
+            // The test of an `int` takes a `bool` too, so a `bool` stops
+            // here and does not go on to the arm of the `int`.
+            if then.is_empty() {
+                let what = format!("{what} on a value of the type {}", primitive_name(rep));
+                then.push(self.limit_unsupported(&what, site));
+            }
+            body.push(test(rep, then));
         }
         let arms = (classes.iter().map(|&class| (class, true)))
             .chain(copies.into_iter().map(|class| (class, false)));
@@ -981,7 +1007,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // An overload may give the parameter a value that is not of the
         // protocol, as a `float` of `Self`, which the checker does not see
         // when another overload comes before it.
-        body.push(limit());
+        let what = format!("{what} on a value of the type");
+        body.push(self.limit_of_type(&node, &what, value())?);
         Ok(body)
     }
 
@@ -1130,6 +1157,26 @@ impl CopyKind {
             || self == CopyKind::Tuple && name == "__reversed__"
     }
 
+    /// The name of the type in CPython, or of the types that share the
+    /// kind.
+    fn name(self) -> &'static str {
+        match self {
+            CopyKind::Tuple => "tuple",
+            CopyKind::List => "list",
+            CopyKind::Dict => "dict",
+            CopyKind::DictKeys => "dict_keys",
+            CopyKind::DictValues => "dict_values",
+            CopyKind::DictItems => "dict_items",
+            CopyKind::Set => "set",
+            CopyKind::FrozenSet => "frozenset",
+            CopyKind::Range => "range",
+            CopyKind::Iterator => "iterator",
+            CopyKind::Generator => "generator",
+            CopyKind::Type => "type",
+            CopyKind::Exception => "exception",
+        }
+    }
+
     /// The names of the attributes of the type in CPython, in order.
     fn attributes(self) -> &'static [&'static str] {
         match self {
@@ -1161,6 +1208,16 @@ enum BuiltinType {
 }
 
 impl BuiltinType {
+    /// The name of the type in a limit, where a `bool` is an `int`.
+    fn name(self) -> &'static str {
+        match self {
+            BuiltinType::Integral => "int",
+            BuiltinType::Float => "float",
+            BuiltinType::Str => "str",
+            BuiltinType::Copy(kind) => kind.name(),
+        }
+    }
+
     /// Returns `true` if the type has a concatenation and a repetition, as
     /// a `str`, a list and a tuple, `false` otherwise.
     fn repeats(self) -> bool {

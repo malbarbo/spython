@@ -348,9 +348,12 @@ impl<'a> Lowering<'a, '_> {
         let operand = self.expr(arg)?;
         if let Some(protocol) = self.protocol_value(&operand, arg) {
             let value = (operand, Rep::Float);
-            return self.protocol_unary(arg, &protocol, value, |this, arg, value| {
-                number_as_float(this.math_number_lowered(value, arg)?, arg)
-            });
+            return self.protocol_unary(
+                arg,
+                (&protocol, "a function of math"),
+                value,
+                |this, arg, value| number_as_float(this.math_number_lowered(value, arg)?, arg),
+            );
         }
         self.math_number_lowered(operand, arg)
     }

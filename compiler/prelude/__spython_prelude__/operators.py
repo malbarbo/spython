@@ -132,6 +132,11 @@ def cannot_repeat[T](n: T) -> str:
     return "can't multiply sequence by non-int of type '" + type_name(n) + "'"
 
 
+def with_type_name[T](text: str, x: T) -> str:
+    """`text` and then the name of the type of `x`."""
+    return text + type_name(x)
+
+
 def not_iterable[T](x: T) -> str:
     """The message of the `TypeError` of a value `x` that is not iterable."""
     return "'" + type_name(x) + "' object is not iterable"

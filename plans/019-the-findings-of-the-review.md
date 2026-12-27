@@ -255,6 +255,9 @@ In each step the renames come last.
     - R258: the copies keep one arm, with a text that names the operation and
       the types. An arm for each class would make each operation of a Protocol
       larger. `lower/` gives only `Unsupported`, so no other error is dropped.
+      The program finds the name of the type when it runs, so the one arm at
+      the end of the function names it, and the arm of a function goes there
+      too. Each caller gives the name of its operation.
 12. Containers and iteration: R040, R050, R080, R081, R082, R098, R099, R100,
     R249.
     - R050 is closed by the first commit of step 2. This step only checks it.

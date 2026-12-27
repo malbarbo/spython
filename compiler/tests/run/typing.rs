@@ -862,7 +862,7 @@ fn an_overload_with_a_type_outside_the_protocol_stops() {
                 return a + b
                        ~~^~~
         "#},
-        "the compiler does not take this operation of a Protocol on a value of this builtin type",
+        "the wasmgc backend does not support + on a value of the type float",
     );
 }
 

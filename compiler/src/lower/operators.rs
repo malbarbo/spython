@@ -386,7 +386,7 @@ impl<'a> Lowering<'a, '_> {
         if let Some(protocol) = self.protocol_value(&s, right) {
             let (owned, left, right) = (c.clone(), left.clone(), right.clone());
             let args = (vec![sub, s], 1, Rep::Bool);
-            return self.protocol_op(c, &protocol, args, move |this, ops| {
+            return self.protocol_op(c, (&protocol, "in"), args, move |this, ops| {
                 let [sub, s] = <[Expr; 2]>::try_from(ops).ok().expect("two operands");
                 this.contains(&owned, (sub, &left), (s, &right))
             });
@@ -897,9 +897,12 @@ impl<'a> Lowering<'a, '_> {
         let operand = &*u.operand;
         if let Some(protocol) = self.protocol_value(&lowered, operand) {
             let ret = self.result_rep(u)?;
-            return self.protocol_unary(u, &protocol, (lowered, ret), |this, u, operand| {
-                this.unary_lowered(operand, u)
-            });
+            return self.protocol_unary(
+                u,
+                (&protocol, u.op.as_str()),
+                (lowered, ret),
+                |this, u, operand| this.unary_lowered(operand, u),
+            );
         }
         match u.op {
             ast::UnaryOp::USub => {

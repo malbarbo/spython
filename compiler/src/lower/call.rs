@@ -368,7 +368,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let refusal = "a call of a value of a Protocol that a builtin type satisfies";
         self.protocol_op_with(
             call,
-            protocol,
+            (protocol, "a call with these arguments"),
             (args, 0, ret),
             (refusal, Some(nodes.len())),
             move |this, mut operands| {

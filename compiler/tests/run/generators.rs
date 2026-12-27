@@ -2784,7 +2784,7 @@ fn a_generator_stops_where_its_value_is_unknown() {
         (
             "number()",
             "close(g)",
-            "the compiler does not take this operation of a Protocol on a value of this builtin type",
+            "the wasmgc backend does not support the method close on a value of the type generator",
         ),
     ]
     .into_iter()
@@ -2794,7 +2794,10 @@ fn a_generator_stops_where_its_value_is_unknown() {
         let output = run(&name, &source.replace("MAKE", make).replace("USE", line));
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(String::from_utf8_lossy(&output.stdout), "", "stdout");
-        assert!(stderr.ends_with(&format!("\nspython: {message}\n")), "{stderr}");
+        assert!(
+            stderr.ends_with(&format!("\nspython: {message}\n")),
+            "{stderr}"
+        );
         assert_eq!(output.status.code(), Some(1), "exit code");
     }
 }
