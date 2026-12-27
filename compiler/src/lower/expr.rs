@@ -27,7 +27,7 @@ impl<'a> Lowering<'a, '_> {
                 operand,
                 ..
             }) => Ok(Expr::Not(Box::new(self.truth_of(operand)?))),
-            _ => self.truth(self.items_expr(expr)?, expr, expr),
+            _ => self.truth_lowered(self.items_expr(expr)?, expr, expr),
         }
     }
 
@@ -37,7 +37,7 @@ impl<'a> Lowering<'a, '_> {
     /// value, as in CPython.
     pub(super) fn value_truth(&self, expr: &ast::Expr, site: &impl Ranged) -> Result<Expr, Error> {
         let ast::Expr::BoolOp(b) = expr else {
-            return self.truth(self.items_expr(expr)?, expr, site);
+            return self.truth_lowered(self.items_expr(expr)?, expr, site);
         };
         let op = logic_op(b.op);
         let (last, init) = (live_operands(b).split_last()).expect("a bool operator has operands");
@@ -49,8 +49,8 @@ impl<'a> Lowering<'a, '_> {
                 Ok(Expr::Logic {
                     op,
                     left: Box::new(lowered),
-                    test: Box::new(self.truth(Expr::LogicLeft(from), left, b)?),
-                    value: Box::new(self.truth(Expr::LogicLeft(from), left, site)?),
+                    test: Box::new(self.truth_lowered(Expr::LogicLeft(from), left, b)?),
+                    value: Box::new(self.truth_lowered(Expr::LogicLeft(from), left, site)?),
                     right: Box::new(right),
                 })
             })
@@ -58,7 +58,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The truth of `lowered`, the value of `operand`, at `node`, as a
     /// `bool`.
-    pub(super) fn truth(
+    pub(super) fn truth_lowered(
         &self,
         lowered: Expr,
         operand: &ast::Expr,
@@ -150,7 +150,7 @@ impl<'a> Lowering<'a, '_> {
         Ok(Expr::Logic {
             op,
             left: Box::new(left),
-            test: Box::new(self.truth(Expr::LogicLeft(from), left_node, b)?),
+            test: Box::new(self.truth_lowered(Expr::LogicLeft(from), left_node, b)?),
             value: Box::new(value),
             right: Box::new(right),
         })

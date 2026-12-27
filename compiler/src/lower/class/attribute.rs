@@ -85,13 +85,13 @@ impl<'a> Lowering<'a, '_> {
         attr: &ast::ExprAttribute,
         class: ClassId,
     ) -> Result<Expr, Error> {
-        let value = self.class_attribute_value(attr, class)?;
+        let value = self.class_attribute_unchecked(attr, class)?;
         self.after(Binding::Class(class), &*attr.value, value)
     }
 
     /// [`Self::class_attribute`] without the test that the name of the
     /// class has a value.
-    pub(in crate::lower) fn class_attribute_value(
+    pub(in crate::lower) fn class_attribute_unchecked(
         &self,
         attr: &ast::ExprAttribute,
         class: ClassId,

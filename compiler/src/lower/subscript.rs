@@ -235,19 +235,23 @@ impl<'a> Lowering<'a, '_> {
                     vec![object],
                     Rep::None,
                     |this, target, _, object| {
-                        let stmt = this.delete_item_of(target, object)?;
+                        let stmt = this.delete_item_lowered(object, target)?;
                         Ok(Expr::block(vec![stmt], Expr::None))
                     },
                 )?;
                 return Ok(Stmt::Expr(call));
             }
-            self.delete_item_of(target, object)
+            self.delete_item_lowered(object, target)
         })
     }
 
     /// The `del` of `target`, an item of `object`, the lowered value of the
     /// target.
-    fn delete_item_of(&self, target: &ast::ExprSubscript, object: Expr) -> Result<Stmt, Error> {
+    fn delete_item_lowered(
+        &self,
+        object: Expr,
+        target: &ast::ExprSubscript,
+    ) -> Result<Stmt, Error> {
         if let ast::Expr::Slice(slice) = &*target.slice {
             if self.list_only(object.rep()).is_none() {
                 return Err(unsupported(target, "a del of this target"));
@@ -303,23 +307,23 @@ impl<'a> Lowering<'a, '_> {
                         .ok_or_else(|| {
                             this.unsupported_type(target, "an assignment of this type")
                         })?;
-                        let stmt = this.assign_item_of(target, value, container)?;
+                        let stmt = this.assign_item_lowered(container, target, value)?;
                         Ok(Expr::block(vec![stmt], Expr::None))
                     }
                 })?;
                 return Ok(Stmt::Expr(call));
             }
-            self.assign_item_of(target, value, container)
+            self.assign_item_lowered(container, target, value)
         })
     }
 
     /// The assignment of `value` to `target`, an item or a slice of
     /// `container`, the lowered value of the target.
-    fn assign_item_of(
+    fn assign_item_lowered(
         &self,
+        container: Expr,
         target: &ast::ExprSubscript,
         value: Expr,
-        container: Expr,
     ) -> Result<Stmt, Error> {
         if let ast::Expr::Slice(slice) = &*target.slice
             && self.list_only(container.rep()).is_some()

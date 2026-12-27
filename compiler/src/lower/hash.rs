@@ -47,10 +47,10 @@ enum Arm {
 impl Lowering<'_, '_> {
     /// The `hash` of `value` at `node`, as CPython gives it. A `__hash__`
     /// of the program raises at `site`.
-    pub(super) fn hash_value(
+    pub(super) fn hash_lowered(
         &self,
-        node: &impl Ranged,
         value: Expr,
+        node: &impl Ranged,
         site: Site,
     ) -> Result<Expr, Error> {
         match value.rep() {
@@ -382,7 +382,7 @@ impl Lowering<'_, '_> {
                     |name, args| self.prelude_call_exact_at(("tuple", name), args, Site::Never);
                 let mut hash = tuple("hash_start", Vec::new())?;
                 for &i in &fields {
-                    let item = self.hash_value(&node, field(i), site)?;
+                    let item = self.hash_lowered(field(i), &node, site)?;
                     hash = tuple("hash_add", vec![hash, item])?;
                 }
                 let len = i32::try_from(fields.len()).expect("fewer than 2^31 fields");
@@ -407,7 +407,7 @@ impl Lowering<'_, '_> {
     }
 }
 
-/// Returns `true` if [`Lowering::hash_value`] writes the `hash` of a value
+/// Returns `true` if [`Lowering::hash_lowered`] writes the `hash` of a value
 /// of `rep`, `false` otherwise.
 fn has_hash(rep: Rep) -> bool {
     match rep {

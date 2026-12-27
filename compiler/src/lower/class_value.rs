@@ -149,9 +149,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         Some(self.prelude_call_exact_at(("calls", message), args, site)?),
                         site,
                     ))),
-                    None => {
-                        (self.substituting(call, held, || self.construct_object(call, arm))).map(Ok)
-                    }
+                    None => (self.substituting(call, held, || self.construct_unchecked(call, arm)))
+                        .map(Ok),
                 }
             },
         )
@@ -235,7 +234,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         found: HeldClass,
     ) -> Result<Expr, Error> {
         self.switch_on_class((&attr.value, None), found, (expr, None), |arm, _| {
-            self.class_attribute_value(attr, arm).map(Ok)
+            self.class_attribute_unchecked(attr, arm).map(Ok)
         })
     }
 

@@ -140,7 +140,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let site = self.site(attr.value.range());
             receiver = self.member_object(receiver, class, site);
         }
-        self.method_call_on(call, attr, receiver)
+        self.method_call_lowered(receiver, call, attr)
     }
 
     /// `call`, a call of the method `name` through `class`, a builtin class
@@ -202,11 +202,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The call `call` of the method `attr` on `receiver`, the value of
     /// `attr.value`. A member of an `Enum` in an `int` or in a `str`, or a
     /// `NamedTuple` in a tuple, runs the method of its class.
-    pub(super) fn method_call_on(
+    pub(super) fn method_call_lowered(
         &self,
+        receiver: Expr,
         call: &ast::ExprCall,
         attr: &ast::ExprAttribute,
-        receiver: Expr,
     ) -> Result<Expr, Error> {
         let mut own = self.enums_with(&receiver, attr);
         own.extend(self.named_tuples_with(&receiver, attr));
@@ -397,7 +397,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// [`Self::method_call_on`] for a receiver whose class adds no method
+    /// [`Self::method_call_lowered`] for a receiver whose class adds no method
     /// that its type does not tell.
     fn plain_method_call(
         &self,

@@ -289,7 +289,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     object,
                     |object| match method {
                         Some(&(_, method)) => this.call_positional(&owned, object, method),
-                        None => this.method_call_on(&owned, &attr, object),
+                        None => this.method_call_lowered(object, &owned, &attr),
                     },
                 )
             },

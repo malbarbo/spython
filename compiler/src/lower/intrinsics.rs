@@ -368,7 +368,7 @@ impl Lowering<'_, '_> {
             }
             "hash_of" => {
                 let arg = arg().expect("hash_of has an argument");
-                return self.hash_value(call, *arg, Site::Caller);
+                return self.hash_lowered(*arg, call, Site::Caller);
             }
             "exact" => {
                 let class = arg().and_then(|x| x.rep().class());

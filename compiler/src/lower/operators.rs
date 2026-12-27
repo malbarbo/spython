@@ -8,7 +8,7 @@ use ty_python_semantic::HasType;
 use super::build::{read, read_held, widen};
 use super::expr::int_literal;
 use super::intrinsics::{machine_binary, machine_compare};
-use super::number::{float_value, int_of};
+use super::number::{number_as_float, number_as_int};
 use super::shapes::{Shape, expr_shape};
 use super::special::order_methods;
 use super::structural::{Kind, Method};
@@ -543,7 +543,7 @@ impl<'a> Lowering<'a, '_> {
         let operands = if operands.iter().any(is_float) && !operands.iter().any(is_str) {
             operands
                 .into_iter()
-                .map(|(lowered, operand)| float_value(lowered, operand))
+                .map(|(lowered, operand)| number_as_float(lowered, operand))
                 .collect::<Result<Vec<_>, _>>()?
         } else if !operands.iter().any(is_str) {
             operands
@@ -731,8 +731,8 @@ impl<'a> Lowering<'a, '_> {
         if op == ast::Operator::Div {
             return Ok(Expr::Div {
                 op: DivOp::True { ints: !floats },
-                left: Box::new(float_value(left, left_node)?),
-                right: Box::new(float_value(right, right_node)?),
+                left: Box::new(number_as_float(left, left_node)?),
+                right: Box::new(number_as_float(right, right_node)?),
                 site: self.site(node.range()),
             });
         }
@@ -741,15 +741,15 @@ impl<'a> Lowering<'a, '_> {
         }
         if op == ast::Operator::Pow && floats {
             return Ok(Expr::FloatPow {
-                left: Box::new(float_value(left, left_node)?),
-                right: Box::new(float_value(right, right_node)?),
+                left: Box::new(number_as_float(left, left_node)?),
+                right: Box::new(number_as_float(right, right_node)?),
                 site: self.site(node.range()),
             });
         }
         let op = arith_op(op).ok_or_else(|| unsupported(node, "this operator"))?;
         if floats {
-            let left = Box::new(float_value(left, left_node)?);
-            let right = Box::new(float_value(right, right_node)?);
+            let left = Box::new(number_as_float(left, left_node)?);
+            let right = Box::new(number_as_float(right, right_node)?);
             let float_op = match op {
                 ArithOp::Add => FloatOp::Add,
                 ArithOp::Sub => FloatOp::Sub,
@@ -848,12 +848,12 @@ impl<'a> Lowering<'a, '_> {
         };
         if negative == Some(true) {
             return Ok(Expr::FloatPow {
-                left: Box::new(float_value(left, left_node)?),
-                right: Box::new(float_value(right, right_node)?),
+                left: Box::new(number_as_float(left, left_node)?),
+                right: Box::new(number_as_float(right, right_node)?),
                 site: self.site(node.range()),
             });
         }
-        let base = int_of(left, left_node)?;
+        let base = number_as_int(left, left_node)?;
         let exp = self.int_value(right, right_node)?;
         if negative == Some(false) {
             return Ok(Expr::IntPow {
@@ -880,7 +880,7 @@ impl<'a> Lowering<'a, '_> {
                 let lowered = self.expr(&u.operand)?;
                 let plain = |lowered| {
                     self.split_operands(u, [(lowered, &u.operand)], &|[value]| {
-                        self.unary_on(u, value)
+                        self.unary_lowered(value, u)
                     })
                 };
                 if u.op == ast::UnaryOp::Invert && self.may_be_int_flag(&lowered, &u.operand) {
@@ -893,12 +893,12 @@ impl<'a> Lowering<'a, '_> {
 
     /// `u`, a unary operator other than `not`, on `lowered`, its lowered
     /// operand.
-    fn unary_on(&self, u: &ast::ExprUnaryOp, lowered: Expr) -> Result<Expr, Error> {
+    fn unary_lowered(&self, lowered: Expr, u: &ast::ExprUnaryOp) -> Result<Expr, Error> {
         let operand = &*u.operand;
         if let Some(protocol) = self.protocol_value(&lowered, operand) {
             let ret = self.result_rep(u)?;
             return self.protocol_unary(u, &protocol, (lowered, ret), |this, u, operand| {
-                this.unary_on(u, operand)
+                this.unary_lowered(operand, u)
             });
         }
         match u.op {

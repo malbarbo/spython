@@ -117,7 +117,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(Some(match form {
             TypeForm::TypedDict => self.dict_call(call)?,
             TypeForm::DictAlias => framed(&|| self.dict_call(call))?,
-            TypeForm::Class(class) => framed(&|| self.construct_object(call, class))?,
+            TypeForm::Class(class) => framed(&|| self.construct_unchecked(call, class))?,
             TypeForm::Mixed => return Err(unsupported(call, "a call of a name of two types")),
             TypeForm::Other => return Ok(None),
         }))

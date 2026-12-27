@@ -31,13 +31,13 @@ impl<'a> Lowering<'a, '_> {
         call: &ast::ExprCall,
         class: ClassId,
     ) -> Result<Expr, Error> {
-        let value = self.construct_object(call, class)?;
+        let value = self.construct_unchecked(call, class)?;
         self.after(Binding::Class(class), &*call.func, value)
     }
 
     /// [`Self::construct`] without the test that the name of the class has
     /// a value.
-    pub(in crate::lower) fn construct_object(
+    pub(in crate::lower) fn construct_unchecked(
         &self,
         call: &ast::ExprCall,
         class: ClassId,

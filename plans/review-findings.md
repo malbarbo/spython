@@ -1077,21 +1077,6 @@ is the rest.
   for `re`'s error by design.
   Joined: R092, The functions that create and raise exceptions have names that
   do not tell them apart, and call a class `object`.
-- **R245**, low, `compiler/src/lower/expr.rs:59`: The variant of a lowering
-  that takes a value already lowered has five endings, and _of also means other
-  things.
-  Also: `compiler/src/lower/expr.rs:98`, `compiler/src/lower/expr.rs:75`,
-  `compiler/src/lower/expr.rs:1899`, `compiler/src/lower/expr.rs:2565` and 17
-  more.
-  Proposal: `_lowered` for the variant on a value already lowered, with the
-  value before its node, for the truth, `repr`, `str`, `format`, `hash`,
-  `divmod`, unary, method call and item functions. `_unchecked` for the
-  variants without the check of the name (`instance_test_of`,
-  `construct_object`, `class_attribute_value`). Rename `float_of` to
-  `float_by_method`, and `float_value` and `int_of` to a pair such as
-  `number_as_float` and `number_as_int`. Do it last, after the moves of the
-  other fronts. `int_value` is a conversion and not a variant of an operation,
-  so it can keep its name.
 - **R249**, low, in part, `compiler/src/lower/mod.rs:1948`: The functions about
   the items of an iterable give a type, a rep or an expression, and the name
   does not say which.

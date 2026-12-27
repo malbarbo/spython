@@ -27,15 +27,15 @@ impl Lowering<'_, '_> {
         if spec.rep() != Rep::Str {
             return Err(unsupported(call, "a format that is not a str"));
         }
-        self.format_of(value, lowered, spec, call.range())
+        self.format_lowered(lowered, value, spec, call.range())
     }
 
     /// The `format` of `lowered`, the value of `node`, with `spec`, a
     /// `str`. The call covers `range`.
-    pub(super) fn format_of(
+    pub(super) fn format_lowered(
         &self,
-        node: &ast::Expr,
         lowered: Expr,
+        node: &ast::Expr,
         spec: Expr,
         range: TextRange,
     ) -> Result<Expr, Error> {
@@ -44,7 +44,7 @@ impl Lowering<'_, '_> {
         // An empty format gives the `str` of a value without a
         // `__format__` of the program.
         if empty && !self.has_format(node, rep) {
-            return self.str_of(lowered, node, range);
+            return self.str_lowered(lowered, node, range);
         }
         let site = self.site(range);
         if let Some(name) = primitive_format(rep) {
@@ -258,13 +258,13 @@ impl Lowering<'_, '_> {
         match conversion {
             ast::ConversionFlag::None => {}
             ast::ConversionFlag::Str => {
-                value = self.str_of(value, &field.expression, field.range())?;
+                value = self.str_lowered(value, &field.expression, field.range())?;
             }
             ast::ConversionFlag::Repr => {
-                value = self.repr_of(value, &field.expression, field.range())?;
+                value = self.repr_lowered(value, &field.expression, field.range())?;
             }
             ast::ConversionFlag::Ascii => {
-                let repr = self.repr_of(value, &field.expression, field.range())?;
+                let repr = self.repr_lowered(value, &field.expression, field.range())?;
                 value = self.prelude_call_exact_at(
                     ("builtins", "ascii_of"),
                     vec![repr],
@@ -280,12 +280,12 @@ impl Lowering<'_, '_> {
             }
             None => Expr::Str(String::new()),
         };
-        self.format_of(&field.expression, value, spec, field.range())
+        self.format_lowered(value, &field.expression, spec, field.range())
     }
 
     /// The `str` of `lowered`, the value of `node`. The conversion covers
     /// `range`.
-    pub(super) fn str_of(
+    pub(super) fn str_lowered(
         &self,
         lowered: Expr,
         node: &ast::Expr,
@@ -320,7 +320,7 @@ impl Lowering<'_, '_> {
                 })
             }
             // The `str` of a list is its `repr`.
-            rep if self.list_or_none(rep).is_some() => self.repr_of(lowered, node, range),
+            rep if self.list_or_none(rep).is_some() => self.repr_lowered(lowered, node, range),
             Rep::Object(_) | Rep::ObjectOrNone(_) => {
                 self.shape_without_function(node, range, false)?;
                 let func = self
@@ -599,10 +599,10 @@ impl<'n> Lowering<'_, '_> {
         let range = call.range();
         let value = match conversion {
             None => value,
-            Some('s') => self.str_of(value, node, range)?,
-            Some('r') => self.repr_of(value, node, range)?,
+            Some('s') => self.str_lowered(value, node, range)?,
+            Some('r') => self.repr_lowered(value, node, range)?,
             Some('a') => {
-                let repr = self.repr_of(value, node, range)?;
+                let repr = self.repr_lowered(value, node, range)?;
                 self.prelude_call_exact_at(("builtins", "ascii_of"), vec![repr], site)?
             }
             Some(c) => {
@@ -617,7 +617,7 @@ impl<'n> Lowering<'_, '_> {
         // Only a format with a field is a template of its own.
         if !spec.contains(&'{') {
             let spec = Expr::Str(spec.iter().collect());
-            parts.push(self.format_of(node, value, spec, range)?);
+            parts.push(self.format_lowered(value, node, spec, range)?);
             return Ok(Next::Continue);
         }
         let mut spec_parts = Vec::new();
@@ -629,7 +629,7 @@ impl<'n> Lowering<'_, '_> {
             return Ok(Next::Stop);
         }
         let spec = joined(spec_parts, site);
-        parts.push(self.format_of(node, value, spec, range)?);
+        parts.push(self.format_lowered(value, node, spec, range)?);
         Ok(Next::Continue)
     }
 

@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 use super::build::read;
 use super::consumer::start_keyword;
 use super::imported::KnownRead;
-use super::number::float_value;
+use super::number::number_as_float;
 use super::prelude_class::PreludeClass;
 use super::shapes::expr_shape;
 use super::{Lowering, unsupported};
@@ -349,19 +349,19 @@ impl<'a> Lowering<'a, '_> {
         if let Some(protocol) = self.protocol_value(&operand, arg) {
             let value = (operand, Rep::Float);
             return self.protocol_unary(arg, &protocol, value, |this, arg, value| {
-                float_value(this.math_number_of(value, arg)?, arg)
+                number_as_float(this.math_number_lowered(value, arg)?, arg)
             });
         }
-        self.math_number_of(operand, arg)
+        self.math_number_lowered(operand, arg)
     }
 
     /// The number of `operand`, the lowered `arg`, as [`Self::math_number`]
     /// gives it for a value of a type other than a protocol.
-    fn math_number_of(&self, operand: Expr, arg: &ast::Expr) -> Result<Expr, Error> {
+    fn math_number_lowered(&self, operand: Expr, arg: &ast::Expr) -> Result<Expr, Error> {
         match operand.rep() {
             Rep::Int | Rep::Bool | Rep::Float => Ok(operand),
             Rep::Uniform if self.is_number_union(arg) => Ok(operand),
-            Rep::Object(_) => (self.float_of(operand, arg))
+            Rep::Object(_) => (self.float_by_method(operand, arg))
                 .ok_or_else(|| self.unsupported_type(arg, "a function of math of this type")),
             Rep::Str
             | Rep::None
@@ -401,6 +401,6 @@ impl<'a> Lowering<'a, '_> {
         if operand.rep() == Rep::Uniform {
             return self.prelude_call(arg, ("number", "as_float"), vec![operand]);
         }
-        float_value(operand, arg)
+        number_as_float(operand, arg)
     }
 }

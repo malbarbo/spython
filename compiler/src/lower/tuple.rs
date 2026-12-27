@@ -10,7 +10,7 @@ use ruff_text_size::Ranged;
 use super::build::{generated_call, param, quiet_call, read, switch};
 use super::class::Kind;
 use super::expr::is_literal;
-use super::number::int_of;
+use super::number::number_as_int;
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape};
 use super::special::order_methods;
@@ -336,7 +336,7 @@ impl Lowering<'_, '_> {
                 let tuple = self
                     .items_as(read(tuple), copy)
                     .ok_or_else(|| unsupported(expr, "an operator on tuples"))?;
-                let count = int_of(read(count), expr)?;
+                let count = number_as_int(read(count), expr)?;
                 let mul = self.method_func(copy, name).expect("Tuple has __mul__");
                 generated_call(mul, vec![tuple, count], rep, site)
             }

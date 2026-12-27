@@ -5,7 +5,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{generated_call, if_exact, param, quiet_call, read};
 use super::narrow::TupleUse;
-use super::number::{float_value, int_of};
+use super::number::{number_as_float, number_as_int};
 use super::shapes::{expr_shape, object_shape};
 use super::special::Operand;
 use super::tuple::Read;
@@ -345,10 +345,13 @@ impl Lowering<'_, '_> {
         let (ours, theirs) = match (ours.rep(), theirs.rep()) {
             (Rep::Str, Rep::Str) => (ours, theirs),
             (Rep::Float, _) | (_, Rep::Float) => (
-                float_value(ours, &anywhere)?,
-                float_value(theirs, &anywhere)?,
+                number_as_float(ours, &anywhere)?,
+                number_as_float(theirs, &anywhere)?,
             ),
-            _ => (int_of(ours, &anywhere)?, int_of(theirs, &anywhere)?),
+            _ => (
+                number_as_int(ours, &anywhere)?,
+                number_as_int(theirs, &anywhere)?,
+            ),
         };
         Ok(Expr::Compare(Box::new(ours), vec![(op, theirs)]))
     }

@@ -7,7 +7,7 @@ use super::build::{generated_call, read};
 use super::call::{named_param, one_arg};
 use super::call_args::RestItems;
 use super::modules::Known;
-use super::number::float_value;
+use super::number::number_as_float;
 use super::params::{Sig, bound_params_of};
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape, is_builtins, is_site_builtins};
@@ -382,7 +382,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let value = self.expr(arg)?;
         let site = self.site(call.range());
         Ok(Expr::MachineInt {
-            value: Box::new(self.hash_value(arg, value, site)?),
+            value: Box::new(self.hash_lowered(value, arg, site)?),
             site,
         })
     }
@@ -461,12 +461,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (left, right) = (self.expr(a)?, self.expr(b)?);
         // A uniform number gives an arm for each of its types.
         self.split_operands(call, [(left, a), (right, b)], &|[left, right]| {
-            self.divmod_of(call, (left, a), (right, b))
+            self.divmod_lowered(call, (left, a), (right, b))
         })
     }
 
     /// `divmod(left, right)` of `call` for two numbers of one type each.
-    fn divmod_of(
+    fn divmod_lowered(
         &self,
         call: &ast::ExprCall,
         (left, a): (Expr, &ast::Expr),
@@ -479,9 +479,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "int",
                 vec![self.int_value(left, a)?, self.int_value(right, b)?],
             ),
-            (l, r) if number(l) && number(r) => {
-                ("float", vec![float_value(left, a)?, float_value(right, b)?])
-            }
+            (l, r) if number(l) && number(r) => (
+                "float",
+                vec![number_as_float(left, a)?, number_as_float(right, b)?],
+            ),
             _ => return Err(unsupported(call, "divmod of these types")),
         };
         self.prelude_call(call, (module, "divmod_of"), args)
@@ -606,12 +607,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ([arg], []) => {
                 let lowered = self.expr(arg)?;
                 match lowered.rep() {
-                    Rep::Int | Rep::Bool | Rep::Float => float_value(lowered, arg),
+                    Rep::Int | Rep::Bool | Rep::Float => number_as_float(lowered, arg),
                     Rep::Str => self.prelude_call(call, ("float", "float_of_str"), vec![lowered]),
                     Rep::Uniform if self.is_number_union(arg) => {
                         self.prelude_call(call, ("number", "as_float"), vec![lowered])
                     }
-                    Rep::Object(_) => (self.float_of(lowered, arg))
+                    Rep::Object(_) => (self.float_by_method(lowered, arg))
                         .ok_or_else(|| self.unsupported_type(arg, "float of this type")),
                     Rep::None
                     | Rep::StrOrNone
@@ -627,11 +628,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// `str()`, which is `''`, or `str(x)`, as [`Self::str_of`] gives it.
+    /// `str()`, which is `''`, or `str(x)`, as [`Self::str_lowered`] gives it.
     pub(super) fn str(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         match (&*call.arguments.args, &*call.arguments.keywords) {
             ([], []) => Ok(Expr::Str(String::new())),
-            ([arg], []) => self.str_of(self.expr(arg)?, arg, call.range()),
+            ([arg], []) => self.str_lowered(self.expr(arg)?, arg, call.range()),
             _ => Err(unsupported(call, "this call of str")),
         }
     }
@@ -640,12 +641,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn repr(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let arg = one_arg(call, "this call of repr")?;
         let lowered = self.expr(arg)?;
-        self.repr_of(lowered, arg, call.range())
+        self.repr_lowered(lowered, arg, call.range())
     }
 
     /// The `repr` of `lowered`, the value of `node`. The conversion covers
     /// `range`.
-    pub(super) fn repr_of(
+    pub(super) fn repr_lowered(
         &self,
         lowered: Expr,
         node: &ast::Expr,

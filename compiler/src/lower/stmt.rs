@@ -157,7 +157,7 @@ impl<'a> Lowering<'a, '_> {
                     if self.may_be_none(value.rep(), &e.value) {
                         return Err(unsupported(&*e.value, "an example whose value may be None"));
                     }
-                    let text = self.repr_of(value, &e.value, e.range())?;
+                    let text = self.repr_lowered(value, &e.value, e.range())?;
                     let site = self.site(e.range());
                     let write =
                         self.prelude_call_exact_at(("builtins", "write_line"), vec![text], site)?;

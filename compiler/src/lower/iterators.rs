@@ -762,10 +762,10 @@ impl<'a> Lowering<'a, '_> {
             let next = |value| match &protocol {
                 Some(protocol) => {
                     self.protocol_unary(call, protocol, (value, ret), move |this, call, v| {
-                        this.next_of(call, v, ret)
+                        this.next_lowered(v, call, ret)
                     })
                 }
-                None => self.next_of(call, value, ret),
+                None => self.next_lowered(value, call, ret),
             };
             return self.next_or_caught(call, (value, default), (ret, site), next);
         }
@@ -817,7 +817,7 @@ impl<'a> Lowering<'a, '_> {
     /// `next(value)`, of `call`, where `value` is an object of a class of
     /// the program with `__next__` or an iterator of the prelude, as a value
     /// of `ret`.
-    fn next_of(&self, call: &ast::ExprCall, value: Expr, ret: Rep) -> Result<Expr, Error> {
+    fn next_lowered(&self, value: Expr, call: &ast::ExprCall, ret: Rep) -> Result<Expr, Error> {
         let site = self.site(call.range());
         let item = match value.rep() {
             _ if self.has_program_method(&value, "__next__") => {
@@ -981,7 +981,9 @@ impl<'a> Lowering<'a, '_> {
             .collect();
         if let Some(strict) = strict {
             let value = self.expr(strict)?;
-            args.push(IteratorArg::Value(self.truth(value, strict, strict)?));
+            args.push(IteratorArg::Value(
+                self.truth_lowered(value, strict, strict)?,
+            ));
         }
         let mut stmts = Vec::new();
         let mut args = self.iterator_args(&mut stmts, args)?;

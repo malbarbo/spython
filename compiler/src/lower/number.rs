@@ -35,7 +35,7 @@ impl Lowering<'_, '_> {
     /// `__float__` of its class, and without it by `__index__`, as
     /// `PyFloat_AsDouble` takes it. `None` when a class that the object may
     /// be has neither.
-    pub(super) fn float_of(&self, value: Expr, operand: &impl Ranged) -> Option<Expr> {
+    pub(super) fn float_by_method(&self, value: Expr, operand: &impl Ranged) -> Option<Expr> {
         let names = ["__float__", "__index__"];
         self.number_of(value, &names, Rep::Float, self.conversion_site(operand))
     }
@@ -357,7 +357,7 @@ impl Lowering<'_, '_> {
         if self.indexes(value.rep()) {
             return Ok(self.index_of(value, self.conversion_site(operand)));
         }
-        int_of(value, operand)
+        number_as_int(value, operand)
     }
 
     /// Returns `true` if the checker gives `node` the type `int`, `bool` or
@@ -403,7 +403,7 @@ impl Lowering<'_, '_> {
 }
 
 /// `lowered`, the value of `operand`, an `int` or a `bool`, as an `int`.
-pub(super) fn int_of(lowered: Expr, operand: &impl Ranged) -> Result<Expr, Error> {
+pub(super) fn number_as_int(lowered: Expr, operand: &impl Ranged) -> Result<Expr, Error> {
     match lowered.rep() {
         Rep::Int => Ok(lowered),
         Rep::Bool => Ok(Expr::BoolAsInt(Box::new(lowered))),
@@ -425,7 +425,7 @@ pub(super) fn int_of(lowered: Expr, operand: &impl Ranged) -> Result<Expr, Error
 }
 
 /// `lowered`, the value of `operand`, as a `float`.
-pub(super) fn float_value(lowered: Expr, operand: &impl Ranged) -> Result<Expr, Error> {
+pub(super) fn number_as_float(lowered: Expr, operand: &impl Ranged) -> Result<Expr, Error> {
     match lowered.rep() {
         Rep::Float => Ok(lowered),
         Rep::Int => Ok(Expr::IntAsFloat(Box::new(lowered))),

@@ -412,7 +412,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // The read of the module runs after the value.
             let mut stmts = Vec::new();
             let held = self.hold_value(&mut stmts, lowered);
-            let test = self.instance_test_of(call, value, read_held(held), class)?;
+            let test = self.instance_test_unchecked(call, value, read_held(held), class)?;
             return Ok(Expr::block(stmts, self.after_module(&attr.value, test)?));
         }
         if let Some(Shape::Class(id)) = expr_shape(self.model(), class)
@@ -423,16 +423,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let mut stmts = Vec::new();
                 let held = self.hold_value(&mut stmts, lowered);
                 stmts.extend(reads);
-                let test = self.instance_test_of(call, value, read_held(held), class)?;
+                let test = self.instance_test_unchecked(call, value, read_held(held), class)?;
                 return Ok(Expr::block(stmts, test));
             }
         }
-        self.instance_test_of(call, value, lowered, class)
+        self.instance_test_unchecked(call, value, lowered, class)
     }
 
     /// [`Self::instance_test`] without the read of the module of `class` or
     /// of the alias of a builtin.
-    fn instance_test_of(
+    fn instance_test_unchecked(
         &self,
         call: &ast::ExprCall,
         value: &ast::Expr,
