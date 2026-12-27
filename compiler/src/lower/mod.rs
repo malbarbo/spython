@@ -30,6 +30,7 @@ mod iterators;
 mod late;
 mod library;
 mod math;
+mod method_call;
 mod module_names;
 mod modules;
 mod name_error;
