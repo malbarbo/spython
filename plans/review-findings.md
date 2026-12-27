@@ -348,15 +348,6 @@ is the rest.
   Proposal: Put `is_ascii_digit` in int.py beside `is_ascii_space`, and use
   both in re_engine.py, float.py and percent.py, without the four local copies.
   This closes the `is_digit` part of R165.
-- **R162**, low, `compiler/prelude/__spython_prelude__/doctest.py:115`:
-  `doctest.to_ascii` and `ascii_len` are a copy of `builtins.ascii_of` and
-  `escape_len`.
-  Also: `compiler/prelude/__spython_prelude__/doctest.py:140`,
-  `compiler/prelude/__spython_prelude__/builtins.py:69`,
-  `compiler/prelude/__spython_prelude__/builtins.py:95`.
-  Proposal: Delete `to_ascii` and `ascii_len` from doctest.py, import
-  `ascii_of` from `__spython_prelude__.builtins`, call it in `same_output`, and
-  drop the imports that no longer have a use.
 - **R169**, low, in part, `engine/src/checker.rs:1451`: Four functions walk the
   targets of an assignment, and the lint of variable names knows fewer binding
   forms than the scope walker.

@@ -1,5 +1,6 @@
 """The report of the doctests of a file, as the runner of spython writes it."""
 
+from __spython_prelude__.builtins import ascii_of
 from __spython_prelude__.intrinsics import (
     builder_done,
     builder_new,
@@ -12,7 +13,6 @@ from __spython_prelude__.str import (
     find,
     is_space,
     put,
-    put_hex_escape,
     put_range,
     startswith,
 )
@@ -105,46 +105,11 @@ def same_output(want: str, got: str) -> bool:
     """Returns `True` if `got` is the output that `want` asks for, `False` otherwise.
     The two match in ASCII, and a line of `want` that is `<BLANKLINE>` asks for a
     line of spaces."""
-    ascii_want = to_ascii(want)
-    ascii_got = to_ascii(got)
+    ascii_want = ascii_of(want)
+    ascii_got = ascii_of(got)
     if ascii_got == ascii_want:
         return True
     return emptied(ascii_got, False) == emptied(ascii_want, True)
-
-
-def to_ascii(s: str) -> str:
-    """`s` with an escape in the place of each code point that is not ASCII."""
-    n = len(s)
-    size = 0
-    i = 0
-    while i < n:
-        size += ascii_len(code_point(s, i))
-        i += 1
-    if size == n:
-        return s
-    b = builder_new(size)
-    at = 0
-    i = 0
-    while i < n:
-        c = code_point(s, i)
-        k = ascii_len(c)
-        if k == 1:
-            b[at] = c
-        else:
-            put_hex_escape(b, at, c, k)
-        at += k
-        i += 1
-    return builder_done(b)
-
-
-def ascii_len(c: int) -> int:
-    if c < 128:
-        return 1
-    if c < 256:
-        return 4
-    if c < 65536:
-        return 6
-    return 10
 
 
 def line_end(s: str, start: int) -> int:
