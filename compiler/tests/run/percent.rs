@@ -234,9 +234,9 @@ fn the_arguments_run_before_the_template_raises() {
 
 /// Each example of the docstring raises as CPython does.
 #[test]
-fn a_wrong_template_raises() {
+fn a_wrong_percent_template_raises() {
     same_as_the_runner(
-        "a_wrong_template_raises",
+        "a_wrong_percent_template_raises",
         indoc! {r#"
             def errors() -> None:
                 """

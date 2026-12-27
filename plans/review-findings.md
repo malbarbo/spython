@@ -2299,23 +2299,6 @@ is the rest.
   text, without the column of the plan, and LEFT_OUT uses the same form.
   Outcome is Copy and is counted by ==, so either compare the kinds apart or
   keep the reason beside the kind.
-- **R263**, medium, `compiler/tests/run/percent.rs:239`: Two tests of the
-  binary `run` share the name of their files, so they write over each other
-  when they run at the same time.
-  Also: `compiler/tests/run/format.rs:553`, `compiler/tests/run/main.rs:165`,
-  `compiler/tests/run/doctests.rs:149`.
-  Seen: percent.rs:239 and format.rs:553 both pass "a_wrong_template_raises" to
-  same_as_the_runner, which writes <name>.py, <name>.wasm and the driver under
-  target/tmp and then runs deno and CPython on them. Tests of one binary run in
-  threads of one process, so each may read the files of the other. A search of
-  the literals finds this one repeat. AGENTS.md calls a test that fails some of
-  the time a bug. I did not see it fail.
-  Proposal: Rename one of the two now, such as a_wrong_percent_template_raises.
-  To prevent another, let path() keep a static map from the name to the test
-  that first asked for it and panic when another test asks. Do not build the
-  file name from the thread name alone: it has `::`, which Windows refuses in a
-  file name and CI runs there, and the threads that the corpus starts have no
-  name of a test.
 - **R151**, low, `compiler/src/cpython/names.rs:1`: No test compares the lists
   of names.rs with CPython, though the other tables of cpython/ have one.
   Also: `compiler/src/cpython/exception.rs:172`,

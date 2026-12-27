@@ -1,10 +1,11 @@
 //! Each test compiles a program, runs it in deno and in CPython, and
 //! compares what the two print and how they exit.
 
+use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Output, Stdio};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -161,9 +162,33 @@ fn program_dir(file: &Path) -> String {
 }
 
 /// The path of a file for the test `name`. Tests run at the same time, so
-/// each one has its own.
+/// each one has its own, as [`claim`] checks.
 fn path(name: &str, extension: &str) -> PathBuf {
+    claim(name);
+    tmp_file(name, extension)
+}
+
+/// The path of a file that every test may use.
+fn tmp_file(name: &str, extension: &str) -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.{extension}"))
+}
+
+/// Panics when a test other than the one that runs asked for the files of
+/// `name` before. The name of the thread is the one of the test. A thread
+/// that a test starts has no name, and is left out.
+fn claim(name: &str) {
+    static OWNERS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+    let thread = std::thread::current();
+    let Some(test) = thread.name() else {
+        return;
+    };
+    let owner = OWNERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(name.to_owned())
+        .or_insert_with(|| test.to_owned())
+        .clone();
+    assert_eq!(owner, test, "two tests use the files of `{name}`");
 }
 
 /// Runs `module` in the wasmtime on the `PATH`, or in the one that
@@ -693,7 +718,7 @@ fn deno_command_of(wasm: &Path, argv0: &Path) -> Command {
     command
         .args(["run", "--quiet", "--allow-read", "--allow-write"])
         .arg("--allow-env=WASI_TIMES")
-        .env("DENO_DIR", path("deno", "cache"))
+        .env("DENO_DIR", tmp_file("deno", "cache"))
         .arg(runner)
         .arg(wasm)
         .arg(argv0);
