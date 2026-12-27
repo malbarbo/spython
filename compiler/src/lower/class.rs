@@ -31,6 +31,9 @@ use super::init::{
     Base, Init, SetterCall, check_enum_init, check_init, check_post_init, may_override,
 };
 use super::modules::without_literals;
+use super::params::{
+    Fill, ParamKind, Sig, bound_param, check_type_params, fill, func_params, params_of,
+};
 use super::prelude::prelude_fills;
 use super::resolve::{Named, TypeForm};
 use super::shapes::{
@@ -40,9 +43,8 @@ use super::shapes::{
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
 use super::{
-    ClassBody, ClassName, ClassValue, Comprehension, Fill, HashSet, Held, Imported, Locals,
-    Lowering, ParamKind, Scope, Sig, TypeArg, Unit, bound_param, check_type_params, fill,
-    func_params, params_of, private, unsupported,
+    ClassBody, ClassName, ClassValue, Comprehension, HashSet, Held, Imported, Locals, Lowering,
+    Scope, TypeArg, Unit, private, unsupported,
 };
 use crate::Error;
 use crate::cpython::dataclasses::{

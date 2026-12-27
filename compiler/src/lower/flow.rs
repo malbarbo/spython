@@ -12,7 +12,7 @@ use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use super::class::Method;
 use super::class_flow::{attribute_names, changed_names};
-use super::params_of;
+use super::params::params_of;
 
 /// The name that `alias` binds. `import a.b` binds `a`.
 pub(super) fn imported_name(alias: &ast::Alias) -> &str {

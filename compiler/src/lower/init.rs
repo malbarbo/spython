@@ -9,7 +9,8 @@ use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 
 use super::flow::{is_pattern, pattern_elts};
-use super::{params_of, unsupported};
+use super::params::params_of;
+use super::unsupported;
 use crate::Error;
 
 /// What `super().__init__(...)` does in an `__init__`, which calls the

@@ -13,6 +13,7 @@ use super::build::{generated_call, param, read, read_held};
 use super::class::MethodKind;
 use super::expr::float_value;
 use super::iterators::builtin_collection;
+use super::params::{Fill, Sig, bound_param, params_of};
 use super::prelude::arg_values;
 use super::resolve::{Named, TypeForm};
 use super::shapes::{
@@ -20,7 +21,7 @@ use super::shapes::{
     is_builtins, is_site_builtins, slot_shape,
 };
 use super::structural::Method;
-use super::{Fill, Lowering, Sig, Unit, bound_param, params_of, unsupported};
+use super::{Lowering, Unit, unsupported};
 use crate::Error;
 use crate::cpython::{ALIAS_CALL_FRAME, Class};
 use crate::ir::{

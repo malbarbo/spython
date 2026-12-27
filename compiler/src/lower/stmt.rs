@@ -8,13 +8,11 @@ use super::class_value::Copies;
 use super::exceptions::set_cause;
 use super::expr::index_nodes;
 use super::flow::{Declared, imported_name, is_added_import, is_pattern, live_body, live_clauses};
+use super::params::{check_type_params, func_params};
 use super::shapes::{Shape, declared_shape, expr_shape, is_builtins};
 use super::special::is_not_implemented;
 use super::yields::yield_from_value;
-use super::{
-    ClassValue, HeldNode, Lowering, Substitute, check_type_params, dict_part, func_params,
-    unsupported,
-};
+use super::{ClassValue, HeldNode, Lowering, Substitute, dict_part, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ArithOp, Binding, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};

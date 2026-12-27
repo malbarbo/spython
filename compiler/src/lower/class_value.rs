@@ -10,8 +10,9 @@ use ty_python_semantic::HasType;
 use super::binding::{Bound, unpacks};
 use super::build::{generated_call, load_global, param, read, widen};
 use super::class::{InitDefault, Kind, Objects};
+use super::params::{Param, ParamKind, params_of};
 use super::shapes::{ClassId as CheckerClass, Shape, expr_shape, is_builtins};
-use super::{Error, HeldNode, Lowering, Param, ParamKind, params_of, unsupported};
+use super::{Error, HeldNode, Lowering, unsupported};
 use crate::cpython::Class;
 use crate::ir::{Binding, ClassId, Expr, FuncId, Literal, Place, Rep, Site, Stmt, VarId};
 

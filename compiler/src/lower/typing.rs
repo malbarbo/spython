@@ -5,7 +5,8 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
 use super::imported::LibraryRead;
-use super::{Lowering, params_of, unsupported};
+use super::params::params_of;
+use super::{Lowering, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{Expr, Stmt};

@@ -15,13 +15,14 @@ use super::call::{in_place, one_arg, push_arg};
 use super::class::MethodKind;
 use super::enums::StrTest;
 use super::expr::machine;
+use super::params::{Fill, Param, ParamKind, Sig, params_of};
 use super::shapes::{
     ClassId as CheckerClass, DefId, Shape, call_bindings, expr_shape, function_info,
 };
 use super::special::{class_pairs_body, same_pairs};
 use super::{
-    Bindings, CopyArgs, Fill, Loaded, Lowering, Op, Param, ParamKind, PreludeParams, Side, Sig,
-    TypeArg, Unit, arg_rep, is_enum_def, is_plain, params_of, unsupported,
+    Bindings, CopyArgs, Loaded, Lowering, Op, PreludeParams, Side, TypeArg, Unit, arg_rep,
+    is_enum_def, is_plain, unsupported,
 };
 use crate::Error;
 use crate::cpython::{Class, names};

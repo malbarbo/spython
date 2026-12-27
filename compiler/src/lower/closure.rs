@@ -13,14 +13,12 @@ use super::builtin_value::BuiltinFunc;
 use super::capture::{free_names_of_def, free_names_of_lambda};
 use super::class::{Method, MethodKind, is_special};
 use super::name_error::free_variable;
+use super::params::{ParamKind, check_value_params, params_of};
 use super::prelude::builtin_module;
 use super::resolve::Named;
 use super::shapes::{Builtin, DefId, Param as CheckerParam, Shape, expr_shape, function_info};
 use super::yields::qualified_name;
-use super::{
-    Loaded, Locals, Lowering, ParamKind, Scope, ScopeCapture, ValueGetter, check_value_params,
-    params_of, unsupported,
-};
+use super::{Loaded, Locals, Lowering, Scope, ScopeCapture, ValueGetter, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{

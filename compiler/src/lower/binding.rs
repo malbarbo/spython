@@ -8,7 +8,8 @@ use ruff_text_size::{Ranged, TextSize};
 
 use super::build::{generated_call, param, read, widen};
 use super::class::{Key, Method, MethodKind};
-use super::{Error, Lowering, ParamKind, Sig, params_of, unsupported};
+use super::params::{ParamKind, Sig, params_of};
+use super::{Error, Lowering, unsupported};
 use crate::ir::{Expr, FuncId, Place, Rep, Site, Stmt, VarId};
 
 /// A parameter that `bind` of the prelude binds.
