@@ -89,16 +89,6 @@ impl SetCall {
     }
 }
 
-/// The receiver of a method of a `set`.
-struct SetReceiver {
-    /// The class of the receiver, a copy of `Set` or of `FrozenSet`.
-    class: ClassId,
-    /// The copy of `Set` that has the items.
-    set: ClassId,
-    /// The `set` of the items, which a `frozenset` holds.
-    so: (Place, Rep),
-}
-
 impl Lowering<'_, '_> {
     /// The method `name` of `class`, when `class` is a copy of `Set` or of
     /// `FrozenSet` and the method takes iterables, and `None` otherwise.
@@ -156,24 +146,25 @@ impl Lowering<'_, '_> {
                 self.each_other(set, (arg, value), &step)?
             }
             SetCall::Combine { op, update } => {
-                let receiver = SetReceiver { class, set, so };
-                self.set_combine(&mut stmts, (op, update), &receiver, values, site)?
+                self.set_combine(&mut stmts, (op, update), (class, so), values, site)?
             }
         };
         Ok(Expr::block(stmts, value))
     }
 
-    /// The value of the method of `op` on `receiver` with `values`, each
-    /// argument with its value, after the code that it adds to `stmts`. The
-    /// method changes the receiver when `update` holds.
+    /// The value of the method of `op` with `values`, each argument with its
+    /// value, after the code that it adds to `stmts`. The receiver is an
+    /// object of `class`, and `so` is the `set` of its items, which a
+    /// `frozenset` holds. The method changes it when `update` holds.
     fn set_combine(
         &self,
         stmts: &mut Vec<Stmt>,
         (op, update): (SetOp, bool),
-        &SetReceiver { class, set, so }: &SetReceiver,
+        (class, so): (ClassId, (Place, Rep)),
         mut values: Vec<(&ast::Expr, Expr)>,
         site: Site,
     ) -> Result<Expr, Error> {
+        let set = so.1.class().expect("a set");
         // The `set` that takes the items of each argument.
         let acc = match (op, update) {
             (SetOp::Union | SetOp::Difference | SetOp::SymmetricDifference, true) => so,
@@ -256,8 +247,10 @@ impl Lowering<'_, '_> {
             }
             (SetOp::Union | SetOp::Intersection | SetOp::Difference, false) => {}
         }
-        let frozen = self.is_prelude_class(class, PreludeClass::FrozenSet);
-        Ok(self.frozen_if(frozen, class, read(acc), site))
+        if self.is_prelude_class(class, PreludeClass::FrozenSet) {
+            return Ok(self.new_copy(class, vec![read(acc)], site));
+        }
+        Ok(read(acc))
     }
 
     /// The intersection of `acc`, a `set` of `set`, and `other`, the value
@@ -771,16 +764,6 @@ impl Lowering<'_, '_> {
     /// The method `name` of `set`, a copy of `Set`.
     fn set_method(&self, set: ClassId, name: &str) -> FuncId {
         self.method_func(set, name).expect("a method of Set")
-    }
-
-    /// `set`, or a new `frozenset` of `class` that holds it when `frozen` is
-    /// `true`.
-    fn frozen_if(&self, frozen: bool, class: ClassId, set: Expr, site: Site) -> Expr {
-        if frozen {
-            self.new_copy(class, vec![set], site)
-        } else {
-            set
-        }
     }
 
     /// What `step` gives for `value`, the value of `arg`, an argument of a
