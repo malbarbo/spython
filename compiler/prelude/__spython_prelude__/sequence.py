@@ -6,7 +6,7 @@ it without the comparison. The classes of the prelude have such methods of their
 
 from collections.abc import Sequence
 
-from __spython_prelude__.intrinsics import as_str, kind_of, same, type_name
+from __spython_prelude__.intrinsics import same, type_name
 from __spython_prelude__.slices import slice_end, slice_start
 from __spython_prelude__.str import count as str_count, index as str_index, is_in
 
@@ -59,8 +59,8 @@ def range_index_arguments(given: int) -> int:
 def str_contains(s: str, x: object) -> bool:
     """Returns `True` if `x` is a substring of `s`, `False` otherwise. An `x` that is not a `str`
     raises the `TypeError` of CPython."""
-    if kind_of(x) == 4:
-        return is_in(as_str(x), s)
+    if isinstance(x, str):
+        return is_in(x, s)
     raise TypeError(
         "'in <string>' requires string as left operand, not " + type_name(x)
     )
@@ -68,15 +68,15 @@ def str_contains(s: str, x: object) -> bool:
 
 def str_index_of(s: str, x: object, start: int | None, stop: int | None) -> int:
     """`s.index(x, start, stop)`, which looks for a substring."""
-    if kind_of(x) == 4:
-        return str_index(s, as_str(x), start, stop)
+    if isinstance(x, str):
+        return str_index(s, x, start, stop)
     raise TypeError("index() argument 1 must be str, not " + argument_name(x))
 
 
 def str_count_of(s: str, x: object) -> int:
     """`s.count(x)`, which counts a substring."""
-    if kind_of(x) == 4:
-        return str_count(s, as_str(x), None, None)
+    if isinstance(x, str):
+        return str_count(s, x, None, None)
     raise TypeError("count() argument 1 must be str, not " + argument_name(x))
 
 

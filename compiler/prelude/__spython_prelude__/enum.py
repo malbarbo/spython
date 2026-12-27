@@ -3,11 +3,10 @@
 from __spython_prelude__.builtins import bin, hex
 from __spython_prelude__.dict import Dict
 from __spython_prelude__.format import format_int_of
-from __spython_prelude__.int import bit_count, bit_length
+from __spython_prelude__.int import bit_count, bit_length, is_bool, is_int
 from __spython_prelude__.intrinsics import (
     as_int,
     is_int_member,
-    kind_of,
     new_member,
     same,
     same_class,
@@ -132,8 +131,7 @@ class EnumType[M](Type):
         `int` is in a flag when it is the value of a member or a valid value, as `_missing_` finds."""
         if self.is_member(x):
             return True
-        kind = kind_of(x)
-        if self.flag and 1 <= kind <= 2:
+        if self.flag and is_int(x):
             if self.by_value.get_or_none(x) is not None:
                 return True
             return self.fits(self.exact(x))
@@ -185,8 +183,7 @@ class EnumType[M](Type):
         member = self.by_value.get_or_none(value)
         if member is not None:
             return member
-        kind = kind_of(value)
-        if kind == 0 or kind > 2:
+        if not is_int(value):
             return self.not_int(value)
         return self.missing(self.exact(value))
 
@@ -334,7 +331,7 @@ def no_contains(x: object, flag: object) -> bool:
 def exact_int(x: object) -> bool:
     """Returns `True` if `x` is an `int` other than a `bool` and a member of an `IntEnum` or of an
     `IntFlag`, `False` otherwise."""
-    return kind_of(x) == 2 and not is_int_member(x)
+    return is_int(x) and not is_bool(x) and not is_int_member(x)
 
 
 def flag_bin(num: int, max_bits: int) -> str:

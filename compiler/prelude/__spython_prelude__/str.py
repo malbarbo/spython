@@ -932,15 +932,15 @@ def casefold(s: str) -> str:
 
 
 def capitalize(s: str) -> str:
-    return recase(s, 0)
+    return recase(s, 0)  # capitalize
 
 
 def title(s: str) -> str:
-    return recase(s, 1)
+    return recase(s, 1)  # title
 
 
 def swapcase(s: str) -> str:
-    return recase(s, 2)
+    return recase(s, 2)  # swapcase
 
 
 def recase(s: str, method: int) -> str:
@@ -976,19 +976,19 @@ def case_kind(s: str, i: int, method: int) -> int:
     """The case that `method` of `recase` gives to the code point at `i` of
     `s`: 0 for the same code point, 1 for upper, 2 for lower and 3 for
     title."""
-    if method == 0:
+    if method == 0:  # capitalize
         if i == 0:
-            return 3
-        return 2
-    if method == 1:
+            return 3  # title
+        return 2  # lower
+    if method == 1:  # title
         if i > 0 and is_cased(code_point(s, i - 1)):
-            return 2
-        return 3
+            return 2  # lower
+        return 3  # title
     c = code_point(s, i)
     if is_uppercase(c):
-        return 2
+        return 2  # lower
     if is_lowercase(c):
-        return 1
+        return 1  # upper
     return 0
 
 

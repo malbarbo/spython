@@ -293,7 +293,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Rep::StrOrNone => body.push(Stmt::If {
                 cond: Expr::IsNone(Box::new(param(0, rep))),
                 then: vec![Stmt::Return(Some(Expr::Int(0)))],
-                else_: vec![Stmt::Return(Some(Expr::Int(4)))],
+                else_: vec![Stmt::Return(Some(Expr::Int(primitive_kind(Rep::Str))))],
             }),
             Rep::Uniform => {
                 body = primitive_tests(

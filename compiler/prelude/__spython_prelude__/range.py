@@ -1,6 +1,7 @@
 """The class of `range`, which follows `rangeobject.c` of CPython 3.13, and its iterator. A `for`
 over a call of `range` takes no object of the class."""
 
+from __spython_prelude__.int import is_bool, is_int
 from __spython_prelude__.intrinsics import (
     I64,
     as_bool,
@@ -8,7 +9,6 @@ from __spython_prelude__.intrinsics import (
     exact,
     hash_of,
     is_int_member,
-    kind_of,
 )
 from __spython_prelude__.iterators import Iter
 from __spython_prelude__.slices import step_bound, step_of, step_start
@@ -56,7 +56,7 @@ class Range:
         if is_int_member(x):
             raise ValueError("sequence.index(x): x not in sequence")
         text = str(n)
-        if kind_of(x) == 1:
+        if is_bool(x):
             text = str(as_bool(x))
         raise ValueError(text + " is not in range")
 
@@ -69,15 +69,13 @@ class Range:
         """`x in self`, for an `x` that may not be an `int`, which a `Sequence` gives. CPython
         looks for an `int` or a `bool` by its value, and for a value of another type by the
         comparison with each item."""
-        k = kind_of(x)
-        if k == 1 or k == 2:
+        if is_int(x):
             return int_of(x) in self
         return self.find_object(x) >= 0
 
     def index_object(self, x: object) -> int:
         """`index`, for an `x` that may not be an `int`, which a `Sequence` gives."""
-        k = kind_of(x)
-        if k == 1 or k == 2:
+        if is_int(x):
             return self.index(x)
         i = self.find_object(x)
         if i < 0:
@@ -86,8 +84,7 @@ class Range:
 
     def count_object(self, x: object) -> int:
         """`count`, for an `x` that may not be an `int`, which a `Sequence` gives."""
-        k = kind_of(x)
-        if k == 1 or k == 2:
+        if is_int(x):
             return self.count(int_of(x))
         n = 0
         i = 0
@@ -260,7 +257,7 @@ def slice_step(
 
 
 def int_of(x: object) -> int:
-    """The value of `x`, a `bool` or an `int`, which `kind_of` found."""
-    if kind_of(x) == 1:
+    """The value of `x`, a `bool` or an `int`, as `is_int` finds."""
+    if is_bool(x):
         return 1 if as_bool(x) else 0
     return as_int(x)

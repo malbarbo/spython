@@ -4,6 +4,7 @@ from __spython_prelude__.intrinsics import (
     Number,
     code_point,
     decimal_value,
+    kind_of,
     mul_mod,
     natural_power,
     stop,
@@ -280,3 +281,13 @@ def too_large() -> None:
     stop(
         "the result of int does not fit in an int, which goes from -1073741824 to 1073741823"
     )
+
+
+def is_int(x: object) -> bool:
+    """Returns `True` if `x` is an `int`, a `bool` too, `False` otherwise."""
+    return 1 <= kind_of(x) <= 2
+
+
+def is_bool(x: object) -> bool:
+    """Returns `True` if `x` is a `bool`, `False` otherwise."""
+    return kind_of(x) == 1

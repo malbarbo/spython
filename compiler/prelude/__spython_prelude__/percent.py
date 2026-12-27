@@ -408,16 +408,16 @@ def number_of(digits: str) -> int:
 def give[T](p: Percent, x: T) -> None:
     """Writes `x` where the last `need` of `p` asked for an argument."""
     kind = kind_of(x)
-    if kind == 1:
+    if kind == 1:  # bool
         give_bool(p, as_bool(x))
     elif kind == 2 and p.wanted == 3 and (p.ch == 114 or p.ch == 97):  # r, a
         # The `repr` of a member of an `IntEnum` is not the one of its `int`.
         give_repr(p, repr(x), p.ch)
-    elif kind == 2:
+    elif kind == 2:  # int
         give_int(p, as_int(x))
-    elif kind == 3:
+    elif kind == 3:  # float
         give_float(p, as_float(x))
-    elif kind == 4:
+    elif kind == 4:  # str
         give_str(p, as_str(x))
     elif p.wanted == 3 and not is_text(p.ch):
         give_number(p, x)
@@ -445,11 +445,11 @@ def give_number[T](p: Percent, x: T) -> None:
         except TypeError:
             pass
     kind = kind_of(n)
-    if kind == 1:
+    if kind == 1:  # bool
         give_bool(p, as_bool(n))
-    elif kind == 2:
+    elif kind == 2:  # int
         give_int(p, as_int(n))
-    elif kind == 3:
+    elif kind == 3:  # float
         give_float(p, as_float(n))
     else:
         wrong_type(c, type_name(x))

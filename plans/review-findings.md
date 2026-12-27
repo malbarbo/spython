@@ -189,23 +189,6 @@ is the rest.
   test of `substitute` that `lower_expr` does first, by putting it in
   `lowered_with`, so that a display that a split holds is not lowered twice.
   `set` takes `Option<SetUse>`, and the field goes.
-- **R063**, low, `compiler/src/lower/prelude.rs:1944`: The kinds that kind_of
-  gives are bare numbers in the lowering and in five modules of the prelude.
-  Also: `compiler/src/lower/prelude.rs:1201`,
-  `compiler/prelude/__spython_prelude__/percent.py:410`,
-  `compiler/prelude/__spython_prelude__/enum.py:188`,
-  `compiler/prelude/__spython_prelude__/enum.py:331` and 2 more.
-  Proposal: Use primitive_kind(Rep::Str) in kind_of. In the prelude, prefer
-  small predicates next to the readers, such as `is_int(x)` (a bool or an int)
-  and `is_str(x)`, over constants: a global of a prelude module is loaded by a
-  function at the start of the program, so constants add code to every module
-  that uses `%`, a range or a Sequence. With predicates, enum.py, range.py and
-  sequence.py lose all their numbers, and percent.give keeps its chain with a
-  comment for each kind. If constants are chosen, measure the size at level 0
-  before and after. In str.py, give the methods of recase and the cases names
-  or distinct numbers.
-  Joined: R161, Sets of cases travel as bare integers that only a docstring
-  decodes.
 - **R066**, low, in part, `compiler/src/lower/structural.rs:35`: `Call.types`
   of a structural function is a list whose meaning depends on the kind, the
   method and the position.
