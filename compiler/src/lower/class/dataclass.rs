@@ -227,7 +227,10 @@ impl<'a> Lowering<'a, '_> {
             }
             let name = &fields.get(i.index()).expect("a field").name;
             parts.push(Expr::Str(format!("{name}=")));
-            parts.push(self.repr_at(self.own_field(class, i), repr_site)?);
+            let value = self.repr_at(self.own_field(class, i), repr_site);
+            parts.push(self.or_abandon(repr, value, || {
+                self.classes.borrow_mut().get_mut(class).funcs.repr = None;
+            })?);
         }
         parts.push(Expr::Str(")".to_owned()));
         self.define(

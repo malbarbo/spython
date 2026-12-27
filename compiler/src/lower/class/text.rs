@@ -437,7 +437,10 @@ impl<'a> Lowering<'a, '_> {
         for (i, field) in fields.iter().enumerate() {
             let separator = if i > 0 { ", " } else { "" };
             parts.push(Expr::Str(format!("{separator}{}=", field.name)));
-            parts.push(self.repr_at(self.own_field(class, FieldId::new(i)), site)?);
+            let repr = self.repr_at(self.own_field(class, FieldId::new(i)), site);
+            parts.push(self.or_abandon(func, repr, || {
+                self.classes.borrow_mut().get_mut(class).funcs.repr = None;
+            })?);
         }
         parts.push(Expr::Str(")".to_owned()));
         self.define(

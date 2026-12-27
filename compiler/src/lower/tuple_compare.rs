@@ -143,6 +143,15 @@ impl Lowering<'_, '_> {
             .borrow_mut()
             .tuple_eqs
             .insert((class, other), func);
+        let body = self.or_abandon(func, self.tuple_eq_value(class, other), || {
+            (self.classes.borrow_mut().tuple_eqs).remove(&(class, other));
+        })?;
+        self.define(func, false, vec![Stmt::Return(Some(body))]);
+        Ok(func)
+    }
+
+    /// The result of the function of [`Self::tuple_eq`].
+    fn tuple_eq_value(&self, class: ClassId, other: ClassId) -> Result<Expr, Error> {
         let (ours, theirs) = (self.field_reps(class), self.field_reps(other));
         let mut same = Expr::Bool(true);
         for field in (0..ours.len().min(theirs.len())).rev().map(FieldId::new) {
@@ -158,13 +167,10 @@ impl Lowering<'_, '_> {
         }
         // The items of two tuples of different lengths compare up to the
         // first pair that is not equal, as in `tuplerichcompare`.
-        let body = if ours.len() == theirs.len() {
-            same
-        } else {
-            Expr::after(same, Expr::Bool(false))
-        };
-        self.define(func, false, vec![Stmt::Return(Some(body))]);
-        Ok(func)
+        Ok(match ours.len() == theirs.len() {
+            true => same,
+            false => Expr::after(same, Expr::Bool(false)),
+        })
     }
 
     /// The function that tells whether `left op right` holds for an order
@@ -187,6 +193,21 @@ impl Lowering<'_, '_> {
         // An item may have the class of its tuple.
         let func = self.reserve(vec![Rep::Object(class), Rep::Object(other)], Rep::Bool);
         self.classes.borrow_mut().tuple_orders.insert(key, func);
+        let body = self.or_abandon(func, self.tuple_order_body(node, class, other, op), || {
+            self.classes.borrow_mut().tuple_orders.remove(&key);
+        })?;
+        self.define(func, false, body);
+        Ok(func)
+    }
+
+    /// The code of the function of [`Self::tuple_order`].
+    fn tuple_order_body(
+        &self,
+        node: &impl Ranged,
+        class: ClassId,
+        other: ClassId,
+        op: CmpOp,
+    ) -> Result<Vec<Stmt>, Error> {
         let (ours, theirs) = (self.field_reps(class), self.field_reps(other));
         let mut body = Vec::new();
         for field in (0..ours.len().min(theirs.len())).map(FieldId::new) {
@@ -204,8 +225,7 @@ impl Lowering<'_, '_> {
             Box::new(length(ours.len())),
             vec![(op, length(theirs.len()))],
         ))));
-        self.define(func, false, body);
-        Ok(func)
+        Ok(body)
     }
 
     /// The field at `field` of the parameter `i`, a tuple of `class`.
@@ -436,7 +456,10 @@ impl Lowering<'_, '_> {
             value: Box::new(held(i)),
             class: uniforms,
         };
-        let order = self.any_tuple_order(node, op, tuple(0), tuple(1), Site::Caller)?;
+        let order = self.any_tuple_order(node, op, tuple(0), tuple(1), Site::Caller);
+        let order = self.or_abandon(func, order, || {
+            self.classes.borrow_mut().uniform_orders.remove(&op);
+        })?;
         let order = self.uniform(order);
         let both = if_exact(|| held(1), uniforms, |_| vec![Stmt::Return(Some(order))]);
         let body = vec![

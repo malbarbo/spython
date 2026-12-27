@@ -419,16 +419,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         } else {
             self.funcs.borrow_mut().add(id, sig)
         };
-        self.prelude_funcs.borrow_mut().insert(key, func);
+        self.prelude_funcs.borrow_mut().insert(key.clone(), func);
         // The body comes now, so the call knows whether the function may
         // raise. A call of the function in its own body takes that it may.
         let (lowered, raises) = self.func(func);
         if let Some(flag) = self.funcs.borrow_mut().raises.get_mut(func.index()) {
             *flag = raises;
         }
-        self.lowered
-            .borrow_mut()
-            .insert(func.index(), self.mark_prelude_error(lowered)?);
+        let lowered = self.or_abandon(func, self.mark_prelude_error(lowered), || {
+            self.prelude_funcs.borrow_mut().remove(&key);
+        })?;
+        self.lowered.borrow_mut().insert(func.index(), lowered);
         Ok(Some(func))
     }
 

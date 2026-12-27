@@ -566,19 +566,6 @@ is the rest.
   Expr::compare(left, op, right) that the sites of one comparison use, and then
   split the first link in the variant, so only the constructor and the chain of
   expr.rs change.
-- **R234**, low, `compiler/src/lower/prelude.rs:1418`: prelude_copy records a
-  function before its body lowers, so an error that a caller drops comes back
-  at the end and refuses the program.
-  Also: `compiler/src/lower/mod.rs:3585`, `compiler/src/lower/protocol.rs:930`,
-  `compiler/src/lower/structural.rs:475`, `compiler/src/lower/special.rs:870`
-  and 1 more.
-  Proposal: In prelude_copy, when the body gives an error, remove the key from
-  prelude_funcs and store for `func` in `lowered` a body of Stmt::Unreachable,
-  then return the error. The next call then lowers again and gets the same
-  error, and the queue has nothing left to refuse. The recursive callers inside
-  the failed body get the error too, so they become unreachable the same way.
-  Add a unit test with a call that fails and is dropped, if a prelude function
-  that refuses a type can be found.
 
 ## Repeated decisions and long functions
 

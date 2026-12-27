@@ -324,6 +324,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.lowered.borrow_mut().insert(id.index(), func);
     }
 
+    /// `code`, which the lowering made for `id`, a function that it already
+    /// reserved. A caller may drop the error along with the code that calls
+    /// the function, so on an error the function gets code that never runs,
+    /// and `forget` takes it out of the table that gives it to a later call.
+    pub(super) fn or_abandon<T>(
+        &self,
+        id: FuncId,
+        code: Result<T, Error>,
+        forget: impl FnOnce(),
+    ) -> Result<T, Error> {
+        if code.is_err() {
+            forget();
+            self.define(id, false, vec![Stmt::Unreachable]);
+        }
+        code
+    }
+
     /// Makes `id`, a function of [`Self::reserve`], call `target` in its
     /// place.
     pub(super) fn alias(&self, id: FuncId, target: FuncId) {
