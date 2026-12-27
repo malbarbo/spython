@@ -1448,18 +1448,6 @@ is the rest.
   private.rs check_read to check_private_read, so that it does not mirror
   read_check. Keep `check_x` for a refusal at compile time and `x_check` for
   what runs in the program.
-- **R243**, low, `compiler/src/lower/class.rs:6001`: class_value is the default
-  of a dataclass field, while "class value" everywhere else is a class as a
-  value, which has four more names.
-  Also: `compiler/src/lower/class.rs:6267`, `compiler/src/lower/mod.rs:1369`,
-  `compiler/src/lower/class_value.rs:76`,
-  `compiler/src/lower/class_value.rs:226` and 10 more.
-  Proposal: First free the name: class_value(class, field) to field_default,
-  class_values to assign_field_defaults, and the enum ClassValue to BodyName.
-  Then class_object to type_object and has_object to has_type_object, so that
-  the difference from the Enum shows. value_of_class, class_value_of and
-  has_value can stay, since giving value_of_class the old name class_value
-  makes the history confusing for little.
 - **R244**, low, `compiler/src/lower/exceptions.rs:531`: Nine names for making
   an exception of exceptions.py, among them new_exception and exception_new,
   and a class id named object.

@@ -115,7 +115,7 @@ impl<'a> Lowering<'a, '_> {
         refuse_keywords(call)?;
         // A class of the program binds the arguments in its `__init__`.
         let program = (self.held_classes(found).into_iter())
-            .any(|arm| self.is_program_exception(arm) && self.has_object(arm));
+            .any(|arm| self.is_program_exception(arm) && self.has_type_object(arm));
         if program {
             return Err(unsupported(
                 call,

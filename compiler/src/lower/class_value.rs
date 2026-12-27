@@ -48,7 +48,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Returns `true` if `class` has an object of `Type` as its value,
     /// which a `class` statement of the program other than an `Enum` makes,
     /// as a copy of a class of `exceptions.py` has, `false` otherwise.
-    pub(super) fn has_object(&self, class: ClassId) -> bool {
+    pub(super) fn has_type_object(&self, class: ClassId) -> bool {
         if self.in_prelude() {
             return false;
         }
@@ -59,7 +59,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Returns `true` if `class`, a class of the program, has a value,
     /// which is an `Enum` or an object of `Type`, `false` otherwise.
     pub(super) fn has_value(&self, class: ClassId) -> bool {
-        self.is_enum(class) || self.has_object(class)
+        self.is_enum(class) || self.has_type_object(class)
     }
 
     /// [`Self::type_class`] when the program has it already, and `None`
@@ -102,7 +102,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn value_of_class(&self, class: ClassId, site: Site) -> Expr {
         match self.is_enum(class) {
             true => self.enum_value(class, site),
-            false => self.class_object(class),
+            false => self.type_object(class),
         }
     }
 
@@ -256,7 +256,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(id) => id,
             None => self.exception_copy(&class)?,
         };
-        self.has_object(class).then_some(held(class))
+        self.has_type_object(class).then_some(held(class))
     }
 
     /// The classes that a class value of `found` may hold.
@@ -340,7 +340,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let mut arms = Vec::new();
         let program = |arm: &ClassId| copies.is_none() || !self.is_exception_copy(*arm);
-        for class in (classes.into_iter()).filter(|arm| self.has_object(*arm) && program(arm)) {
+        for class in (classes.into_iter()).filter(|arm| self.has_type_object(*arm) && program(arm))
+        {
             let stmt = match arm(class, &held)? {
                 Ok(value) => assign(value)?,
                 Err(raise) => raise,
@@ -540,7 +541,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let object = Rep::Object(class);
         let mut arms = Vec::new();
         let descendants = self.classes.borrow().descendants(class);
-        for arm in descendants.into_iter().filter(|arm| self.has_object(*arm)) {
+        for arm in descendants
+            .into_iter()
+            .filter(|arm| self.has_type_object(*arm))
+        {
             let args = vec![param(1, lists), param(2, dicts)];
             let made = generated_call(
                 self.constructor(call, arm)?,
@@ -584,7 +588,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn builtin_object(&self, name: &str) -> Expr {
         let exception = (self.exception_named(name)).filter(|class| self.is_exception_copy(*class));
         if let Some(class) = exception {
-            return self.class_object(class);
+            return self.type_object(class);
         }
         let rep = Rep::Object(self.type_class());
         let cached = self.classes.borrow().builtin_objects.get(name).copied();
@@ -650,7 +654,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// of a class of `exceptions.py`. The object is a global that the
     /// module makes when it starts. The call of a value of `type[E]` has an
     /// arm for each class that the program makes.
-    pub(super) fn class_object(&self, class: ClassId) -> Expr {
+    pub(super) fn type_object(&self, class: ClassId) -> Expr {
         let type_class = self.type_class();
         let mut classes = self.classes.borrow_mut();
         classes.instantiated.insert(type_class);
