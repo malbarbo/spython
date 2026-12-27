@@ -808,6 +808,58 @@ fn stops_at_the_named_tuple_limit(name: &str, source: &str, stdout: &str, frames
     stops_with_limit(&run(name, source), stdout, &traceback, limit);
 }
 
+/// Writes `files`, each a path and its text, to an empty directory of the
+/// test `name`, and returns the path of the first one, the main file.
+fn write_files(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = path(name, "files");
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).expect("the old files removed");
+    }
+    for (file, source) in files {
+        let file = dir.join(file);
+        std::fs::create_dir_all(file.parent().expect("a file in the directory"))
+            .expect("the directory of the file");
+        std::fs::write(file, source).expect("the file written to disk");
+    }
+    let (main, _) = files.first().expect("a main file");
+    dir.join(main)
+}
+
+/// Asserts that the program of `files`, whose first file is the main one,
+/// prints what CPython prints, and exits as CPython exits. Returns the
+/// output of CPython.
+fn same_as_cpython_files(name: &str, files: &[(&str, &str)]) -> Output {
+    let main = write_files(name, files);
+    same_files(python_command(&main), name, &main)
+}
+
+/// [`same_as_cpython_files`] with CPython 3.14, as [`python_314_command`]
+/// says.
+fn same_as_cpython_314_files(name: &str, files: &[(&str, &str)]) {
+    let main = write_files(name, files);
+    same_files(python_314_command(&main), name, &main);
+}
+
+/// Asserts that the program in `main` runs as `python`, the command of a
+/// CPython with it, as [`same_as`] says.
+fn same_files(python: Command, name: &str, main: &Path) -> Output {
+    let module = compile_file(main).expect("the program to compile");
+    same_as(python, name, &module, Input::default())
+}
+
+/// What the compiler refuses in the program of `files`, whose first file is
+/// the main one.
+fn unsupported_files(name: &str, files: &[(&str, &str)]) -> String {
+    refused(compile_file(&write_files(name, files))).what
+}
+
+/// Asserts that the program of `files` prints `stdout`, then stops with the
+/// limit `limit`.
+fn stops_with(name: &str, files: &[(&str, &str)], stdout: &str, limit: &str) {
+    let module = compile_file(&write_files(name, files)).expect("the program to compile");
+    stops_with_limit(&run_module(name, &module), stdout, "", limit);
+}
+
 /// Asserts that the compiled `source`, with a GC heap of 32 MiB, stops
 /// with a `MemoryError` whose traceback has `frames`, where `{file}` stands
 /// for the path of the program. CPython writes the same traceback when it

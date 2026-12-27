@@ -3,9 +3,9 @@
 
 use indoc::indoc;
 
-use super::modules::{same_as_cpython_files, write_files};
 use super::{
-    assert_runs_to_the_end, assert_same, compile_file_with, python, run_module, succeeds_as_cpython,
+    assert_runs_to_the_end, assert_same, compile_file_with, python, run_module,
+    same_as_cpython_files, succeeds_as_cpython, write_files,
 };
 
 /// Asserts that the compiled `source` ends with the error of CPython.

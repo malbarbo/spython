@@ -1,59 +1,14 @@
 //! Programs of more than one file.
 
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::path::Path;
 
 use indoc::{formatdoc, indoc};
 
 use crate::{
-    Input, assert_runs_to_the_end, compile_file, path, python, python_314_command, python_command,
-    refused, run_module, same_as, stops_with_limit,
+    Input, assert_runs_to_the_end, compile_file, python, python_command, run_module, same_as,
+    same_as_cpython_314_files, same_as_cpython_files, stops_with, stops_with_limit,
+    unsupported_files, write_files,
 };
-
-/// Writes `files`, each a path and its text, to an empty directory of the
-/// test `name`, and returns the path of the first one, the main file.
-pub(super) fn write_files(name: &str, files: &[(&str, &str)]) -> PathBuf {
-    let dir = path(name, "files");
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir).expect("the old files removed");
-    }
-    for (file, source) in files {
-        let file = dir.join(file);
-        std::fs::create_dir_all(file.parent().expect("a file in the directory"))
-            .expect("the directory of the file");
-        std::fs::write(file, source).expect("the file written to disk");
-    }
-    let (main, _) = files.first().expect("a main file");
-    dir.join(main)
-}
-
-/// Asserts that the program of `files`, whose first file is the main one,
-/// prints what CPython prints, and exits as CPython exits. Returns the
-/// output of CPython.
-pub(super) fn same_as_cpython_files(name: &str, files: &[(&str, &str)]) -> Output {
-    let main = write_files(name, files);
-    same_files(python_command(&main), name, &main)
-}
-
-/// [`same_as_cpython_files`] with CPython 3.14, as [`python_314_command`]
-/// says.
-fn same_as_cpython_314_files(name: &str, files: &[(&str, &str)]) {
-    let main = write_files(name, files);
-    same_files(python_314_command(&main), name, &main);
-}
-
-/// Asserts that the program in `main` runs as `python`, the command of a
-/// CPython with it, as [`same_as`] says.
-fn same_files(python: Command, name: &str, main: &Path) -> Output {
-    let module = compile_file(main).expect("the program to compile");
-    same_as(python, name, &module, Input::default())
-}
-
-/// What the compiler refuses in the program of `files`, whose first file is
-/// the main one.
-fn unsupported_files(name: &str, files: &[(&str, &str)]) -> String {
-    refused(compile_file(&write_files(name, files))).what
-}
 
 #[test]
 fn a_module_gives_a_name_that_it_imports_from_the_library() {
@@ -3517,13 +3472,6 @@ fn a_submodule_takes_the_name_of_a_builtin() {
             ),
         ],
     );
-}
-
-/// Asserts that the program of `files` prints `stdout`, then stops with the
-/// limit `limit`.
-fn stops_with(name: &str, files: &[(&str, &str)], stdout: &str, limit: &str) {
-    let module = compile_file(&write_files(name, files)).expect("the program to compile");
-    stops_with_limit(&run_module(name, &module), stdout, "", limit);
 }
 
 /// CPython runs the code of the module again.

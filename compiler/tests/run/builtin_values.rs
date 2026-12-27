@@ -2,10 +2,9 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::modules::write_files;
 use super::{
     Input, compile_file_with, python_command, run, run_module, same_as, same_as_cpython,
-    stops_with_limit, unsupported_at,
+    stops_with_limit, unsupported_at, write_files,
 };
 
 /// Each function of the builtins is one object that takes a value of any
