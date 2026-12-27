@@ -917,15 +917,6 @@ is the rest.
 
 ## Comments and docs
 
-- **R124**, low, `compiler/src/emit/repr/mod.rs:2572`: The doc of str_slice is
-  on is_own_str, and the docs of the compare and the hash of a uniform value
-  say what the code no longer does.
-  Also: `compiler/src/emit/repr/mod.rs:2586`,
-  `compiler/src/emit/repr/mod.rs:2746`, `compiler/src/emit/repr/mod.rs:74`,
-  `compiler/src/emit/repr/mod.rs:91`.
-  Proposal: Move the sentence to str_slice. Move the doc to add_compare_uniform
-  and correct it with the copies, the tuples and the bound methods. Give
-  compare_uniform one line, and add the functions to the doc of hash_uniform.
 - **R141**, low, in part, `compiler/src/emit/runtime/exc.rs:1333`: An error of
   WASI out of `OS_ERRORS` traps with no message, under a comment that speaks
   only of `fd_write`.

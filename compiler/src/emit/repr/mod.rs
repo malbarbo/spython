@@ -90,7 +90,7 @@ pub(crate) struct Reprs {
     /// of a value of a union, true for an object.
     truth_uniform: Option<FuncIdx>,
     /// `(func (param (ref null eq)) (result i64))`, which gives the `hash`
-    /// of `None`, a number or a `str` of a union.
+    /// of `None`, a number, a `str` or a function of a union.
     hash_uniform: Option<FuncIdx>,
     /// `(func (param (ref null $Obj)) (result i32))`, which gives the
     /// identity of an object, by the root of the classes whose objects it
@@ -2430,8 +2430,8 @@ impl Reprs {
     }
 
     /// Defines the function that gives the `hash` of a value of a union
-    /// that is `None`, a number, a `str` or a function. The lowering tests the classes
-    /// of an object before it.
+    /// that is `None`, a number, a `str` or a function. The lowering tests
+    /// the classes of an object before it.
     fn add_hash_uniform(&mut self, m: &mut ModuleState) -> FuncIdx {
         let ty = m.func_type(&[UNIFORM], &[ValType::I64]);
         let mut f = FuncState::new(1);
@@ -2545,8 +2545,6 @@ impl Reprs {
         f.ins().i32_const(i32::MAX);
     }
 
-    /// Pops a `str`, an `int` `start` and a `stop`, and pushes the slice of
-    /// the `str` between the two.
     /// Pops a `str` and pushes the `bool` of whether it is a member of a
     /// `StrEnum`.
     pub fn is_own_str(&self, f: &mut FuncState) {
@@ -2559,6 +2557,8 @@ impl Reprs {
         self.str.plain(m, f);
     }
 
+    /// Pops a `str`, an `int` `start` and a `stop`, and pushes the slice of
+    /// the `str` between the two.
     pub fn str_slice(&mut self, m: &mut ModuleState, f: &mut FuncState) {
         let stop = f.temp(ValType::I32);
         f.ins().local_set(stop);
@@ -2723,15 +2723,7 @@ impl Reprs {
             .expect("the str of a class whose objects the program writes")
     }
 
-    /// Defines the function that compares two values of a union. It gives
-    /// -1, 0 or 1 as the first value comes before, with or after the
-    /// second, and 2 when they have no order. An object is equal to itself
-    /// alone, and has no order with any value. Two numbers compare as
-    /// `float`s, which is exact for an `int` of 31 bits, and a NaN has no
-    /// order. Two `str`s compare by their code points. `None` is equal to
-    /// `None` alone, and a number and a `str` have no order. The checker
-    /// rejects an order between values without one, so only `==` and `!=`
-    /// see a 2 that is not a NaN.
+    /// The function that compares two values of a union.
     fn compare_uniform(&mut self, m: &mut ModuleState) -> FuncIdx {
         if let Some(compare) = self.compare_uniform {
             return compare;
@@ -2813,6 +2805,18 @@ impl Reprs {
         m.add_func(ty, f.finish())
     }
 
+    /// Defines the function that compares two values of a union. It gives
+    /// -1, 0 or 1 as the first value comes before, with or after the
+    /// second, and 2 when they have no order. Two numbers compare as
+    /// `float`s, which is exact for an `int` of 31 bits, and a NaN has no
+    /// order. Two `str`s compare by their code points. `None` is equal to
+    /// `None` alone, and a number and a `str` have no order. Two objects of
+    /// a copy, and a tuple and any value, go to the functions of
+    /// [`Self::set_copy_eqs`] and of [`Self::set_tuple_eqs`], and two
+    /// functions to the one of [`Self::add_func_eq`], which find whether
+    /// they are equal. Any other object is equal to itself alone. The checker
+    /// rejects an order between values without one, so only `==` and `!=`
+    /// see a 2 that is not a NaN.
     fn add_compare_uniform(&mut self, m: &mut ModuleState) -> FuncIdx {
         let uniform = UNIFORM;
         let ty = m.func_type(&[uniform, uniform], &[ValType::I32]);
