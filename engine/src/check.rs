@@ -393,13 +393,9 @@ pub fn check_file_doctests(
 
     let extraction = doctests::extract_doctests(module.syntax(), source_str);
 
-    let mut diagnostics = doctests::malformed_diagnostics(file, &extraction.malformed);
-    diagnostics.extend(doctests::never_run_diagnostics(file, &extraction.never_run));
-    diagnostics.extend(doctests::test_dict_diagnostics(file, &extraction.test_dict));
-    diagnostics.extend(doctests::under_name_check_diagnostics(
-        file,
-        &extraction.under_name_check,
-    ));
+    let mut diagnostics: Vec<Diagnostic> = (extraction.problems.iter())
+        .map(|problem| doctests::problem_diagnostic(file, problem))
+        .collect();
 
     if extraction.snippets.is_empty() {
         return (diagnostics, None);

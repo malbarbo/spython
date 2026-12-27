@@ -202,32 +202,45 @@ pub enum MalformedKind {
     NoStatement,
 }
 
-/// A line that makes the runner refuse its docstring, or a `>>>` with no
-/// example, which the runner skips.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DoctestProblemKind {
+    /// A line that makes the runner refuse its docstring, or a `>>>` with no
+    /// example, which the runner skips.
+    Malformed(MalformedKind),
+    /// A docstring with examples that the runner never gets, because it
+    /// belongs to a definition inside a function.
+    NeverRuns,
+    /// A place that binds the name `__test__`, whose doctests the stdlib runs
+    /// and the runner does not.
+    TestDict,
+    /// A docstring with examples that the runner never gets, because it
+    /// belongs to a definition under a check of `__name__`, which the `test`
+    /// command and the page answer differently.
+    UnderNameCheck,
+}
+
+/// What is wrong with the doctests at `range`.
 #[derive(Debug, Clone)]
-pub struct Malformed {
+pub struct DoctestProblem {
     pub range: TextRange,
-    pub kind: MalformedKind,
+    pub kind: DoctestProblemKind,
 }
 
 /// Result of walking a module for doctests.
 #[derive(Debug, Default)]
 pub struct DoctestExtraction {
     pub snippets: Vec<DoctestSnippet>,
-    pub malformed: Vec<Malformed>,
-    /// The docstrings with examples that the runner never gets, because
-    /// they belong to a definition inside a function.
-    pub never_run: Vec<TextRange>,
-    /// The docstrings with examples that the runner never gets, because
-    /// they belong to a definition under a check of `__name__`, which the
-    /// `test` command and the page answer differently.
-    pub under_name_check: Vec<TextRange>,
+    /// The problems, in the order of the variants of [`DoctestProblemKind`].
+    pub problems: Vec<DoctestProblem>,
     /// The name of the owner and the value of each docstring that the runner
     /// gets, in the order of the source.
     pub docstrings: Vec<(String, String)>,
-    /// Each place that binds the name `__test__`, whose doctests the stdlib
-    /// runs and the runner does not.
-    pub test_dict: Vec<TextRange>,
+}
+
+impl DoctestExtraction {
+    fn problem(&mut self, range: TextRange, kind: DoctestProblemKind) {
+        self.problems.push(DoctestProblem { range, kind });
+    }
 }
 
 /// Walk `module` looking for docstrings and extract doctest snippets from them.
@@ -244,8 +257,17 @@ pub fn extract_doctests(module: &ModModule, source: &str) -> DoctestExtraction {
     visitor.visit_body(&module.body);
     let mut test_dict = TestDictVisitor::default();
     test_dict.visit_body(&module.body);
-    visitor.out.test_dict = test_dict.bindings;
-    visitor.out
+    let mut out = visitor.out;
+    for range in test_dict.bindings {
+        out.problem(range, DoctestProblemKind::TestDict);
+    }
+    out.problems.sort_by_key(|problem| match problem.kind {
+        DoctestProblemKind::Malformed(_) => 0,
+        DoctestProblemKind::NeverRuns => 1,
+        DoctestProblemKind::TestDict => 2,
+        DoctestProblemKind::UnderNameCheck => 3,
+    });
+    out
 }
 
 /// The name of the dictionary of extra doctests in the stdlib.
@@ -389,11 +411,12 @@ impl DoctestVisitor<'_> {
         if parsed.examples.is_empty() && parsed.malformed.is_empty() {
             return;
         }
-        if self.reachable {
-            self.out.under_name_check.push(s.range());
+        let kind = if self.reachable {
+            DoctestProblemKind::UnderNameCheck
         } else {
-            self.out.never_run.push(s.range());
-        }
+            DoctestProblemKind::NeverRuns
+        };
+        self.out.problem(s.range(), kind);
     }
 }
 
@@ -479,20 +502,14 @@ fn scan_docstring(
     };
 
     for &(line, kind) in &parsed.malformed {
-        out.malformed.push(Malformed {
-            range: range_of(line),
-            kind,
-        });
+        out.problem(range_of(line), DoctestProblemKind::Malformed(kind));
     }
 
     // An example without a statement leaves nothing to check.
     parsed.examples.retain(|example| {
         let error = statement_count_error(&example.code);
         if let Some((line, kind)) = error {
-            out.malformed.push(Malformed {
-                range: range_of(line),
-                kind,
-            });
+            out.problem(range_of(line), DoctestProblemKind::Malformed(kind));
         }
         !matches!(error, Some((_, MalformedKind::NoStatement)))
     });
@@ -504,10 +521,8 @@ fn scan_docstring(
         .collect();
     for (line, code) in &code_lines {
         if has_directive(code) {
-            out.malformed.push(Malformed {
-                range: range_of(*line),
-                kind: MalformedKind::Directive,
-            });
+            let kind = DoctestProblemKind::Malformed(MalformedKind::Directive);
+            out.problem(range_of(*line), kind);
         }
     }
     let line_ranges: Vec<TextRange> = code_lines
@@ -865,90 +880,53 @@ fn is_py_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
-/// Build a diagnostic for each docstring whose examples never run.
-pub fn never_run_diagnostics(file: File, never_run: &[TextRange]) -> Vec<Diagnostic> {
-    never_run
-        .iter()
-        .map(|range| {
-            make_lint_diagnostic(
-                &DOCTEST_NEVER_RUNS,
-                file,
-                *range,
-                "Doctest inside a function never runs: move the definition to the top of the module or of a class".to_string(),
-            )
-        })
-        .collect()
-}
-
-/// Build a diagnostic for each docstring under a check of `__name__`.
-pub fn under_name_check_diagnostics(file: File, ranges: &[TextRange]) -> Vec<Diagnostic> {
-    ranges
-        .iter()
-        .map(|range| {
-            make_lint_diagnostic(
-                &DOCTEST_UNDER_NAME_CHECK,
-                file,
-                *range,
-                "Doctest under a check of `__name__` never runs: move the definition out of the check".to_string(),
-            )
-        })
-        .collect()
-}
-
-/// Build a diagnostic for each place that binds `__test__`.
-pub fn test_dict_diagnostics(file: File, ranges: &[TextRange]) -> Vec<Diagnostic> {
-    ranges
-        .iter()
-        .map(|range| {
-            make_lint_diagnostic(
-                &DOCTEST_TEST_DICT,
-                file,
-                *range,
-                "`spython test` does not run the doctests of `__test__`: put them in a docstring"
-                    .to_string(),
-            )
-        })
-        .collect()
-}
-
-/// Build diagnostics for each malformed line.
-pub fn malformed_diagnostics(file: File, malformed: &[Malformed]) -> Vec<Diagnostic> {
-    malformed
-        .iter()
-        .map(|m| {
-            let (lint, msg) = match m.kind {
-                MalformedKind::Primary | MalformedKind::EmptyPrompt => (
-                    &DOCTEST_MALFORMED_PROMPT,
-                    "Doctest prompt must be followed by a single space: change `>>>x` to `>>> x`",
-                ),
-                MalformedKind::Continuation => (
-                    &DOCTEST_MALFORMED_PROMPT,
-                    "Doctest continuation must be followed by a single space: change `...x` to `... x`",
-                ),
-                MalformedKind::ContinuationIndent => (
-                    &DOCTEST_INCONSISTENT_INDENTATION,
-                    "Doctest continuation `...` must start in the column of its `>>>`",
-                ),
-                MalformedKind::OutputIndent => (
-                    &DOCTEST_INCONSISTENT_INDENTATION,
-                    "Doctest output must not start to the left of its `>>>`",
-                ),
-                MalformedKind::Directive => (
-                    &DOCTEST_DIRECTIVE,
-                    "spython runs doctests with no options: remove the `# doctest:` comment",
-                ),
-                MalformedKind::SecondStatement => (
-                    &DOCTEST_MULTIPLE_STATEMENTS,
-                    "A doctest example holds one statement: start this one with its own `>>>`",
-                ),
-                MalformedKind::NoStatement => (
-                    &DOCTEST_MALFORMED_PROMPT,
-                    "A doctest example holds one statement: this one has only comments and blank lines",
-                ),
-            };
-            make_lint_diagnostic(lint, file, m.range, msg.to_string())
-        })
-        .collect()
+/// The diagnostic of `problem`, found in `file`.
+pub fn problem_diagnostic(file: File, problem: &DoctestProblem) -> Diagnostic {
+    let (lint, msg) = match problem.kind {
+        DoctestProblemKind::NeverRuns => (
+            &DOCTEST_NEVER_RUNS,
+            "Doctest inside a function never runs: move the definition to the top of the module or of a class",
+        ),
+        DoctestProblemKind::TestDict => (
+            &DOCTEST_TEST_DICT,
+            "`spython test` does not run the doctests of `__test__`: put them in a docstring",
+        ),
+        DoctestProblemKind::UnderNameCheck => (
+            &DOCTEST_UNDER_NAME_CHECK,
+            "Doctest under a check of `__name__` never runs: move the definition out of the check",
+        ),
+        DoctestProblemKind::Malformed(kind) => match kind {
+            MalformedKind::Primary | MalformedKind::EmptyPrompt => (
+                &DOCTEST_MALFORMED_PROMPT,
+                "Doctest prompt must be followed by a single space: change `>>>x` to `>>> x`",
+            ),
+            MalformedKind::Continuation => (
+                &DOCTEST_MALFORMED_PROMPT,
+                "Doctest continuation must be followed by a single space: change `...x` to `... x`",
+            ),
+            MalformedKind::ContinuationIndent => (
+                &DOCTEST_INCONSISTENT_INDENTATION,
+                "Doctest continuation `...` must start in the column of its `>>>`",
+            ),
+            MalformedKind::OutputIndent => (
+                &DOCTEST_INCONSISTENT_INDENTATION,
+                "Doctest output must not start to the left of its `>>>`",
+            ),
+            MalformedKind::Directive => (
+                &DOCTEST_DIRECTIVE,
+                "spython runs doctests with no options: remove the `# doctest:` comment",
+            ),
+            MalformedKind::SecondStatement => (
+                &DOCTEST_MULTIPLE_STATEMENTS,
+                "A doctest example holds one statement: start this one with its own `>>>`",
+            ),
+            MalformedKind::NoStatement => (
+                &DOCTEST_MALFORMED_PROMPT,
+                "A doctest example holds one statement: this one has only comments and blank lines",
+            ),
+        },
+    };
+    make_lint_diagnostic(lint, file, problem.range, msg.to_string())
 }
 
 /// Indent (in bytes) prepended to each snippet body line by
@@ -1296,7 +1274,48 @@ pub fn remap_diagnostics(
 #[cfg(test)]
 #[allow(clippy::indexing_slicing)]
 mod tests {
+    use super::DoctestProblemKind::{Malformed, NeverRuns, TestDict, UnderNameCheck};
     use super::*;
+
+    /// Where `ex` has a problem of `kind`.
+    fn ranges(ex: &DoctestExtraction, kind: DoctestProblemKind) -> impl Iterator<Item = TextRange> {
+        (ex.problems.iter())
+            .filter(move |problem| problem.kind == kind)
+            .map(|problem| problem.range)
+    }
+
+    /// The diagnostics print in this order.
+    #[test]
+    fn the_problems_come_by_kind_and_then_by_place() {
+        let src = indoc::indoc! {r#"
+            if __name__ == "__main__":
+                def a() -> None:
+                    """
+                    >>> 1
+                    """
+            __test__ = {}
+            def b() -> None:
+                def c() -> None:
+                    """
+                    >>> 1
+                    """
+            def d() -> None:
+                """
+                >>>1
+                """
+        "#};
+        let problems = extract(src).problems;
+        let kinds: Vec<DoctestProblemKind> = problems.iter().map(|p| p.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                Malformed(MalformedKind::Primary),
+                NeverRuns,
+                TestDict,
+                UnderNameCheck
+            ]
+        );
+    }
 
     fn extract(src: &str) -> DoctestExtraction {
         let parsed = parse_module(src).expect("the test source parses");
@@ -1315,7 +1334,7 @@ mod tests {
         let src = "def f(x: int) -> int:\n    return x\n";
         let ex = extract(src);
         assert!(ex.snippets.is_empty());
-        assert!(ex.malformed.is_empty());
+        assert!(ex.problems.is_empty());
     }
 
     #[test]
@@ -1323,7 +1342,7 @@ mod tests {
         let src = "def f(x: int) -> int:\n    \"\"\"Sum two ints.\"\"\"\n    return x\n";
         let ex = extract(src);
         assert!(ex.snippets.is_empty());
-        assert!(ex.malformed.is_empty());
+        assert!(ex.problems.is_empty());
     }
 
     #[test]
@@ -1331,7 +1350,7 @@ mod tests {
         let src = "def add(x: int, y: int) -> int:\n    \"\"\"\n    >>> add(1, 2)\n    3\n    \"\"\"\n    return x + y\n";
         let ex = extract(src);
         assert_eq!(ex.snippets.len(), 1);
-        assert!(ex.malformed.is_empty());
+        assert!(ex.problems.is_empty());
         let s = &ex.snippets[0];
         assert_eq!(s.owner, "add");
         assert_eq!(s.code, "add(1, 2)");
@@ -1347,7 +1366,7 @@ mod tests {
         let src = "def f(x: int) -> int:\n    \"\"\"\n    >>> y = (\n    ...     x\n    ... )\n    \"\"\"\n    return x\n";
         let ex = extract(src);
         assert_eq!(ex.snippets.len(), 1);
-        assert!(ex.malformed.is_empty());
+        assert!(ex.problems.is_empty());
         let s = &ex.snippets[0];
         assert_eq!(s.code, "y = (\n    x\n)");
         assert_eq!(s.line_ranges.len(), 3);
@@ -1358,8 +1377,8 @@ mod tests {
         let src = "def f(x: int) -> int:\n    \"\"\"\n    >>>x\n    \"\"\"\n    return x\n";
         let ex = extract(src);
         assert_eq!(ex.snippets.len(), 0);
-        assert_eq!(ex.malformed.len(), 1);
-        assert_eq!(ex.malformed[0].kind, MalformedKind::Primary);
+        assert_eq!(ex.problems.len(), 1);
+        assert_eq!(ex.problems[0].kind, Malformed(MalformedKind::Primary));
     }
 
     #[test]
@@ -1369,8 +1388,8 @@ mod tests {
         let src = "def f(x: int) -> int:\n    \"\"\"\n    >>>\n    \"\"\"\n    return x\n";
         let ex = extract(src);
         assert_eq!(ex.snippets.len(), 0);
-        assert_eq!(ex.malformed.len(), 1);
-        assert_eq!(ex.malformed[0].kind, MalformedKind::EmptyPrompt);
+        assert_eq!(ex.problems.len(), 1);
+        assert_eq!(ex.problems[0].kind, Malformed(MalformedKind::EmptyPrompt));
     }
 
     #[test]
@@ -1444,9 +1463,9 @@ mod tests {
         let ex = extract(src);
         // The `>>>` example is started but the malformed continuation stops it.
         assert!(
-            ex.malformed
+            ex.problems
                 .iter()
-                .any(|m| m.kind == MalformedKind::Continuation)
+                .any(|m| m.kind == Malformed(MalformedKind::Continuation))
         );
     }
 
@@ -1455,7 +1474,7 @@ mod tests {
         let src = "def f(x: int) -> int:\n    \"\"\"Summary ... more prose.\"\"\"\n    return x\n";
         let ex = extract(src);
         assert!(ex.snippets.is_empty());
-        assert!(ex.malformed.is_empty());
+        assert!(ex.problems.is_empty());
     }
 
     #[test]
@@ -1509,19 +1528,19 @@ mod tests {
     fn a_bare_continuation_is_an_empty_line_of_code() {
         let src = "def f() -> None:\n    \"\"\"\n    >>> if True:\n    ...     f()\n    ...\n    \"\"\"\n";
         let ex = extract(src);
-        assert!(ex.malformed.is_empty());
+        assert!(ex.problems.is_empty());
         assert_eq!(ex.snippets[0].code, "if True:\n    f()\n");
     }
 
     #[test]
     fn a_line_out_of_line_with_its_prompt_is_malformed() {
         let src = "def f() -> None:\n    \"\"\"\n    >>> f(\n      ... )\n    >>> f()\n   x\n    \"\"\"\n";
-        let kinds: Vec<MalformedKind> = extract(src).malformed.iter().map(|m| m.kind).collect();
+        let kinds: Vec<DoctestProblemKind> = extract(src).problems.iter().map(|m| m.kind).collect();
         assert_eq!(
             kinds,
             [
-                MalformedKind::ContinuationIndent,
-                MalformedKind::OutputIndent
+                Malformed(MalformedKind::ContinuationIndent),
+                Malformed(MalformedKind::OutputIndent)
             ]
         );
     }
@@ -1558,7 +1577,7 @@ mod tests {
         let ex = extract(src);
         let owners: Vec<&str> = ex.snippets.iter().map(|s| s.owner.as_str()).collect();
         assert_eq!(owners, ["f", "C.m"]);
-        assert!(ex.never_run.is_empty());
+        assert!(ex.problems.is_empty());
     }
 
     #[test]
@@ -1571,7 +1590,7 @@ mod tests {
     fn a_string_at_the_top_of_an_if_is_not_a_docstring() {
         let ex = extract("if True:\n    \">>> 1\"\n");
         assert!(ex.snippets.is_empty());
-        assert!(ex.never_run.is_empty());
+        assert!(ex.problems.is_empty());
     }
 
     #[test]
@@ -1579,7 +1598,7 @@ mod tests {
         let src = "def outer() -> None:\n    def inner() -> None:\n        \">>> inner()\"\n    class C:\n        def m(self) -> None:\n            \">>> 1\"\n    if True:\n        def deeper() -> None:\n            \"no tests\"\n";
         let ex = extract(src);
         assert!(ex.snippets.is_empty());
-        let docs: Vec<&str> = ex.never_run.iter().map(|r| &src[*r]).collect();
+        let docs: Vec<&str> = ranges(&ex, NeverRuns).map(|r| &src[r]).collect();
         assert_eq!(docs, ["\">>> inner()\"", "\">>> 1\""]);
     }
 
@@ -1587,7 +1606,7 @@ mod tests {
     fn a_doctest_under_a_check_of_name_never_runs() {
         let src = "if __name__ == \"__main__\":\n    def a() -> None:\n        \">>> a()\"\nelif True:\n    class B:\n        def m(self) -> None:\n            \">>> 1\"\nwhile not __name__:\n    def c() -> None:\n        \">>> c()\"\nmatch x:\n    case 1 if __name__ == \"m\":\n        def d() -> None:\n            \">>> d()\"\nif x:\n    def e() -> None:\n        \">>> e()\"\n";
         let ex = extract(src);
-        let docs: Vec<&str> = ex.under_name_check.iter().map(|r| &src[*r]).collect();
+        let docs: Vec<&str> = ranges(&ex, UnderNameCheck).map(|r| &src[r]).collect();
         assert_eq!(
             docs,
             ["\">>> a()\"", "\">>> 1\"", "\">>> c()\"", "\">>> d()\""]
@@ -1598,14 +1617,14 @@ mod tests {
             .map(|(owner, _)| owner.as_str())
             .collect();
         assert_eq!(owners, ["e"]);
-        assert!(ex.never_run.is_empty());
+        assert!(ranges(&ex, NeverRuns).next().is_none());
     }
 
     #[test]
     fn every_binding_of_the_test_dict_is_found() {
         let src = "__test__ = {}\n__test__: dict = {}\nfor __test__ in x: pass\nimport __test__\nimport __test__.y\nimport y as __test__\nfrom y import __test__\ndef __test__(__test__): pass\nclass __test__: pass\ntry: pass\nexcept E as __test__: pass\nmatch x:\n    case [*__test__]: pass\n    case {**__test__}: pass\n    case __test__: pass\ndef f[__test__](): (__test__ := 1)\nprint(__test__)\nimport y.__test__\n";
         let ex = extract(src);
-        assert_eq!(ex.test_dict.len(), 16, "{:?}", ex.test_dict);
+        assert_eq!(ranges(&ex, TestDict).count(), 16, "{:?}", ex.problems);
     }
 
     #[test]
@@ -1616,8 +1635,8 @@ mod tests {
         assert!(!has_directive("f()  # doctests: none"));
         let src = "def f() -> None:\n    \"\"\"\n    >>> f()  # doctest: +SKIP\n    \"\"\"\n";
         let ex = extract(src);
-        assert_eq!(ex.malformed[0].kind, MalformedKind::Directive);
-        assert_eq!(&src[ex.malformed[0].range], "    >>> f()  # doctest: +SKIP");
+        assert_eq!(ex.problems[0].kind, Malformed(MalformedKind::Directive));
+        assert_eq!(&src[ex.problems[0].range], "    >>> f()  # doctest: +SKIP");
     }
 
     #[test]

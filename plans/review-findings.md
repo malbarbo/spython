@@ -78,17 +78,6 @@ is the rest.
   func_of when the function has no doctest. super_method reads it from the
   scope and enclosing_method goes away. It is worth doing with the next change
   to Sig or super(), not as a fix.
-- **R188**, low, `engine/src/doctests.rs:205`: What is wrong with a docstring
-  is split in four lists and four functions, though `Malformed` with its kind
-  already says it.
-  Also: `engine/src/doctests.rs:846`, `engine/src/doctests.rs:861`,
-  `engine/src/doctests.rs:876`, `engine/src/doctests.rs:892` and 1 more.
-  Proposal: Use one Vec<DoctestProblem> with a kind, and one
-  problem_diagnostics whose match gives the lint and the text. parse_doc finds
-  only the malformed lines, so keep its enum and wrap it, as
-  DoctestProblemKind::Malformed(MalformedKind) beside NeverRuns, UnderNameCheck
-  and TestDict, so that parse_doc cannot give a kind it never finds. Check that
-  the diagnostics keep their order.
 - **R193**, low, `compiler/builtins/src/round.rs:50`: The mode of `digits` is a
   bare `i32`, and a mode that does not exist rounds as mode 3.
   Also: `compiler/builtins/src/round.rs:82`,
