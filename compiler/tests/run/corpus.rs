@@ -22,27 +22,7 @@ use super::{
 /// CPython exits.
 #[test]
 fn the_corpus_runs_as_in_cpython() {
-    let files = corpus();
-    let outcomes = each_file(&files, run_from_corpus);
-    let count = |wanted: Outcome| {
-        outcomes
-            .iter()
-            .filter(|(_, ran)| ran.outcome == wanted)
-            .count()
-    };
-    eprintln!(
-        "corpus: {} files, {} rejected by the checker, {} unsupported, {} same as CPython",
-        files.len(),
-        count(Outcome::Rejected),
-        count(Outcome::Unsupported),
-        count(Outcome::Same),
-    );
-    let differ: Vec<_> = outcomes
-        .iter()
-        .filter(|(_, ran)| matches!(ran.outcome, Outcome::Differs | Outcome::PastLimit))
-        .collect();
-    assert!(differ.is_empty(), "differ from CPython: {differ:#?}");
-    assert_covered(&outcomes);
+    assert_corpus("programs", "CPython", run_from_corpus);
 }
 
 /// The files of the corpus, which is `cli/tests/inputs` and the
@@ -133,8 +113,15 @@ pub(super) fn each_file<T: Send>(
 /// it exits.
 #[test]
 fn the_doctests_of_the_corpus_run_as_in_the_runner() {
+    assert_corpus("doctests", "the runner", tests_from_corpus);
+}
+
+/// Asserts that `run` gives the outcome of `reference` for `what` of each
+/// file of the corpus that the checker accepts and the compiler covers, and
+/// that the compiler covers what [`assert_covered`] says.
+fn assert_corpus(what: &str, reference: &str, run: fn(&Path) -> Ran) {
     let files = corpus();
-    let outcomes = each_file(&files, tests_from_corpus);
+    let outcomes = each_file(&files, run);
     let count = |wanted: Outcome| {
         outcomes
             .iter()
@@ -142,8 +129,8 @@ fn the_doctests_of_the_corpus_run_as_in_the_runner() {
             .count()
     };
     eprintln!(
-        "doctests of the corpus: {} files, {} rejected by the checker, {} unsupported, \
-         {} same as the runner",
+        "{what} of the corpus: {} files, {} rejected by the checker, {} unsupported, \
+         {} same as {reference}",
         files.len(),
         count(Outcome::Rejected),
         count(Outcome::Unsupported),
@@ -153,7 +140,7 @@ fn the_doctests_of_the_corpus_run_as_in_the_runner() {
         .iter()
         .filter(|(_, ran)| matches!(ran.outcome, Outcome::Differs | Outcome::PastLimit))
         .collect();
-    assert!(differ.is_empty(), "differ from the runner: {differ:#?}");
+    assert!(differ.is_empty(), "differ from {reference}: {differ:#?}");
     assert_covered(&outcomes);
 }
 
