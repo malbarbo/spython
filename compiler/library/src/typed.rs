@@ -326,39 +326,33 @@ impl Join<'_> {
                     .any(|other| other.name().as_str() == one.name().as_str())
             })
         };
-        let ((stub, signature), seen) = match (ours, theirs) {
+        // The signatures that a program sees, and whether `def` takes in
+        // `**kwargs` a parameter of its own.
+        let (stub, signature, seen, has_keywords) = match (ours, theirs) {
             // typeshed says little of a private function, which the file
             // calls with the types of ours.
             (Some((stub, [one])), theirs) => {
                 let is_private = def.name.starts_with('_') && !def.name.ends_with("__");
-                ((stub, one), theirs.filter(|_| !is_private))
+                (stub, one, theirs.filter(|_| !is_private), false)
             }
             (None, Some((stub, [one]))) => {
                 let has_keywords = parameters.kwarg.is_some()
                     && one.parameters.kwarg.is_none()
                     && !has_all(&one.parameters, parameters);
-                ((stub, one), theirs.filter(|_| has_keywords))
+                (stub, one, theirs.filter(|_| has_keywords), has_keywords)
             }
             (Some(_), _) => return Err(Error::Stub(name)),
             (None, _) => return Err(Error::NoSignature(name)),
         };
         let others = &signature.parameters;
-        let has_keywords = ours.is_none() && seen.is_some();
         if !has_all(parameters, others) || !has_keywords && !has_all(others, parameters) {
             return Err(Error::OtherParameters(name));
         }
-        if let Some((stub, defs)) = seen {
+        if let Some((stub, seen)) = seen {
             if !def.decorator_list.is_empty() {
                 return Err(Error::OtherParameters(name));
             }
-            let indent = indent_of(self.source, def.start());
-            let overload = self.import("typing", Some("overload"), "overload")?;
-            let mut text = String::new();
-            for one in defs {
-                let signature = self.signature(stub, one)?;
-                text += &format!("@{overload}\n{indent}{signature}: ...\n{indent}");
-            }
-            self.insertions.push((def.start(), text));
+            self.overloads(def, stub, seen)?;
         }
         for parameter in parameters.iter() {
             let parameter = parameter.as_parameter();
@@ -377,6 +371,24 @@ impl Join<'_> {
                 .push((parameters.end(), format!(" -> {ty}")));
         }
         self.locals(def, stub, signature)
+    }
+
+    /// Add before `def` an overload for each of `seen`, signatures of `stub`.
+    fn overloads(
+        &mut self,
+        def: &ast::StmtFunctionDef,
+        stub: &Rc<Stub>,
+        seen: &[ast::StmtFunctionDef],
+    ) -> Result<(), Error> {
+        let indent = indent_of(self.source, def.start());
+        let overload = self.import("typing", Some("overload"), "overload")?;
+        let mut text = String::new();
+        for one in seen {
+            let signature = self.signature(stub, one)?;
+            text += &format!("@{overload}\n{indent}{signature}: ...\n{indent}");
+        }
+        self.insertions.push((def.start(), text));
+        Ok(())
     }
 
     /// Add to the first assignment of each local variable that the body of

@@ -190,22 +190,6 @@ is the rest.
   the module loads, and the two callers match on it and build their own texts.
   Add a comment at `attribute_check` that CPython writes the path as it is
   there and with its `repr` in the ImportError.
-- **R108**, low, in part, `compiler/library/src/typed.rs:315`: `Join::function`
-  decides which signatures a program sees in one match and finds out again
-  after it which case it took.
-  Also: `compiler/library/src/typed.rs:329`,
-  `compiler/library/src/typed.rs:346`, `compiler/library/src/typed.rs:350`.
-  Seen: In Join::function the inner has_keywords is what makes `seen` be Some
-  when ours is absent, and the outer one derives it again as ours.is_none() &&
-  seen.is_some(). That is right today, since the arm (None, Some) is the only
-  source, but it reads as a puzzle, and a new reason in that arm would turn off
-  half of the check of the parameters. The function is about 75 lines with
-  comments, in one place, and the split in three with a struct Signatures moves
-  more than the problem needs.
-  Proposal: Let each arm of the match say what it took: give has_keywords out
-  of the match, or check the parameters inside each arm. Taking the writing of
-  the overloads out to a function of its own is a fair second step. No struct
-  is needed.
 - **R169**, low, in part, `engine/src/checker.rs:1451`: Four functions walk the
   targets of an assignment, and the lint of variable names knows fewer binding
   forms than the scope walker.
