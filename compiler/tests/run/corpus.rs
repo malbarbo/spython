@@ -130,8 +130,7 @@ pub(super) fn each_file<T: Send>(
 
 /// The doctests of each file of the corpus that the checker accepts and the
 /// compiler covers write the report of the runner of spython, and exit as
-/// it exits. A file where an example leaves the 31 bits of an `int` stops
-/// there, and the runner goes on, so the file is out of the comparison.
+/// it exits.
 #[test]
 fn the_doctests_of_the_corpus_run_as_in_the_runner() {
     let files = corpus();
@@ -144,17 +143,15 @@ fn the_doctests_of_the_corpus_run_as_in_the_runner() {
     };
     eprintln!(
         "doctests of the corpus: {} files, {} rejected by the checker, {} unsupported, \
-         {} past the limit of an int, {} same as the runner",
+         {} same as the runner",
         files.len(),
         count(Outcome::Rejected),
         count(Outcome::Unsupported),
-        count(Outcome::PastLimit),
         count(Outcome::Same),
     );
     let differ: Vec<_> = outcomes
         .iter()
-        .filter(|(_, ran)| ran.outcome == Outcome::Differs)
-        .map(|(file, _)| file)
+        .filter(|(_, ran)| matches!(ran.outcome, Outcome::Differs | Outcome::PastLimit))
         .collect();
     assert!(differ.is_empty(), "differ from the runner: {differ:#?}");
     assert_covered(&outcomes);
