@@ -63,9 +63,10 @@ fn available_modules(backend: Backend) -> Vec<&'static str> {
     }
 }
 
-/// The packages that the interpreter has built in, frozen, or already in
+/// The packages that RustPython has built in, frozen, or already in
 /// `sys.modules`, which it imports before a file beside the program. The
-/// programs of the compiler follow the same list.
+/// compiler refuses a file with one of these names too, so a program has the
+/// same modules with the two backends.
 const OWN_PACKAGES: &[&str] = &[
     "__hello__",
     "__hello_alias__",
@@ -166,8 +167,8 @@ const OWN_PACKAGES: &[&str] = &[
     "weakref",
 ];
 
-/// Returns `true` if a program of `backend` gets a module of its own for
-/// `package`, and never the file of that name beside it, `false` otherwise.
+/// Returns `true` if a program of `backend` cannot import a file beside it
+/// with the name of `package`, `false` otherwise.
 fn hides_the_file_beside(package: &str, backend: Backend) -> bool {
     match backend {
         #[cfg(feature = "interpreter")]
@@ -181,7 +182,8 @@ fn hides_the_file_beside(package: &str, backend: Backend) -> bool {
 pub enum Backend {
     #[cfg(feature = "interpreter")]
     RustPython,
-    /// The compiler to WasmGC, which has `re` and `sys` too.
+    /// The compiler to WasmGC, which has more modules of the standard
+    /// library, as [`available_modules`] gives.
     WasmGc,
 }
 
@@ -206,7 +208,8 @@ pub enum Level {
     Repetition = 3,
     /// Adds: full classes with methods, dict/set literals, comprehensions, lambda.
     Classes = 4,
-    /// Unrestricted Python (only annotations still required).
+    /// Every construct. The annotations and the lints of style that every
+    /// level has stay.
     Full = 5,
 }
 
@@ -986,10 +989,10 @@ impl Checker<'_> {
         }
     }
 
-    /// Reject `module` when the interpreter would not import what ty resolved
-    /// it to: a module of the standard library the interpreter lacks, or a
-    /// file beside the program that a module of the interpreter hides. A
-    /// module that does not resolve is left to ty.
+    /// Reject `module` when the backend would not import what ty resolved it
+    /// to: a module of the standard library that the backend lacks, or a file
+    /// beside the program that [`hides_the_file_beside`] names. A module that
+    /// does not resolve is left to ty.
     fn check_module(&mut self, module: &str, range: TextRange) {
         let package = module.split('.').next().unwrap_or(module);
         let Some(name) = ModuleName::new(package) else {
@@ -1017,14 +1020,18 @@ impl Checker<'_> {
             }
             _ => {
                 if hides_the_file_beside(package, self.backend) {
-                    self.push(
-                        &SHADOWED_MODULE,
-                        range,
-                        format!(
+                    let message = match self.backend {
+                        #[cfg(feature = "interpreter")]
+                        Backend::RustPython => format!(
                             "The interpreter imports its own `{package}` and never reads \
                              the one beside the file; rename the file"
                         ),
-                    );
+                        Backend::WasmGc => format!(
+                            "`{package}` is also the name of a module of Python, and \
+                             spython does not import a file with that name; rename the file"
+                        ),
+                    };
+                    self.push(&SHADOWED_MODULE, range, message);
                 }
             }
         }

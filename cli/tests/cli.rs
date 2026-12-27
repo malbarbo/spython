@@ -1396,6 +1396,11 @@ fn check_refuses_a_module_beside_the_file_the_interpreter_hides() {
             err.contains("error[shadowed-module]"),
             "expected a shadowed {module}, got: {err}"
         );
+        assert!(
+            cfg!(feature = "interpreter")
+                || err.contains("spython does not import a file with that name"),
+            "expected the reason for {module}, got: {err}"
+        );
     }
 }
 

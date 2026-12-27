@@ -297,28 +297,6 @@ is the rest.
 
 ## Comments and docs
 
-- **R175**, low, in part, `engine/src/lints.rs:180`: The docs and messages of
-  the lints describe the interpreter and not the backend in use.
-  Also: `engine/src/lints.rs:184`, `engine/src/lints.rs:190`,
-  `engine/src/lints.rs:193`, `engine/src/lints.rs:224` and 5 more.
-  Seen: The docs are out of date as said. `import re` and `import textwrap`
-  run, and the doc of UNAVAILABLE_MODULE gives `import re` as its example of an
-  error. A class method with `self` is refused, though the doc of
-  INVALID_FIRST_ARGUMENT_NAME_FOR_METHOD says that `@classmethod` is skipped.
-  Level::Full is described as unrestricted, and lints of style refuse programs
-  there. The message of shadowed-module speaks of an interpreter that does not
-  exist. The new message proposed is false too: "spython has a module `copy` of
-  its own" does not hold for wasmgc, which refuses `import copy` as
-  unavailable, and CPython reads the copy.py beside the file and prints 1.
-  PENDING.md already has the two lists of modules, but not the message.
-  Proposal: Correct the docs of UNAVAILABLE_MODULE, of the first argument of a
-  method, of Backend::WasmGc and of Level::Full as proposed. For
-  shadowed-module under wasmgc, use a message that is true for each name of the
-  list, as "`copy` is also the name of a module of Python, and spython does not
-  import a file with that name; rename the file", and keep the text about the
-  interpreter for RustPython alone. Change the comment of OWN_PACKAGES and the
-  doc of check_module too. The join of the two lists stays with its item in
-  PENDING.md.
 - **R191**, low, `engine/src/check.rs:116`: Comments give reasons of the
   interpreter for code that now serves the compiler, and some are false.
   Also: `engine/src/spython_lib.rs:1`, `cli/src/main.rs:34`,

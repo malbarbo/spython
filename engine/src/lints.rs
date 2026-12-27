@@ -177,20 +177,19 @@ declare_lint! {
 
 declare_lint! {
     /// ## What it does
-    /// Rejects an import of a module of the standard library other than
-    /// `dataclasses`, `enum`, `math` and `typing`.
+    /// Rejects an import of a module of the standard library that the backend
+    /// does not have. The message lists the ones it has.
     ///
     /// ## Why is this bad?
-    /// The interpreter has only these modules, the `spython` library and the
-    /// modules beside the file. Any other module fails with
-    /// `ModuleNotFoundError` when the program runs.
+    /// A program can import only these modules, the `spython` library and the
+    /// modules beside the file, so it could not run with another one.
     ///
     /// ## Example
     /// ```python
-    /// import re    # error: not available
+    /// import socket    # error: not available
     /// ```
     pub(crate) static UNAVAILABLE_MODULE = {
-        summary: "import of a module the interpreter does not have",
+        summary: "import of a module that spython does not have",
         status: LintStatus::stable("0.0.0"),
         default_level: Level::Error,
     }
@@ -242,19 +241,20 @@ declare_lint! {
 declare_lint! {
     /// ## What it does
     /// Rejects an import of a module beside the file whose name is also the
-    /// name of a module the interpreter has, such as `enum` or `copy`.
+    /// name of a module that Python loads on its own, such as `enum` or
+    /// `copy`.
     ///
     /// ## Why is this bad?
     /// The interpreter takes its own module first and never reads the file,
     /// so the program runs with a module other than the one it was checked
-    /// against.
+    /// against. The compiler refuses the same names.
     ///
     /// ## Example
     /// ```python
     /// import copy    # error: with a `copy.py` beside the file
     /// ```
     pub(crate) static SHADOWED_MODULE = {
-        summary: "import of a module beside the file that the interpreter never reads",
+        summary: "import of a module beside the file with the name of one of Python",
         status: LintStatus::stable("0.0.0"),
         default_level: Level::Error,
     }
@@ -746,7 +746,8 @@ declare_lint! {
 declare_lint! {
     /// ## What it does
     /// Checks that the first parameter of an instance method is named
-    /// `self`. `@staticmethod` and `@classmethod` are skipped.
+    /// `self`, and the one of a `@classmethod` `cls`. A `@staticmethod` is
+    /// skipped.
     ///
     /// ## Why is this bad?
     /// PEP 8 says: "Always use `self` for the first argument to instance
