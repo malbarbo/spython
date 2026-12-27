@@ -1881,8 +1881,6 @@ impl Rep {
 }
 
 impl Expr {
-    /// `value` after `stmts`, which is `value` alone when there is no
-    /// statement.
     /// The member at `member` of `class`, an `Enum`.
     pub fn member(class: ClassId, member: usize) -> Expr {
         Expr::Member {
@@ -1900,6 +1898,8 @@ impl Expr {
         }
     }
 
+    /// `value` after `stmts`, which is `value` alone when there is no
+    /// statement.
     pub fn block(stmts: Vec<Stmt>, value: Expr) -> Expr {
         if stmts.is_empty() {
             return value;
@@ -2080,6 +2080,10 @@ impl Expr {
 /// statement, each expression and each variable right inside one. The
 /// default of the methods of a statement and of an expression goes on
 /// inside.
+///
+/// The test of a [`Binding`] reads only the flag of its variable, and no
+/// method gets it, so a pass that drops or moves variables leaves out the
+/// ones with [`Var::flagged`].
 pub(crate) trait Visit {
     /// A read of the variable of `place`, or a capture of its cell.
     fn read(&mut self, _place: Place) {}

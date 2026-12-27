@@ -1009,15 +1009,6 @@ is the rest.
   text for an unknown error of WASI in place of the bare trap. In
   add_args_bytes, test the two results and stop the program when one is not 0.
   No new table is needed.
-- **R153**, low, `compiler/src/ir.rs:1856`: The doc of Expr::block sits on
-  Expr::member, and the doc of Visit::read leaves out the reads of a Binding.
-  Also: `compiler/src/ir.rs:1875`, `compiler/src/ir.rs:2057`,
-  `compiler/src/live.rs:18`, `compiler/src/spread.rs:307`.
-  Proposal: Move the sentence to block. In the doc of Visit, say that the test
-  of a Binding reads only the flag of its variable and is not reported, so a
-  pass that drops or moves variables has to leave out those with `flagged`. A
-  new method with no user is not needed.
-  Joined: R229, The doc of `Expr::block` is above `Expr::member`.
 - **R175**, low, in part, `engine/src/lints.rs:180`: The docs and messages of
   the lints describe the interpreter and not the backend in use.
   Also: `engine/src/lints.rs:184`, `engine/src/lints.rs:190`,
