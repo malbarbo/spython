@@ -354,8 +354,27 @@ mod tests {
 
     use wasm_encoder::{Function, MemArg, MemArgTarget, ValType};
 
-    use super::free_memory;
+    use super::{LIBRARY, free_memory};
     use crate::emit::module::ModuleState;
+    use crate::ir::{Case, CodePointSet, FloatFunc2, MathFunc, MathFunc2};
+
+    /// The tests of the programs run only some of these.
+    #[test]
+    fn the_library_has_each_builtin_of_a_table() {
+        let names = (MathFunc::NAMES.iter().map(|(.., name)| *name))
+            .chain(CodePointSet::NAMES.iter().map(|(.., name)| *name))
+            .chain(Case::NAMES.iter().map(|(.., name)| *name))
+            .chain([MathFunc2::Fmod, MathFunc2::Remainder, MathFunc2::Pow].map(MathFunc2::builtin))
+            .chain(
+                [FloatFunc2::Atan2, FloatFunc2::Nextafter]
+                    .into_iter()
+                    .filter_map(FloatFunc2::builtin),
+            );
+        let missing: Vec<&str> = names
+            .filter(|name| !LIBRARY.exports.contains_key(name))
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
+    }
 
     /// Where the module writes the `repr`, and the iovec and the count of
     /// `fd_write`.

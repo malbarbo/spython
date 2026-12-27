@@ -191,22 +191,6 @@ is the rest.
   Error::Stub keeps only the text of a statement. Put file.path in the panic of
   modules(). The test what_the_join_does_not_take_is_an_error changes with
   them, and gets the case of the decorator, which it does not have.
-- **R142**, low, in part, `compiler/src/emit/module/builtins.rs:237`:
-  `ModuleState::builtin` takes the name of a builtin as a string, checked only
-  when a program that uses it compiles.
-  Also: `compiler/src/emit/repr/float.rs:313`,
-  `compiler/src/emit/repr/float.rs:574`, `compiler/src/emit/repr/mod.rs:2532`.
-  Seen: ModuleState::builtin takes a &str and panics for an unknown name. But
-  most of the set is already typed: MathFunc::ALL, FloatFunc2::ALL,
-  MathFunc2::builtin, CodePointSet and Case hold the names, and only about 12
-  literals are left in float.rs, str.rs and repr/mod.rs. An enum of 59 variants
-  would list the names of those enums a second time. What is missing is an
-  early check that the names exist.
-  Proposal: Keep the typed enums as the source of the names, and give MathFunc
-  and FloatFunc2 a `builtin()` with the full name, as MathFunc2, CodePointSet
-  and Case have, so a grep finds it and format! goes away. Turn the few
-  remaining literals into constants or a small enum in module/builtins.rs. Add
-  a unit test that every name is in LIBRARY.exports.
 - **R149**, low, `compiler/src/cpython/re.rs:17`: The tables of the frames of
   the standard library are tuples of strings, with a different order in each
   file.

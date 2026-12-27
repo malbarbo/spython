@@ -257,8 +257,7 @@ impl FloatRepr {
                             &MATH_DOMAIN_ERROR
                         }),
                     };
-                    let builtin = format!("f64_{}", func.name());
-                    add_checked(m, str, exc, &builtin, &[ValType::F64], lost)
+                    add_checked(m, str, exc, func.builtin(), &[ValType::F64], lost)
                 });
                 f.ins().call(index);
             }
@@ -326,13 +325,15 @@ impl FloatRepr {
     /// Pops `x` and `y` and pushes `func` of them, which never raises.
     pub fn float2_call(&self, m: &mut ModuleState, f: &mut FuncState, func: FloatFunc2) {
         match self {
-            FloatRepr::F64 { .. } if func == FloatFunc2::Copysign => {
-                f.ins().f64_copysign();
-            }
-            FloatRepr::F64 { .. } => {
-                let builtin = m.builtin(&format!("f64_{}", func.name()));
-                f.ins().call(builtin);
-            }
+            FloatRepr::F64 { .. } => match func.builtin() {
+                Some(name) => {
+                    let builtin = m.builtin(name);
+                    f.ins().call(builtin);
+                }
+                None => {
+                    f.ins().f64_copysign();
+                }
+            },
         }
     }
 

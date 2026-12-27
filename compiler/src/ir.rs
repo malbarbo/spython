@@ -1489,48 +1489,47 @@ pub(crate) enum MathFunc {
 }
 
 impl MathFunc {
-    const ALL: [(MathFunc, &'static str); 25] = [
-        (MathFunc::Exp, "exp"),
-        (MathFunc::Exp2, "exp2"),
-        (MathFunc::Expm1, "expm1"),
-        (MathFunc::Log, "log"),
-        (MathFunc::Log2, "log2"),
-        (MathFunc::Log10, "log10"),
-        (MathFunc::Log1p, "log1p"),
-        (MathFunc::Sin, "sin"),
-        (MathFunc::Cos, "cos"),
-        (MathFunc::Tan, "tan"),
-        (MathFunc::Asin, "asin"),
-        (MathFunc::Acos, "acos"),
-        (MathFunc::Atan, "atan"),
-        (MathFunc::Sinh, "sinh"),
-        (MathFunc::Cosh, "cosh"),
-        (MathFunc::Tanh, "tanh"),
-        (MathFunc::Asinh, "asinh"),
-        (MathFunc::Acosh, "acosh"),
-        (MathFunc::Atanh, "atanh"),
-        (MathFunc::Cbrt, "cbrt"),
-        (MathFunc::Erf, "erf"),
-        (MathFunc::Erfc, "erfc"),
-        (MathFunc::Gamma, "gamma"),
-        (MathFunc::Lgamma, "lgamma"),
-        (MathFunc::Ulp, "ulp"),
+    /// Each function, with its name in `math` and its builtin.
+    pub const NAMES: [(MathFunc, &'static str, &'static str); 25] = [
+        (MathFunc::Exp, "exp", "f64_exp"),
+        (MathFunc::Exp2, "exp2", "f64_exp2"),
+        (MathFunc::Expm1, "expm1", "f64_expm1"),
+        (MathFunc::Log, "log", "f64_log"),
+        (MathFunc::Log2, "log2", "f64_log2"),
+        (MathFunc::Log10, "log10", "f64_log10"),
+        (MathFunc::Log1p, "log1p", "f64_log1p"),
+        (MathFunc::Sin, "sin", "f64_sin"),
+        (MathFunc::Cos, "cos", "f64_cos"),
+        (MathFunc::Tan, "tan", "f64_tan"),
+        (MathFunc::Asin, "asin", "f64_asin"),
+        (MathFunc::Acos, "acos", "f64_acos"),
+        (MathFunc::Atan, "atan", "f64_atan"),
+        (MathFunc::Sinh, "sinh", "f64_sinh"),
+        (MathFunc::Cosh, "cosh", "f64_cosh"),
+        (MathFunc::Tanh, "tanh", "f64_tanh"),
+        (MathFunc::Asinh, "asinh", "f64_asinh"),
+        (MathFunc::Acosh, "acosh", "f64_acosh"),
+        (MathFunc::Atanh, "atanh", "f64_atanh"),
+        (MathFunc::Cbrt, "cbrt", "f64_cbrt"),
+        (MathFunc::Erf, "erf", "f64_erf"),
+        (MathFunc::Erfc, "erfc", "f64_erfc"),
+        (MathFunc::Gamma, "gamma", "f64_gamma"),
+        (MathFunc::Lgamma, "lgamma", "f64_lgamma"),
+        (MathFunc::Ulp, "ulp", "f64_ulp"),
     ];
 
     /// The function that `math` names `name`.
     pub fn of(name: &str) -> Option<MathFunc> {
-        Self::ALL
-            .iter()
-            .find(|(_, n)| *n == name)
-            .map(|(func, _)| *func)
+        (Self::NAMES.iter())
+            .find(|(_, n, _)| *n == name)
+            .map(|(func, ..)| *func)
     }
 
-    pub fn name(self) -> &'static str {
-        Self::ALL
-            .iter()
-            .find(|(func, _)| *func == self)
-            .map(|(_, name)| *name)
-            .expect("every function is in ALL")
+    pub fn builtin(self) -> &'static str {
+        (Self::NAMES.iter())
+            .find(|(func, ..)| *func == self)
+            .map(|(.., builtin)| *builtin)
+            .expect("a builtin for each function")
     }
 
     /// Returns `true` if an infinite result of a finite value raises
@@ -1595,25 +1594,24 @@ pub(crate) enum FloatFunc2 {
 }
 
 impl FloatFunc2 {
-    const ALL: [(FloatFunc2, &'static str); 3] = [
-        (FloatFunc2::Atan2, "atan2"),
-        (FloatFunc2::Nextafter, "nextafter"),
-        (FloatFunc2::Copysign, "copysign"),
-    ];
-
+    /// The function that `math` names `name`.
     pub fn of(name: &str) -> Option<FloatFunc2> {
-        Self::ALL
-            .iter()
-            .find(|(_, n)| *n == name)
-            .map(|(func, _)| *func)
+        match name {
+            "atan2" => Some(FloatFunc2::Atan2),
+            "nextafter" => Some(FloatFunc2::Nextafter),
+            "copysign" => Some(FloatFunc2::Copysign),
+            _ => None,
+        }
     }
 
-    pub fn name(self) -> &'static str {
-        Self::ALL
-            .iter()
-            .find(|(func, _)| *func == self)
-            .map(|(_, name)| *name)
-            .expect("every function is in ALL")
+    /// The builtin of the function, and `None` for the one that is an
+    /// instruction.
+    pub fn builtin(self) -> Option<&'static str> {
+        match self {
+            FloatFunc2::Atan2 => Some("f64_atan2"),
+            FloatFunc2::Nextafter => Some("f64_nextafter"),
+            FloatFunc2::Copysign => None,
+        }
     }
 }
 
@@ -1672,7 +1670,7 @@ pub(crate) enum CodePointSet {
 impl CodePointSet {
     /// Each set, with its function in the stub of the intrinsics and its
     /// builtin.
-    const NAMES: [(CodePointSet, &str, &str); 11] = [
+    pub const NAMES: [(CodePointSet, &str, &str); 11] = [
         (CodePointSet::Printable, "is_printable", "str_is_printable"),
         (CodePointSet::Cased, "is_cased", "str_is_cased"),
         (
@@ -1724,7 +1722,7 @@ pub(crate) enum Case {
 impl Case {
     /// Each mapping, with its function in the stub of the intrinsics and
     /// its builtin.
-    const NAMES: [(Case, &str, &str); 4] = [
+    pub const NAMES: [(Case, &str, &str); 4] = [
         (Case::Upper, "upper_at", "str_upper_at"),
         (Case::Lower, "lower_at", "str_lower_at"),
         (Case::Title, "title_at", "str_title_at"),
