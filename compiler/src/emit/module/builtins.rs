@@ -87,6 +87,9 @@ impl Library {
                         lib.func_types.push(ty.expect("a function"));
                     }
                 }
+                Payload::ElementSection(_) => {
+                    panic!("builtins.wasm calls no function through a table")
+                }
                 Payload::GlobalSection(s) => {
                     for global in s {
                         let global = global.expect("a global");
@@ -340,6 +343,10 @@ impl Reencode for Relink<'_> {
             "a builtin reads no other global"
         );
         Ok(self.stack_pointer.0)
+    }
+
+    fn table_index(&mut self, _: u32) -> Result<u32, Error<Infallible>> {
+        panic!("builtins.wasm uses no table")
     }
 
     fn data_index(&mut self, _: u32) -> Result<u32, Error<Infallible>> {

@@ -32,15 +32,6 @@ is the rest.
   NotImplementedError`. Each copy of Iter then has a body that raises, so check
   the size gate of the small programs; if it grows too much, `stop` with a
   message serves too.
-- **R140**, low, `compiler/src/emit/module/builtins.rs:149`: The linker of the
-  builtins ignores a table and an indirect call instead of refusing them.
-  Also: `compiler/src/emit/module/builtins.rs:132`,
-  `compiler/src/emit/module/builtins.rs:174`,
-  `compiler/src/emit/module/builtins.rs:273`.
-  Proposal: In Library::parse, panic on Payload::ElementSection with
-  "builtins.wasm calls no function through a table". Do not panic on the table
-  section, since the Rust linker may emit an empty one. Override
-  Relink::table_index with a panic, as data_index does.
 - **R145**, low, `compiler/src/trap.rs:31`: Module gives one method per kind of
   trap, and every caller has to chain the two.
   Also: `compiler/src/trap.rs:43`, `cli/src/wasmgc.rs:177`,
