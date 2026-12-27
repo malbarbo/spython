@@ -375,9 +375,9 @@ impl<'a> Lowering<'a, '_> {
                         .or_else(|| self.prelude_class_of_type(&id))
                         .filter(|target| self.is_program_exception(*target))
                         .ok_or_else(refused)?;
-                    match self.known_member(class) {
+                    match self.known_name(class) {
                         // `re.error`, a class of a module of the prelude.
-                        Some((read, ..)) => match self.after_member(read, Expr::None)? {
+                        Some((read, ..)) => match self.after_known_read(read, Expr::None)? {
                             Expr::None => {}
                             read => reads.push(Stmt::Expr(read)),
                         },

@@ -515,7 +515,7 @@ impl<'a> Lowering<'a, '_> {
             "replace" => self.dataclass_replace(call)?,
             _ => return Err(unsupported(call, "a call of this name of dataclasses")),
         };
-        self.after_member(read, value)
+        self.after_known_read(read, value)
     }
 
     /// `replace(obj, **changes)`, a new object of the class of `obj`, a

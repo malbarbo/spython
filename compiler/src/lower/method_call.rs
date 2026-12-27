@@ -490,7 +490,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         if receiver.rep() == Rep::Uniform
             && let Some(types) =
-                expr_shape(self.model(), &*attr.value).and_then(|shape| self.members(shape))
+                expr_shape(self.model(), &*attr.value).and_then(|shape| self.union_types(shape))
         {
             return self.union_method_call(call, attr, receiver, types);
         }
@@ -518,7 +518,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         types: Vec<Shape>,
     ) -> Result<Expr, Error> {
         let reps = self
-            .member_reps(types)
+            .type_reps(types)
             .filter(|reps| !reps.contains(&Rep::None))
             .ok_or_else(|| unsupported(call, "a call of a method on this union"))?;
         let args = arg_values(call);

@@ -160,7 +160,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(name) if let Some(unit) = self.prelude_builtin(name) => {
                 self.bound_call(call, (unit, name), None)
             }
-            _ => match self.known_member(&call.func) {
+            _ => match self.known_name(&call.func) {
                 Some((read, Known::Math, member)) => self.math_call(call, read, &member),
                 Some((read, Known::Typing, member)) => self.typing_call(call, read, &member),
                 Some((read, Known::Dataclasses, member)) => {
@@ -177,7 +177,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             self.bound_call(call, (unit, &member), None)?
                         }
                     };
-                    self.after_member(read, value)
+                    self.after_known_read(read, value)
                 }
                 Some((_, Known::Enum | Known::Sys, _)) | None => match self.sys_stream_call(call) {
                     Some(value) => value,

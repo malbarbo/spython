@@ -173,8 +173,8 @@ impl Lowering<'_, '_> {
         let constraints = shared_constraints(self.model(), left, right)?.into_iter();
         constraints
             .map(|shape| {
-                let types = self.members(shape.clone());
-                self.member_reps(types.unwrap_or_else(|| vec![shape]))
+                let types = self.union_types(shape.clone());
+                self.type_reps(types.unwrap_or_else(|| vec![shape]))
             })
             .collect()
     }

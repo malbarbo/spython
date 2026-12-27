@@ -1279,25 +1279,6 @@ is the rest.
   `compiler/src/lower/special.rs:536` and 3 more.
   Proposal: Rename the enum to `LoweredMethod`, `special_method` to
   `lowered_method` and `special_call` to `lowered_method_call`.
-- **R240**, low, in part, `compiler/src/lower/imported.rs:75`: "member" is a
-  name of a module, a member of an Enum and a type of a union, with
-  import_member and imported_member side by side.
-  Also: `compiler/src/lower/imported.rs:87`,
-  `compiler/src/lower/imported.rs:109`, `compiler/src/lower/imported.rs:234`,
-  `compiler/src/lower/imported.rs:241` and 11 more.
-  Seen: The confusing group is the one of modules. import_member(name, attr)
-  and imported_member(expr) differ by a suffix that says nothing, and
-  library_member is imported_member that also looks through a module of the
-  program. plans/009 (lines 6985 and 7222) shows that the choice between them
-  was corrected before. The docs of the four functions do say what each one
-  does, and the signatures keep a wrong one from compiling in most places.
-  'member' of an Enum is the word of Python, and `members(shape)` of a union is
-  documented. About 53 lines name them. It is a matter of names only.
-  Proposal: Rename the group of modules: import_member to import_target,
-  imported_member to directly_imported_name, library_member to library_name,
-  after_member to after_library_read. Rename `members` to union_types and
-  `member_reps` to type_reps in expr.rs. Leave declare_member, member_binding
-  and the names of Enum as they are.
 - **R241**, low, `compiler/src/lower/prelude.rs:794`: module_call, module_args
   and module_global are the prelude, while the other module_* are the modules
   of the program.

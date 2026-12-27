@@ -29,7 +29,7 @@ impl<'a> Lowering<'a, '_> {
             "nan" => f64::NAN,
             _ => return Err(unsupported(expr, "this name of math")),
         };
-        self.after_member(read, Expr::Float(value))
+        self.after_known_read(read, Expr::Float(value))
     }
 
     /// A call of `member`, a function of `math`, through `imported`.
@@ -196,7 +196,7 @@ impl<'a> Lowering<'a, '_> {
             },
             _ => return Err(unsupported(call, "this call of a function of math")),
         };
-        self.after_member(read, value)
+        self.after_known_read(read, value)
     }
 
     /// What `lower` gives for `call`, a call of a function of `math`, after

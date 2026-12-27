@@ -79,14 +79,14 @@ impl Lowering<'_, '_> {
         module: Known,
         expr: &'e ast::Expr,
     ) -> Option<(&'e ast::ExprName, String)> {
-        let (imported, from, member) = self.imported_member(expr)?;
+        let (imported, from, member) = self.directly_imported_name(expr)?;
         (from == module).then_some((imported, member))
     }
 
     /// The name of the import in `expr`, the module of the import, and the
     /// name in the module that `expr` reads. `None` when `expr` reads no
     /// name of a module.
-    pub(super) fn imported_member<'e>(
+    pub(super) fn directly_imported_name<'e>(
         &self,
         expr: &'e ast::Expr,
     ) -> Option<(&'e ast::ExprName, Known, String)> {
@@ -98,17 +98,17 @@ impl Lowering<'_, '_> {
             },
             _ => return None,
         };
-        let (module, member) = self.import_member(imported.id.as_str(), attr)?;
+        let (module, member) = self.import_target(imported.id.as_str(), attr)?;
         Some((imported, module, member))
     }
 
     /// The read that a value of `expr` runs after, the module that the
     /// compiler knows, and the name in it that `expr` reads, as
-    /// [`Self::imported_member`] gives them, or through a module of the
+    /// [`Self::directly_imported_name`] gives them, or through a module of the
     /// program that imports the name, as `m.sqrt` after `from math import
     /// sqrt` in `m`. `None` when `expr` reads no name of a [`Known`]
     /// module.
-    pub(super) fn known_member<'e>(
+    pub(super) fn known_name<'e>(
         &self,
         expr: &'e ast::Expr,
     ) -> Option<(KnownRead<'e>, Known, String)> {
@@ -127,7 +127,7 @@ impl Lowering<'_, '_> {
             };
             return Some((read, *module, member.clone()?));
         }
-        let (imported, module, member) = self.imported_member(expr)?;
+        let (imported, module, member) = self.directly_imported_name(expr)?;
         let (binding, _) = (self.import_of(&imported.id)).expect("a declared import");
         let read = KnownRead {
             binding,
@@ -137,9 +137,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The value of `expr` when it reads a global of `math`, `typing`, `re`
-    /// or `sys`, as [`Self::known_member`] finds it, and `None` otherwise.
+    /// or `sys`, as [`Self::known_name`] finds it, and `None` otherwise.
     pub(super) fn known_global(&self, expr: &ast::Expr) -> Option<Result<Expr, Error>> {
-        let (read, module, member) = self.known_member(expr)?;
+        let (read, module, member) = self.known_name(expr)?;
         Some(match module {
             Known::Math => self.math_constant(expr, read, &member),
             Known::Re => self.re_global(expr, read, &member),
@@ -167,7 +167,7 @@ impl Lowering<'_, '_> {
                 Some(id) => self.enum_value(id, self.site(expr.range())),
                 None => self.builtin_object(&format!("re.{}", class.name)),
             };
-            return self.after_member(read, value);
+            return self.after_known_read(read, value);
         }
         self.module_global(expr, read, "re", member)
     }
@@ -193,7 +193,7 @@ impl Lowering<'_, '_> {
     ) -> Result<Expr, Error> {
         if let Some(func) = self.prelude_named(module, member)? {
             self.check_func_value(expr, func)?;
-            return self.after_member(read, self.value_of(func));
+            return self.after_known_read(read, self.value_of(func));
         }
         let unit = self
             .prelude_unit(module)
@@ -206,7 +206,7 @@ impl Lowering<'_, '_> {
             rep,
             check: None,
         };
-        self.after_member(read, load)
+        self.after_known_read(read, load)
     }
 
     /// The value of `call` when it calls a method of `sys.stdout`,
@@ -216,7 +216,7 @@ impl Lowering<'_, '_> {
         let ast::Expr::Attribute(method) = &*call.func else {
             return None;
         };
-        let (read, module, member) = self.known_member(&method.value)?;
+        let (read, module, member) = self.known_name(&method.value)?;
         if module != Known::Sys || !["stdin", "stdout", "stderr"].contains(&member.as_str()) {
             return None;
         }
@@ -228,19 +228,19 @@ impl Lowering<'_, '_> {
         };
         let unit = self.prelude_unit("sys").expect("the sys of the prelude");
         let value = self.bound_call(call, (unit, name), None);
-        Some(value.and_then(|value| self.after_member(read, value)))
+        Some(value.and_then(|value| self.after_known_read(read, value)))
     }
 
     /// `value`, which runs after `read`, the read that
-    /// [`Self::known_member`] gives.
-    pub(super) fn after_member(&self, read: KnownRead, value: Expr) -> Result<Expr, Error> {
+    /// [`Self::known_name`] gives.
+    pub(super) fn after_known_read(&self, read: KnownRead, value: Expr) -> Result<Expr, Error> {
         self.after(read.binding, read.read, value)
     }
 
     /// The [`Known`] module of the import that binds `name`, and the
     /// name in the module that `name` reads, or `name.attr` with `attr`.
     /// `None` when they read no name of a module.
-    pub(super) fn import_member(&self, name: &str, attr: Option<&str>) -> Option<(Known, String)> {
+    pub(super) fn import_target(&self, name: &str, attr: Option<&str>) -> Option<(Known, String)> {
         let (_, Imported::Known { module, member }) = self.import_of(name)? else {
             return None;
         };

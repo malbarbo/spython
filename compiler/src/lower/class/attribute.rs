@@ -726,7 +726,7 @@ impl<'a> Lowering<'a, '_> {
         attr: &ast::ExprAttribute,
         types: Vec<Shape>,
     ) -> Result<Vec<Rep>, Error> {
-        self.member_reps(types)
+        self.type_reps(types)
             .filter(|reps| {
                 let classes = self.classes.borrow();
                 reps.iter().all(|rep| {

@@ -326,7 +326,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let annotation = match &*node.annotation {
             ast::Expr::StringLiteral(string) => {
                 let (name, attr) = string_head(string.value.to_str())?;
-                let (from, member) = self.import_member(name, attr)?;
+                let (from, member) = self.import_target(name, attr)?;
                 return (from == module).then_some(member);
             }
             ast::Expr::Subscript(subscript) => &*subscript.value,

@@ -24,7 +24,7 @@ impl<'a> Lowering<'a, '_> {
             "assert_never" => self.assert_never(call)?,
             _ => return Err(unsupported(call, "a call of this name of typing")),
         };
-        self.after_member(read, value)
+        self.after_known_read(read, value)
     }
 
     /// `assert_never(value)`, which the checker says never runs. The code

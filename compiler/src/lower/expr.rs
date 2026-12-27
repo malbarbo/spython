@@ -481,8 +481,8 @@ impl<'a> Lowering<'a, '_> {
         if !matches!(value.rep(), Rep::Uniform | Rep::ObjectOrNone(_)) {
             return None;
         }
-        let types = expr_shape(self.model(), node).and_then(|shape| self.members(shape))?;
-        self.member_reps(types)
+        let types = expr_shape(self.model(), node).and_then(|shape| self.union_types(shape))?;
+        self.type_reps(types)
     }
 
     /// The types of the union of `node`, whose attribute `name` takes each
@@ -511,7 +511,7 @@ impl<'a> Lowering<'a, '_> {
     /// union or a number, and `None` otherwise. In the program, an `int`
     /// may be a `bool`, and a `float` may be an `int` or a `bool`, as the
     /// checker accepts.
-    pub(super) fn members(&self, shape: Shape) -> Option<Vec<Shape>> {
+    pub(super) fn union_types(&self, shape: Shape) -> Option<Vec<Shape>> {
         let shape = self.primitive_shape(shape);
         if matches!(shape, Shape::IntLit(_)) {
             return Some(vec![Shape::Int]);
@@ -538,7 +538,7 @@ impl<'a> Lowering<'a, '_> {
     /// `None` when a type has no rep of its own. The test of a type cannot
     /// tell a tuple of one type from a tuple of another type that converts
     /// to it, so every tuple has the rep of the copy of `Tuple`.
-    pub(super) fn member_reps(&self, types: Vec<Shape>) -> Option<Vec<Rep>> {
+    pub(super) fn type_reps(&self, types: Vec<Shape>) -> Option<Vec<Rep>> {
         let mut reps = Vec::new();
         for shape in types.into_iter().map(|shape| self.primitive_shape(shape)) {
             // A member that is a number has the rep of its class.
@@ -567,7 +567,7 @@ impl<'a> Lowering<'a, '_> {
         types: Vec<Shape>,
     ) -> Result<Expr, Error> {
         let reps = self
-            .member_reps(types)
+            .type_reps(types)
             .filter(|reps| reps.iter().all(|rep| rep.class().is_some()))
             .ok_or_else(|| unsupported(expr, "an attribute of a value of this union"))?;
         let object = self.uniform(self.expr(&attr.value)?);

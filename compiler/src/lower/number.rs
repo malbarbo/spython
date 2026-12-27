@@ -281,7 +281,7 @@ impl Lowering<'_, '_> {
     /// of the program, and `None` for another type. The test of an `int`
     /// finds a `bool` too.
     pub(super) fn number_reps(&self, shape: Option<Shape>) -> Option<Vec<Rep>> {
-        let members = self.members(shape?)?;
+        let members = self.union_types(shape?)?;
         if !self.is_number_shape(Some(Shape::Union(members.clone()))) {
             return None;
         }
