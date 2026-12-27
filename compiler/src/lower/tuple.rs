@@ -457,7 +457,7 @@ impl Lowering<'_, '_> {
                 fields.push(self.kept(&mut stmts, value));
                 continue;
             };
-            let value = self.expr(&starred.value)?;
+            let value = self.items_expr(&starred.value)?;
             let items: Vec<Expr> =
                 if let Some(Shape::StrLit(text)) = expr_shape(self.model(), &*starred.value) {
                     stmts.push(Stmt::Expr(value));
@@ -902,7 +902,7 @@ impl Lowering<'_, '_> {
             ([arg], []) if !arg.is_starred_expr() => arg,
             _ => return Err(unsupported(call, "a call of tuple with these arguments")),
         };
-        let value = self.expr(arg)?;
+        let value = self.items_expr(arg)?;
         let value = match value.rep() {
             Rep::Object(class) if self.is_plain_tuple(class) => value,
             rep if self.list_class(rep).is_some() => {

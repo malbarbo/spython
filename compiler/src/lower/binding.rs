@@ -148,7 +148,7 @@ impl<'a> Lowering<'a, '_> {
         // name, which may change the list or advance the iterator.
         Ok(match &args[..] {
             [ast::Expr::Starred(starred)] => {
-                let value = self.expr(&starred.value)?;
+                let value = self.items_expr(&starred.value)?;
                 let held = [(starred.value.range(), self.hold_value(stmts, value))];
                 let kw = keywords(stmts)?;
                 let positional =

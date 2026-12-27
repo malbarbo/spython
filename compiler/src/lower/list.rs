@@ -166,7 +166,7 @@ impl Lowering<'_, '_> {
             }
             _ => receiver,
         };
-        let value = self.expr(arg)?;
+        let value = self.items_expr(arg)?;
         self.split_operands(call, [(receiver, node), (value, arg)], &|[list, value]| {
             let mut stmts = Vec::new();
             let list = self.hold(&mut stmts, list);
@@ -184,6 +184,7 @@ impl Lowering<'_, '_> {
         (left, left_node): (Expr, &ast::Expr),
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
+        let right = self.items_only(right);
         let site = self.site(node.range());
         let mut stmts = Vec::new();
         let list = self.hold(&mut stmts, left);
@@ -323,7 +324,7 @@ impl Lowering<'_, '_> {
                 stmts.push(Stmt::Expr(put_item(built, elt)?));
                 continue;
             };
-            let value = self.expr(&starred.value)?;
+            let value = self.items_expr(&starred.value)?;
             if self.is_empty_tuple_value(&value) {
                 stmts.push(Stmt::Expr(value));
                 continue;
@@ -401,7 +402,7 @@ impl Lowering<'_, '_> {
         match (&call.arguments.args[..], &call.arguments.keywords[..]) {
             ([], []) => self.list_of_items(class, &[], self.site(call.range())),
             ([arg], []) if !arg.is_starred_expr() => {
-                let value = self.expr(arg)?;
+                let value = self.items_expr(arg)?;
                 if value.rep() != Rep::Object(class) {
                     return self.items_list(call, arg, value);
                 }

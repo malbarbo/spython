@@ -6,7 +6,6 @@ use ruff_text_size::{Ranged, TextRange};
 use super::build::{generated_call, read};
 use super::call::{named_param, one_arg};
 use super::call_args::RestItems;
-use super::narrow::is_seen_tuple;
 use super::number::float_value;
 use super::params::Sig;
 use super::prelude_class::PreludeClass;
@@ -39,15 +38,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return self.call_expr(call, name);
         };
-        if consumer && arg.is_name_expr() {
-            let value = self.expr(arg)?;
-            if is_seen_tuple(&value) {
-                let value = self.items_only(value);
-                (self.context.substitutes.borrow_mut())
-                    .push((arg.range(), Substitute::Once(value)));
-                return self.call_expr(call, name);
-            }
-        }
         // The prelude takes a union of numbers as it is, and the arms take
         // another union.
         let number = matches!(name, Some("int" | "float" | "abs" | "round"));
@@ -336,7 +326,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "this call of len"));
         };
-        let operand = self.expr(arg)?;
+        let operand = self.items_expr(arg)?;
         if let Some(class) = self.tuple_object(operand.rep()) {
             return Ok(self.tuple_len(operand, class));
         }

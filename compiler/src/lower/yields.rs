@@ -199,7 +199,7 @@ impl Lowering<'_, '_> {
     pub(super) fn yield_from(&self, node: &ast::ExprYieldFrom) -> Result<(Vec<Stmt>, Held), Error> {
         let iterable = &*node.value;
         let site = self.site(node.range());
-        let value = self.expr(iterable)?;
+        let value = self.items_expr(iterable)?;
         // The checker gives the items of `()` no type.
         if let Some(class) = self.tuple_object(value.rep())
             && self.is_empty_tuple(class)

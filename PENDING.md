@@ -129,6 +129,10 @@ standard library meets it, or after plan 014.
   `NamedTuple`; the compiler refuses it with the message of the place,
   as "an argument of this type". A `P[int, str]` of a generic `NamedTuple`
   has none to `tuple[int, str]` either, since its fields are uniform values.
+- A union narrowed to a tuple that holds a `NamedTuple` of other types stops
+  with a limit where the program may see its class. `isinstance`, `type`, a
+  chain of comparisons and `a, b = c = v` could take the uniform value, as
+  `print` does with `as_seen`.
 - (F11) The checker takes `isinstance(x, int)` for an `x` of a type variable
   for a test that never passes, so the code under it has no types;
   `percent.py` tests the type with the intrinsic `kind_of`.

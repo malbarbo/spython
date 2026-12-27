@@ -32,11 +32,11 @@ impl Lowering<'_, '_> {
         {
             return Ok(stmts);
         }
-        let mut value = self.expr(&a.value)?;
+        let value = match a.targets.iter().all(is_pattern) {
+            true => self.items_expr(&a.value)?,
+            false => self.expr(&a.value)?,
+        };
         if let [target] = &a.targets[..] {
-            if is_pattern(target) {
-                value = self.items_only(value);
-            }
             if is_pattern(target)
                 && let Some(reps) = self.union_reps(&value, &a.value)
             {

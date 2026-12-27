@@ -130,7 +130,7 @@ impl Lowering<'_, '_> {
             if arg.is_starred_expr() {
                 return Err(unsupported(arg, "a call of this method with * arguments"));
             }
-            let value = self.hold(&mut stmts, self.expr(arg)?);
+            let value = self.hold(&mut stmts, self.items_expr(arg)?);
             values.push((arg, read(value)));
         }
         if let SetMethod::Test = method {
@@ -637,7 +637,7 @@ impl Lowering<'_, '_> {
         let site = self.site(call.range());
         let mut stmts = Vec::new();
         let view = self.hold(&mut stmts, view);
-        let other = self.expr(arg)?;
+        let other = self.items_expr(arg)?;
         let other = self.hold(&mut stmts, other);
         let len = |held| self.held_len(held, site);
         // `into` has none of the items of `from`, the value of `from_node`.
@@ -981,7 +981,7 @@ impl Lowering<'_, '_> {
         let Some(arg) = arg else {
             return Ok(empty());
         };
-        let value = self.expr(arg)?;
+        let value = self.items_expr(arg)?;
         let mut stmts = Vec::new();
         let held = self.hold(&mut stmts, empty());
         let put = self.set_update_with(class, read(held), (arg, value), site)?;

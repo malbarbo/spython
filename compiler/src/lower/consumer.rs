@@ -36,7 +36,7 @@ impl Lowering<'_, '_> {
             _ => return Err(unsupported(call, "this call of sum")),
         };
         let mut stmts = Vec::new();
-        let value = read(self.hold(&mut stmts, self.expr(arg)?));
+        let value = read(self.hold(&mut stmts, self.items_expr(arg)?));
         let start = match start {
             Some(start) => self.expr(start)?,
             None => Expr::Int(0),
@@ -78,7 +78,7 @@ impl Lowering<'_, '_> {
         arg: &ast::Expr,
         op: MinMaxOp,
     ) -> Result<Expr, Error> {
-        let value = self.expr(arg)?;
+        let value = self.items_expr(arg)?;
         let it = self.iter_from(arg, value, self.site(arg.range()))?;
         self.ordered_items(arg, &it)?;
         self.module_call(call, "consumers", min_max_name(op, false), vec![it])
@@ -98,7 +98,10 @@ impl Lowering<'_, '_> {
         let mut stmts = Vec::new();
         let mut values = Vec::new();
         for arg in args {
-            let value = self.expr(arg)?;
+            let value = match args {
+                [arg] => self.items_expr(arg)?,
+                _ => self.expr(arg)?,
+            };
             values.push(read(self.hold(&mut stmts, value)));
         }
         let mut key = Key::Absent;
@@ -162,7 +165,7 @@ impl Lowering<'_, '_> {
         let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "this call of any or all"));
         };
-        let value = self.expr(arg)?;
+        let value = self.items_expr(arg)?;
         let it = self.iter_from(arg, value, self.site(arg.range()))?;
         self.module_call(call, "consumers", name, vec![it])
     }
@@ -196,7 +199,7 @@ impl Lowering<'_, '_> {
             return Err(unsupported(call, "a call of sorted with these arguments"));
         };
         let mut stmts = Vec::new();
-        let value = self.hold(&mut stmts, self.expr(arg)?);
+        let value = self.hold(&mut stmts, self.items_expr(arg)?);
         let item = self.item_of(arg);
         let (key, reverse) = self.sort_options(&mut stmts, call, item)?;
         if self.list_class(value.1).is_some() {

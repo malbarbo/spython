@@ -87,7 +87,7 @@ impl Lowering<'_, '_> {
         if calls {
             return self.special_eq(c, op, left, right, site);
         }
-        let ((left, _), (right, _)) = (left, right);
+        let [left, right] = [left, right].map(|(value, _)| self.items_only(value));
         if let (Some(ours), Some(theirs)) = (
             self.tuple_object(left.rep()),
             self.tuple_object(right.rep()),

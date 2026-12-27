@@ -306,7 +306,7 @@ impl Lowering<'_, '_> {
             unreachable!("from_keys takes an iterator and a value");
         };
         let mut stmts = Vec::new();
-        let keys = read(self.hold(&mut stmts, self.expr(arg)?));
+        let keys = read(self.hold(&mut stmts, self.items_expr(arg)?));
         let value = match value {
             Some(value) => self.literal_item(value, value_rep)?,
             None => self
@@ -418,7 +418,7 @@ impl Lowering<'_, '_> {
     /// the compiler takes a `dict` of the type of the call alone.
     fn dict_arg(&self, class: ClassId, arg: &ast::Expr) -> Result<(Vec<Stmt>, Expr), Error> {
         let mut stmts = Vec::new();
-        let value = read(self.hold(&mut stmts, self.expr(arg)?));
+        let value = read(self.hold(&mut stmts, self.items_expr(arg)?));
         if value.rep() == Rep::Object(class) {
             return Ok((stmts, value));
         }

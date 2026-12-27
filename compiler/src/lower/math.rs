@@ -217,7 +217,7 @@ impl<'a> Lowering<'a, '_> {
         if !self.is_number_shape(self.item_of(arg)) {
             return Err(unsupported(arg, "fsum of an iterable of this type"));
         }
-        let it = self.iter_from(arg, self.expr(arg)?, self.site(arg.range()))?;
+        let it = self.iter_from(arg, self.items_expr(arg)?, self.site(arg.range()))?;
         self.module_call(call, "math", "fsum", vec![it])
     }
 
@@ -239,7 +239,7 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(call, "prod with a start of this type"));
         }
         let mut stmts = Vec::new();
-        let value = read(self.hold(&mut stmts, self.expr(arg)?));
+        let value = read(self.hold(&mut stmts, self.items_expr(arg)?));
         let start = match start {
             Some(start) => self.expr(start)?,
             None => Expr::Int(1),
@@ -267,8 +267,8 @@ impl<'a> Lowering<'a, '_> {
                 return Err(unsupported(arg, &what));
             }
         }
-        let p = read(self.hold(stmts, self.expr(p)?));
-        let q = read(self.hold(stmts, self.expr(q)?));
+        let p = read(self.hold(stmts, self.items_expr(p)?));
+        let q = read(self.hold(stmts, self.items_expr(q)?));
         Ok([p, q])
     }
 

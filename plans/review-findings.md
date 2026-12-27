@@ -186,32 +186,6 @@ is the rest.
 
 ## Types and state
 
-- **R079**, medium, `compiler/src/lower/tuple.rs:918`: Whether the program sees
-  a narrowed tuple is recovered from the shape of the IR, so a valid read of a
-  NamedTuple stops or runs by how it is written.
-  Also: `compiler/src/lower/tuple.rs:934`, `compiler/src/lower/tuple.rs:946`,
-  `compiler/src/lower/tuple.rs:1624`, `compiler/src/lower/expr.rs:489` and 2
-  more.
-  Seen: Run again: len(v) of a local runs and len(h.v) stops with 'the
-  NamedTuple cannot become a tuple of another type'. `a, b = c, d = v` and `v *
-  2` stop too, while v[0], v + (1,) and `a, *b = v` run. I found one more:
-  v.count(1) stops. seen_tuple, items_only and before_narrow match the exact
-  shape Narrow(Call(normalizer)), so a hidden variable hides it, as in a `*` or
-  an assignment of several targets, and split_call asks for arg.is_name_expr().
-  No comment or plan gives a reason for that test. The program stops with a
-  message, so it is not a wrong result, but a correct program stops by how it
-  is written, and each new consumer has to remember the call.
-  Proposal: Replace the bool by an enum TupleUse { Seen, Items } in
-  narrow_seen, normalizer and classes.normalizers. Consumers that know before
-  the lowering that they read items alone go through one items_expr(node):
-  split_call for any argument, subscript, display_in, the methods count and
-  index, and an assignment whose targets are all patterns. An operator finds
-  out only after it lowers its operands, so the late choice needs an explicit
-  node, Expr::NarrowTuple { value, target, use_ }, in place of the shape that
-  before_narrow recovers; the operands must get their use before they go to a
-  hidden variable. A first step that stands alone is to drop is_name_expr() in
-  split_call and to call items_only before hold_value in assign_all when every
-  target is a pattern.
 - **R004**, low, `compiler/src/lower/class.rs:5090`: A bare bool `checker` goes
   through seven functions to say how the arguments of a call are bound.
   Also: `compiler/src/lower/class.rs:5189`, `compiler/src/lower/class.rs:5446`,

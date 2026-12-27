@@ -1,8 +1,11 @@
 //! The narrowing of a uniform value to the rep of a type, once a test has seen that
 //! it has the type.
 
+use ruff_python_ast as ast;
+
 use super::Lowering;
 use super::build::{generated_call, param, quiet_call, switch};
+use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 
@@ -83,6 +86,12 @@ impl Lowering<'_, '_> {
             return *before;
         }
         value
+    }
+
+    /// The value of `node`, whose items the program reads and which it does
+    /// not see, as [`Self::items_only`] gives it.
+    pub(super) fn items_expr(&self, node: &ast::Expr) -> Result<Expr, Error> {
+        Ok(self.items_only(self.expr(node)?))
     }
 
     /// `value`, whose items the program reads and which the program does
@@ -173,17 +182,13 @@ impl Lowering<'_, '_> {
     }
 }
 
-/// Returns `true` if `value` is what [`Lowering::narrow`] gives for a
-/// uniform value that may hold a tuple of another class, `false` otherwise.
-pub(super) fn is_seen_tuple(value: &Expr) -> bool {
-    matches!(value, Expr::Narrow { value, .. } if matches!(**value, Expr::SeenTuple { .. }))
-}
-
 /// The [`Expr::SeenTuple`] of `value`, a uniform value that a test of its
 /// type narrows to a tuple, and `None` for another value.
 fn seen_tuple(value: &mut Expr) -> Option<&mut Expr> {
     match value {
-        Expr::Narrow { value, .. } => matches!(**value, Expr::SeenTuple { .. }).then_some(value),
+        Expr::Narrow { value, .. } | Expr::Expect { value, .. } => {
+            matches!(**value, Expr::SeenTuple { .. }).then_some(value)
+        }
         _ => None,
     }
 }

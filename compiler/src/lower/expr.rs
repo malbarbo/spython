@@ -27,7 +27,7 @@ impl<'a> Lowering<'a, '_> {
                 operand,
                 ..
             }) => Ok(Expr::Not(Box::new(self.truth_of(operand)?))),
-            _ => self.truth(self.expr(expr)?, expr, expr),
+            _ => self.truth(self.items_expr(expr)?, expr, expr),
         }
     }
 
@@ -37,7 +37,7 @@ impl<'a> Lowering<'a, '_> {
     /// value, as in CPython.
     pub(super) fn value_truth(&self, expr: &ast::Expr, site: &impl Ranged) -> Result<Expr, Error> {
         let ast::Expr::BoolOp(b) = expr else {
-            return self.truth(self.expr(expr)?, expr, site);
+            return self.truth(self.items_expr(expr)?, expr, site);
         };
         let op = logic_op(b.op);
         let (last, init) = (live_operands(b).split_last()).expect("a bool operator has operands");
@@ -388,7 +388,7 @@ impl<'a> Lowering<'a, '_> {
                 Err(unsupported(expr, "a class with type arguments as a value"))
             }
             ast::Expr::Subscript(sub) => self.after_operands(expr, || {
-                let value = self.items_only(self.expr(&sub.value)?);
+                let value = self.items_expr(&sub.value)?;
                 let index = index_nodes(sub);
                 if let Some(protocol) = self.protocol_value(&value, &sub.value) {
                     let ret = self

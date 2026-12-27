@@ -644,3 +644,131 @@ fn a_field_named_index_of_any_type_lets_the_method_of_a_tuple_run() {
         "},
     );
 }
+
+/// A read of the items alone does not show the class of the tuple, so a
+/// `NamedTuple` gives them where the checker narrows a union to a tuple of
+/// other types, in a variable and in a field.
+#[test]
+fn a_narrowed_named_tuple_gives_its_items() {
+    same_as_cpython(
+        "a_narrowed_named_tuple_gives_its_items",
+        indoc! {"
+            from typing import NamedTuple
+
+
+            class P(NamedTuple):
+                a: str
+                b: str
+
+
+            class H:
+                v: int | tuple[str | None, str]
+
+                def __init__(self, v: int | tuple[str | None, str]) -> None:
+                    self.v = v
+
+
+            def show(a: str | None, b: str) -> str:
+                return str(a) + b
+
+
+            def local(v: int | tuple[str | None, str]) -> None:
+                if isinstance(v, int):
+                    return
+                print(len(v), v[0], v[-1], v[:1], [x for x in v], {x: 1 for x in v})
+                for x in v:
+                    print(x)
+                print(sorted(v, key=str), sorted(v, key=str, reverse=True))
+                print(max(v, key=str), min(v, key=str), any(v), all(v), bool(v), not v)
+                print(v.count('x'), v.index('y'), 'x' in v)
+                print(v == ('x', 'y'), ('x', 'y') == v, v != ('x', 'y'), v == (None, 'y'))
+                print(v * 2, 2 * v, v + (1,), v + v)
+                a, b = c, d = v
+                print(a, b, c, d)
+                e, *g = v
+                print(e, g, (*v, 1), [*v], len({*v}), show(*v))
+                print(list(v), tuple(v), len(set(v)), len(frozenset(v)))
+                print(list(enumerate(v, 1)), list(zip(v, v)), list(reversed(v)))
+                print(list(map(str, v)), list(filter(None, v)), next(iter(v)))
+                xs: list[str | None] = [None]
+                xs.extend(v)
+                xs += v
+                print(xs, '%s and %s' % v, dict.fromkeys(v, 1))
+                print(sum(len(str(x)) for x in v), {'x'}.union(v) == {'x', 'y'})
+                print(v, str(v), f'{v!r}')
+                if v:
+                    print('true')
+
+
+            def field(h: H) -> None:
+                if isinstance(h.v, int):
+                    return
+                print(len(h.v), h.v[0], h.v[-1], h.v[:1], [x for x in h.v], {x: 1 for x in h.v})
+                for x in h.v:
+                    print(x)
+                print(sorted(h.v, key=str), sorted(h.v, key=str, reverse=True))
+                print(max(h.v, key=str), min(h.v, key=str), any(h.v), all(h.v), bool(h.v), not h.v)
+                print(h.v.count('x'), h.v.index('y'), 'x' in h.v)
+                print(h.v == ('x', 'y'), ('x', 'y') == h.v, h.v != ('x', 'y'), h.v == (None, 'y'))
+                print(h.v * 2, 2 * h.v, h.v + (1,), h.v + h.v)
+                a, b = c, d = h.v
+                print(a, b, c, d)
+                e, *g = h.v
+                print(e, g, (*h.v, 1), [*h.v], len({*h.v}), show(*h.v))
+                print(list(h.v), tuple(h.v), len(set(h.v)), len(frozenset(h.v)))
+                print(list(enumerate(h.v, 1)), list(zip(h.v, h.v)), list(reversed(h.v)))
+                print(list(map(str, h.v)), list(filter(None, h.v)), next(iter(h.v)))
+                xs: list[str | None] = [None]
+                xs.extend(h.v)
+                xs += h.v
+                print(xs, '%s and %s' % h.v, dict.fromkeys(h.v, 1))
+                print(sum(len(str(x)) for x in h.v), {'x'}.union(h.v) == {'x', 'y'})
+                print(h.v, str(h.v), f'{h.v!r}')
+                if h.v:
+                    print('true')
+
+
+            for v in [('x', 'y'), P('x', 'y')]:
+                local(v)
+                field(H(v))
+        "},
+    );
+}
+
+/// The conversion to a tuple of other types would lose a `count` of the
+/// class.
+#[test]
+fn a_narrowed_named_tuple_with_a_count_of_its_own_stops_the_program() {
+    stops_at_the_named_tuple_limit(
+        "a_narrowed_named_tuple_with_a_count_of_its_own_stops_the_program",
+        indoc! {"
+            from typing import NamedTuple
+
+
+            class P(NamedTuple):
+                a: str
+                b: str
+
+                def count(self, x: object) -> int:
+                    return 9
+
+
+            def f(v: int | tuple[str | None, str]) -> None:
+                if isinstance(v, int):
+                    return
+                print(v.index('y'))
+                print(v.count('x'))
+
+
+            f(('x', 'y'))
+            f(P('x', 'y'))
+        "},
+        "1\n1\n1\n",
+        "  File \"{file}\", line 20, in <module>\n    \
+         f(P('x', 'y'))\n    \
+         ~^^^^^^^^^^^^^\n  \
+         File \"{file}\", line 16, in f\n    \
+         print(v.count('x'))\n          \
+         ^\n",
+    );
+}

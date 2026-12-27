@@ -409,6 +409,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(class) = self.tuple_object(receiver.rep())
             && !self.replaces_tuple_method(class, name)
         {
+            // A `NamedTuple` that the conversion takes for a tuple of `class`
+            // may have a method or a field of its own.
+            let replaced = (self.all_classes()).any(|class| {
+                self.is_named_tuple_class(class) && self.replaces_tuple_method(class, name)
+            });
+            let receiver = match replaced {
+                true => receiver,
+                false => self.items_only(receiver),
+            };
             return self.tuple_method(call, attr, self.not_none(receiver, missing(), attr));
         }
         // `sort` takes a key, and its items need an order, which a method
@@ -675,7 +684,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             let value = match arg.value() {
                 value if join => {
-                    let items = self.expr(value)?;
+                    let items = self.items_expr(value)?;
                     match self.list_class(items.rep()) {
                         Some(_) => items,
                         None => {

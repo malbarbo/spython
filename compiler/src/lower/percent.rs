@@ -22,6 +22,9 @@ impl<'a> Lowering<'a, '_> {
         template: Expr,
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
+        // A tuple gives its items to the template, and the template takes
+        // no other part of it.
+        let right = self.items_only(right);
         let site = self.site(node.range());
         let rep = right.rep();
         let shape = expr_shape(self.model(), right_node);

@@ -110,7 +110,7 @@ impl<'a> Lowering<'a, '_> {
     /// A new iterator over the value of `node`, an argument of a call, which
     /// runs.
     pub(super) fn iter_of(&self, node: &ast::Expr) -> Result<Expr, Error> {
-        let value = self.expr(node)?;
+        let value = self.items_expr(node)?;
         self.iter_from(node, value, self.site(node.range()))
     }
 
@@ -132,7 +132,7 @@ impl<'a> Lowering<'a, '_> {
         let mut held = Vec::new();
         for arg in args {
             let (node, value) = match arg {
-                IteratorArg::Iterable(node) => (Some(node), self.expr(node)?),
+                IteratorArg::Iterable(node) => (Some(node), self.items_expr(node)?),
                 IteratorArg::Value(value) => (None, value),
             };
             let value = match wait {
@@ -359,7 +359,7 @@ impl<'a> Lowering<'a, '_> {
         let ret = self
             .rep_of(expr_shape(self.model(), call))
             .ok_or_else(|| unsupported(call, "an iterator of this type"))?;
-        let value = self.expr(node)?;
+        let value = self.items_expr(node)?;
         let site = self.site(call.range());
         let it = match self.structure(node) {
             _ if self.has_program_method(&value, "__iter__") => {
@@ -1053,7 +1053,7 @@ impl<'a> Lowering<'a, '_> {
         let ([node], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "this call of reversed"));
         };
-        let value = self.expr(node)?;
+        let value = self.items_expr(node)?;
         let site = self.site(call.range());
         if value.rep() == Rep::Uniform
             && let Some(structure) = self.structure(node)
