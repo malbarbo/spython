@@ -557,18 +557,6 @@ is the rest.
 
 ## Tests
 
-- **R151**, low, `compiler/src/cpython/names.rs:1`: No test compares the lists
-  of names.rs with CPython, though the other tables of cpython/ have one.
-  Also: `compiler/src/cpython/exception.rs:172`,
-  `compiler/src/cpython/traceback/tests.rs:131`.
-  Proposal: Add a test module in names.rs that uses run_python once. It
-  compares each list with sorted(dir(value)), BUILTINS with the order of the
-  dict of builtins, STDLIB_MODULES with sys.stdlib_module_names, and the
-  exception attributes with what each class adds. The lists of several types
-  compare with the union of their dir. It also checks that every list but
-  MODULE_GLOBALS, IMPORTED_GLOBALS and BUILTINS is sorted. LOADED_MODULES
-  depends on how python starts, so it needs a rule of its own or only the check
-  of the order.
 - **R190**, low, in part, `cli/build.rs:5`: The files that wait for the
   compiler are left out of the tests in silence, also after the compiler runs
   them.

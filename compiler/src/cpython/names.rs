@@ -277,6 +277,7 @@ pub fn exception_attributes(name: &str) -> &'static [&'static str] {
         "OSError" => &["errno", "filename", "filename2", "strerror"],
         "StopIteration" => &["value"],
         "SystemExit" => &["code"],
+        "UnicodeDecodeError" => &["encoding", "end", "object", "reason", "start"],
         _ => &[],
     }
 }
@@ -303,8 +304,8 @@ pub const OBJECT_ATTRIBUTES: &[&str] = &[
     "__subclasshook__", "__weakref__",
 ];
 
-/// The attributes of a member of an `Enum` besides those of an object,
-/// sorted for a binary search.
+/// The attributes of a member of an `Enum` besides those of an object and
+/// besides `name` and `value`, sorted for a binary search.
 #[rustfmt::skip]
 pub const ENUM_ATTRIBUTES: &[&str] = &[
     "__copy__", "__deepcopy__", "__objclass__", "__signature__", "_add_alias_",
@@ -398,3 +399,122 @@ pub const LOADED_MODULES: &[&str] = &[
     "syslog", "textwrap", "time", "token", "tokenize", "traceback", "types", "typing",
     "unicodedata", "usercustomize", "warnings", "weakref", "zipimport", "zlib",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cpython::run_python;
+
+    /// Writes a line with a name and the names of its list, for each list of
+    /// this file that CPython gives. An object of `Plain` has the attributes of
+    /// every object, which the lists of the last three lines leave out.
+    const LISTS: &str = r#"
+import builtins, dataclasses, enum, os, subprocess, sys, tempfile, typing
+
+def function(): pass
+def generator(): yield
+
+class Plain: pass
+class Color(enum.Enum):
+    RED = 1
+class Named(typing.NamedTuple): pass
+@dataclasses.dataclass
+class Data: pass
+
+def show(name, names):
+    print(name, *names)
+
+def show_attributes(name, *values):
+    show(name, sorted({n for value in values for n in dir(value)}))
+
+def show_added(name, names):
+    show(name, sorted(set(names) - set(dir(Plain()))))
+
+d = {}
+views = [d.keys(), d.values(), d.items()]
+sequences = [[], (), range(0), d, *views]
+iterators = [iter(v) for v in ["", "\u0100", set(), *sequences]]
+iterators += [reversed(v) for v in ["", *sequences]]
+iterators += [iter(function, 0), map(function, []), filter(function, []), zip(), enumerate([])]
+errors = [c for c in vars(builtins).values() if isinstance(c, type) and issubclass(c, BaseException)]
+
+with tempfile.TemporaryDirectory() as path:
+    os.mkdir(os.path.join(path, "package"))
+    main = os.path.join(path, "main.py")
+    with open(main, "w") as file:
+        file.write("print('MODULE_GLOBALS', *globals())\nimport package\n")
+    with open(os.path.join(path, "package", "__init__.py"), "w") as file:
+        file.write("print('IMPORTED_GLOBALS', *globals())\n")
+    subprocess.run([sys.executable, main], check=True)
+show("BUILTINS", vars(builtins))
+show("STDLIB_MODULES", sorted(sys.stdlib_module_names))
+show_attributes("INT", 0)
+show_attributes("FLOAT", 0.0)
+show_attributes("BOOL", True)
+show_attributes("STR", "")
+show_attributes("LIST", [])
+show_attributes("DICT", d)
+show_attributes("SET", set())
+show_attributes("FROZENSET", frozenset())
+show_attributes("TUPLE", ())
+show_attributes("RANGE", range(0))
+show_attributes("DICT_KEYS", d.keys())
+show_attributes("DICT_VALUES", d.values())
+show_attributes("DICT_ITEMS", d.items())
+show("TYPE", sorted({*dir(type), *dir(enum.EnumType)}))
+show_attributes("ITERATOR", *iterators)
+show_attributes("GENERATOR", generator())
+show_attributes("EXCEPTION", *errors)
+show_attributes("FUNCTION", function)
+show_attributes("OBJECT", Plain())
+member = {n for c in Color.__mro__ for n in vars(c)} | set(vars(Color.RED))
+show_added("ENUM", member - {"RED", "name", "value"})
+show_added("NAMED_TUPLE", dir(Named()))
+show_added("DATACLASS", dir(Data()))
+"#;
+
+    #[test]
+    fn each_list_has_the_names_of_cpython() {
+        // The order of `LISTS`. The lists of attributes are sorted there, so
+        // they are sorted here too.
+        let ours = [
+            ("MODULE_GLOBALS", MODULE_GLOBALS),
+            ("IMPORTED_GLOBALS", IMPORTED_GLOBALS),
+            ("BUILTINS", BUILTINS),
+            ("STDLIB_MODULES", STDLIB_MODULES),
+            ("INT", INT_ATTRIBUTES),
+            ("FLOAT", FLOAT_ATTRIBUTES),
+            ("BOOL", BOOL_ATTRIBUTES),
+            ("STR", STR_ATTRIBUTES),
+            ("LIST", LIST_ATTRIBUTES),
+            ("DICT", DICT_ATTRIBUTES),
+            ("SET", SET_ATTRIBUTES),
+            ("FROZENSET", FROZENSET_ATTRIBUTES),
+            ("TUPLE", TUPLE_ATTRIBUTES),
+            ("RANGE", RANGE_ATTRIBUTES),
+            ("DICT_KEYS", DICT_KEYS_ATTRIBUTES),
+            ("DICT_VALUES", DICT_VALUES_ATTRIBUTES),
+            ("DICT_ITEMS", DICT_ITEMS_ATTRIBUTES),
+            ("TYPE", TYPE_ATTRIBUTES),
+            ("ITERATOR", ITERATOR_ATTRIBUTES),
+            ("GENERATOR", GENERATOR_ATTRIBUTES),
+            ("EXCEPTION", EXCEPTION_ATTRIBUTES),
+            ("FUNCTION", FUNCTION_ATTRIBUTES),
+            ("OBJECT", OBJECT_ATTRIBUTES),
+            ("ENUM", ENUM_ATTRIBUTES),
+            ("NAMED_TUPLE", NAMED_TUPLE_ATTRIBUTES),
+            ("DATACLASS", DATACLASS_ATTRIBUTES),
+        ];
+        let theirs = run_python(["-c", LISTS]);
+        assert_eq!(theirs.lines().count(), ours.len());
+        for ((name, ours), theirs) in ours.into_iter().zip(theirs.lines()) {
+            assert_eq!(format!("{name} {}", ours.join(" ")), theirs);
+        }
+    }
+
+    // The modules that CPython loads change with how it starts.
+    #[test]
+    fn the_loaded_modules_are_sorted() {
+        assert!(LOADED_MODULES.is_sorted());
+    }
+}

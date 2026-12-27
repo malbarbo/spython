@@ -88,6 +88,7 @@ mod tests {
     use ruff_python_ast as ast;
 
     use super::{Class, last_line};
+    use crate::cpython::names::exception_attributes;
     use crate::cpython::run_python;
 
     /// Writes, for each class that the arguments name, the last line of the
@@ -177,6 +178,31 @@ for name in sys.argv[1:]:
             .map(|(name, class, base)| format!("{name}|{class}|{base}"))
             .collect();
         assert_eq!(ours, theirs);
+    }
+
+    /// Writes, for each name of the builtins that the arguments give, the
+    /// attributes that its class adds to the ones of its base.
+    const ADDED: &str = r#"
+import builtins, sys
+class Plain: pass
+for name in sys.argv[1:]:
+    c = getattr(builtins, name)
+    base = dir(Plain()) if c is BaseException else dir(c.__base__)
+    print(name, *sorted(set(dir(c)) - set(base) - {"characters_written"}))
+"#;
+
+    #[test]
+    fn each_class_of_the_prelude_adds_the_attributes_of_cpython() {
+        let classes = prelude_classes().into_iter().map(|(_, class, _)| class);
+        let classes: Vec<String> = classes.filter(|class| class != "spython").collect();
+        let ours: Vec<String> = (classes.iter())
+            .map(|class| {
+                let mut line = vec![class.as_str()];
+                line.extend(exception_attributes(class));
+                line.join(" ")
+            })
+            .collect();
+        assert_eq!(ours, cpython(ADDED, classes));
     }
 
     #[test]
