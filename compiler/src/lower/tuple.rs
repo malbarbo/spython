@@ -908,7 +908,7 @@ impl Lowering<'_, '_> {
             }
             _ => match rep {
                 Rep::Func(ty) if value.rep() == Rep::Uniform => {
-                    quiet_call(self.func_normalizer(ty), vec![value], Rep::Uniform)
+                    generated_call(self.func_normalizer(ty), vec![value], Rep::Uniform, site)
                 }
                 _ => value,
             },

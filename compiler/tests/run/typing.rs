@@ -795,3 +795,35 @@ fn a_class_in_a_union_with_callable_is_a_value() {
         "},
     );
 }
+
+/// Only the class `str` has a function that calls it.
+#[test]
+fn a_call_of_a_class_in_a_union_with_callable_stops() {
+    stops_with_a_limit(
+        "a_call_of_a_class_in_a_union_with_callable_stops",
+        indoc! {"
+            from typing import Callable
+
+
+            def f(p: Callable[[str], object] | None) -> None:
+                if p is not None:
+                    print(p('7'))
+
+
+            f(None)
+            f(len)
+            f(str)
+            f(int)
+        "},
+        "1\n7\n",
+        indoc! {r#"
+              File "{file}", line 12, in <module>
+                f(int)
+                ~^^^^^
+              File "{file}", line 6, in f
+                print(p('7'))
+                      ^
+        "#},
+        "a call of a class as a function",
+    );
+}

@@ -62,10 +62,10 @@ standard library meets it, or after plan 014.
   only when `T` has a class of the program as its bound.
 - A class other than `str` given to a `Callable`, as `app(int, "3")` or
   `app(Point, 1)`, is refused as "an argument of this type". In a container
-  of functions, as `fs: list[Callable[[str], int]] = [int]`, nothing refuses it
-  and the read stops the program with "the item changed after the test that
-  narrowed its type". `str` stops with a limit when it goes to a Protocol of
-  `__call__`.
+  of functions, as `fs: list[Callable[[str], int]] = [int]`, and in a union, as
+  `Callable[[str], int] | None`, nothing refuses it and the read stops the
+  program with "a call of a class as a function". `str` stops with a limit when
+  it goes to a Protocol of `__call__`.
 - A keyword argument in a call of a method as a value, as `m = p.move;
   m(x=1)`, and of a function in a field, as `self.op = f` and then
   `self.op(x=1)`, is refused as "a call of a function value with these
@@ -164,9 +164,6 @@ standard library meets it, or after plan 014.
   `isinstance(v['xs'], list)` through a variable `n`, `len(n)` is refused
   with "len of this type", and `n['a']` of a `dict` with "a subscript of this
   type". Found in the same probes.
-- A class as the argument of a parameter `p: Callable[[str], object] | None`, as
-  `f(int)`, passes the check and ends with an error when `f` calls or prints `p`
-  (the trial of plan 014).
 - `def f(o: object)` that tests `isinstance(o, dict)` and gives `o` to a
   parameter `dict[str, object]`, when the call is `f({1: 1})`, stops the program
   with a limit, since the keys are not `str`, and the checker does not see it

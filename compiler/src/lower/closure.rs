@@ -1,6 +1,7 @@
 //! Functions as values: the name of a function of the module, a `lambda`
 //! and a `def` inside a function, with the variables that they capture.
 
+use super::prelude::if_rep;
 use super::shapes::{Builtin, DefId, Param as CheckerParam, Shape, expr_shape, function_info};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
@@ -522,15 +523,23 @@ impl<'a> Lowering<'a, '_> {
         if let Some(func) = self.func_normalizers.borrow().get(&to) {
             return *func;
         }
-        let func = self.reserve_quiet(vec![Rep::Uniform], Rep::Uniform);
+        let func = self.reserve(vec![Rep::Uniform], Rep::Uniform);
         self.func_normalizers.borrow_mut().insert(to, func);
         self.define_later(
             func,
             false,
-            |this| (this.func_types.borrow().list.len(), this.has_str_class()),
-            move |this, (count, _)| Ok(this.func_normalizer_body(to, count)),
+            |this| {
+                let types = this.func_types.borrow().list.len();
+                (types, this.has_str_class(), this.made_type_class())
+            },
+            move |this, (count, ..)| Ok(this.func_normalizer_body(to, count)),
         );
         func
+    }
+
+    /// The class of the classes as values, when the program has one.
+    fn made_type_class(&self) -> Option<ClassId> {
+        self.all_classes().find(|class| self.is_type_copy(*class))
     }
 
     /// The code of [`Self::func_normalizer`] of `to`, for the first
@@ -559,6 +568,11 @@ impl<'a> Lowering<'a, '_> {
             };
             let adapted = widen(adapted, Rep::Uniform);
             body.push(when(uniform(), Rep::Func(from), adapted));
+        }
+        // Another class than `str` has no function that calls it.
+        if let Some(class) = self.made_type_class() {
+            let limit = self.limit("a call of a class as a function", Site::NONE);
+            body.push(if_rep(uniform(), Rep::Object(class), vec![limit]));
         }
         body.push(Stmt::Return(Some(uniform())));
         body
