@@ -655,15 +655,6 @@ is the rest.
   others))`. special_of reads `with` and `fixed` for its direct call and then
   gives the struct to special_body, and special_code is special_arms followed
   by special_body.
-- **R075**, low, `compiler/src/lower/call.rs:322`: `call_callee` lowers four
-  kinds of callee in one function of 125 lines.
-  Also: `compiler/src/lower/call.rs:149`.
-  Proposal: Keep call_callee as the choice, with call_protocol_value,
-  call_object, call_str_class and call_function_value. Keep the order of the
-  tests, and the condition that the str case applies only when the rep of the
-  callee is no function. In call_function_value, bind the arguments to
-  parameters first and then lower them. The arguments still have to be kept in
-  variables when their order differs from the one of the parameters.
 - **R080**, low, `compiler/src/lower/unpack.rs:27`: assign_all lowers a single
   target by one path and several targets by another that knows less.
   Also: `compiler/src/lower/unpack.rs:34`, `compiler/src/lower/unpack.rs:47`,

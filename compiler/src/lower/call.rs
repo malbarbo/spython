@@ -14,11 +14,13 @@ use super::params::{Fill, Sig, bound_param, bound_params_of, params_of};
 use super::prelude::arg_values;
 use super::prelude_class::PreludeClass;
 use super::resolve::{Named, TypeForm};
-use super::shapes::{CallTarget, Shape, call_target, expr_shape, function_info, slot_shape};
+use super::shapes::{
+    CallTarget, ClassId as CheckerClass, Shape, call_target, expr_shape, function_info, slot_shape,
+};
 use super::{Lowering, unsupported};
 use crate::Error;
 use crate::cpython::ALIAS_CALL_FRAME;
-use crate::ir::{Binding, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{Binding, ClassId, CmpOp, Expr, FuncId, FuncTypeId, Place, Rep, Site, Stmt, VarId};
 
 impl<'a, 'db> Lowering<'a, 'db> {
     /// `call`, a call of anything but a builtin or a name of a module of the
@@ -316,42 +318,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// object whose class has `__call__`.
     pub(super) fn call_callee(&self, call: &ast::ExprCall, callee: Expr) -> Result<Expr, Error> {
         if let Some(protocol) = self.protocol_value(&callee, &call.func) {
-            if !call.arguments.keywords.is_empty() || unpacks(call) {
-                return Err(unsupported(
-                    call,
-                    "a call of a value of a Protocol with these arguments",
-                ));
-            }
-            let ret = self.result_rep(call)?;
-            let nodes: Vec<&ast::Expr> = call.arguments.args.iter().collect();
-            let (args, held) = self.protocol_operands(vec![callee], &nodes)?;
-            let (owned, class) = (call.clone(), protocol.clone());
-            let refusal = "a call of a value of a Protocol that a builtin type satisfies";
-            return self.protocol_op_with(
-                call,
-                &protocol,
-                (args, 0, ret),
-                (refusal, Some(nodes.len())),
-                move |this, mut operands| {
-                    let callee = operands.swap_remove(0);
-                    let nodes = owned.arguments.args.iter().collect();
-                    this.in_arm(
-                        &owned,
-                        (&class, "__call__"),
-                        (nodes, &held),
-                        callee,
-                        |callee| {
-                            let method = (callee.rep().class())
-                                .and_then(|class| this.method(class, "__call__"))
-                                .filter(|method| method.kind == MethodKind::Instance);
-                            match method {
-                                Some(method) => this.call_positional(&owned, callee, method),
-                                None => this.call_callee(&owned, callee),
-                            }
-                        },
-                    )
-                },
-            );
+            return self.call_protocol_value(call, callee, &protocol);
         }
         if let Rep::Object(class) = callee.rep()
             && let Some(method) = self.method(class, "__call__")
@@ -372,18 +339,81 @@ impl<'a, 'db> Lowering<'a, 'db> {
             && self.is_builtin_class(&class)
             && class.name == "str"
         {
-            let is_str = Expr::Is(Box::new(callee), Box::new(self.builtin_object("str")));
-            let changed = "the function of the call changed after the test that narrowed its type";
-            let check = Stmt::If {
-                cond: Expr::Not(Box::new(is_str)),
-                then: vec![self.limit(changed, self.site(call.range()))],
-                else_: Vec::new(),
-            };
-            return Ok(Expr::block(vec![check], self.str(call)?));
+            return self.call_str_class(call, callee);
         }
-        let Rep::Func(id) = callee.rep() else {
-            return Err(self.unsupported_type(&*call.func, "a call of a value of this type"));
+        match callee.rep() {
+            Rep::Func(id) => self.call_function_value(call, callee, id),
+            _ => Err(self.unsupported_type(&*call.func, "a call of a value of this type")),
+        }
+    }
+
+    /// `call` of `callee`, a value of `protocol`, a Protocol with
+    /// `__call__`.
+    fn call_protocol_value(
+        &self,
+        call: &ast::ExprCall,
+        callee: Expr,
+        protocol: &CheckerClass,
+    ) -> Result<Expr, Error> {
+        if !call.arguments.keywords.is_empty() || unpacks(call) {
+            return Err(unsupported(
+                call,
+                "a call of a value of a Protocol with these arguments",
+            ));
+        }
+        let ret = self.result_rep(call)?;
+        let nodes: Vec<&ast::Expr> = call.arguments.args.iter().collect();
+        let (args, held) = self.protocol_operands(vec![callee], &nodes)?;
+        let (owned, class) = (call.clone(), protocol.clone());
+        let refusal = "a call of a value of a Protocol that a builtin type satisfies";
+        self.protocol_op_with(
+            call,
+            protocol,
+            (args, 0, ret),
+            (refusal, Some(nodes.len())),
+            move |this, mut operands| {
+                let callee = operands.swap_remove(0);
+                let nodes = owned.arguments.args.iter().collect();
+                this.in_arm(
+                    &owned,
+                    (&class, "__call__"),
+                    (nodes, &held),
+                    callee,
+                    |callee| {
+                        let method = (callee.rep().class())
+                            .and_then(|class| this.method(class, "__call__"))
+                            .filter(|method| method.kind == MethodKind::Instance);
+                        match method {
+                            Some(method) => this.call_positional(&owned, callee, method),
+                            None => this.call_callee(&owned, callee),
+                        }
+                    },
+                )
+            },
+        )
+    }
+
+    /// `call` of `callee`, a value that the checker narrows to the class
+    /// `str`, after a test that it still is the class.
+    fn call_str_class(&self, call: &ast::ExprCall, callee: Expr) -> Result<Expr, Error> {
+        let is_str = Expr::Is(Box::new(callee), Box::new(self.builtin_object("str")));
+        let changed = "the function of the call changed after the test that narrowed its type";
+        let check = Stmt::If {
+            cond: Expr::Not(Box::new(is_str)),
+            then: vec![self.limit(changed, self.site(call.range()))],
+            else_: Vec::new(),
         };
+        Ok(Expr::block(vec![check], self.str(call)?))
+    }
+
+    /// `call` of `callee`, a function value of the type of `id`, with an
+    /// argument for each parameter, or its default.
+    fn call_function_value(
+        &self,
+        call: &ast::ExprCall,
+        callee: Expr,
+        id: FuncTypeId,
+    ) -> Result<Expr, Error> {
         let ty = self.func_type_of(id);
         let refused = || unsupported(call, "a call of a function value with these arguments");
         let by_name = !call.arguments.keywords.is_empty();
