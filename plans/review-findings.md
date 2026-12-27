@@ -215,16 +215,6 @@ is the rest.
   "same_class" and one `_ if let Some(make) = OperatorIntrinsic::of(name)`, and
   move the code after the choice of the intrinsic, which reads the shapes and
   makes the late call, to a helper that both arms call.
-- **R062**, low, `compiler/src/lower/prelude.rs:165`: A method called through
-  its type is a call of a function to bound_call, so str.join(sep, xs) breaks
-  its separator.
-  Also: `compiler/src/lower/prelude.rs:480`,
-  `compiler/src/lower/prelude.rs:514`.
-  Proposal: In the loop of bound_call, `param` is already computed before the
-  value is lowered. Unwrap the slot first, then use the guard `value if join &&
-  param == Some(1)`, with 1 the index of the iterable in `def join` of str.py.
-  Add a test of `str.join(sep, xs)` against CPython. Changing the word
-  'function' to 'method' for a call through the type is optional.
 - **R063**, low, `compiler/src/lower/prelude.rs:1944`: The kinds that kind_of
   gives are bare numbers in the lowering and in five modules of the prelude.
   Also: `compiler/src/lower/prelude.rs:1201`,

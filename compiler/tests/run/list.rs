@@ -186,6 +186,20 @@ fn join_takes_the_strs_of_any_iterable() {
     );
 }
 
+/// The first argument of `str.join` is the separator, which stays a `str`.
+#[test]
+fn join_through_str_takes_the_separator_first() {
+    same_as_cpython(
+        "join_through_str_takes_the_separator_first",
+        indoc! {r#"
+            sep = "+"
+            print(str.join("-", ["a", "b"]))
+            print(str.join(sep, ("1", "2")), str.join(sep, "abc"))
+            print(str.join(", ", (c for c in "xyz")))
+        "#},
+    );
+}
+
 #[test]
 fn print_writes_the_arguments_before_a_list_whose_repr_raises() {
     same_as_cpython(

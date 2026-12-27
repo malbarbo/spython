@@ -680,7 +680,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ));
             };
             let value = match arg.value() {
-                value if join => {
+                value if join && param == 1 => {
                     let items = self.items_expr(value)?;
                     match self.list_or_none(items.rep()) {
                         Some(_) => items,
