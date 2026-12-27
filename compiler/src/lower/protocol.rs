@@ -565,7 +565,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         [left, right]: [Expr; 2],
     ) -> Result<Expr, Error> {
         let call = |name: &str, args: Vec<Expr>| {
-            self.module_call_at("operators", &range, name, args, Site::Caller)
+            self.prelude_call_at(&range, ("operators", name), args, Site::Caller)
         };
         let iterable_left = matches!(
             (op, x),

@@ -295,7 +295,7 @@ impl Lowering<'_, '_> {
                     return Ok(self.call_own(from_keys, dict, vec![it, read(value)], site));
                 }
             };
-            self.module_call_at("dict", arg, function, vec![dict, keys, read(value)], site)
+            self.prelude_call_at(arg, ("dict", function), vec![dict, keys, read(value)], site)
         };
         let dict = self.each_other(class, (arg, keys), &step)?;
         Ok(Expr::block(stmts, dict))

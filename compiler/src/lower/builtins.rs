@@ -258,7 +258,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
                 Ok(values)
             })?;
-        let tuple = self.module_call(call, "tuple", "list_tuple", vec![positional])?;
+        let tuple = self.prelude_call(call, ("tuple", "list_tuple"), vec![positional])?;
         let rep = *sig.params.first().expect("*values");
         let tuple = (self.coerce(tuple, rep))
             .ok_or_else(|| unsupported(call, "an argument of this type"))?;
@@ -356,7 +356,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 site: self.site(call.range()),
             }),
             Rep::Uniform if self.is_number_union(arg) => {
-                self.prelude_call(call, "number", "absolute", vec![operand])
+                self.prelude_call(call, ("number", "absolute"), vec![operand])
             }
             Rep::Object(_) => self.special_unary(call, "__abs__", operand),
             Rep::Str
@@ -443,7 +443,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .into_iter()
                     .map(|arg| self.int_operand(arg))
                     .collect::<Result<_, _>>()?;
-                return self.prelude_call(call, "int", "power_mod", args);
+                return self.prelude_call(call, ("int", "power_mod"), args);
             }
             _ => return Err(unsupported(call, "this call of pow")),
         };
@@ -484,7 +484,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             _ => return Err(unsupported(call, "divmod of these types")),
         };
-        self.prelude_call(call, module, "divmod_of", args)
+        self.prelude_call(call, (module, "divmod_of"), args)
     }
 
     /// `round(x)` or `round(x, None)` of a number, which gives an `int`,
@@ -516,11 +516,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 site,
             }),
             (Rep::Uniform, None) if self.is_number_union(arg) => {
-                self.prelude_call(call, "number", "rounded", vec![operand])
+                self.prelude_call(call, ("number", "rounded"), vec![operand])
             }
             (Rep::Uniform, Some(digits)) if self.is_number_union(arg) => {
                 let digits = self.digits(digits)?;
-                self.prelude_call(call, "number", "rounded_to", vec![operand, digits])
+                self.prelude_call(call, ("number", "rounded_to"), vec![operand, digits])
             }
             (
                 Rep::Str
@@ -607,9 +607,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let lowered = self.expr(arg)?;
                 match lowered.rep() {
                     Rep::Int | Rep::Bool | Rep::Float => float_value(lowered, arg),
-                    Rep::Str => self.prelude_call(call, "float", "float_of_str", vec![lowered]),
+                    Rep::Str => self.prelude_call(call, ("float", "float_of_str"), vec![lowered]),
                     Rep::Uniform if self.is_number_union(arg) => {
-                        self.prelude_call(call, "number", "as_float", vec![lowered])
+                        self.prelude_call(call, ("number", "as_float"), vec![lowered])
                     }
                     Rep::Object(_) => (self.float_of(lowered, arg))
                         .ok_or_else(|| self.unsupported_type(arg, "float of this type")),
@@ -734,7 +734,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 operand: Box::new(value),
                 site,
             },
-            Rep::Str => self.prelude_call_at("str", "repr_of", vec![value], site)?,
+            Rep::Str => self.prelude_call_exact_at(("str", "repr_of"), vec![value], site)?,
             rep if self.list_or_none(rep).is_some() => self.list_repr(value, site)?,
             // An object may be null.
             Rep::Object(class) | Rep::ObjectOrNone(class) => generated_call(
@@ -745,7 +745,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ),
             Rep::None | Rep::StrOrNone => {
                 let value = self.coerce(value, Rep::StrOrNone).expect("a str or None");
-                self.prelude_call_at("str", "repr_or_none", vec![value], site)?
+                self.prelude_call_exact_at(("str", "repr_or_none"), vec![value], site)?
             }
             // The `repr` of a uniform value tests its type when it runs, and
             // finds the function of the builtins that a place holds. CPython
@@ -778,10 +778,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         site: self.site(call.range()),
                     }),
                     Rep::Str => {
-                        self.prelude_call(call, "int", "int_of_str", vec![lowered, Expr::Int(10)])
+                        self.prelude_call(call, ("int", "int_of_str"), vec![lowered, Expr::Int(10)])
                     }
                     Rep::Uniform if self.is_number_union(arg) => {
-                        self.prelude_call(call, "number", "as_int", vec![lowered])
+                        self.prelude_call(call, ("number", "as_int"), vec![lowered])
                     }
                     Rep::Object(_) => {
                         let site = self.site(call.range());
@@ -823,7 +823,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(self.unsupported_type(arg, "int with a base of this type"));
         }
         let base = self.int_operand(base)?;
-        self.prelude_call(call, "int", "int_of_str", vec![lowered, base])
+        self.prelude_call(call, ("int", "int_of_str"), vec![lowered, base])
     }
 
     /// `ord` of a `str`, which the prelude defines.
@@ -833,14 +833,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if lowered.rep() != Rep::Str {
             return Err(self.unsupported_type(arg, "ord of this type"));
         }
-        self.prelude_call(call, "str", "ord_of", vec![lowered])
+        self.prelude_call(call, ("str", "ord_of"), vec![lowered])
     }
 
     /// `chr` of an `int`, which the prelude defines.
     pub(super) fn chr(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let arg = one_arg(call, "this call of chr")?;
         let lowered = self.int_operand(arg)?;
-        self.prelude_call(call, "str", "chr_of", vec![lowered])
+        self.prelude_call(call, ("str", "chr_of"), vec![lowered])
     }
 
     /// The name of the function or the class of the builtins that `func`

@@ -256,7 +256,7 @@ impl Lowering<'_, '_> {
             // The function of the prelude has the name of the method, as
             // `lt` for `__lt__`.
             let name = name.trim_matches('_');
-            return self.list_call_at(node, name, vec![left.0, right.0], site);
+            return self.prelude_call_at(node, ("list", name), vec![left.0, right.0], site);
         }
         // The module `tuple` of the prelude orders two tuples of the same
         // type of variable length.
@@ -414,7 +414,7 @@ impl Lowering<'_, '_> {
             })
             .chain([Expr::Int(op.code())])
             .collect();
-        let call = self.module_call_at("operators", node, function, args, site)?;
+        let call = self.prelude_call_at(node, ("operators", function), args, site)?;
         Ok(self.as_rep(call, ret))
     }
 
@@ -694,7 +694,7 @@ impl Lowering<'_, '_> {
             let mut then = Vec::new();
             if self.list_only(Rep::Object(class)).is_some() && others.contains(&class) {
                 let args = vec![exact(0, class), exact(1, class)];
-                let value = self.list_call_at(node, name, args, Site::Caller)?;
+                let value = self.prelude_call_at(node, ("list", name), args, Site::Caller)?;
                 then.push((class, vec![Stmt::Return(Some(self.uniform(value)))]));
             }
             for &other in others {
@@ -801,7 +801,11 @@ impl Lowering<'_, '_> {
             if !self.gives_not_implemented(func) {
                 return Ok(self.uniform(Expr::Not(Box::new(call))));
             }
-            self.prelude_call_at("operators", "ne_of", vec![self.uniform(call)], Site::Caller)
+            self.prelude_call_exact_at(
+                ("operators", "ne_of"),
+                vec![self.uniform(call)],
+                Site::Caller,
+            )
         };
         let receiver = self.receiver(func);
         let builtin = self.is_builtin(Rep::Object(receiver));
@@ -1028,7 +1032,7 @@ impl Lowering<'_, '_> {
     /// class. A negative result raises `ValueError`.
     pub(super) fn special_len(&self, call: &ast::ExprCall, operand: Expr) -> Result<Expr, Error> {
         let len = self.call_special(call, "__len__", vec![operand], (&[0], &[]))?;
-        self.prelude_call(call, "int", "length", vec![as_int(len)])
+        self.prelude_call(call, ("int", "length"), vec![as_int(len)])
     }
 
     /// The truth of `value`, an object, an object or `None` or a value of
@@ -1162,7 +1166,7 @@ impl Lowering<'_, '_> {
         let truth = match method {
             Some((_, func)) => {
                 let len = self.int_call(func, vec![object]);
-                let len = self.prelude_call_at("int", "length", vec![len], Site::Caller)?;
+                let len = self.prelude_call_exact_at(("int", "length"), vec![len], Site::Caller)?;
                 Expr::Compare(Box::new(len), vec![(CmpOp::Ne, Expr::Int(0))])
             }
             // A member of an `IntEnum` or of a `Flag` has the truth of its

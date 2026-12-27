@@ -169,7 +169,7 @@ impl Lowering<'_, '_> {
             };
             return self.after_known_read(read, value);
         }
-        self.module_global(expr, read, "re", member)
+        self.prelude_global_value(expr, read, "re", member)
     }
 
     /// The value of `sys.argv`, the global `argv` of the module `sys` of the
@@ -179,12 +179,12 @@ impl Lowering<'_, '_> {
         if member != "argv" {
             return Err(unsupported(expr, "this name of sys"));
         }
-        self.module_global(expr, read, "sys", member)
+        self.prelude_global_value(expr, read, "sys", member)
     }
 
     /// The value of the global `member` of the module `module` of the
     /// prelude, or of one of its functions, which `expr` reads after `read`.
-    fn module_global(
+    fn prelude_global_value(
         &self,
         expr: &ast::Expr,
         read: KnownRead,

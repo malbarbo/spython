@@ -81,10 +81,9 @@ impl<'a> Lowering<'a, '_> {
             }
         };
         let get = self.bind_method(again, class, method);
-        let text = self.module_call_at(
-            "percent",
+        let text = self.prelude_call_at(
             node,
-            "percent_keyed",
+            ("percent", "percent_keyed"),
             vec![template, object, get],
             site,
         )?;
@@ -221,7 +220,7 @@ impl<'a> Lowering<'a, '_> {
         site: Site,
     ) -> Result<Expr, Error> {
         if let Some(name) = self.percent_copy(class) {
-            return self.module_call_at("percent", node, name, vec![template, object], site);
+            return self.prelude_call_at(node, ("percent", name), vec![template, object], site);
         }
         if let Some(method) = self.program_method(class, "__getitem__") {
             return self.percent_keyed(node, (template, object), (class, method), site);
@@ -238,10 +237,9 @@ impl<'a> Lowering<'a, '_> {
             return Ok(generated_call(func, vec![template, object], Rep::Str, site));
         }
         let count = Expr::Int(i32::try_from(reps.len()).expect("a tuple of fewer items"));
-        let start = self.module_call_at(
-            "percent",
+        let start = self.prelude_call_at(
             node,
-            "start",
+            ("percent", "start"),
             vec![param(0, Rep::Str), count],
             Site::Caller,
         )?;
@@ -257,13 +255,13 @@ impl<'a> Lowering<'a, '_> {
             // a union may be an object of any class, as the type of the
             // item is `object` to the tuple.
             let step = if rep == Rep::None {
-                self.module_call_at("percent", node, "step_none", vec![p()], Site::Caller)?
+                self.prelude_call_at(node, ("percent", "step_none"), vec![p()], Site::Caller)?
             } else {
-                self.module_call_at("percent", node, "step", vec![p(), item], Site::Caller)?
+                self.prelude_call_at(node, ("percent", "step"), vec![p(), item], Site::Caller)?
             };
             body.push(Stmt::Expr(step));
         }
-        let text = self.module_call_at("percent", node, "finish", vec![p()], Site::Caller)?;
+        let text = self.prelude_call_at(node, ("percent", "finish"), vec![p()], Site::Caller)?;
         body.push(Stmt::Return(Some(text)));
         let func = self.reserve(vec![Rep::Str, Rep::Object(class)], Rep::Str);
         self.classes.borrow_mut().percents.insert(class, func);
@@ -284,10 +282,9 @@ impl<'a> Lowering<'a, '_> {
         // `None` as a `bool` that runs it. A hidden variable would not do,
         // since the body of a function of the compiler may be the caller.
         if x.rep() == Rep::None {
-            let text = self.module_call_at(
-                "percent",
+            let text = self.prelude_call_at(
                 node,
-                "percent_none",
+                ("percent", "percent_none"),
                 vec![param(0, Rep::Str)],
                 site,
             )?;
@@ -300,7 +297,7 @@ impl<'a> Lowering<'a, '_> {
             return Ok(generated_call(func, vec![template, none], Rep::Str, site));
         }
         let args = vec![template, x, Expr::Bool(false), Expr::Str(String::new())];
-        self.module_call_at("percent", node, "percent_one", args, site)
+        self.prelude_call_at(node, ("percent", "percent_one"), args, site)
     }
 }
 

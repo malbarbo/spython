@@ -376,7 +376,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let value = self.field_at(object, class, index);
         let args = vec![self.uniform(value)];
-        self.prelude_call_at("sequence", "not_callable", args, site)
+        self.prelude_call_exact_at(("sequence", "not_callable"), args, site)
             .expect("a function of the prelude")
     }
 
@@ -626,7 +626,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if !attributes.contains(&name) {
             return Err(unsupported(expr, "this attribute"));
         }
-        self.prelude_call(expr, module, name, vec![number])
+        self.prelude_call(expr, (module, name), vec![number])
     }
 
     /// The call of the function `name` of `unit`, a module of the prelude,
@@ -687,7 +687,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         None => {
                             let it =
                                 self.iter_twice(value, items, true, self.site(call.range()))?;
-                            self.module_call(call, "list", "items_of", vec![it])?
+                            self.prelude_call(call, ("list", "items_of"), vec![it])?
                         }
                     }
                 }

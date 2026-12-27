@@ -50,7 +50,7 @@ impl Lowering<'_, '_> {
             (_, Rep::Str) => {
                 let start = read(self.hold(&mut stmts, start));
                 stmts.push(Stmt::Expr(it));
-                let value = self.module_call(call, "consumers", "sum_str", vec![start])?;
+                let value = self.prelude_call(call, ("consumers", "sum_str"), vec![start])?;
                 return Ok(Expr::block(stmts, value));
             }
             (Some(_), Rep::Int | Rep::Float | Rep::Uniform) if numbers() => "sum_numbers",
@@ -67,7 +67,7 @@ impl Lowering<'_, '_> {
             _ => start,
         };
         let start = read(self.hold(&mut stmts, start));
-        let value = self.module_call(call, "consumers", name, vec![it, start])?;
+        let value = self.prelude_call(call, ("consumers", name), vec![it, start])?;
         Ok(Expr::block(stmts, value))
     }
 
@@ -82,7 +82,7 @@ impl Lowering<'_, '_> {
         let value = self.items_expr(arg)?;
         let it = self.iter_from(arg, value, self.site(arg.range()))?;
         self.ordered_items(arg, &it)?;
-        self.module_call(call, "consumers", min_max_name(op, false), vec![it])
+        self.prelude_call(call, ("consumers", min_max_name(op, false)), vec![it])
     }
 
     /// `min` or `max` with a `key`, of an iterable or of two or more values
@@ -150,7 +150,7 @@ impl Lowering<'_, '_> {
                 name.push_str("_from");
             }
             let args = std::iter::once(read(it)).chain(first).chain(key).collect();
-            self.module_call(call, "consumers", &name, args)
+            self.prelude_call(call, ("consumers", &name), args)
         })?;
         if let Some((step, default)) = step.zip(default) {
             value = self
@@ -168,7 +168,7 @@ impl Lowering<'_, '_> {
         };
         let value = self.items_expr(arg)?;
         let it = self.iter_from(arg, value, self.site(arg.range()))?;
-        self.module_call(call, "consumers", name, vec![it])
+        self.prelude_call(call, ("consumers", name), vec![it])
     }
 }
 
@@ -223,7 +223,7 @@ impl Lowering<'_, '_> {
         value: Expr,
     ) -> Result<Expr, Error> {
         let it = self.iter_hinted(arg, value, self.site(call.range()))?;
-        self.module_call(call, "list", "items_of", vec![it])
+        self.prelude_call(call, ("list", "items_of"), vec![it])
     }
 
     /// The `key` and the `reverse` of `call`, a call of `sort` or of
@@ -263,7 +263,7 @@ impl Lowering<'_, '_> {
     ) -> Result<Expr, Error> {
         let list = self.values_list(call, items, true)?;
         let it = self.list_iter(list, self.site(call.range()));
-        self.module_call(call, "consumers", min_max_name(op, false), vec![it])
+        self.prelude_call(call, ("consumers", min_max_name(op, false)), vec![it])
     }
 
     /// A new iterator over `list`, a list.
@@ -425,7 +425,7 @@ impl Lowering<'_, '_> {
                     vec![read(list), reverse()],
                 ),
             };
-            self.module_call(call, "sort", name, args)
+            self.prelude_call(call, ("sort", name), args)
         })
     }
 

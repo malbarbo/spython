@@ -146,7 +146,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 match error {
                     Some((message, args)) => Ok(Err(self.raise_stmt(
                         Class::TypeError,
-                        Some(self.prelude_call_at("calls", message, args, site)?),
+                        Some(self.prelude_call_exact_at(("calls", message), args, site)?),
                         site,
                     ))),
                     None => {
@@ -515,7 +515,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 } else {
                     let args = vec![Expr::Str(name), list(), dict()];
                     let check =
-                        self.prelude_call_at("calls", "no_arguments", args, Site::Caller)?;
+                        self.prelude_call_exact_at(("calls", "no_arguments"), args, Site::Caller)?;
                     body.push(Stmt::Expr(check));
                 }
                 body.push(Stmt::Return(Some(read(local))));

@@ -159,7 +159,8 @@ impl<'a> Lowering<'a, '_> {
                     }
                     let text = self.repr_of(value, &e.value, e.range())?;
                     let site = self.site(e.range());
-                    let write = self.prelude_call_at("builtins", "write_line", vec![text], site)?;
+                    let write =
+                        self.prelude_call_exact_at(("builtins", "write_line"), vec![text], site)?;
                     return Ok(Some(Stmt::Expr(write)));
                 }
                 Ok(Some(Stmt::Expr(value)))

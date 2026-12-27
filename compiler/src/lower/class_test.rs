@@ -369,7 +369,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(a, "issubclass with this class"));
         }
         let a = self.expr(a)?;
-        self.prelude_call(call, "type", "is_subclass", vec![b_value, a])
+        self.prelude_call(call, ("type", "is_subclass"), vec![b_value, a])
     }
 
     /// `issubclass(b, a)`, where `object` is the value of `b`, an object
@@ -456,7 +456,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let x = (self.coerce(lowered, Rep::Uniform))
                 .ok_or_else(|| self.unsupported_type(value, "isinstance of this type"))?;
             let c = self.expr(class)?;
-            return self.prelude_call(call, "type", "is_instance", vec![x, c]);
+            return self.prelude_call(call, ("type", "is_instance"), vec![x, c]);
         }
         let Some(Shape::Class(id)) = expr_shape(self.model(), class) else {
             return Err(unsupported(class, "isinstance with this class"));

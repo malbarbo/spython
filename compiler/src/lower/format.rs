@@ -48,7 +48,7 @@ impl Lowering<'_, '_> {
         }
         let site = self.site(range);
         if let Some(name) = primitive_format(rep) {
-            return self.prelude_call_at("format", name, vec![lowered, spec], site);
+            return self.prelude_call_exact_at(("format", name), vec![lowered, spec], site);
         }
         match rep {
             Rep::None => Ok(Expr::after(lowered, self.none_format(spec, site)?)),
@@ -94,9 +94,8 @@ impl Lowering<'_, '_> {
     /// The `format` of `None` with `spec`, which the `__format__` of
     /// `object` takes only when it is empty.
     fn none_format(&self, spec: Expr, site: Site) -> Result<Expr, Error> {
-        let check = self.prelude_call_at(
-            "format",
-            "format_object",
+        let check = self.prelude_call_exact_at(
+            ("format", "format_object"),
             vec![Expr::Str("NoneType".to_owned()), spec],
             site,
         )?;
@@ -135,7 +134,8 @@ impl Lowering<'_, '_> {
                     value: Box::new(value()),
                     rep: Rep::Str,
                 };
-                let text = self.prelude_call_at("format", "format_str", vec![s, spec()], site)?;
+                let text =
+                    self.prelude_call_exact_at(("format", "format_str"), vec![s, spec()], site)?;
                 body.push(Stmt::Return(Some(text)));
             }
             Rep::ObjectOrNone(class) => {
@@ -164,9 +164,8 @@ impl Lowering<'_, '_> {
                         rep: primitive,
                     };
                     let name = primitive_format(primitive).expect("a builtin type");
-                    texts.push(self.prelude_call_at(
-                        "format",
-                        name,
+                    texts.push(self.prelude_call_exact_at(
+                        ("format", name),
                         vec![narrowed, spec()],
                         site,
                     )?);
@@ -266,9 +265,8 @@ impl Lowering<'_, '_> {
             }
             ast::ConversionFlag::Ascii => {
                 let repr = self.repr_of(value, &field.expression, field.range())?;
-                value = self.prelude_call_at(
-                    "builtins",
-                    "ascii_of",
+                value = self.prelude_call_exact_at(
+                    ("builtins", "ascii_of"),
                     vec![repr],
                     self.site(field.range()),
                 )?;
@@ -302,7 +300,7 @@ impl Lowering<'_, '_> {
             }),
             Rep::None | Rep::StrOrNone => {
                 let value = self.coerce(lowered, Rep::StrOrNone).expect("a str or None");
-                self.prelude_call_at("str", "str_or_none", vec![value], self.site(range))
+                self.prelude_call_exact_at(("str", "str_or_none"), vec![value], self.site(range))
             }
             Rep::I64 | Rep::I32 | Rep::Array(_) => {
                 Err(self.unsupported_type(node, "str of this type"))
@@ -605,7 +603,7 @@ impl<'n> Lowering<'_, '_> {
             Some('r') => self.repr_of(value, node, range)?,
             Some('a') => {
                 let repr = self.repr_of(value, node, range)?;
-                self.prelude_call_at("builtins", "ascii_of", vec![repr], site)?
+                self.prelude_call_exact_at(("builtins", "ascii_of"), vec![repr], site)?
             }
             Some(c) => {
                 let text = if c > ' ' && c < '\u{7f}' {
@@ -644,8 +642,11 @@ impl<'n> Lowering<'_, '_> {
         text: &str,
         site: Site,
     ) -> Result<Next, Error> {
-        let error =
-            self.prelude_call_at("format", function, vec![Expr::Str(text.to_owned())], site)?;
+        let error = self.prelude_call_exact_at(
+            ("format", function),
+            vec![Expr::Str(text.to_owned())],
+            site,
+        )?;
         parts.push(error);
         Ok(Next::Stop)
     }

@@ -279,17 +279,17 @@ impl Lowering<'_, '_> {
             return self.extend_list(stmts, list, (node, value), site);
         }
         let mut classes = self.descendants(class).into_iter();
-        let (error, text) = if classes
-            .any(|class| has(class, "__iter__") || has(class, "__getitem__"))
-        {
-            let text = "+= of a list and an object of a type without __iter__";
-            stmts.push(Stmt::Expr(value));
-            (Class::Limit, Expr::Str(text.to_owned()))
-        } else {
-            let args = vec![self.uniform(value)];
-            let text = self.module_call_at("operators", node, "not_iterable", args, Site::Never)?;
-            (Class::TypeError, text)
-        };
+        let (error, text) =
+            if classes.any(|class| has(class, "__iter__") || has(class, "__getitem__")) {
+                let text = "+= of a list and an object of a type without __iter__";
+                stmts.push(Stmt::Expr(value));
+                (Class::Limit, Expr::Str(text.to_owned()))
+            } else {
+                let args = vec![self.uniform(value)];
+                let text =
+                    self.prelude_call_at(node, ("operators", "not_iterable"), args, Site::Never)?;
+                (Class::TypeError, text)
+            };
         stmts.push(self.raise_stmt(error, Some(text), site));
         Ok(())
     }

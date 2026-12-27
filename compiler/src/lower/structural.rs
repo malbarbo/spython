@@ -735,7 +735,7 @@ impl Lowering<'_, '_> {
         let (class, object) = self.as_tuple_of(object)?;
         let module = self.prelude_unit_of(self.prelude_file(class)?).prelude()?;
         let args = std::iter::once(object).chain(bounds).collect();
-        self.module_call_at(module, &node, "slice_step", args, Site::Caller)
+        self.prelude_call_at(&node, (module, "slice_step"), args, Site::Caller)
             .ok()
     }
 
@@ -921,7 +921,7 @@ impl Lowering<'_, '_> {
     /// The call of the function `name` of the module `module` of the
     /// prelude with `args`, in the code of a function of a structural type.
     fn sequence_prelude(&self, module: &str, name: &str, args: Vec<Expr>) -> Expr {
-        self.prelude_call_at(module, name, args, Site::Caller)
+        self.prelude_call_exact_at((module, name), args, Site::Caller)
             .expect("a function of the prelude")
     }
 

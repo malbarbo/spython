@@ -564,7 +564,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             class,
         };
         let args = vec![self.uniform(x()), self.uniform(object())];
-        let raise = (self.prelude_call_at("enum", "no_contains", args, Site::Caller))
+        let raise = (self.prelude_call_exact_at(("enum", "no_contains"), args, Site::Caller))
             .expect("a function of the prelude");
         Expr::IfElse {
             cond: Box::new(Expr::IsExact {
@@ -584,7 +584,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (value, node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
         let bits = self.flag_bits(value, node)?;
-        self.prelude_call(call, "int", "bit_count", vec![bits])
+        self.prelude_call(call, ("int", "bit_count"), vec![bits])
     }
 
     /// The iterator over `value`, the lowered `node`, a value of `class`, a
@@ -674,8 +674,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if b.1 == Rep::Uniform {
             let member = self.hold_member_test(&mut stmts, b);
             for &class in classes.iter().rev() {
-                let exact =
-                    self.prelude_call_at("enum", "exact_int", vec![self.uniform(read(a))], site)?;
+                let exact = self.prelude_call_exact_at(
+                    ("enum", "exact_int"),
+                    vec![self.uniform(read(a))],
+                    site,
+                )?;
                 let is_flag = Expr::IsExact {
                     value: Box::new(read(b)),
                     class,

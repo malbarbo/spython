@@ -172,20 +172,22 @@ impl<'a> Lowering<'a, '_> {
             let value = self.own_field(class, VALUE);
             let text = if global_enum {
                 let args = vec![text, value, spec, name];
-                self.prelude_call_at("enum", "global_flag_format", args, Site::Caller)?
+                self.prelude_call_exact_at(("enum", "global_flag_format"), args, Site::Caller)?
             } else {
                 let args = vec![value, spec, name];
-                self.prelude_call_at("format", "format_int_of", args, Site::Caller)?
+                self.prelude_call_exact_at(("format", "format_int_of"), args, Site::Caller)?
             };
             vec![Stmt::Return(Some(text))]
         } else if kind == Kind::Enum {
-            let text =
-                self.prelude_call_at("format", "format_str", vec![text, spec], Site::Caller)?;
+            let text = self.prelude_call_exact_at(
+                ("format", "format_str"),
+                vec![text, spec],
+                Site::Caller,
+            )?;
             vec![Stmt::Return(Some(text))]
         } else {
-            let check = self.prelude_call_at(
-                "format",
-                "format_object",
+            let check = self.prelude_call_exact_at(
+                ("format", "format_object"),
                 vec![self.type_name_of(class, own(class)), spec],
                 Site::Caller,
             )?;
@@ -338,7 +340,8 @@ impl<'a> Lowering<'a, '_> {
                 Expr::Str(self.classes.borrow().get(class).full_name()),
                 self.identity(own(class), Site::Caller),
             ];
-            let repr = self.prelude_call_at("format", "default_repr", args, Site::Caller)?;
+            let repr =
+                self.prelude_call_exact_at(("format", "default_repr"), args, Site::Caller)?;
             let body = vec![Stmt::Return(Some(repr))];
             let func = self.generated(vec![Rep::Object(class)], Rep::Str, body);
             self.classes.borrow_mut().get_mut(class).funcs.repr = Some(func);
@@ -399,7 +402,7 @@ impl<'a> Lowering<'a, '_> {
             self.own_field(class, NAME),
             self.own_field(class, VALUE),
         ];
-        let repr = self.prelude_call_at("enum", "global_flag_repr", args, Site::Caller)?;
+        let repr = self.prelude_call_exact_at(("enum", "global_flag_repr"), args, Site::Caller)?;
         let func = self.generated(
             vec![Rep::Object(class)],
             Rep::Str,

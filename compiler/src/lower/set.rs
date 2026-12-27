@@ -269,7 +269,7 @@ impl Lowering<'_, '_> {
                 self.call_own(self.set_method(set, "__sub__"), so, vec![other], site)
             }
             Other::Dict(dict) => {
-                self.module_call_at("dict", arg, "difference_keys", vec![so, dict], site)?
+                self.prelude_call_at(arg, ("dict", "difference_keys"), vec![so, dict], site)?
             }
             Other::Iter(it) => {
                 self.call_own(self.set_method(set, "difference_iter"), so, vec![it], site)
@@ -314,7 +314,7 @@ impl Lowering<'_, '_> {
                 self.call_own(self.set_method(set, "__ixor__"), so, vec![other], site)
             }
             Other::Dict(dict) => {
-                self.module_call_at("dict", arg, "toggle_keys", vec![so, dict], site)?
+                self.prelude_call_at(arg, ("dict", "toggle_keys"), vec![so, dict], site)?
             }
             Other::Iter(it) => {
                 self.call_own(self.set_method(set, "toggle_iter"), so, vec![it], site)
@@ -605,7 +605,7 @@ impl Lowering<'_, '_> {
             .method_func(class, "source")
             .expect("DictItems has source");
         let dicts = [left, right].map(|view| self.call_own(source, view, Vec::new(), site));
-        let value = self.module_call_at("dict", node, "items_xor", dicts.into(), site)?;
+        let value = self.prelude_call_at(node, ("dict", "items_xor"), dicts.into(), site)?;
         if value.rep() != Rep::Object(set) {
             return Err(two_types());
         }
@@ -825,7 +825,7 @@ impl Lowering<'_, '_> {
                 self.call_own(self.set_method(class, "merge"), target, vec![other], site)
             }
             Other::Dict(dict) => {
-                self.module_call_at("dict", arg, "keys_into", vec![target, dict], site)?
+                self.prelude_call_at(arg, ("dict", "keys_into"), vec![target, dict], site)?
             }
             Other::Iter(it) => {
                 self.call_own(self.set_method(class, "from_iter"), target, vec![it], site)

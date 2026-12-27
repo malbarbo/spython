@@ -138,10 +138,10 @@ impl<'a> Lowering<'a, '_> {
                 self.len_arm(object)
             } else if let Some(func) = self.method_func(class, "__len__") {
                 let len = as_int(self.call_own(func, object, Vec::new(), Site::Caller));
-                self.prelude_call_at("int", "length", vec![len], Site::Caller)?
+                self.prelude_call_exact_at(("int", "length"), vec![len], Site::Caller)?
             } else if self.classes.borrow().get(class).flag().is_some() {
                 let bits = self.field_at(object, class, VALUE);
-                self.prelude_call_at("int", "bit_count", vec![bits], Site::Caller)?
+                self.prelude_call_exact_at(("int", "bit_count"), vec![bits], Site::Caller)?
             } else {
                 continue;
             };
@@ -153,9 +153,8 @@ impl<'a> Lowering<'a, '_> {
             try_switch(value, arms, |len, _| {
                 Ok::<_, Error>(vec![Stmt::Return(Some(len))])
             })?,
-            Stmt::Return(Some(self.prelude_call_at(
-                "values",
-                "no_len",
+            Stmt::Return(Some(self.prelude_call_exact_at(
+                ("values", "no_len"),
                 vec![value()],
                 Site::Caller,
             )?)),
@@ -166,7 +165,8 @@ impl<'a> Lowering<'a, '_> {
     /// `made` with `__abs__`.
     fn abs_body(&self, made: Vec<ClassId>) -> Result<Vec<Stmt>, Error> {
         let value = || param(0, Rep::Uniform);
-        let absolute = |x| self.prelude_call_at("number", "absolute", vec![x], Site::Caller);
+        let absolute =
+            |x| self.prelude_call_exact_at(("number", "absolute"), vec![x], Site::Caller);
         let mut body = Vec::new();
         for rep in PRIMITIVES.into_iter().filter(|rep| *rep != Rep::Str) {
             body.push(when(value(), rep, absolute(value())?));
@@ -190,9 +190,8 @@ impl<'a> Lowering<'a, '_> {
         body.push(try_switch(value, arms, |abs, _| {
             Ok::<_, Error>(vec![Stmt::Return(Some(abs))])
         })?);
-        body.push(Stmt::Return(Some(self.prelude_call_at(
-            "values",
-            "no_abs",
+        body.push(Stmt::Return(Some(self.prelude_call_exact_at(
+            ("values", "no_abs"),
             vec![value()],
             Site::Caller,
         )?)));
@@ -309,10 +308,9 @@ impl<'a> Lowering<'a, '_> {
                 };
                 let arg = self.coerce(param(0, *rep), Rep::Uniform)?;
                 let text = self
-                    .module_call_at(
-                        "values",
+                    .prelude_call_at(
                         &TextRange::default(),
-                        "str_value",
+                        ("values", "str_value"),
                         vec![arg],
                         Site::Caller,
                     )

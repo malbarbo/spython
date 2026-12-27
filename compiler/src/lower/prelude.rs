@@ -50,28 +50,39 @@ pub(super) fn intrinsics(db: &dyn Db, file: File) -> Option<File> {
 }
 
 impl<'a, 'db> Lowering<'a, 'db> {
-    /// A call of the function `name` of the module `module` of the prelude,
-    /// with one argument for each parameter, in the place of `node`.
+    /// The call at `node` of the function `name` of the module `module` of
+    /// the prelude with `args`, in the copy for the reps of `args`. An
+    /// argument converts to the rep of its parameter.
     pub(super) fn prelude_call(
         &self,
         node: &impl Ranged,
-        module: &str,
-        name: &str,
+        name: (&str, &str),
         args: Vec<Expr>,
     ) -> Result<Expr, Error> {
-        let func = self
-            .prelude_named(module, name)?
-            .ok_or_else(|| unsupported(node, "a builtin that the prelude lacks"))?;
+        let (func, args) = self.prelude_call_args(node, name, args)?;
         let site = self.call_site(func, node);
         Ok(self.prelude_call_of(func, args, site))
     }
 
-    /// A call of the function `name` of the module `module` of the prelude
-    /// at `site`, in code that the lowering adds to the program.
+    /// [`Self::prelude_call`] with the call at `site`.
     pub(super) fn prelude_call_at(
         &self,
-        module: &str,
-        name: &str,
+        node: &impl Ranged,
+        name: (&str, &str),
+        args: Vec<Expr>,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let (func, args) = self.prelude_call_args(node, name, args)?;
+        let site = self.site_if_raises(func, || site);
+        Ok(self.prelude_call_of(func, args, site))
+    }
+
+    /// The call at `site` of the function `name` of the module `module` of
+    /// the prelude, in code that the lowering adds to the program. It
+    /// converts nothing, so each argument has the rep of its parameter.
+    pub(super) fn prelude_call_exact_at(
+        &self,
+        (module, name): (&str, &str),
         args: Vec<Expr>,
         site: Site,
     ) -> Result<Expr, Error> {
@@ -106,70 +117,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(self.prelude_call_of(func, args, site))
     }
 
-    /// The call at `node` of the function `name` of the module `list` of
-    /// the prelude with `args`, in the copy for the reps of `args`.
-    pub(super) fn list_call(
-        &self,
-        node: &impl Ranged,
-        name: &str,
-        args: Vec<Expr>,
-    ) -> Result<Expr, Error> {
-        self.module_call(node, "list", name, args)
-    }
-
-    /// [`Self::list_call`] with the call at `site`.
-    pub(super) fn list_call_at(
-        &self,
-        node: &impl Ranged,
-        name: &str,
-        args: Vec<Expr>,
-        site: Site,
-    ) -> Result<Expr, Error> {
-        self.module_call_at("list", node, name, args, site)
-    }
-
-    /// [`Self::list_call_at`] of the function `name` of the module
-    /// `module` of the prelude.
-    pub(super) fn module_call_at(
-        &self,
-        module: &str,
-        node: &impl Ranged,
-        name: &str,
-        args: Vec<Expr>,
-        site: Site,
-    ) -> Result<Expr, Error> {
-        let (func, args) = self.module_args(module, node, name, args)?;
-        let site = self.site_if_raises(func, || site);
-        Ok(self.prelude_call_of(func, args, site))
-    }
-
-    /// The call at `node` of the function `name` of the module `module` of
-    /// the prelude with `args`, in the copy for the reps of `args`.
-    pub(super) fn module_call(
-        &self,
-        node: &impl Ranged,
-        module: &str,
-        name: &str,
-        args: Vec<Expr>,
-    ) -> Result<Expr, Error> {
-        let (func, args) = self.module_args(module, node, name, args)?;
-        let site = self.call_site(func, node);
-        Ok(self.prelude_call_of(func, args, site))
-    }
-
     /// The function `name` of the module `module` of the prelude, in the
-    /// copy for the reps of `given`, with `given`
-    /// as its arguments.
-    fn module_args(
+    /// copy for the reps of `given`, with `given` as its arguments.
+    fn prelude_call_args(
         &self,
-        module: &str,
         node: &impl Ranged,
-        name: &str,
+        (module, name): (&str, &str),
         given: Vec<Expr>,
     ) -> Result<(FuncId, Vec<Expr>), Error> {
         let unit = self.prelude_unit(module).expect("a module of the prelude");
-        let found = self.generic_args(node, (unit, name), given, "a call with these arguments")?;
-        Ok(found.expect("a function of the module"))
+        self.generic_args(node, (unit, name), given, "a call with these arguments")?
+            .ok_or_else(|| unsupported(node, "a builtin that the prelude lacks"))
     }
 
     /// The function `name` of `unit`, a module of the prelude, in the copy
@@ -224,7 +182,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Rep::Object(_) => "repr_of",
             _ => "repr_or_none",
         };
-        self.list_call_at(&TextRange::default(), name, vec![value], site)
+        self.prelude_call_at(&TextRange::default(), ("list", name), vec![value], site)
     }
 
     /// Lowers the function of the module `list` of the prelude that gives

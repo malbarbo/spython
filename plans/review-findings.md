@@ -1058,23 +1058,6 @@ is the rest.
   `compiler/prelude/__spython_prelude__/str.py:314`,
   `compiler/prelude/__spython_prelude__/str.py:895`.
   Proposal: Delete found_at_most and call `starts_at(s, old, i, n)` in replace.
-- **R241**, low, `compiler/src/lower/prelude.rs:794`: module_call, module_args
-  and module_global are the prelude, while the other module_* are the modules
-  of the program.
-  Also: `compiler/src/lower/prelude.rs:779`,
-  `compiler/src/lower/prelude.rs:809`, `compiler/src/lower/prelude.rs:825`,
-  `compiler/src/lower/prelude.rs:81` and 11 more.
-  Proposal: Keep one converting family under one name, with one order:
-  `prelude_call(node, (module, name), args)` and `prelude_call_at(node,
-  (module, name), args, site)`, today's module_call*. The conversion does
-  nothing when the reps are already exact, so most callers of the
-  non-converting pair can move to it. Those with no node, or that need the
-  exact reps, use `prelude_call_exact_at`, whose doc says that it converts
-  nothing. Remove list_call and list_call_at. Rename module_args to
-  prelude_call_args and module_global to prelude_global_value. Renaming the
-  finders by their key is optional.
-  Joined: R057, prelude_call and module_call do different things and their
-  names and parameters do not say so.
 - **R244**, low, `compiler/src/lower/exceptions.rs:531`: Nine names for making
   an exception of exceptions.py, among them new_exception and exception_new,
   and a class id named object.

@@ -88,7 +88,7 @@ impl Lowering<'_, '_> {
         site: Site,
     ) -> Result<Expr, Error> {
         let name = order_methods(op).expect("an order").0.trim_matches('_');
-        self.module_call_at("tuple", node, name, vec![left, right], site)
+        self.prelude_call_at(node, ("tuple", name), vec![left, right], site)
     }
 
     /// `value`, the tuple of fixed length of `node`, as a tuple of
@@ -453,7 +453,7 @@ impl Lowering<'_, '_> {
             .and_then(|rep| self.list_or_none(rep))
             .ok_or_else(unsupported_here)?;
         let list = self.list_of_items(list, &tuple.elts, self.site(expr.range()))?;
-        let value = self.module_call(expr, "tuple", "list_tuple", vec![list])?;
+        let value = self.prelude_call(expr, ("tuple", "list_tuple"), vec![list])?;
         self.coerce(value, rep).ok_or_else(unsupported_here)
     }
 
@@ -935,11 +935,11 @@ impl Lowering<'_, '_> {
         let value = match value.rep() {
             Rep::Object(class) if self.is_plain_tuple(class) => value,
             rep if self.list_or_none(rep).is_some() => {
-                self.module_call(call, "tuple", "list_tuple", vec![value])?
+                self.prelude_call(call, ("tuple", "list_tuple"), vec![value])?
             }
             _ => {
                 let it = self.iter_hinted(arg, value, self.site(arg.range()))?;
-                self.module_call(call, "tuple", "tuple_of", vec![it])?
+                self.prelude_call(call, ("tuple", "tuple_of"), vec![it])?
             }
         };
         self.coerce(value, rep)

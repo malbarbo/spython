@@ -183,9 +183,8 @@ impl<'a> Lowering<'a, '_> {
         let put = |stmts: &mut Vec<Stmt>, run: &mut Vec<(String, Expr)>| {
             for (key, value) in take(run) {
                 let args = vec![func(), read(kw), Expr::Str(key), value];
-                stmts.push(Stmt::Expr(self.prelude_call_at(
-                    "calls",
-                    "add_keyword",
+                stmts.push(Stmt::Expr(self.prelude_call_exact_at(
+                    ("calls", "add_keyword"),
                     args,
                     site,
                 )?));
@@ -200,9 +199,8 @@ impl<'a> Lowering<'a, '_> {
                     return Err(self.unsupported_type(&keyword.value, "a ** of this type"));
                 }
                 let args = vec![func(), read(kw), value];
-                stmts.push(Stmt::Expr(self.prelude_call_at(
-                    "calls",
-                    "add_keywords",
+                stmts.push(Stmt::Expr(self.prelude_call_exact_at(
+                    ("calls", "add_keywords"),
                     args,
                     site,
                 )?));
@@ -346,8 +344,8 @@ impl<'a> Lowering<'a, '_> {
             }
             None => "bind",
         };
-        let bind =
-            (self.prelude_call_at("calls", bind, args, Site::Caller)).expect("bind of the prelude");
+        let bind = (self.prelude_call_exact_at(("calls", bind), args, Site::Caller))
+            .expect("bind of the prelude");
         let values = values
             .into_iter()
             .map(|value| value.expect("a value"))

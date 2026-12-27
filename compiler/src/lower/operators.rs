@@ -170,7 +170,7 @@ impl<'a> Lowering<'a, '_> {
         let mut stmts = Vec::new();
         let empty = self.list_of_items(class, &[], self.site(expr.range()))?;
         let zs = self.hold(&mut stmts, empty);
-        let fill = self.list_call(expr, "concat_into", vec![read(zs), left, right])?;
+        let fill = self.prelude_call(expr, ("list", "concat_into"), vec![read(zs), left, right])?;
         stmts.push(Stmt::Expr(fill));
         Ok(Expr::Block {
             stmts,
@@ -451,7 +451,7 @@ impl<'a> Lowering<'a, '_> {
         if sub.rep() != Rep::Str || s.rep() != Rep::Str {
             return Err(unsupported(c, "in between values that are not strs"));
         }
-        self.prelude_call(c, "str", "is_in", vec![sub, s])
+        self.prelude_call(c, ("str", "is_in"), vec![sub, s])
     }
 
     /// The comparison `c`, with `ops` and the lowered `operands`, each with
@@ -862,7 +862,7 @@ impl<'a> Lowering<'a, '_> {
                 site: self.site(node.range()),
             });
         }
-        self.prelude_call(node, "int", "power", vec![base, exp])
+        self.prelude_call(node, ("int", "power"), vec![base, exp])
     }
 
     pub(super) fn unary(&self, u: &ast::ExprUnaryOp) -> Result<Expr, Error> {

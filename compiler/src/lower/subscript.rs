@@ -57,7 +57,7 @@ impl<'a> Lowering<'a, '_> {
         let args = std::iter::once(value)
             .chain(self.list_slice_bounds(slice)?)
             .collect();
-        self.module_call_at(module, sub, name, args, self.site(sub.range()))
+        self.prelude_call_at(sub, (module, name), args, self.site(sub.range()))
     }
 
     /// `sub`, the subscript `expr` of `value`, a uniform value of the
@@ -204,7 +204,7 @@ impl<'a> Lowering<'a, '_> {
                     .map(|part| self.uniform(part))
                     .collect::<Vec<_>>();
                 let args = std::iter::once(value).chain(args).collect();
-                return self.prelude_call(sub, "str", "slice_step", args);
+                return self.prelude_call(sub, ("str", "slice_step"), args);
             }
             return Ok(Expr::Slice {
                 value: Box::new(value),
@@ -259,7 +259,9 @@ impl<'a> Lowering<'a, '_> {
             let args = std::iter::once(object)
                 .chain(self.list_slice_bounds(slice)?)
                 .collect();
-            return self.list_call(target, name, args).map(Stmt::Expr);
+            return self
+                .prelude_call(target, ("list", name), args)
+                .map(Stmt::Expr);
         }
         let deletes =
             (object.rep().class()).is_some_and(|class| self.method(class, "__delitem__").is_some());
@@ -371,7 +373,8 @@ impl<'a> Lowering<'a, '_> {
             .into_iter()
             .chain(self.list_slice_bounds(slice)?)
             .collect();
-        self.list_call(target, name, args).map(Stmt::Expr)
+        self.prelude_call(target, ("list", name), args)
+            .map(Stmt::Expr)
     }
 
     /// `a`, an operator with assignment on the item `target`, as
@@ -456,7 +459,7 @@ impl<'a> Lowering<'a, '_> {
             None => ("slice_of", "set_slice"),
         };
         let args = std::iter::once(read(container)).chain(bounds());
-        let left = self.list_call(target, get, args.collect())?;
+        let left = self.prelude_call(target, ("list", get), args.collect())?;
         let right = self.expr(&a.value)?;
         let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
         if value.rep() != container.1 {
@@ -467,7 +470,7 @@ impl<'a> Lowering<'a, '_> {
             ));
         }
         let args = [value, read(container)].into_iter().chain(bounds());
-        let set = self.list_call(target, set, args.collect())?;
+        let set = self.prelude_call(target, ("list", set), args.collect())?;
         Ok(Stmt::Expr(Expr::Block {
             stmts,
             value: Box::new(set),

@@ -233,9 +233,8 @@ impl Lowering<'_, '_> {
                         Rep::I64,
                         Site::Caller,
                     ))),
-                    Arm::Unhashable => Stmt::Return(Some(self.prelude_call_at(
-                        "dict",
-                        "unhashable",
+                    Arm::Unhashable => Stmt::Return(Some(self.prelude_call_exact_at(
+                        ("dict", "unhashable"),
                         vec![uniform()],
                         Site::Caller,
                     )?)),
@@ -326,9 +325,8 @@ impl Lowering<'_, '_> {
                 }
                 let object = param(0, Rep::Object(class));
                 let hash = match source {
-                    Source::Unhashable => self.prelude_call_at(
-                        "dict",
-                        "unhashable",
+                    Source::Unhashable => self.prelude_call_exact_at(
+                        ("dict", "unhashable"),
                         vec![self.uniform(object)],
                         Site::Caller,
                     )?,
@@ -380,7 +378,8 @@ impl Lowering<'_, '_> {
             }
             _ => {
                 let node = def.map_or(TextRange::default(), Ranged::range);
-                let tuple = |name, args| self.prelude_call_at("tuple", name, args, Site::Never);
+                let tuple =
+                    |name, args| self.prelude_call_exact_at(("tuple", name), args, Site::Never);
                 let mut hash = tuple("hash_start", Vec::new())?;
                 for &i in &fields {
                     let item = self.hash_value(&node, field(i), site)?;

@@ -695,7 +695,7 @@ impl<'a> Lowering<'a, '_> {
             self.any_args.set(true);
             let list = self.prelude_class(PreludeClass::List);
             let list = self.list_of_items(list, args, self.site(call.range()))?;
-            return self.module_call(call, "tuple", "list_tuple", vec![list]);
+            return self.prelude_call(call, ("tuple", "list_tuple"), vec![list]);
         }
         let values = (args.iter())
             .map(|arg| Ok((arg, self.expr(arg)?)))

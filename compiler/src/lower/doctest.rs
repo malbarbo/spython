@@ -123,7 +123,7 @@ impl<'a> Lowering<'a, '_> {
             Expr::Bool(tests.input.verbose),
         ];
         let site = self.hidden_site();
-        let report = self.prelude_call_at("doctest", "example", args, site)?;
+        let report = self.prelude_call_exact_at(("doctest", "example"), args, site)?;
         // 1 is the outcome of an example that fails, and 2 of one that
         // raises.
         let count = |counter, counted| {
@@ -153,7 +153,7 @@ impl<'a> Lowering<'a, '_> {
         }
         let site = self.hidden_site();
         let call = |name: &str, args| {
-            self.prelude_call_at("doctest", name, args, site)
+            self.prelude_call_exact_at(("doctest", name), args, site)
                 .map(Stmt::Expr)
         };
         let zero = |var| Stmt::Assign {
@@ -202,7 +202,7 @@ impl<'a> Lowering<'a, '_> {
             .into_iter()
             .map(|var| load_global(var, Rep::Int))
             .collect();
-        let failures = self.prelude_call_at("doctest", "summary", args, site)?;
+        let failures = self.prelude_call_exact_at(("doctest", "summary"), args, site)?;
         stmts.push(Stmt::Exit(failures));
         Ok(stmts)
     }

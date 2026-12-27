@@ -115,7 +115,7 @@ impl<'a> Lowering<'a, '_> {
             ("dist", [p, q], []) => self.dist(call, p, q)?,
             ("isqrt", [n], []) => {
                 let args = vec![self.math_int(n)?];
-                self.prelude_call(call, "math", member, args)?
+                self.prelude_call(call, ("math", member), args)?
             }
             ("comb" | "perm", [n, k], []) => Expr::IntChoose {
                 choice: if member == "comb" {
@@ -130,7 +130,7 @@ impl<'a> Lowering<'a, '_> {
             // CPython takes `perm(n)` to `factorial(n)`, with its errors.
             ("factorial" | "perm", [n], []) => {
                 let args = vec![self.math_int(n)?];
-                self.prelude_call(call, "math", "factorial", args)?
+                self.prelude_call(call, ("math", "factorial"), args)?
             }
             ("fmod", [x, y], []) => Expr::Fmod {
                 x: Box::new(self.math_float(x)?),
@@ -183,7 +183,7 @@ impl<'a> Lowering<'a, '_> {
             return Err(self.unsupported_type(arg, "fsum of an iterable of this type"));
         }
         let it = self.iter_from(arg, self.items_expr(arg)?, self.site(arg.range()))?;
-        self.module_call(call, "math", "fsum", vec![it])
+        self.prelude_call(call, ("math", "fsum"), vec![it])
     }
 
     /// `math.prod(xs)` or `math.prod(xs, start=start)` of `arg`, an
@@ -215,7 +215,7 @@ impl<'a> Lowering<'a, '_> {
         let start = self.uniform(start);
         let start = read(self.hold(&mut stmts, start));
         let it = self.iter_from(arg, value, self.site(arg.range()))?;
-        let value = self.module_call(call, "math", "prod", vec![it, start])?;
+        let value = self.prelude_call(call, ("math", "prod"), vec![it, start])?;
         Ok(Expr::block(stmts, value))
     }
 
@@ -247,7 +247,7 @@ impl<'a> Lowering<'a, '_> {
         let ps = self.items_list(call, p, p_value)?;
         let ps = read(self.hold(&mut stmts, ps));
         let qs = self.items_list(call, q, q_value)?;
-        let value = self.module_call(call, "math", "dist", vec![ps, qs])?;
+        let value = self.prelude_call(call, ("math", "dist"), vec![ps, qs])?;
         Ok(Expr::block(stmts, value))
     }
 
@@ -260,7 +260,7 @@ impl<'a> Lowering<'a, '_> {
         let p_it = self.iter_from(p, p_value, self.site(p.range()))?;
         let p_it = read(self.hold(&mut stmts, p_it));
         let q_it = self.iter_from(q, q_value, self.site(q.range()))?;
-        let value = self.module_call(call, "math", "sumprod", vec![p_it, q_it])?;
+        let value = self.prelude_call(call, ("math", "sumprod"), vec![p_it, q_it])?;
         Ok(Expr::block(stmts, value))
     }
 
@@ -279,7 +279,7 @@ impl<'a> Lowering<'a, '_> {
             })
             .collect::<Result<_, Error>>()?;
         let list = self.new_done(list, [items], self.site(call.range()));
-        self.module_call(call, "math", "hypot", vec![list])
+        self.prelude_call(call, ("math", "hypot"), vec![list])
     }
 
     /// A call of `member`, a function of `math` of one number. `None` when
@@ -295,7 +295,7 @@ impl<'a> Lowering<'a, '_> {
             "isnan" | "isinf" | "isfinite" | "degrees" | "radians" | "frexp" | "modf"
         ) {
             let args = vec![self.math_float(arg)?];
-            return self.prelude_call(call, "math", member, args).map(Some);
+            return self.prelude_call(call, ("math", member), args).map(Some);
         }
         if let Some(func) = MathFunc::of(member) {
             return Ok(Some(Expr::MathCall {
@@ -399,7 +399,7 @@ impl<'a> Lowering<'a, '_> {
     fn math_float(&self, arg: &ast::Expr) -> Result<Expr, Error> {
         let operand = self.math_number(arg)?;
         if operand.rep() == Rep::Uniform {
-            return self.prelude_call(arg, "number", "as_float", vec![operand]);
+            return self.prelude_call(arg, ("number", "as_float"), vec![operand]);
         }
         float_value(operand, arg)
     }

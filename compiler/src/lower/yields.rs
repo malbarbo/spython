@@ -221,7 +221,7 @@ impl Lowering<'_, '_> {
                 .ok_or_else(|| self.unsupported_type(iterable, "items of this type"))?;
             let delegate = |on| {
                 let args = vec![widen(read(it), iter), Expr::Bool(on)];
-                (self.module_call_at("iterators", node, "delegate", args, site)).map(Stmt::Expr)
+                (self.prelude_call_at(node, ("iterators", "delegate"), args, site)).map(Stmt::Expr)
             };
             Ok(vec![
                 delegate(true)?,
@@ -254,7 +254,7 @@ impl Lowering<'_, '_> {
         } else {
             let it = widen(read(it.expect("a generator")), iter);
             let args = vec![it, Expr::Bool(self.takes_none(&shape))];
-            let result = self.module_call_at("iterators", node, "result_of", args, site)?;
+            let result = self.prelude_call_at(node, ("iterators", "result_of"), args, site)?;
             let value = (self.rep_of(Some(shape)))
                 .and_then(|rep| self.coerce_or_narrow(result, rep, site))
                 .ok_or_else(|| unsupported(node, what))?;

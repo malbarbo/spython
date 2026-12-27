@@ -300,7 +300,7 @@ impl Lowering<'_, '_> {
         let it = self.iter_from(node, value, site)?;
         let int = |n: usize| Expr::Int(i32::try_from(n).expect("fewer than 2^31 targets"));
         let args = vec![it, int(before), int(after), Expr::Bool(star)];
-        self.module_call_at("tuple", target, "unpack_items", args, site)
+        self.prelude_call_at(target, ("tuple", "unpack_items"), args, site)
     }
 
     /// `value` as the unpacking reads it, once for each item. A read of a
@@ -417,10 +417,9 @@ impl Lowering<'_, '_> {
             false => ("check_unpack", before),
         };
         let expected = Expr::Int(i32::try_from(expected).expect("fewer than 2^31 targets"));
-        stmts.push(Stmt::Expr(self.module_call_at(
-            "tuple",
+        stmts.push(Stmt::Expr(self.prelude_call_at(
             target,
-            check,
+            ("tuple", check),
             vec![read(len), expected],
             site,
         )?));
@@ -457,7 +456,7 @@ impl Lowering<'_, '_> {
                 Sequence::Str => ("str", "chars"),
             };
             let args = vec![held.read(), int(before), from_end(after)];
-            items.push(self.module_call_at(module, target, name, args, site)?);
+            items.push(self.prelude_call_at(target, (module, name), args, site)?);
         }
         items.extend((1..=after).rev().map(|n| item(from_end(n))));
         Ok(items)
