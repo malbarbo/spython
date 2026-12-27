@@ -32,6 +32,7 @@ mod exceptions;
 mod finally;
 mod float;
 mod format;
+mod from_import;
 mod functions;
 mod generator_expressions;
 mod generators;
