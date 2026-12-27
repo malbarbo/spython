@@ -37,6 +37,7 @@ mod method_call;
 mod module_names;
 mod modules;
 mod name_error;
+mod narrow;
 mod number;
 mod operators;
 mod params;

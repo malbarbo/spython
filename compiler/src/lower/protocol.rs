@@ -12,6 +12,7 @@ use ty_python_semantic::HasType;
 use super::build::{if_rep, param, read_held, try_switch};
 use super::class::{Method, MethodKind, is_special};
 use super::class_test::PRIMITIVES;
+use super::expr::is_literal;
 use super::operators::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};
 use super::params::{check_type_params, params_of};
 use super::resolve::TypeForm;
@@ -21,7 +22,6 @@ use super::shapes::{
 };
 use super::split::HeldNode;
 use super::structural::Kind;
-use super::tuple::is_literal;
 use super::{Lowering, Unit, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names};

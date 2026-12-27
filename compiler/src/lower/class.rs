@@ -22,7 +22,7 @@ use super::class_flow::{Flow, Held as HeldNames, attribute_names, changed_names,
 use super::class_value::{TYPE_FIELDS, object_literals};
 use super::declare::Imported;
 use super::enums::{NAME, StrTest, VALUE};
-use super::expr::int_literal;
+use super::expr::{int_literal, is_literal};
 use super::flow::{
     body_attribute, first_assignment, names_in, reads_in, return_values, statement_name,
     written_attributes,
@@ -45,7 +45,6 @@ use super::shapes::{
     declared_shape, declares_type_var, expr_shape, function_info, is_module,
 };
 use super::special::order_methods;
-use super::tuple::is_literal;
 use super::{HashSet, Held, Lowering, Unit, private, unsupported};
 use crate::Error;
 use crate::cpython::dataclasses::{
@@ -8147,6 +8146,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if func.name == "dataclass"
                     && is_module(self.model().db(), func.file, KnownModule::Dataclasses)
         )
+    }
+
+    /// The rep of each field of an object of `class`.
+    pub(super) fn field_reps(&self, class: ClassId) -> Vec<Rep> {
+        let classes = self.classes.borrow();
+        classes
+            .get(class)
+            .fields
+            .iter()
+            .map(|(_, rep)| *rep)
+            .collect()
+    }
+
+    /// The number of fields of an object of `class`.
+    pub(super) fn field_count(&self, class: ClassId) -> usize {
+        self.classes.borrow().get(class).fields.len()
     }
 }
 

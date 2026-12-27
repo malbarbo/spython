@@ -398,4 +398,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         self.prelude_named("str", "repr_of")
     }
+
+    /// A function that the compiler writes, as [`Self::generated`] does,
+    /// whose code never raises.
+    pub(super) fn quiet(&self, params: Vec<Rep>, ret: Rep, body: Vec<Stmt>) -> FuncId {
+        let func = self.reserve_quiet(params, ret);
+        self.define(func, false, body);
+        func
+    }
 }

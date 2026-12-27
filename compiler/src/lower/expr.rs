@@ -713,6 +713,20 @@ pub(super) fn plain(value: Expr) -> Expr {
     }
 }
 
+/// Returns `true` if `expr` is a number or a `bool` in the text, which
+/// runs no code, `false` otherwise.
+pub(super) fn is_literal(expr: &ast::Expr) -> bool {
+    match expr {
+        ast::Expr::NumberLiteral(_) | ast::Expr::BooleanLiteral(_) => true,
+        ast::Expr::UnaryOp(ast::ExprUnaryOp {
+            op: ast::UnaryOp::USub,
+            operand,
+            ..
+        }) => matches!(&**operand, ast::Expr::NumberLiteral(_)),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use ruff_text_size::TextRange;

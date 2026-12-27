@@ -179,18 +179,6 @@ is the rest.
   block of `in` beside `contains` as `membership`. Put the part of the comment
   about `NotImplemented` above `fixed`. `compare` dispatches to the two, and
   its doc says so and then describes the chain.
-- **R086**, low, `compiler/src/lower/tuple.rs:881`: tuple.rs holds the
-  narrowing of any uniform value and helpers that have nothing to do with
-  tuples.
-  Also: `compiler/src/lower/tuple.rs:888`, `compiler/src/lower/tuple.rs:1529`,
-  `compiler/src/lower/tuple.rs:1057`, `compiler/src/lower/tuple.rs:543` and 3
-  more.
-  Proposal: Make lower/narrow.rs with narrow, narrow_seen, seen_tuple, as_seen,
-  items_only, normalizer, normalizer_body, before_narrow and Normalize,
-  together with the change of R079, which rewrites the same functions. Put
-  quiet_call and quiet beside generated_call and generated, field_reps and
-  field_count in class.rs, and is_literal with the tests of nodes.
-  primitive_compare can stay, since the order of the items of a tuple uses it.
 - **R093**, low, `compiler/src/lower/stmt.rs:1093`: The lowering of `raise` is
   in `stmt.rs`, apart from `try`, the cause and the creation of exceptions in
   `exceptions.rs`.
