@@ -104,7 +104,7 @@ use reps::{Arrays, FuncTypes, TypeArg};
 use scope::{Comprehension, Namespace, Scope, Vars, extended};
 use shapes::{DefId, Shape, expr_shape, type_text};
 use sites::{SiteKey, attr_ranges};
-use split::{HeldNode, Substitute};
+use split::{HeldNode, Substitutes};
 
 /// The program of `main`, which runs the doctests of `tests` after the body
 /// of the file.
@@ -541,9 +541,7 @@ struct Context<'a, 'db> {
     scope: RefCell<Option<Scope>>,
     /// The comprehensions around the code of the module.
     comprehension: RefCell<Comprehension>,
-    /// The value that the lowering gives for each node, by its range, in
-    /// place of the lowering of the node.
-    substitutes: RefCell<Vec<(TextRange, Substitute)>>,
+    substitutes: Substitutes,
     /// The rep of each type variable of the copy of a generic function of
     /// the prelude whose signature or body the lowering is in.
     types: RefCell<Vec<(String, TypeArg)>>,
@@ -583,7 +581,7 @@ impl<'a, 'db> Context<'a, 'db> {
             module_handlers: Cell::new(0),
             scope: RefCell::new(None),
             comprehension: RefCell::default(),
-            substitutes: RefCell::default(),
+            substitutes: Substitutes::default(),
             types: RefCell::new(types),
             ops: RefCell::new(ops),
             raises: Cell::new(false),

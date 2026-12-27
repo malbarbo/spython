@@ -179,24 +179,6 @@ is the rest.
   keeping the `repr` of the object for the message, and remove `int_of`. Do it
   together with R014, which changes `index_object`. `kind_of` stays in
   percent.py and enum.py.
-- **R044**, low, `compiler/src/lower/expr.rs:493`: split_call and
-  protocol_builtin push Substitute::Once by hand, without the removal and the
-  check that substituting makes.
-  Also: `compiler/src/lower/expr.rs:510`, `compiler/src/lower/expr.rs:516`,
-  `compiler/src/lower/expr.rs:546`, `compiler/src/lower/expr.rs:563` and 4
-  more.
-  Proposal: Move `Substitute`, `substitutes`, `substitute`, `substituting`,
-  `hold_after`, the `by_*` functions, `split_operands`, `constraint_reps`,
-  `split_reps`, `union_reps`, `attribute_union`, `members`, `member_reps` and
-  `union_field` to lower/split.rs, with a doc that says which entry fits which
-  operation. Keep the list private there behind two scoped entries:
-  `with_value(node, value, lower)`, for one read, which removes the entry on
-  success and on error and refuses an unread one; and `with_locals(ranges, var,
-  rep, lower)`, for many reads, for `for_items` and the `yield from`. The five
-  places of expr.rs use `with_value`. Run the whole of the tests, since the new
-  check may refuse a builtin that never read its argument.
-  Joined: R203, The split of a value by its types is half in mod.rs and half in
-  expr.rs, and four files push the substitutes by hand.
 - **R050**, low, `compiler/src/lower/expr.rs:1338`: How a set display is used
   goes from display_in to set through a Cell of the whole lowering.
   Also: `compiler/src/lower/expr.rs:1355`, `compiler/src/lower/mod.rs:805`.

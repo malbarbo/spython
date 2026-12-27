@@ -1,6 +1,8 @@
 //! The code of an operation whose operands may have more than one rep: a test of
 //! each operand and an arm for each rep.
 
+use std::cell::RefCell;
+
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
@@ -12,8 +14,19 @@ use super::{Held, Lowering, unsupported};
 use crate::Error;
 use crate::ir::{Expr, Place, Rep, Site, Stmt, VarId};
 
+/// The value that the lowering gives for each node, by its range, in place
+/// of the lowering of the node.
+#[derive(Default)]
+pub(super) struct Substitutes(RefCell<Vec<(TextRange, Substitute)>>);
+
+impl Substitutes {
+    pub(super) fn swap(&self, other: &Self) {
+        self.0.swap(&other.0);
+    }
+}
+
 /// The value that the lowering gives for a node in place of its lowering.
-pub(super) enum Substitute {
+enum Substitute {
     /// A value for one read of the node, such as an argument that ran
     /// before the lowering of its call.
     Once(Expr),
@@ -203,14 +216,35 @@ impl Lowering<'_, '_> {
         held: &[HeldNode],
         lower: impl FnOnce() -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
-        let reads = (held.iter()).map(|(range, held)| (*range, Substitute::Once(read_held(*held))));
-        self.context.substitutes.borrow_mut().extend(reads);
-        let value = lower();
-        let mut substitutes = self.context.substitutes.borrow_mut();
-        let count = substitutes.len();
-        substitutes.retain(|(range, _)| held.iter().all(|(held, _)| held != range));
-        let unread = substitutes.len() != count;
-        drop(substitutes);
+        let reads = held.iter().map(|(range, held)| (*range, read_held(*held)));
+        self.substituting_values(node, reads.collect(), lower)
+    }
+
+    /// What `lower` gives, where its one read of the node at `range` gets
+    /// `value`, whose code runs there. A lowering that does not read the
+    /// node drops that code, so it is unsupported.
+    pub(super) fn substituting_value<T>(
+        &self,
+        range: TextRange,
+        value: Expr,
+        lower: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.substituting_values(&range, vec![(range, value)], lower)
+    }
+
+    /// [`Self::substituting_value`] for the value of each node of `values`. The
+    /// refusal is at `node`.
+    fn substituting_values<T>(
+        &self,
+        node: &impl Ranged,
+        values: Vec<(TextRange, Expr)>,
+        lower: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let ranges: Vec<TextRange> = values.iter().map(|(range, _)| *range).collect();
+        let once = values
+            .into_iter()
+            .map(|(range, value)| (range, Substitute::Once(value)));
+        let (value, unread) = self.with_substitutes(once.collect(), &ranges, lower);
         let value = value?;
         if unread {
             return Err(unsupported(node, "this code on a value of a union"));
@@ -218,10 +252,39 @@ impl Lowering<'_, '_> {
         Ok(value)
     }
 
-    /// The value that [`Self::substitutes`] has for `node`, and `None` for
-    /// a node without one. A value for one read leaves the list.
+    /// What `lower` gives, where every read of a node at one of `ranges`
+    /// reads the local `var` of `rep`.
+    pub(super) fn substituting_local<T>(
+        &self,
+        ranges: &[TextRange],
+        (var, rep): (VarId, Rep),
+        lower: impl FnOnce() -> T,
+    ) -> T {
+        let locals = (ranges.iter()).map(|range| (*range, Substitute::Local(var, rep)));
+        self.with_substitutes(locals.collect(), ranges, lower).0
+    }
+
+    /// What `lower` gives with `added`, the substitutes of the nodes at
+    /// `ranges`, in the list, and whether one of them is there after it. No
+    /// one stays there.
+    fn with_substitutes<T>(
+        &self,
+        added: Vec<(TextRange, Substitute)>,
+        ranges: &[TextRange],
+        lower: impl FnOnce() -> T,
+    ) -> (T, bool) {
+        self.context.substitutes.0.borrow_mut().extend(added);
+        let value = lower();
+        let mut substitutes = self.context.substitutes.0.borrow_mut();
+        let count = substitutes.len();
+        substitutes.retain(|(range, _)| !ranges.contains(range));
+        (value, substitutes.len() != count)
+    }
+
+    /// The value that takes the place of the lowering of `node`, and `None`
+    /// for a node without one. A value for one read leaves the list.
     pub(super) fn substitute(&self, node: &impl Ranged) -> Option<Expr> {
-        let mut substitutes = self.context.substitutes.borrow_mut();
+        let mut substitutes = self.context.substitutes.0.borrow_mut();
         let i = (substitutes.iter()).position(|(range, _)| *range == node.range())?;
         if let Some((_, Substitute::Local(var, rep))) = substitutes.get(i) {
             return Some(read((Place::Local(*var), *rep)));

@@ -12,7 +12,6 @@ use super::exceptions::except_reads;
 use super::prelude_class::PreludeClass;
 use super::scope::{Scope, Vars};
 use super::shapes::{Builtin, Shape, expr_shape, function_info};
-use super::split::Substitute;
 use super::{Held, Lowering, Yields, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -250,8 +249,8 @@ impl Lowering<'_, '_> {
         let (mut stmts, it) = self.yield_from(node)?;
         let site = self.site(node.range());
         let iter = Rep::Object(self.prelude_class(PreludeClass::Iter));
-        let value = if matches!(shape, Shape::None) {
-            Substitute::Once(Expr::None)
+        let lowered = if matches!(shape, Shape::None) {
+            self.substituting_value(node.range(), Expr::None, lower)?
         } else {
             let it = widen(read(it.expect("a generator")), iter);
             let args = vec![it, Expr::Bool(self.takes_none(&shape))];
@@ -259,18 +258,12 @@ impl Lowering<'_, '_> {
             let value = (self.rep_of(Some(shape)))
                 .and_then(|rep| self.coerce_or_narrow(result, rep, site))
                 .ok_or_else(|| unsupported(node, what))?;
-            match self.hold(&mut stmts, value) {
-                (Place::Local(var), rep) => Substitute::Local(var, rep),
-                (Place::Global(_), _) => unreachable!("a yield from outside a function"),
-            }
+            let (Place::Local(var), rep) = self.hold(&mut stmts, value) else {
+                unreachable!("a yield from outside a function");
+            };
+            self.substituting_local(&[node.range()], (var, rep), lower)?
         };
-        self.context
-            .substitutes
-            .borrow_mut()
-            .push((node.range(), value));
-        let lowered = lower();
-        (self.context.substitutes.borrow_mut()).retain(|(range, _)| *range != node.range());
-        stmts.extend(lowered?);
+        stmts.extend(lowered);
         Ok(stmts)
     }
 

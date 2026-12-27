@@ -11,7 +11,6 @@ use super::number::float_value;
 use super::params::{Sig, bound_params_of};
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape, is_builtins, is_site_builtins};
-use super::split::Substitute;
 use super::structural::Method;
 use super::{Lowering, unsupported};
 use crate::Error;
@@ -52,18 +51,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let value = self.expr(arg)?;
         let Some(reps) = self.union_reps(&value, arg) else {
-            self.context
-                .substitutes
-                .borrow_mut()
-                .push((arg.range(), Substitute::Once(value)));
-            return self.call_expr(call, name);
+            return self.substituting_value(arg.range(), value, || self.call_expr(call, name));
         };
         self.by_reps_as(expr, [(value, reps)], &|[value]| {
-            self.context
-                .substitutes
-                .borrow_mut()
-                .push((arg.range(), Substitute::Once(value)));
-            self.call_expr(call, name)
+            self.substituting_value(arg.range(), value, || self.call_expr(call, name))
         })
     }
 
@@ -90,11 +81,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let value = self.expr(first)?;
         if value.rep() != Rep::Uniform {
-            self.context
-                .substitutes
-                .borrow_mut()
-                .push((first.range(), Substitute::Once(value)));
-            return self.call_expr(call, Some(name)).map(Some);
+            let lower = || self.call_expr(call, Some(name));
+            return self
+                .substituting_value(first.range(), value, lower)
+                .map(Some);
         }
         // `len` and `int` give an `int`, and `float` a `float`, of any type.
         let ret = match name {
@@ -108,8 +98,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let first = first.range();
         let value = self.protocol_op(call, &protocol, (args, 0, ret), move |this, mut ops| {
             let value = ops.swap_remove(0);
-            (this.context.substitutes.borrow_mut()).push((first, Substitute::Once(value)));
-            this.substituting(&owned, &held, || this.call_expr(&owned, Some(name)))
+            this.substituting_value(first, value, || {
+                this.substituting(&owned, &held, || this.call_expr(&owned, Some(name)))
+            })
         })?;
         Ok(Some(value))
     }

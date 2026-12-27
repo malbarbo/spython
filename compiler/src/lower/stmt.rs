@@ -9,7 +9,6 @@ use super::prelude_class::PreludeClass;
 use super::scope::BodyName;
 use super::shapes::{Shape, declared_shape, expr_shape};
 use super::special::is_not_implemented;
-use super::split::Substitute;
 use super::unpack::dict_part;
 use super::yields::yield_from_value;
 use super::{Lowering, unsupported};
@@ -471,13 +470,7 @@ impl<'a> Lowering<'a, '_> {
         let reads = super::flow::reads_of(&f.body, target.id.as_str());
         let mut bodies = Vec::new();
         for (var, rep) in items {
-            let loads = reads
-                .iter()
-                .map(|range| (*range, Substitute::Local(*var, *rep)));
-            self.context.substitutes.borrow_mut().extend(loads);
-            let body = self.body(&f.body);
-            (self.context.substitutes.borrow_mut()).retain(|(range, _)| !reads.contains(range));
-            bodies.push(body?);
+            bodies.push(self.substituting_local(&reads, (*var, *rep), || self.body(&f.body))?);
         }
         let else_ = self.body(&f.orelse)?;
         if !super::flow::jumps(&f.body) {
