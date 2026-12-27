@@ -404,6 +404,10 @@ rewrite of them.
   toolchain for Windows, macOS or musl. The other jobs run in the flake.
 - The pygments test reads the port in `../pygments`, a repository of its
   own beside this one, outside the flake.
+- The two tests of the corpus of the compiler, and `measure_corpus`, read the
+  programs of `../na-programacao`, a repository beside this one, outside the
+  flake. Without it they run on `cli/tests/inputs` alone, and say so in an
+  output that cargo hides when the test passes.
 - `unsafe` is allowed in these places, for the reason given:
   - `wasm/src/lib.rs`: the functions the browser's JavaScript calls, which
     pass pointers and lengths.

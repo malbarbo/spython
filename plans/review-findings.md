@@ -220,24 +220,6 @@ is the rest.
   each open program that compiles or is refused in compiler/tests/probes, with
   its outcome in EXPECTED of probes.rs. Before adding the ones that trap or end
   in an internal error, check that Outcome can describe them.
-- **R270**, low, in part, `AGENTS.md:391`: The tests of the corpus read
-  ../na-programacao, which AGENTS.md does not list among what is outside the
-  flake, and a run without it passes with no visible sign.
-  Also: `compiler/tests/run/corpus.rs:42`, `compiler/tests/run/corpus.rs:59`,
-  `compiler/tests/run/corpus.rs:66`, `compiler/tests/run/measure.rs:705`.
-  Seen: AGENTS.md lists only ../pygments under Exceptions, while corpus()
-  (corpus.rs:42) adds ../na-programacao when it is there, for two default tests
-  and measure_corpus, and no file of rules or CI names it. The skip is written
-  with eprintln, which cargo hides for a test that passes. The choice itself is
-  deliberate: the doc of corpus() says 'when it is there', and plan 009 (step
-  25) cites corpus.rs as the model for a skip that is written. cli/tests/inputs
-  stays covered and checked without the book.
-  Proposal: List ../na-programacao in the Exceptions of AGENTS.md beside
-  ../pygments, saying that the two corpus tests and measure_corpus read it and
-  that without it they run on cli/tests/inputs alone. Splitting the book into
-  tests of its own, so that the output of cargo shows whether they ran, is a
-  second step. It also takes slow tests out of the default command, which
-  PENDING.md asks for.
 
 ## Against a recorded decision
 
