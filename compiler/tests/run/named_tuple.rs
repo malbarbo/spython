@@ -3,7 +3,9 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, stops_at_the_named_tuple_limit, succeeds_as_cpython, unsupported};
+use super::{
+    run, same_as_cpython, stops_at_the_named_tuple_limit, succeeds_as_cpython, unsupported,
+};
 
 #[test]
 fn a_named_tuple_is_a_tuple_with_names() {
@@ -771,4 +773,45 @@ fn a_narrowed_named_tuple_with_a_count_of_its_own_stops_the_program() {
          print(v.count('x'))\n          \
          ^\n",
     );
+}
+
+/// The read of the field stops, and the value does not go on to a variable
+/// of a type that does not hold it.
+#[test]
+fn a_field_that_changed_after_the_test_of_a_tuple_stops_at_the_read() {
+    let source = indoc! {r#"
+        from typing import NamedTuple
+
+
+        class N(NamedTuple):
+            a: int
+
+
+        class H:
+            v: int | tuple[str | None, str]
+
+            def __init__(self, v: int | tuple[str | None, str]) -> None:
+                self.v = v
+
+
+        def change(h: H) -> None:
+            h.v = 3
+
+
+        def f(h: H) -> None:
+            if isinstance(h.v, int):
+                return
+            change(h)
+            x: str | tuple[str | None, str] = h.v
+            print(x)
+
+
+        print(N(1))
+        f(H(("a", "b")))
+    "#};
+    let output = run("a_field_changed_after_the_test_of_a_tuple", source);
+    let end = "\nspython: the field 'v' changed after the test that narrowed its type\n";
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.ends_with(end), "{stderr}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "N(a=1)\n");
 }
