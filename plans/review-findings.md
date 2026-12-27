@@ -886,12 +886,6 @@ is the rest.
   Proposal: Rename it to `takes_one_more`, with the docstring 'Takes one more
   item of `it` and drops it. Returns `True` if there was one, `False`
   otherwise.', in iterators.py and tuple.py.
-- **R100**, low, `compiler/src/lower/consumer.rs:142`: The names of four
-  functions of the prelude are built by adding _from to another name.
-  Also: `compiler/src/lower/consumer.rs:442`.
-  Proposal: `min_max_name(op, key: bool, first: bool) -> &'static str` with the
-  eight names in one match. `min_max_named` calls it once with
-  `step.is_some()`, and `min_max_of` passes `false, false`.
 - **R137**, low, `compiler/src/emit/runtime/exc.rs:974`: In `Exceptions`, a
   method and a field of the same name do different things: `raise` and
   `reraise`.

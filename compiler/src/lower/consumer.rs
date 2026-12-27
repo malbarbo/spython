@@ -82,7 +82,11 @@ impl Lowering<'_, '_> {
         let value = self.items_expr(arg)?;
         let it = self.iter_from(arg, value, self.site(arg.range()))?;
         self.ordered_items(arg, &it)?;
-        self.prelude_call(call, ("consumers", min_max_name(op, false)), vec![it])
+        self.prelude_call(
+            call,
+            ("consumers", min_max_name(op, false, false)),
+            vec![it],
+        )
     }
 
     /// `min` or `max` with a `key`, of an iterable or of two or more values
@@ -144,13 +148,10 @@ impl Lowering<'_, '_> {
             self.hold(&mut stmts, self.iterator_call(read(it), "next", site))
         });
         let mut value = self.by_key(call, key, |key| {
-            let mut name = min_max_name(op, key.is_some()).to_owned();
+            let name = min_max_name(op, key.is_some(), step.is_some());
             let first = step.map(|step| self.step_field(step, 1));
-            if first.is_some() {
-                name.push_str("_from");
-            }
             let args = std::iter::once(read(it)).chain(first).chain(key).collect();
-            self.prelude_call(call, ("consumers", &name), args)
+            self.prelude_call(call, ("consumers", name), args)
         })?;
         if let Some((step, default)) = step.zip(default) {
             value = self
@@ -263,7 +264,11 @@ impl Lowering<'_, '_> {
     ) -> Result<Expr, Error> {
         let list = self.values_list(call, items, true)?;
         let it = self.list_iter(list, self.site(call.range()));
-        self.prelude_call(call, ("consumers", min_max_name(op, false)), vec![it])
+        self.prelude_call(
+            call,
+            ("consumers", min_max_name(op, false, false)),
+            vec![it],
+        )
     }
 
     /// A new iterator over `list`, a list.
@@ -448,13 +453,18 @@ impl Lowering<'_, '_> {
 }
 
 /// The function of the module `consumers` of the prelude for `op`, with a
-/// `key` or without one.
-fn min_max_name(op: MinMaxOp, key: bool) -> &'static str {
-    match (op, key) {
-        (MinMaxOp::Min, false) => "min_of",
-        (MinMaxOp::Max, false) => "max_of",
-        (MinMaxOp::Min, true) => "min_key",
-        (MinMaxOp::Max, true) => "max_key",
+/// `key` or without one, which takes the first item apart when `first`
+/// holds.
+fn min_max_name(op: MinMaxOp, key: bool, first: bool) -> &'static str {
+    match (op, key, first) {
+        (MinMaxOp::Min, false, false) => "min_of",
+        (MinMaxOp::Min, false, true) => "min_of_from",
+        (MinMaxOp::Min, true, false) => "min_key",
+        (MinMaxOp::Min, true, true) => "min_key_from",
+        (MinMaxOp::Max, false, false) => "max_of",
+        (MinMaxOp::Max, false, true) => "max_of_from",
+        (MinMaxOp::Max, true, false) => "max_key",
+        (MinMaxOp::Max, true, true) => "max_key_from",
     }
 }
 
