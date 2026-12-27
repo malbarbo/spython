@@ -19,7 +19,6 @@ use super::module_names::is_reserved;
 use super::resolve::Named;
 use super::scope::Scope;
 use super::shapes::{Shape, expr_shape, function_info};
-use super::stmt::is_library;
 use super::{Loaded, Lowering, TESTED, Unit, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names};
@@ -41,6 +40,45 @@ const MEMBER_FRAMES: i32 = 2;
 
 /// What follows the name of a package in the path of its file.
 pub(super) const PACKAGE_FILE: &str = "/__init__.py";
+
+/// The modules that a program may import. No import runs code in the
+/// compiled program.
+const MODULES: [&str; 6] = ["math", "enum", "dataclasses", "typing", "re", "sys"];
+
+/// Returns `true` if `module` is a module of the library that a program may
+/// import, `false` otherwise.
+fn is_library(module: &str) -> bool {
+    MODULES.contains(&module)
+}
+
+/// The names of `typing` that the program reads in an annotation alone.
+const ANNOTATION_NAMES: [&str; 25] = [
+    "Callable",
+    "ClassVar",
+    "Dict",
+    "Final",
+    "Generator",
+    "Iterable",
+    "ItemsView",
+    "Iterator",
+    "KeysView",
+    "List",
+    "Literal",
+    "LiteralString",
+    "Mapping",
+    "Never",
+    "NoReturn",
+    "NotRequired",
+    "Optional",
+    "Self",
+    "Required",
+    "Sequence",
+    "Set",
+    "Tuple",
+    "TypeAlias",
+    "Union",
+    "ValuesView",
+];
 
 /// What the state of a module holds. It starts at 0, before the first
 /// import.
@@ -428,6 +466,54 @@ impl<'a, 'db> Lowering<'a, 'db> {
             stmts.push(self.bind_import(imported_name(alias)));
         }
         Ok(stmts)
+    }
+
+    /// The statement `i`, a `from` import from a module of the library.
+    pub(super) fn import_library(&self, i: &ast::StmtImportFrom) -> Result<Vec<Stmt>, Error> {
+        let module = i.module.as_ref().map(|module| module.as_str());
+        let Some(module) = module.filter(|module| i.level == 0 && MODULES.contains(module)) else {
+            return Err(unsupported(i, "an import from this module"));
+        };
+        if let Some(alias) = i.names.iter().find(|alias| alias.name.as_str() == "*") {
+            return Err(unsupported(alias, "an import of every name"));
+        }
+        // The compiler reads `Enum`, `IntEnum`, `StrEnum`, `Flag`,
+        // `IntFlag`, `auto`, `unique`, `dataclass`, `field`, `KW_ONLY`,
+        // `InitVar` and `NamedTuple` in the form of a class alone, the other
+        // names of `typing` in an annotation or at their use, and every name
+        // of `math` at its use.
+        let known = |name: &str| match module {
+            "enum" => [
+                "Enum", "IntEnum", "StrEnum", "Flag", "IntFlag", "auto", "unique",
+            ]
+            .contains(&name),
+            "dataclasses" => {
+                ["dataclass", "field", "KW_ONLY", "InitVar", "replace"].contains(&name)
+            }
+            "typing" => {
+                ANNOTATION_NAMES.contains(&name)
+                    || [
+                        "Generic",
+                        "NamedTuple",
+                        "NewType",
+                        "Protocol",
+                        "TypeVar",
+                        "TypedDict",
+                        "assert_never",
+                        "final",
+                        "overload",
+                        "override",
+                    ]
+                    .contains(&name)
+            }
+            _ => true,
+        };
+        if let Some(alias) = i.names.iter().find(|alias| !known(alias.name.as_str())) {
+            return Err(unsupported(alias, "an import of this name"));
+        }
+        Ok((i.names.iter())
+            .map(|alias| self.bind_import(imported_name(alias)))
+            .collect())
     }
 
     /// Records that the import of `name`, which takes no value, ran in the

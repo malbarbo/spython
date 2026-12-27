@@ -3,7 +3,7 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
-use super::flow::{Declared, imported_name, is_added_import, is_pattern, live_body, live_clauses};
+use super::flow::{Declared, is_added_import, is_pattern, live_body, live_clauses};
 use super::params::{check_type_params, func_params};
 use super::prelude_class::PreludeClass;
 use super::scope::ClassValue;
@@ -15,45 +15,6 @@ use super::yields::yield_from_value;
 use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::{ArithOp, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
-
-/// The modules that a program may import. No import runs code in the
-/// compiled program.
-const MODULES: [&str; 6] = ["math", "enum", "dataclasses", "typing", "re", "sys"];
-
-/// Returns `true` if `module` is a module of the library that a program may
-/// import, `false` otherwise.
-pub(super) fn is_library(module: &str) -> bool {
-    MODULES.contains(&module)
-}
-
-/// The names of `typing` that the program reads in an annotation alone.
-const ANNOTATION_NAMES: [&str; 25] = [
-    "Callable",
-    "ClassVar",
-    "Dict",
-    "Final",
-    "Generator",
-    "Iterable",
-    "ItemsView",
-    "Iterator",
-    "KeysView",
-    "List",
-    "Literal",
-    "LiteralString",
-    "Mapping",
-    "Never",
-    "NoReturn",
-    "NotRequired",
-    "Optional",
-    "Self",
-    "Required",
-    "Sequence",
-    "Set",
-    "Tuple",
-    "TypeAlias",
-    "Union",
-    "ValuesView",
-];
 
 impl<'a> Lowering<'a, '_> {
     pub(super) fn body(&self, body: &'a [ast::Stmt]) -> Result<Vec<Stmt>, Error> {
@@ -784,54 +745,6 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(arg, "an exception with this argument"));
         }
         Ok(lowered)
-    }
-
-    /// The statement `i`, a `from` import from a module of the library.
-    fn import_library(&self, i: &ast::StmtImportFrom) -> Result<Vec<Stmt>, Error> {
-        let module = i.module.as_ref().map(|module| module.as_str());
-        let Some(module) = module.filter(|module| i.level == 0 && MODULES.contains(module)) else {
-            return Err(unsupported(i, "an import from this module"));
-        };
-        if let Some(alias) = i.names.iter().find(|alias| alias.name.as_str() == "*") {
-            return Err(unsupported(alias, "an import of every name"));
-        }
-        // The compiler reads `Enum`, `IntEnum`, `StrEnum`, `Flag`,
-        // `IntFlag`, `auto`, `unique`, `dataclass`, `field`, `KW_ONLY`,
-        // `InitVar` and `NamedTuple` in the form of a class alone, the other
-        // names of `typing` in an annotation or at their use, and every name
-        // of `math` at its use.
-        let known = |name: &str| match module {
-            "enum" => [
-                "Enum", "IntEnum", "StrEnum", "Flag", "IntFlag", "auto", "unique",
-            ]
-            .contains(&name),
-            "dataclasses" => {
-                ["dataclass", "field", "KW_ONLY", "InitVar", "replace"].contains(&name)
-            }
-            "typing" => {
-                ANNOTATION_NAMES.contains(&name)
-                    || [
-                        "Generic",
-                        "NamedTuple",
-                        "NewType",
-                        "Protocol",
-                        "TypeVar",
-                        "TypedDict",
-                        "assert_never",
-                        "final",
-                        "overload",
-                        "override",
-                    ]
-                    .contains(&name)
-            }
-            _ => true,
-        };
-        if let Some(alias) = i.names.iter().find(|alias| !known(alias.name.as_str())) {
-            return Err(unsupported(alias, "an import of this name"));
-        }
-        Ok((i.names.iter())
-            .map(|alias| self.bind_import(imported_name(alias)))
-            .collect())
     }
 
     fn return_(&self, r: &ast::StmtReturn) -> Result<Stmt, Error> {
