@@ -4,7 +4,8 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
-use super::{Inherited, InitCalls, Key, Method, MethodKind};
+use super::init::InitCalls;
+use super::{Inherited, Key, Method, MethodKind};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{Binding, ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};

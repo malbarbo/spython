@@ -10,7 +10,8 @@ use ty_python_semantic::types::KnownClass;
 
 use super::dataclass::{FieldOptions, dataclass_fields, field_declaration};
 use super::enum_members::Boundary;
-use super::{Attribute, Declared, InitCalls, Kind, Method, MethodKind, OWN, SHARED};
+use super::init::InitCalls;
+use super::{Attribute, Declared, Kind, Method, MethodKind, OWN, SHARED};
 use crate::Error;
 use crate::ir::{ClassId, FuncId, Rep, Site};
 use crate::lower::build::param;
