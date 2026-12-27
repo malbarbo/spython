@@ -290,7 +290,7 @@ impl Lowering<'_, '_> {
                     self.prelude_call_at(node, ("operators", "not_iterable"), args, Site::Never)?;
                 (Class::TypeError, text)
             };
-        stmts.push(self.raise_stmt(error, Some(text), site));
+        stmts.push(self.raise_builtin(error, Some(text), site));
         Ok(())
     }
 

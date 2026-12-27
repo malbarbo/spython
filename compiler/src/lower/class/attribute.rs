@@ -640,7 +640,7 @@ impl<'a> Lowering<'a, '_> {
         let func = self.generated(
             vec![Rep::Object(class), rep],
             Rep::None,
-            vec![self.raise_stmt(Class::AttributeError, Some(Expr::Str(text)), Site::Caller)],
+            vec![self.raise_builtin(Class::AttributeError, Some(Expr::Str(text)), Site::Caller)],
         );
         self.classes.borrow_mut().no_setters.insert(key, func);
         func

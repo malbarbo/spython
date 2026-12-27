@@ -43,7 +43,7 @@ impl<'a> Lowering<'a, '_> {
         class: ClassId,
     ) -> Result<Expr, Error> {
         if self.is_program_exception(class) {
-            return self.construct_exception(call, class);
+            return self.construct_program_exception(call, class);
         }
         if unpacks(call) {
             let name = self.classes.borrow().get(class).full_name();

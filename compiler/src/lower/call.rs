@@ -153,11 +153,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 return self.construct(call, class);
             }
             if let Some(copy) = self.builtin_exception(checker) {
-                return self.new_exception(call, copy);
+                return self.exception_of_call(call, copy);
             }
             if let Some(class) = self.prelude_copy_call(call) {
                 if self.is_program_exception(class) {
-                    return self.construct_exception(call, class);
+                    return self.construct_program_exception(call, class);
                 }
                 // The prelude makes an object of a copy of its own generic
                 // class, whose type gives the copy.

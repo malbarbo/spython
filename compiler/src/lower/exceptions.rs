@@ -58,7 +58,12 @@ impl<'a> Lowering<'a, '_> {
     /// each [`Class`] and to write the last line of a traceback.
     pub(super) fn emitted_exceptions(&self) -> Result<Raising, Error> {
         let news = (Class::ALL.iter())
-            .map(|class| (*class, self.exception_new(self.exception_class(*class))))
+            .map(|class| {
+                (
+                    *class,
+                    self.new_from_text_func(self.exception_class(*class)),
+                )
+            })
             .collect();
         let last_line = self
             .prelude_named("exceptions", "last_line")?
@@ -145,7 +150,7 @@ impl<'a> Lowering<'a, '_> {
         }
         let value = self.expr(&call.func)?;
         let args = self.args_tuple(call, false)?;
-        self.new_of_value(call, value, (args, true), found)
+        self.exception_of_class_value(call, value, (args, true), found)
     }
 
     /// `call`, a call of `value`, a class value of `found`, for the classes
@@ -163,14 +168,14 @@ impl<'a> Lowering<'a, '_> {
             .map(|(arg, (_, held))| (arg, read_held(*held)))
             .collect();
         let args = (self.tuple_of_args(values, false)?, args.len() > 1);
-        self.new_of_value(call, value, args, found)
+        self.exception_of_class_value(call, value, args, found)
     }
 
     /// A new object of the class that `value`, a class value of `found`,
     /// holds, for `node`, when the class is a class of `exceptions.py`. The object
     /// keeps `args` as its `args`, where `many` tells whether `args` may
     /// hold more than one argument, which an `OSError` reads otherwise.
-    fn new_of_value(
+    fn exception_of_class_value(
         &self,
         node: &impl Ranged,
         value: Expr,
@@ -181,7 +186,7 @@ impl<'a> Lowering<'a, '_> {
         let rep = Rep::Object(class);
         self.check_os_error(node, class, many)?;
         if let HeldClass::Exactly(class) = found {
-            return Ok(Expr::after(value, self.new_with_args(class, args)));
+            return Ok(Expr::after(value, self.exception_from_args(class, args)));
         }
         // The value holds a class whose class object the program makes,
         // which a later round of the lowering may find.
@@ -208,7 +213,7 @@ impl<'a> Lowering<'a, '_> {
                 }
                 let arms = (arms.into_iter())
                     .map(|arm| {
-                        let new = this.new_with_args(arm, param(1, args_rep));
+                        let new = this.exception_from_args(arm, param(1, args_rep));
                         (arm, vec![Stmt::Return(Some(widen(new, rep)))])
                     })
                     .collect();
@@ -472,7 +477,7 @@ impl<'a> Lowering<'a, '_> {
     /// would keep the same tuple. An `OSError` whose class has its own
     /// `__init__` starts with no arguments, as in `OSError_new`, and takes
     /// them from `super().__init__`.
-    pub(super) fn construct_exception(
+    pub(super) fn construct_program_exception(
         &self,
         call: &ast::ExprCall,
         class: ClassId,
@@ -503,7 +508,7 @@ impl<'a> Lowering<'a, '_> {
             refuse_keywords(call)?;
             return Ok(Expr::block(
                 stmts,
-                self.object_without_init(class, read(args)),
+                self.program_object_without_init(class, read(args)),
             ));
         }
         let object = self.substituting(call, &held, || {
@@ -524,7 +529,7 @@ impl<'a> Lowering<'a, '_> {
     /// A new object of `class`, a class of the program that descends from a
     /// class of `exceptions.py` and has no `__init__` of its own, with
     /// `args` as its `args`.
-    fn object_without_init(&self, class: ClassId, args: Expr) -> Expr {
+    fn program_object_without_init(&self, class: ClassId, args: Expr) -> Expr {
         let mut stmts = Vec::new();
         let object = self.hold(&mut stmts, Expr::Empty(class));
         stmts.push(match self.copy_init(class) {
@@ -540,11 +545,15 @@ impl<'a> Lowering<'a, '_> {
     /// `node`. The `__init__` of the class has to take no argument or have
     /// a default for each parameter, since CPython raises `TypeError`
     /// otherwise.
-    fn exception_without_args(&self, node: &impl Ranged, class: ClassId) -> Result<Expr, Error> {
+    fn program_exception_without_args(
+        &self,
+        node: &impl Ranged,
+        class: ClassId,
+    ) -> Result<Expr, Error> {
         self.classes.borrow_mut().instantiated.insert(class);
         let args = self.empty_args();
         if !self.has_own_init(class) {
-            return Ok(self.object_without_init(class, args));
+            return Ok(self.program_object_without_init(class, args));
         }
         let (_, init) = self.plain_init(class).expect("an __init__ of the class");
         let sig = self.funcs.borrow().get(init).clone();
@@ -568,7 +577,7 @@ impl<'a> Lowering<'a, '_> {
     /// the arguments in `args`, as `BaseException_new` of CPython does.
     /// CPython makes a subclass of `OSError` from two arguments or more,
     /// and the compiler refuses them, as it refuses an argument by name.
-    pub(super) fn new_exception(
+    pub(super) fn exception_of_call(
         &self,
         call: &ast::ExprCall,
         class: ClassId,
@@ -576,7 +585,7 @@ impl<'a> Lowering<'a, '_> {
         refuse_keywords(call)?;
         self.check_os_error(call, class, many_args(call))?;
         let args = self.args_tuple(call, self.is_key_error(class))?;
-        Ok(self.new_with_args(class, args))
+        Ok(self.exception_from_args(class, args))
     }
 
     /// Checks the creation of an object of `class` at `node`, where `many`
@@ -634,10 +643,14 @@ impl<'a> Lowering<'a, '_> {
 
     /// A new object of `class`, a class of `exceptions.py`, with `args` as
     /// its `args`.
-    pub(super) fn new_with_args(&self, class: ClassId, args: Expr) -> Expr {
+    pub(super) fn exception_from_args(&self, class: ClassId, args: Expr) -> Expr {
         self.classes.borrow_mut().instantiated.insert(class);
         match self.copy_init(class) {
-            Some(init) => quiet_call(self.copy_new(class, init), vec![args], Rep::Object(class)),
+            Some(init) => quiet_call(
+                self.new_from_args_func(class, init),
+                vec![args],
+                Rep::Object(class),
+            ),
             None => Expr::New {
                 class,
                 fields: vec![args],
@@ -667,7 +680,7 @@ impl<'a> Lowering<'a, '_> {
     /// The function that creates an object of `class` from the tuple of its
     /// arguments, which runs `init`, the `__init__` of `exceptions.py` of
     /// the class.
-    fn copy_new(&self, class: ClassId, init: FuncId) -> FuncId {
+    fn new_from_args_func(&self, class: ClassId, init: FuncId) -> FuncId {
         if let Some(func) = self.exception_funcs.copy_news.borrow().get(&class) {
             return *func;
         }
@@ -807,15 +820,15 @@ impl<'a> Lowering<'a, '_> {
     /// first call for the class creates the function. The function has no
     /// frame and no test of the depth of the calls, so the emitter may call
     /// it to raise a `RecursionError` at the limit.
-    pub(super) fn exception_new(&self, object: ClassId) -> FuncId {
-        if let Some(func) = self.exception_funcs.news.borrow().get(&object) {
+    pub(super) fn new_from_text_func(&self, class: ClassId) -> FuncId {
+        if let Some(func) = self.exception_funcs.news.borrow().get(&class) {
             return *func;
         }
         let root = self.raisable();
         let tuple = self.object_tuple_class();
         let func = self.reserve_quiet(vec![Rep::StrOrNone], Rep::Object(root));
-        self.exception_funcs.news.borrow_mut().insert(object, func);
-        self.classes.borrow_mut().instantiated.insert(object);
+        self.exception_funcs.news.borrow_mut().insert(class, func);
+        self.classes.borrow_mut().instantiated.insert(class);
         let text = || param(0, Rep::StrOrNone);
         let arg = Expr::Narrow {
             value: Box::new(text()),
@@ -824,7 +837,7 @@ impl<'a> Lowering<'a, '_> {
         let arg = self.uniform(arg);
         let new = |items: Vec<Expr>| {
             let args = self.any_tuple_of(tuple, items);
-            let new = self.new_with_args(object, args);
+            let new = self.exception_from_args(class, args);
             let new = self
                 .coerce(new, Rep::Object(root))
                 .expect("an exception as a Raisable");
@@ -922,32 +935,35 @@ impl<'a> Lowering<'a, '_> {
 
     /// The `raise` of an exception of `class`, with `arg` as the text of its
     /// argument or without an argument, at `site`.
-    pub(super) fn raise_stmt(&self, class: Class, arg: Option<Expr>, site: Site) -> Stmt {
-        self.raise_object(self.exception_class(class), arg, site)
+    pub(super) fn raise_builtin(&self, class: Class, arg: Option<Expr>, site: Site) -> Stmt {
+        self.raise_class(self.exception_class(class), arg, site)
     }
 
-    /// The `raise` of an exception of `object`, a class of `exceptions.py`,
+    /// The `raise` of an exception of `class`, a class of `exceptions.py`,
     /// with `arg` as the text of its argument or without an argument, at
     /// `site`.
-    pub(super) fn raise_object(&self, object: ClassId, arg: Option<Expr>, site: Site) -> Stmt {
-        let value = self.exception_object(object, arg, site);
+    pub(super) fn raise_class(&self, class: ClassId, arg: Option<Expr>, site: Site) -> Stmt {
+        let value = self.exception_from_text(class, arg, site);
         Stmt::Raise { value, site }
     }
 
-    /// [`Self::raise_object`] with `text`, where the traceback adds `hint`,
+    /// [`Self::raise_class`] with `text`, where the traceback adds `hint`,
     /// as [`Hinted::hint`] holds it, to the text.
     pub(super) fn raise_hinted(
         &self,
-        object: ClassId,
+        class: ClassId,
         text: Expr,
         hint: Option<Expr>,
         site: Site,
     ) -> Vec<Stmt> {
         let Some(hint) = hint else {
-            return vec![self.raise_object(object, Some(text), site)];
+            return vec![self.raise_class(class, Some(text), site)];
         };
         let mut stmts = Vec::new();
-        let error = self.hold(&mut stmts, self.exception_object(object, Some(text), site));
+        let error = self.hold(
+            &mut stmts,
+            self.exception_from_text(class, Some(text), site),
+        );
         stmts.push(Stmt::SetHint {
             exception: read(error),
             hint,
@@ -959,15 +975,20 @@ impl<'a> Lowering<'a, '_> {
         stmts
     }
 
-    /// A new exception of `object`, a class of `exceptions.py`, with `arg`
+    /// A new exception of `class`, a class of `exceptions.py`, with `arg`
     /// as the text of its argument or without an argument, for the
     /// `raise` at `site`.
-    pub(super) fn exception_object(&self, object: ClassId, arg: Option<Expr>, site: Site) -> Expr {
+    pub(super) fn exception_from_text(
+        &self,
+        class: ClassId,
+        arg: Option<Expr>,
+        site: Site,
+    ) -> Expr {
         let root = self.raisable();
         let text = self
             .coerce(arg.unwrap_or(Expr::None), Rep::StrOrNone)
             .expect("a str or None as the text of an exception");
-        let new = self.exception_new(object);
+        let new = self.new_from_text_func(class);
         // The creation of the exception may trap for want of memory, and the
         // trap belongs to the site of the raise.
         generated_call(new, vec![text], Rep::Object(root), site)
@@ -987,13 +1008,13 @@ impl<'a> Lowering<'a, '_> {
             let text = Expr::Str("No active exception to reraise".to_owned());
             let class = self.exception_class(Class::RuntimeError);
             return Ok(Stmt::RaiseHandled {
-                missing: self.exception_object(class, Some(text), site),
+                missing: self.exception_from_text(class, Some(text), site),
                 site,
             });
         };
         let raised = self.raised(exc, site)?;
         let Some(cause) = r.cause.as_deref() else {
-            let value = self.raised_object(exc, raised)?;
+            let value = self.operand_as_raisable(exc, raised)?;
             return Ok(Stmt::Raise { value, site });
         };
         self.chained.set(true);
@@ -1002,7 +1023,7 @@ impl<'a> Lowering<'a, '_> {
         let raised = self.hold_raised(&mut stmts, raised);
         let caused = self.raised(cause, site)?;
         let caused = self.hold_raised(&mut stmts, caused);
-        let value = self.raised_object(exc, raised)?;
+        let value = self.operand_as_raisable(exc, raised)?;
         let object = self.hold(&mut stmts, value);
         let value = self.raised_value(cause, caused)?;
         let value = (self.exception_or_none(value))
@@ -1027,19 +1048,14 @@ impl<'a> Lowering<'a, '_> {
 
     /// A new object of `class`, a builtin exception, with the one argument
     /// `arg`.
-    fn exception_with_arg(
-        &self,
-        class: ClassId,
-        arg: &ast::Expr,
-        site: Site,
-    ) -> Result<Expr, Error> {
+    fn exception_of_arg(&self, class: ClassId, arg: &ast::Expr, site: Site) -> Result<Expr, Error> {
         let value = self.expr(arg)?;
         let key = self.is_key_error(class);
         if value.rep() == Rep::Str && !key {
-            return Ok(self.exception_object(class, Some(value), site));
+            return Ok(self.exception_from_text(class, Some(value), site));
         }
         let args = self.tuple_of_args(vec![(arg, value)], key)?;
-        Ok(self.new_with_args(class, args))
+        Ok(self.exception_from_args(class, args))
     }
 
     /// `a`, an `assert`, which raises `AssertionError` at the condition when
@@ -1048,8 +1064,8 @@ impl<'a> Lowering<'a, '_> {
         let site = self.site(a.test.range());
         let class = self.cached_exception("AssertionError");
         let value = match a.msg.as_deref() {
-            Some(msg) => self.exception_with_arg(class, msg, site)?,
-            None => self.exception_object(class, None, site),
+            Some(msg) => self.exception_of_arg(class, msg, site)?,
+            None => self.exception_from_text(class, None, site),
         };
         let root = Rep::Object(self.raisable());
         let value = self.coerce(value, root).expect("an exception");
@@ -1063,7 +1079,7 @@ impl<'a> Lowering<'a, '_> {
     /// The first phase of the `raise` of `exc` at `site`, which evaluates
     /// `exc`. A call of a class and a builtin class create their object
     /// here. A class of the program and a class value wait for
-    /// [`Self::raised_object`], as `do_raise` of CPython creates them after
+    /// [`Self::operand_as_raisable`], as `do_raise` of CPython creates them after
     /// it evaluates the cause. A builtin class runs no code of the program,
     /// so the order does not show.
     fn raised(&self, exc: &ast::Expr, site: Site) -> Result<Raised, Error> {
@@ -1081,13 +1097,13 @@ impl<'a> Lowering<'a, '_> {
                 let args = call.map_or(&[][..], |call| &call.arguments.args);
                 let keywords = call.is_some_and(|call| !call.arguments.keywords.is_empty());
                 Raised::Object(match args {
-                    [] if !keywords => self.exception_object(class, None, site),
+                    [] if !keywords => self.exception_from_text(class, None, site),
                     [arg] if !keywords && !arg.is_starred_expr() => {
-                        self.exception_with_arg(class, arg, site)?
+                        self.exception_of_arg(class, arg, site)?
                     }
                     _ => {
                         let call = call.expect("a call, since a class alone has no argument");
-                        self.new_exception(call, class)?
+                        self.exception_of_call(call, class)?
                     }
                 })
             }
@@ -1118,7 +1134,7 @@ impl<'a> Lowering<'a, '_> {
     /// The second phase of the `raise` of `exc`, which creates the object
     /// of the class or the class value that `raised` holds and gives the
     /// exception as a `Raisable`.
-    fn raised_object(&self, exc: &ast::Expr, raised: Raised) -> Result<Expr, Error> {
+    fn operand_as_raisable(&self, exc: &ast::Expr, raised: Raised) -> Result<Expr, Error> {
         let value = self.raised_value(exc, raised)?;
         let root = self.raisable();
         match value.rep() {
@@ -1135,17 +1151,17 @@ impl<'a> Lowering<'a, '_> {
         Ok(match raised {
             Raised::Object(value) => value,
             Raised::Class(reads, class) => {
-                Expr::block(reads, self.exception_without_args(exc, class)?)
+                Expr::block(reads, self.program_exception_without_args(exc, class)?)
             }
             // A raise of a class value raises an object made without
             // arguments.
             Raised::Value(value, found) => {
                 let copies = |value: Expr, _: &[HeldNode]| {
-                    self.new_of_value(exc, value, (self.empty_args(), false), found)
+                    self.exception_of_class_value(exc, value, (self.empty_args(), false), found)
                 };
                 let rep = (exc, Rep::Object(found.class()), Some(&copies as Copies<'_>));
                 self.switch_on_class_as((value, None), found, rep, |arm, _| {
-                    self.exception_without_args(exc, arm).map(Ok)
+                    self.program_exception_without_args(exc, arm).map(Ok)
                 })?
             }
         })

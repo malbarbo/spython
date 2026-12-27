@@ -437,7 +437,7 @@ impl<'a> Lowering<'a, '_> {
                 right: Box::new(Expr::Str(after)),
                 site,
             };
-            *mutable = Some(self.raise_stmt(Class::ValueError, Some(text), site));
+            *mutable = Some(self.raise_builtin(Class::ValueError, Some(text), site));
         }
         self.assign_default(class, (value, lowered), name, rep, var)
     }

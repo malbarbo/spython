@@ -166,7 +166,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     let value = match self.enum_class_of(&call.func) {
                         Some(class) => self.enum_call(call, class)?,
                         None if let Some(class) = self.prelude_exception_call(call) => {
-                            self.construct_exception(call, class)?
+                            self.construct_program_exception(call, class)?
                         }
                         None => {
                             let unit = self.prelude_unit("re").expect("the re of the prelude");

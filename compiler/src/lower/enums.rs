@@ -170,7 +170,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             (kind, info.name().to_owned())
         };
-        Some(self.raise_stmt(
+        Some(self.raise_builtin(
             Class::ValueError,
             Some(Expr::Str(format!(
                 "duplicate values found in <{kind} '{name}'>: {}",

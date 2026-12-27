@@ -513,7 +513,7 @@ impl<'a> Lowering<'a, '_> {
             .ok_or_else(|| unsupported(node, "a __len__ that gives a value of this type"))?;
         let text = Expr::Str("__len__() should return >= 0".to_owned());
         let error =
-            self.exception_object(self.exception_class(Class::ValueError), Some(text), site);
+            self.exception_from_text(self.exception_class(Class::ValueError), Some(text), site);
         let type_error = self.exception_class(Class::TypeError);
         let body = vec![Stmt::Try {
             body: vec![Stmt::If {

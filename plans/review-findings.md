@@ -877,25 +877,6 @@ is the rest.
   `compiler/prelude/__spython_prelude__/str.py:314`,
   `compiler/prelude/__spython_prelude__/str.py:895`.
   Proposal: Delete found_at_most and call `starts_at(s, old, i, n)` in replace.
-- **R244**, low, `compiler/src/lower/exceptions.rs:531`: Nine names for making
-  an exception of exceptions.py, among them new_exception and exception_new,
-  and a class id named object.
-  Also: `compiler/src/lower/exceptions.rs:775`,
-  `compiler/src/lower/exceptions.rs:932`,
-  `compiler/src/lower/exceptions.rs:597`,
-  `compiler/src/lower/exceptions.rs:642` and 10 more.
-  Proposal: Use one of the two lists of names, not both. Rename the parameter
-  `object: ClassId` to `class`. Then: `exception_new` to `from_text_func`,
-  `exception_object` to `exception_from_text`, `copy_new` to `from_args_func`,
-  `new_with_args` to `exception_from_args`, `new_exception` to
-  `exception_of_call`, `new_of_value` to `exception_of_class_value`,
-  `raise_object` to `raise_class`, `raise_stmt` to `raise_builtin`, and
-  `raised_object` to `operand_as_raisable`. Add `program_` to
-  `construct_exception`, `object_without_init` and `exception_without_args`.
-  Leave `is_program_exception` as it is, or fix only its doc: it is also true
-  for `re`'s error by design.
-  Joined: R092, The functions that create and raise exceptions have names that
-  do not tell them apart, and call a class `object`.
 - **R251**, low, in part, `compiler/src/emit/repr/mod.rs:65`: The emitter calls
   a representation Repr, the rest of the compiler calls it Rep, and repr is
   also the function of Python in the same type.

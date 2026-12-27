@@ -144,7 +144,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     }
                 };
                 match error {
-                    Some((message, args)) => Ok(Err(self.raise_stmt(
+                    Some((message, args)) => Ok(Err(self.raise_builtin(
                         Class::TypeError,
                         Some(self.prelude_call_exact_at(("calls", message), args, site)?),
                         site,

@@ -384,7 +384,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let stmts = vec![
             Stmt::Expr(object),
             Stmt::Expr(self.expr(a)?),
-            self.raise_stmt(
+            self.raise_builtin(
                 Class::TypeError,
                 Some(Expr::Str("issubclass() arg 1 must be a class".to_owned())),
                 self.site(call.range()),

@@ -473,7 +473,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }));
             }
             let text = self.type_error_text(range, (op, augmented), (x, y), [left, right])?;
-            let raise = self.raise_stmt(Class::TypeError, Some(text), site);
+            let raise = self.raise_builtin(Class::TypeError, Some(text), site);
             return Ok(self.raising(raise, ret));
         }
         let mut stmts = Vec::new();
@@ -556,7 +556,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The `raise` that stops the program at `site` with the limit `text`,
     /// a sentence.
     pub(super) fn limit(&self, text: &str, site: Site) -> Stmt {
-        self.raise_stmt(Class::Limit, Some(Expr::Str(text.to_owned())), site)
+        self.raise_builtin(Class::Limit, Some(Expr::Str(text.to_owned())), site)
     }
 
     /// The `raise` that stops the program at `site` because the compiler
@@ -571,7 +571,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let args = vec![Expr::Str(format!("{NOT_SUPPORTED}{what} ")), value];
         let text =
             self.prelude_call_at(node, ("operators", "with_type_name"), args, Site::Caller)?;
-        Ok(self.raise_stmt(Class::Limit, Some(text), self.site(node.range())))
+        Ok(self.raise_builtin(Class::Limit, Some(text), self.site(node.range())))
     }
 
     /// `raise`, a statement that raises, as a value of `ret` that never

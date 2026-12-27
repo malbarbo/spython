@@ -207,7 +207,7 @@ impl Lowering<'_, '_> {
             .ok_or_else(|| self.unsupported_type(sub, "a slice of this type"))?;
         let count = self.field_count(class);
         let Some(fields) = slice_fields(count, start, stop, step) else {
-            stmts.push(self.raise_stmt(
+            stmts.push(self.raise_builtin(
                 Class::ValueError,
                 Some(Expr::Str("slice step cannot be zero".to_owned())),
                 self.site(sub.range()),
@@ -628,7 +628,7 @@ impl Lowering<'_, '_> {
                 else_: Vec::new(),
             });
         }
-        body.push(self.raise_stmt(
+        body.push(self.raise_builtin(
             Class::IndexError,
             Some(Expr::Str("tuple index out of range".to_owned())),
             Site::Caller,
