@@ -139,6 +139,7 @@ pub(crate) fn type_check_repl_input(
 
     false
 }
+
 /// Infer the static type of a Python expression in the REPL context.
 ///
 /// Builds a source with `accumulated + "\n" + expr`, type-checks it in
@@ -179,6 +180,7 @@ pub(crate) fn infer_expression_type(
     };
     Some(ty.display(db, &env).to_string())
 }
+
 /// Where a diagnostic starts.
 ///
 /// `None` for one that carries no range. ty reports an unreadable file that
@@ -189,6 +191,7 @@ fn diagnostic_start(diag: &Diagnostic) -> Option<TextSize> {
         .and_then(|span| span.range())
         .map(|range| range.start())
 }
+
 /// The REPL input inside the source the REPL checks, which puts the code of
 /// the session before it, and the file that holds the input alone.
 struct Input {

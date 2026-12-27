@@ -185,6 +185,7 @@ where
     db.project().update_program(&mut db, settings);
     Ok(db)
 }
+
 /// A project over an in-memory filesystem holding `source` as [`USER_FILE`],
 /// the spython library, and `modules`.
 ///
@@ -201,12 +202,14 @@ fn in_memory_project(
 ) -> (ProjectDatabase, File) {
     in_memory_project_at(SystemPath::new(USER_FILE), source, modules, backend)
 }
+
 /// The files that give the module `name`, from the directory of the program.
 /// A directory with neither is a namespace package, which loses to a module
 /// of the library, as in CPython.
 pub(crate) fn module_files(name: &str) -> [String; 2] {
     [format!("{name}/__init__.py"), format!("{name}.py")]
 }
+
 /// The [`in_memory_project`] that holds `source` at `file_path`. A path under
 /// [`MODULE_ROOT`] makes `source` one of the modules, so its imports resolve
 /// as they do for the file it stands for, the relative ones included. The
@@ -260,6 +263,7 @@ pub(crate) fn in_memory_project_at(
         .set_included_paths(&mut db, vec![file_path.to_path_buf()]);
     (db, user_file)
 }
+
 /// Type-check `source`, a program of `backend`, entirely in memory (no OS
 /// filesystem access).
 ///
@@ -274,6 +278,7 @@ pub fn check_source(
     let found = check_files(&db, file, SystemPath::new(SOURCE_DIR), level, None, backend);
     Checked::new(db, file, found)
 }
+
 /// What the checks find in the files of `db` that the student wrote, and the
 /// doctests of `main`, one of them. The imports resolve from `root`.
 /// `repl_input` is where the REPL input starts in `main`, and `None` for a
@@ -306,12 +311,14 @@ fn check_files(
     checker::drop_dynamic_types_beside_errors(&mut diagnostics);
     (diagnostics, doctests)
 }
+
 /// What ty finds in `db`, with the notes spython adds to its errors.
 pub(crate) fn type_check(db: &ProjectDatabase) -> Vec<Diagnostic> {
     let mut diagnostics = db.check();
     checker::explain_errors(db, &mut diagnostics);
     diagnostics
 }
+
 /// What the annotation checker and ty find in `db`, or the errors of the
 /// expressions that are too deep for them and for any later pass.
 fn run_checks(
@@ -328,6 +335,7 @@ fn run_checks(
     diagnostics.extend(type_check(db));
     Ok(diagnostics)
 }
+
 /// Run the annotation checker on all files registered in `db`.
 pub fn annotation_check(
     db: &ProjectDatabase,
@@ -359,6 +367,7 @@ fn user_files(db: &ProjectDatabase) -> Vec<File> {
     files.sort_by_key(|f| f.path(db).as_str().to_owned());
     files
 }
+
 /// The files among `files` that a file in `root` can name, keyed by their
 /// path relative to `root`. [`in_memory_project`] takes its modules in that
 /// form.
@@ -383,12 +392,14 @@ pub fn modules_beside(
     modules.sort();
     modules
 }
+
 /// The path of `file` relative to `root`, or `None` when `file` is not
 /// under `root`.
 fn relative_path(db: &ProjectDatabase, file: File, root: &SystemPath) -> Option<String> {
     let path = file.path(db).as_system_path()?;
     Some(path.strip_prefix(root).ok()?.as_str().to_owned())
 }
+
 /// Type-check and format-check doctests inside a file's docstrings.
 ///
 /// Returns diagnostics for:
@@ -435,6 +446,7 @@ pub fn check_file_doctests(
     let program = doctest_program(scratch, syn_file, extraction.snippets, syn_map);
     (diagnostics, Some(program))
 }
+
 /// The project of the synthetic source of `file`, which has the examples of
 /// each of `snippets` as the body of a function, as
 /// [`doctests::build_synthetic_source`] writes it. Returns the project, the
@@ -577,6 +589,7 @@ pub fn collect_import_files(db: &ProjectDatabase, file: File, seen: &mut HashSet
         }
     }
 }
+
 /// Collect the first-party files that the imports in `body` name, with the
 /// files they import, as [`collect_import_files`] does.
 fn visit_imports(db: &ProjectDatabase, file: File, body: &[Stmt], seen: &mut HashSet<File>) {
@@ -621,6 +634,7 @@ fn visit_imports(db: &ProjectDatabase, file: File, body: &[Stmt], seen: &mut Has
         }
     }
 }
+
 /// The import statements of a module, including the ones inside a function
 /// or a block. The interpreter runs those too.
 struct Imports<'a>(Vec<&'a Stmt>);
@@ -634,16 +648,19 @@ impl<'a> StatementVisitor<'a> for Imports<'a> {
         }
     }
 }
+
 /// Returns `true` if `module` is the spython library or one of its modules,
 /// `false` otherwise. The library is not student code, but a student module
 /// can still be named `spython_helpers`.
 fn is_library(module: &str) -> bool {
     module == "spython" || module.starts_with("spython.")
 }
+
 /// Build the module-resolution key ty now requires for the importing file.
 pub(crate) fn importing_file<'db>(db: &'db ProjectDatabase, file: File) -> ImportingFile<'db> {
     ImportingFile::ResolverFile(db.program_file(file).resolver_file(db))
 }
+
 /// Collect the files of the module `name` and of its parent packages, which
 /// the interpreter runs before the module.
 fn visit_module(
