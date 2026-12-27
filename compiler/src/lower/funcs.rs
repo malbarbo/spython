@@ -14,7 +14,6 @@ use super::params::{Fill, Sig, params_of};
 use super::scope::{Locals, Scope};
 use super::shapes::{DefId, Shape, expr_shape, function_info};
 use super::{Lowering, unsupported};
-use crate::cpython::Class;
 use crate::ir::{
     Capture, ClassId, Expr, Func, FuncId, FuncTypeId, ModuleId, Rep, Stmt, ValueKind, Var,
 };
@@ -193,11 +192,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // comment at the end of `hsv_to_rgb` does.
                 None if self.context.unit.get().library.is_some() => {
                     let text = format!("{} of the library ended without a return", def.name);
-                    self.raise_stmt(
-                        Class::Limit,
-                        Some(Expr::Str(text)),
-                        self.site(def.name.range()),
-                    )
+                    self.limit(&text, self.site(def.name.range()))
                 }
                 None => {
                     return Err(unsupported(

@@ -8,7 +8,7 @@ from __spython_prelude__.format import default_repr
 from __spython_prelude__.intrinsics import (
     arg_str,
     identity,
-    stop,
+    stop_unsupported,
     traceback_name,
     type_name,
 )
@@ -362,7 +362,7 @@ def uncaught_line(e: Raisable) -> str:
     """The `last_line` of `e`, which nothing caught. An exception whose traceback has frames that
     the prelude does not keep stops the program."""
     if e.__spython_stops__():
-        stop("an exception of the parser of re that nothing caught")
+        stop_unsupported("an exception of the parser of re that nothing caught")
     return last_line(e)
 
 

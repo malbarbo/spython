@@ -5,9 +5,8 @@ default calls `__next__`, which raises `StopIteration` past the last item."""
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable
 
-from __spython_prelude__.exceptions import spython
 from __spython_prelude__.format import default_repr
-from __spython_prelude__.intrinsics import identity, same, unset
+from __spython_prelude__.intrinsics import identity, same, stop_unsupported, unset
 from __spython_prelude__.operators import not_iterable
 
 
@@ -703,7 +702,7 @@ class Generator[T](Iter[T]):
             self.forget()
             return False, unset()
         if self.delegated:
-            raise spython("next over a generator that a yield from runs")  # ty: ignore[invalid-raise] -- no except catches spython
+            stop_unsupported("next over a generator that a yield from runs")
         resume = self.resume
         try:
             found = resume(self)
@@ -768,7 +767,9 @@ def result_of[T](it: Iter[T], none: bool) -> object:
     the iteration gives `None`, which stops the program unless `none` is `True`."""
     result = it.result if isinstance(it, ResultGenerator) else None
     if result is None and not none:
-        raise spython("the value of a yield from over a generator that ended before it")  # ty: ignore[invalid-raise] -- no except catches spython
+        stop_unsupported(
+            "the value of a yield from over a generator that ended before it"
+        )
     return result
 
 

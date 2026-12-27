@@ -279,7 +279,7 @@ fn an_error_of_a_pattern_that_nothing_catches_stops_the_program() {
         );
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
-            stderr.ends_with("spython: an exception of the parser of re that nothing caught\n"),
+            stderr.ends_with("spython: the wasmgc backend does not support an exception of the parser of re that nothing caught\n"),
             "{stderr}"
         );
     }
@@ -303,7 +303,7 @@ fn the_hash_of_a_pattern_stops_the_program() {
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.ends_with("spython: the hash of a re.Pattern\n"),
+        stderr.ends_with("spython: the wasmgc backend does not support the hash of a re.Pattern\n"),
         "{stderr}"
     );
 }
@@ -518,7 +518,7 @@ fn findall_with_more_than_one_group_stops_the_program() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "['a']\n", "stdout");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.ends_with("spython: the findall of a pattern with more than one group\n"),
+        stderr.ends_with("spython: the wasmgc backend does not support the findall of a pattern with more than one group\n"),
         "{stderr}"
     );
 }
@@ -546,7 +546,7 @@ fn a_stop_in_the_compile_of_a_pattern_has_the_frames_of_cpython() {
             return _compile(pattern, flags)
           File "/usr/lib/python3.13/re/__init__.py", line 350, in _compile
             p = _compiler.compile(pattern, flags)
-        spython: the flag re.DEBUG, which writes the parsed pattern
+        spython: the wasmgc backend does not support the flag re.DEBUG, which writes the parsed pattern
     "#, path = path.display()};
     assert_eq!(stderr, expected);
 }

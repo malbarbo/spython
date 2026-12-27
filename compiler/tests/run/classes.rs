@@ -1319,7 +1319,12 @@ fn a_staticmethod_in_an_attribute_is_unsupported() {
             );
             assert_eq!(String::from_utf8_lossy(&output.stdout), "True\n");
             let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(stderr.ends_with(&format!("spython: {what}\n")), "{stderr}");
+            assert!(
+                stderr.ends_with(&format!(
+                    "spython: the wasmgc backend does not support {what}\n"
+                )),
+                "{stderr}"
+            );
         }
     }
 }
@@ -4460,7 +4465,7 @@ fn a_function_of_a_class_read_through_an_object_is_unsupported() {
             \", line 13, in <module>
                 print(a.g == f)
                       ^^^
-            spython: {what}
+            spython: the wasmgc backend does not support {what}
         "};
         assert!(stderr.ends_with(&end), "{stderr}");
     }

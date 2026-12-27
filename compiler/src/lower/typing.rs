@@ -9,7 +9,6 @@ use super::modules::Known;
 use super::params::params_of;
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::cpython::Class;
 use crate::ir::{Expr, Stmt};
 
 impl<'a> Lowering<'a, '_> {
@@ -39,11 +38,8 @@ impl<'a> Lowering<'a, '_> {
         if !value.is_name_expr() {
             stmts.push(Stmt::Expr(self.expr(value)?));
         }
-        stmts.push(self.raise_stmt(
-            Class::Limit,
-            Some(Expr::Str(
-                "assert_never ran, which the types of the program rule out".to_owned(),
-            )),
+        stmts.push(self.limit(
+            "assert_never ran, which the types of the program rule out",
             self.site(call.range()),
         ));
         Ok(Expr::Block {

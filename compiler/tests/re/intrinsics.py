@@ -11,6 +11,10 @@ def stop(text):
     raise Stopped(text)
 
 
+def stop_unsupported(what):
+    raise Stopped(what)
+
+
 def _wrap(n):
     n &= 0xFFFFFFFF
     return n - (1 << 32) if n >= 1 << 31 else n

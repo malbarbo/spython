@@ -11,7 +11,6 @@ use super::class::dataclass::Options;
 use super::class::enum_members::{NAME, VALUE};
 use super::shapes::Shape;
 use super::{Error, Lowering, unsupported};
-use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FieldId, FuncId, Rep, Site, Stmt};
 
 /// Where the `hash` of an object of a class comes from.
@@ -299,11 +298,7 @@ impl Lowering<'_, '_> {
         let func = self.generated(
             vec![Rep::Object(owner)],
             Rep::I64,
-            vec![self.raise_stmt(
-                Class::Limit,
-                Some(Expr::Str("the hash of this type".to_owned())),
-                Site::Caller,
-            )],
+            vec![self.limit_unsupported("the hash of this type", Site::Caller)],
         );
         self.classes.borrow_mut().get_mut(owner).funcs.hash = Some(func);
         func

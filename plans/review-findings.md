@@ -1259,18 +1259,6 @@ is the rest.
   an assertion that no null reaches dataclass_eq, repr_at and the write of an
   object, then let a Rep::Object skip the *_or_none function and the null test
   there.
-- **R257**, low, `compiler/src/lower/hash.rs:305`: Many limits stop the program
-  with a noun phrase that does not say that spython lacks something.
-  Also: `compiler/src/lower/closure.rs:686`, `compiler/src/lower/enums.rs:502`,
-  `compiler/src/lower/prelude.rs:1140`, `compiler/src/lower/class.rs:3813` and
-  8 more.
-  Proposal: Add `limit_unsupported(what, site)` beside `limit`, with the prefix
-  'the wasmgc backend does not support ' in one constant that the CLI shares.
-  Use one of the two in every site that raises Class::Limit by hand. In the
-  prelude, add `stop_unsupported(what)` for the noun phrases and keep `stop`
-  for sentences. Texts such as 'an internal error in the engine of the regular
-  expressions' stay in `stop`, reworded as sentences. The tests that match the
-  texts change in the same commit.
 - **R264**, low, `PENDING.md:43`: PENDING.md lists as open several cases that
   the compiler already runs as CPython.
   Also: `PENDING.md:60`, `PENDING.md:106`, `PENDING.md:150`, `PENDING.md:171`

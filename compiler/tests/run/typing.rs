@@ -824,7 +824,7 @@ fn a_call_of_a_class_in_a_union_with_callable_stops() {
                 print(p('7'))
                       ^
         "#},
-        "a call of a class as a function",
+        "the wasmgc backend does not support a call of a class as a function",
     );
 }
 

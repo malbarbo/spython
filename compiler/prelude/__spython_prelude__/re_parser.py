@@ -6,7 +6,7 @@ where CPython gives `None`. A pattern is always a `str`, and the dump of `re.DEB
 program. A number of the pattern goes through `_at_least` before `int`, because CPython takes
 numbers that the `int` of spython does not hold."""
 
-from __spython_prelude__.intrinsics import exact, same, stop
+from __spython_prelude__.intrinsics import exact, same, stop, stop_unsupported
 from __spython_prelude__.re_constants import (
     ANY,
     ASSERT,
@@ -285,7 +285,7 @@ class SubPattern:
             elif op == GROUPREF:
                 width = self.state.groupwidths[item.a]
                 if width is None:
-                    stop("a reference to an open group in a pattern")
+                    stop_unsupported("a reference to an open group in a pattern")
                 i, j = width
                 lo = lo + i
                 hi = hi + j
@@ -480,7 +480,7 @@ def _class_escape(source: Tokenizer, escape: str) -> Item:
         if not source.match("{"):
             raise source.error("missing {")
         source.getuntil("}", "character name")
-        stop("a name of a character in a pattern, which needs unicodedata")
+        stop_unsupported("a name of a character in a pattern, which needs unicodedata")
     elif c in OCTDIGITS:
         # octal escape (up to three digits)
         escape += source.getwhile(2, OCTDIGITS)
@@ -533,7 +533,7 @@ def _escape(source: Tokenizer, escape: str, state: State) -> Item:
         if not source.match("{"):
             raise source.error("missing {")
         source.getuntil("}", "character name")
-        stop("a name of a character in a pattern, which needs unicodedata")
+        stop_unsupported("a name of a character in a pattern, which needs unicodedata")
     elif c == "0":
         # octal escape
         escape += source.getwhile(2, OCTDIGITS)
@@ -582,7 +582,7 @@ def _parse_sub(
 
     # CPython raises RecursionError near 490 nested groups, and each group is two levels.
     if nested >= 200:
-        stop("a pattern with 100 or more nested groups")
+        stop_unsupported("a pattern with 100 or more nested groups")
     items: list[SubPattern] = []
     while True:
         items.append(
@@ -677,7 +677,9 @@ def _parse(
             # character set
             set: list[Item] = []
             if source.next == "[":
-                stop("a pattern with a possible nested set, which gives FutureWarning")
+                stop_unsupported(
+                    "a pattern with a possible nested set, which gives FutureWarning"
+                )
             negate = source.match("^")
             # check remaining characters
             while True:
@@ -692,7 +694,7 @@ def _parse(
                     code1 = _class_escape(source, this)
                 else:
                     if set and this in "-&~|" and source.next == this:
-                        stop(
+                        stop_unsupported(
                             "a pattern with a possible set operation, which gives FutureWarning"
                         )
                     code1 = Item(LITERAL, ord(this))
@@ -713,7 +715,7 @@ def _parse(
                         code2 = _class_escape(source, that)
                     else:
                         if that == "-":
-                            stop(
+                            stop_unsupported(
                                 "a pattern with a possible set difference, which gives FutureWarning"
                             )
                         code2 = Item(LITERAL, ord(that))
@@ -1092,10 +1094,10 @@ def parse(string: str, flags: int = 0) -> SubPattern:
             raise PatternError(msg, string, p.state.grouprefpos[g])
 
     if state.too_large:
-        stop("a repetition number of 2**30 - 1 or more")
+        stop_unsupported("a repetition number of 2**30 - 1 or more")
 
     if flags & SRE_FLAG_DEBUG:
-        stop("the flag re.DEBUG, which writes the parsed pattern")
+        stop_unsupported("the flag re.DEBUG, which writes the parsed pattern")
 
     return p
 

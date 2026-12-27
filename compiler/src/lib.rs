@@ -109,6 +109,10 @@ impl Error {
     }
 }
 
+/// The start of the text that says that the compiler does not support
+/// something, before the name of the thing.
+pub const NOT_SUPPORTED: &str = "the wasmgc backend does not support ";
+
 /// Something in the program that the compiler does not cover yet.
 #[derive(Debug)]
 pub struct Unsupported {

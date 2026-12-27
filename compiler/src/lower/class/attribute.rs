@@ -359,11 +359,7 @@ impl<'a> Lowering<'a, '_> {
         let func = self.is_function();
         Ok(Some(Stmt::If {
             cond: quiet_call(func, vec![read(held)], Rep::Bool),
-            then: vec![self.raise_stmt(
-                Class::Limit,
-                Some(Expr::Str(what.to_owned())),
-                self.site(attr.range()),
-            )],
+            then: vec![self.limit_unsupported(what, self.site(attr.range()))],
             else_: Vec::new(),
         }))
     }

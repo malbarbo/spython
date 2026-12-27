@@ -1195,7 +1195,7 @@ fn the_type_of_a_method_of_the_library_stops_the_program() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             assert!(
                 stderr.contains("line 5, in <module>")
-                    && stderr.ends_with("spython: the type of a method of a builtin type\n"),
+                    && stderr.ends_with("spython: the wasmgc backend does not support the type of a method of a builtin type\n"),
                 "{value}, {read}: {stderr}"
             );
         }

@@ -433,6 +433,9 @@ three findings that wait for the user; without them the file is deleted.
   that are a name, which adds those bytes to the modules that have them, or
   leave them. Suggestion: the same start. The limits that are sentences, as `...
   does not fit in an int`, stay.
+  Decided on 2026-12-27: the same start. The texts of an error of the compiler
+  itself, as `an internal error in the engine of the regular expressions`, stay
+  too.
 - R169: should the rule of lower case names in a function also cover `(Y := x)`
   and `case (Ab, b)`? The first runs today and gives the result of CPython, and
   the finding would refuse it. The wasmgc backend has no `match` yet, so the

@@ -6,7 +6,6 @@ use ruff_python_ast as ast;
 use super::Lowering;
 use super::build::{generated_call, param, quiet_call, read, switch};
 use crate::Error;
-use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 
 /// What the program does with a tuple.
@@ -189,11 +188,8 @@ impl Lowering<'_, '_> {
         }
         let switch = switch(uniform, arms, |arm, object| match arm {
             Normalize::Keep => vec![Stmt::Return(Some(uniform()))],
-            Normalize::Refuse => vec![self.raise_stmt(
-                Class::Limit,
-                Some(Expr::Str(
-                    "the NamedTuple cannot become a tuple of another type".to_owned(),
-                )),
+            Normalize::Refuse => vec![self.limit(
+                "the NamedTuple cannot become a tuple of another type",
                 Site::Caller,
             )],
             Normalize::Convert(convert) => {

@@ -7,6 +7,7 @@ use std::num::NonZeroU8;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 
+use compiler::NOT_SUPPORTED;
 use engine::check::{check_file_keeping_db, import_dir};
 use engine::{Backend, Level, SpythonError, read_file};
 
@@ -112,14 +113,12 @@ fn compile_error(error: &compiler::Error) -> SpythonError {
                     .and_then(|source| line_and_column(&source, start)),
             };
             match place {
-                Some((line, column)) => other(format!(
-                    "{path}:{line}:{column}: the wasmgc backend does not support {what}"
-                )),
+                Some((line, column)) => {
+                    other(format!("{path}:{line}:{column}: {NOT_SUPPORTED}{what}"))
+                }
                 // The code of a doctest comes after the file for the
                 // compiler.
-                None => other(format!(
-                    "{path}: the wasmgc backend does not support {what} in a doctest"
-                )),
+                None => other(format!("{path}: {NOT_SUPPORTED}{what} in a doctest")),
             }
         }
         compiler::Error::Invalid(err) => {

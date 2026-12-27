@@ -21,7 +21,7 @@ use super::scope::Scope;
 use super::shapes::{Shape, expr_shape, function_info};
 use super::{Loaded, Lowering, Module, TESTED, Unit, unsupported};
 use crate::Error;
-use crate::cpython::{Class, names};
+use crate::cpython::names;
 use crate::ir::{
     Binding, Check, CmpOp, Expr, Func, FuncId, ModuleId, Place, Rep, Stmt, Undefined, VarId,
 };
@@ -913,10 +913,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// module, while the program has one copy of each global.
     fn failed_module_check(&self, module: ModuleId, range: TextRange) -> Stmt {
         let text = "the program imports again a module whose code raised an exception";
-        let text = Some(Expr::Str(text.to_owned()));
         Stmt::If {
             cond: self.module_load(module).is(State::Failed),
-            then: vec![self.raise_stmt(Class::Limit, text, self.site(range))],
+            then: vec![self.limit(text, self.site(range))],
             else_: Vec::new(),
         }
     }

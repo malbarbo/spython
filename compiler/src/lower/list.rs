@@ -220,7 +220,7 @@ impl Lowering<'_, '_> {
                     value: Box::new(read(right)),
                     class: *class,
                 },
-                then: vec![self.raise_stmt(Class::Limit, Some(Expr::Str(text.to_owned())), site)],
+                then: vec![self.limit_unsupported(text, site)],
                 else_: Vec::new(),
             });
         }

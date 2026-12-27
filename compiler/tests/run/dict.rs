@@ -1996,7 +1996,7 @@ fn a_view_of_the_keys_and_a_view_of_the_pairs_in_a_list_stop_the_program() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "True\n");
     assert!(
         String::from_utf8_lossy(&output.stderr).ends_with(
-            "spython: a comparison of a view of the keys and a view of the pairs of a dict\n"
+            "spython: the wasmgc backend does not support a comparison of a view of the keys and a view of the pairs of a dict\n"
         ),
         "{}",
         String::from_utf8_lossy(&output.stderr)

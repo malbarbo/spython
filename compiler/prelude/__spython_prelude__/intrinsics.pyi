@@ -1,6 +1,6 @@
 """What the prelude asks of the compiler. Each function is an instruction of the module."""
 
-from typing import NoReturn, Protocol, Self
+from typing import LiteralString, NoReturn, Protocol, Self
 
 class StrBuilder:
     """A `str` that the prelude still writes, one code point at a time."""
@@ -251,7 +251,11 @@ def is_xid_continue(code_point: int) -> bool:
 
 def stop(text: str) -> NoReturn:
     """Stops the program with the error of spython of `text`, for what CPython does and spython
-    cannot."""
+    cannot. The text is a sentence."""
+
+def stop_unsupported(what: LiteralString) -> NoReturn:
+    """Stops the program because spython does not support `what`, a literal with the name of a
+    thing, as the text of a refusal has."""
 
 def decimal_value(code_point: int) -> int:
     """The value of the code point as a decimal digit, or -1 when `str.isdecimal` does not accept it."""

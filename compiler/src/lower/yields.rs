@@ -14,7 +14,6 @@ use super::scope::{Scope, Vars};
 use super::shapes::{Builtin, Shape, expr_shape, function_info};
 use super::{Held, Lowering, Yields, unsupported};
 use crate::Error;
-use crate::cpython::Class;
 use crate::ir::{
     Captured, ClassId, Expr, Func, FuncId, GeneratorClass, Place, Rep, Site, Stmt, Var,
 };
@@ -354,11 +353,7 @@ impl Lowering<'_, '_> {
         let text = "a yield in a try before the class of an except has a value";
         stmts.push(Stmt::If {
             cond: Expr::Not(Box::new(read((passed, rep)))),
-            then: vec![self.raise_stmt(
-                Class::Limit,
-                Some(Expr::Str(text.to_owned())),
-                self.site(node.range()),
-            )],
+            then: vec![self.limit_unsupported(text, self.site(node.range()))],
             else_: Vec::new(),
         });
         Ok(stmts)

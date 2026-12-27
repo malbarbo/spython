@@ -1468,7 +1468,7 @@ fn a_yield_in_a_try_stops_before_the_class_of_the_except() {
                 ~~~~^^^^^
               File \"{0}\", line 4, in g
                 yield 1
-            spython: a yield in a try before the class of an except has a value
+            spython: the wasmgc backend does not support a yield in a try before the class of an except has a value
         ", path(name, "py").display()},
         "stderr"
     );
@@ -2210,7 +2210,7 @@ fn a_generator_of_a_stopped_yield_from_gives_nothing_else() {
             String::from_utf8_lossy(&output.stderr),
             format!(
                 "Traceback (most recent call last):\n  File \"{file}\", line 11, in <module>\n\
-                 {frames}spython: next over a generator that a yield from runs\n"
+                 {frames}spython: the wasmgc backend does not support next over a generator that a yield from runs\n"
             ),
             "stderr"
         );
@@ -2772,14 +2772,14 @@ fn a_generator_stops_where_its_value_is_unknown() {
         g = number()
         USE
     "};
-    let ended = "the value of a yield from over a generator that ended before it";
+    let ended = "the wasmgc backend does not support the value of a yield from over a generator that ended before it";
     for (i, (make, line, message)) in [
         ("number()", "list(wrap())", ended),
         ("iterator()", "list(wrap())", ended),
         (
             "number()",
             "print(next(delegates(g)), next(g))",
-            "next over a generator that a yield from runs",
+            "the wasmgc backend does not support next over a generator that a yield from runs",
         ),
         (
             "number()",

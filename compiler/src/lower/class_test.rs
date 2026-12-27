@@ -226,13 +226,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             then: Box::new(Expr::block(
                 vec![Stmt::If {
                     cond: Expr::IsBuiltinMethod(Box::new(func())),
-                    then: vec![self.raise_stmt(
-                        Class::Limit,
-                        Some(Expr::Str(
-                            "the type of a method of a builtin type".to_owned(),
-                        )),
-                        site,
-                    )],
+                    then: vec![
+                        self.limit_unsupported("the type of a method of a builtin type", site),
+                    ],
                     else_: Vec::new(),
                 }],
                 self.leaf_named(leaf, "method"),

@@ -24,6 +24,7 @@ from __spython_prelude__.intrinsics import (
     i32_lt_u,
     is_decimal,
     stop,
+    stop_unsupported,
     upper_at,
 )
 from __spython_prelude__.re_compiler import ascii_tolower, unicode_tolower
@@ -424,7 +425,7 @@ def _at(state: State, ptr: int, at: int) -> bool:
         thisp = ptr < end and _uni_is_word(code_point(string, ptr))
         return (thisp != thatp) == (at == AT_UNI_BOUNDARY)
 
-    stop("a position of the locale in a regular expression")
+    stop_unsupported("a position of the locale in a regular expression")
 
 
 def _category(category: int, ch: int) -> bool:
@@ -463,7 +464,7 @@ def _category(category: int, ch: int) -> bool:
     if category == CATEGORY_UNI_NOT_LINEBREAK:
         return not is_line_break(ch)
 
-    stop("a category of the locale in a regular expression")
+    stop_unsupported("a category of the locale in a regular expression")
 
 
 def _charset(code: Array[I32], at: int, ch: int) -> bool:
@@ -1261,7 +1262,7 @@ def _match(state: State, pattern: int, toplevel: bool) -> bool:
                 step = _EXIT
 
             else:
-                stop("an operation of the locale in a regular expression")
+                stop_unsupported("an operation of the locale in a regular expression")
 
         elif step == _ENTRANCE:
             ptr = state.ptr

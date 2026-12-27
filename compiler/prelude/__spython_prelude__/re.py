@@ -16,7 +16,7 @@ from __spython_prelude__.intrinsics import (
     array_get,
     exact,
     i32_int,
-    stop,
+    stop_unsupported,
     unset,
 )
 from __spython_prelude__.iterators import Iter
@@ -394,7 +394,7 @@ class Pattern[T: str = str]:
         than one group stops the program, since CPython gives a tuple for each match."""
         groups = self._groups
         if groups > 1:
-            stop("the findall of a pattern with more than one group")
+            stop_unsupported("the findall of a pattern with more than one group")
         state = self._state(string, pos, endpos)
         found: list[str] = []
         while state.start <= state.end:
@@ -507,7 +507,7 @@ class Pattern[T: str = str]:
         return self._pattern == o._pattern
 
     def __hash__(self) -> int:  # noqa: PLE0309 -- `stop` never returns
-        stop("the hash of a re.Pattern")
+        stop_unsupported("the hash of a re.Pattern")
 
     def __repr__(self) -> str:
         """`pattern_repr`, which leaves out `re.UNICODE` when it is the only flag of the locale,

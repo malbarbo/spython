@@ -524,12 +524,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     value: Box::new(read(held)),
                     class: other,
                 },
-                then: vec![Stmt::Expr(Expr::Stop {
-                    text: Box::new(Expr::Str(
-                        "an operator on IntFlags of two classes".to_owned(),
-                    )),
-                    site,
-                })],
+                then: vec![self.limit_unsupported("an operator on IntFlags of two classes", site)],
                 else_: Vec::new(),
             });
         }

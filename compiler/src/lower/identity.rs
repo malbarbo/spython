@@ -163,7 +163,7 @@ impl Lowering<'_, '_> {
             let body = vec![
                 Stmt::If {
                     cond: Expr::logic(LogicOp::And, is_shared(0), is_shared(1)),
-                    then: vec![self.limit(text, Site::Caller)],
+                    then: vec![self.limit_unsupported(text, Site::Caller)],
                     else_: Vec::new(),
                 },
                 Stmt::Return(Some(Expr::Is(Box::new(side(0)), Box::new(side(1))))),

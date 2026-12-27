@@ -23,7 +23,6 @@ use super::shapes::{Builtin, DefId, Param as CheckerParam, Shape, expr_shape, fu
 use super::special_form::is_special;
 use super::{Loaded, Lowering, ValueGetter, unsupported};
 use crate::Error;
-use crate::cpython::Class;
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncType, FuncTypeId,
     Place, Rep, Site, Stmt, Undefined, ValueKind, Var,
@@ -611,7 +610,7 @@ impl<'a> Lowering<'a, '_> {
         }
         // Another class than `str` has no function that calls it.
         if let Some(class) = self.existing_type_class() {
-            let limit = self.limit("a call of a class as a function", Site::Caller);
+            let limit = self.limit_unsupported("a call of a class as a function", Site::Caller);
             body.push(if_rep(uniform(), Rep::Object(class), vec![limit]));
         }
         body.push(Stmt::Return(Some(uniform())));
@@ -744,11 +743,9 @@ impl<'a> Lowering<'a, '_> {
         let held = self.hold(&mut stmts, value);
         stmts.push(Stmt::If {
             cond: self.is_staticmethod(read(held)),
-            then: vec![self.raise_stmt(
-                Class::Limit,
-                Some(Expr::Str("a staticmethod in an attribute".to_owned())),
-                self.site(node.range()),
-            )],
+            then: vec![
+                self.limit_unsupported("a staticmethod in an attribute", self.site(node.range())),
+            ],
             else_: Vec::new(),
         });
         Ok(Expr::block(stmts, read(held)))

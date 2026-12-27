@@ -1430,7 +1430,7 @@ fn a_flag_of_a_bool_stops() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "P.R\n", "stdout");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.ends_with("spython: a value of a Flag that is a bool or a member of an IntEnum\n"),
+        stderr.ends_with("spython: the wasmgc backend does not support a value of a Flag that is a bool or a member of an IntEnum\n"),
         "stderr: {stderr}"
     );
     assert_eq!(output.status.code(), Some(1), "exit code");
@@ -1661,7 +1661,9 @@ fn an_operator_on_int_flags_of_two_classes_through_an_int_stops() {
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.ends_with("spython: an operator on IntFlags of two classes\n"),
+        stderr.ends_with(
+            "spython: the wasmgc backend does not support an operator on IntFlags of two classes\n"
+        ),
         "stderr: {stderr}"
     );
     assert_eq!(output.status.code(), Some(1), "exit code");

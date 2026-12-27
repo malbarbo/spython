@@ -26,9 +26,9 @@ use super::special_form::{is_special, protocol_calls};
 use super::split::HeldNode;
 use super::structural::Kind;
 use super::{Lowering, Unit, unsupported};
-use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{ClassId, Expr, FuncTypeId, Place, Rep, Site, Stmt, VarId};
+use crate::{Error, NOT_SUPPORTED};
 
 /// The refusal of an operation on a value of a protocol, when the value may
 /// be of a builtin type that the compiler does not take there.
@@ -540,9 +540,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(Expr::block(stmts, value))
     }
 
-    /// The `raise` that stops the program at `site` with the limit `text`.
+    /// The `raise` that stops the program at `site` with the limit `text`,
+    /// a sentence.
     pub(super) fn limit(&self, text: &str, site: Site) -> Stmt {
         self.raise_stmt(Class::Limit, Some(Expr::Str(text.to_owned())), site)
+    }
+
+    /// The `raise` that stops the program at `site` because the compiler
+    /// does not support `what`, a name as the one of a refusal.
+    pub(super) fn limit_unsupported(&self, what: &str, site: Site) -> Stmt {
+        self.limit(&format!("{NOT_SUPPORTED}{what}"), site)
     }
 
     /// `raise`, a statement that raises, as a value of `ret` that never

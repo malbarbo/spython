@@ -10,7 +10,7 @@ from __spython_prelude__.intrinsics import (
     new_member,
     same,
     same_class,
-    stop,
+    stop_unsupported,
     widen,
 )
 from __spython_prelude__.list import List, ListIter
@@ -210,7 +210,9 @@ class EnumType[M](Type):
         """`x`, an `int`, which `_missing_` keeps as the value of a pseudo-member. A `bool` or a
         member of an `IntEnum` would keep its class there, which the compiler does not do."""
         if not exact_int(x):
-            stop("a value of a Flag that is a bool or a member of an IntEnum")
+            stop_unsupported(
+                "a value of a Flag that is a bool or a member of an IntEnum"
+            )
         return as_int(x)
 
     def fits(self, value: int) -> bool:

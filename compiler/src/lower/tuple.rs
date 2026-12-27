@@ -829,13 +829,7 @@ impl Lowering<'_, '_> {
                     Box::new(Expr::ArrayLen(Box::new(items()))),
                     vec![(CmpOp::Ne, len)],
                 ),
-                then: vec![self.raise_stmt(
-                    Class::Limit,
-                    Some(Expr::Str(
-                        "the tuple has another length than its type".to_owned(),
-                    )),
-                    Site::Caller,
-                )],
+                then: vec![self.limit("the tuple has another length than its type", Site::Caller)],
                 else_: Vec::new(),
             },
             Stmt::Return(Some(self.new_tuple(target, fields))),

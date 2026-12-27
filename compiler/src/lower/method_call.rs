@@ -372,7 +372,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         if !shape.is_some_and(|shape| self.is_never_callable(shape)) {
             let text = "a call of a field of a NamedTuple with the name of a method of tuple";
-            return self.raising(self.limit(text, site), Rep::Int);
+            return self.raising(self.limit_unsupported(text, site), Rep::Int);
         }
         let value = self.field_at(object, class, index);
         let args = vec![self.uniform(value)];

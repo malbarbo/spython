@@ -24,7 +24,7 @@ from __spython_prelude__.intrinsics import (
     in_repr,
     member_repr,
     same,
-    stop,
+    stop_unsupported,
     type_name,
     unset,
 )
@@ -921,7 +921,9 @@ def set_like_contains(other: object, x: object) -> bool:
         return other.contains_object(x)
     # A pair of a view of the pairs is a `tuple` of two items, which the prelude cannot take apart
     # in a value of any type.
-    stop("a comparison of a view of the keys and a view of the pairs of a dict")
+    stop_unsupported(
+        "a comparison of a view of the keys and a view of the pairs of a dict"
+    )
 
 
 def holds_all(view: object, other: object) -> bool:

@@ -3,7 +3,6 @@
 use super::enum_members::{NAME, VALUE};
 use super::{Key, Kind};
 use crate::Error;
-use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FUNCTION_REPR, FieldId, FuncId, Place, Rep, Site, Stmt, VarId};
 use crate::lower::build::{generated_call, own, param, read};
 use crate::lower::{HashSet, Lowering, unsupported};
@@ -319,8 +318,7 @@ impl<'a> Lowering<'a, '_> {
         }
         // A uniform value may hold an object whose fields hold a function.
         if !self.has_repr(class) {
-            let text = Some(Expr::Str(FUNCTION_REPR.to_owned()));
-            let body = vec![self.raise_stmt(Class::Limit, text, Site::Caller)];
+            let body = vec![self.limit(FUNCTION_REPR, Site::Caller)];
             let func = self.generated(vec![Rep::Object(class)], Rep::Str, body);
             self.classes.borrow_mut().get_mut(class).funcs.repr = Some(func);
             return Ok(func);

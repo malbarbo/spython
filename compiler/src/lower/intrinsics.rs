@@ -12,10 +12,10 @@ use super::reps::arg_rep;
 use super::shapes::{Shape, expr_shape};
 use super::special::{class_pairs_body, same_pairs};
 use super::{Lowering, Op, Side, unsupported};
-use crate::Error;
 use crate::ir::{
     ArrayId, Case, ClassId, CmpOp, CodePointSet, Expr, MachineOp, Rep, Site, Stmt, Wasi,
 };
+use crate::{Error, NOT_SUPPORTED};
 
 /// An intrinsic of the prelude that takes two operands and looks at their
 /// classes.
@@ -458,6 +458,16 @@ impl Lowering<'_, '_> {
                 text,
                 site: self.site(call.range()),
             }),
+            "stop_unsupported" => {
+                let [ast::Expr::StringLiteral(what)] = &*call.arguments.args else {
+                    unreachable!("stop_unsupported takes the text of a name");
+                };
+                let text = format!("{NOT_SUPPORTED}{}", what.value.to_str());
+                Some(Expr::Stop {
+                    text: Box::new(Expr::Str(text)),
+                    site: self.site(call.range()),
+                })
+            }
             "array_get" => arg().zip(arg()).and_then(|(array, index)| {
                 let rep = self.array_arg(array.rep().array()?).rep;
                 Some(Expr::Item { array, index, rep })
