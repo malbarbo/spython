@@ -545,7 +545,9 @@ impl<'a> Lowering<'a, '_> {
             let rep = match shape {
                 Shape::Int | Shape::IntLit(_) => Some(Rep::Int),
                 Shape::Float => Some(Rep::Float),
-                Shape::Tuple(_) | Shape::TupleOf(_) => Some(Rep::Object(self.uniform_copy())),
+                Shape::Tuple(_) | Shape::TupleOf(_) => {
+                    Some(Rep::Object(self.uniform_tuple_class()))
+                }
                 shape => self.value_rep(Some(shape)),
             };
             let rep = rep.filter(|rep| *rep != Rep::Uniform)?;

@@ -392,7 +392,7 @@ impl<'a> Lowering<'a, '_> {
             if self.is_empty_tuple(class) {
                 return Err(self.unsupported_type(node, "an iterable of this type"));
             }
-            value = self.as_copy(node, value)?.1;
+            value = self.as_any_tuple(node, value)?.1;
         }
         if value.rep() == Rep::Str {
             let class = self.prelude_class(str_iter);

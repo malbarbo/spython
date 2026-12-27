@@ -227,7 +227,9 @@ impl Lowering<'_, '_> {
     fn sequence(&self, rep: Rep) -> Option<Sequence> {
         match rep {
             Rep::Str => Some(Sequence::Str),
-            Rep::Object(class) if self.tuple_copy(rep).is_some() => Some(Sequence::Tuple(class)),
+            Rep::Object(class) if self.any_tuple_class(rep).is_some() => {
+                Some(Sequence::Tuple(class))
+            }
             Rep::Object(class) if self.list_object(rep).is_some() => Some(Sequence::List(class)),
             _ => None,
         }
@@ -400,7 +402,9 @@ impl Lowering<'_, '_> {
         let star = elts.iter().any(ast::Expr::is_starred_expr);
         let site = self.site(target.range());
         let len = match sequence {
-            Sequence::Tuple(class) => Expr::ArrayLen(Box::new(self.copy_items(held.read(), class))),
+            Sequence::Tuple(class) => {
+                Expr::ArrayLen(Box::new(self.any_tuple_items(held.read(), class)))
+            }
             Sequence::List(class) => self.list_field(held.read(), class, "length"),
             Sequence::Str => Expr::Len {
                 operand: Box::new(held.read()),
@@ -430,9 +434,9 @@ impl Lowering<'_, '_> {
         };
         let item = |index: Expr| match sequence {
             Sequence::Tuple(class) => Expr::Item {
-                array: Box::new(self.copy_items(held.read(), class)),
+                array: Box::new(self.any_tuple_items(held.read(), class)),
                 index: Box::new(index),
-                rep: self.copy_item(class),
+                rep: self.any_tuple_item(class),
             },
             Sequence::List(class) => Expr::Item {
                 array: Box::new(self.list_field(held.read(), class, "items")),

@@ -1361,19 +1361,6 @@ is the rest.
   `compiler/prelude/__spython_prelude__/str.py:314`,
   `compiler/prelude/__spython_prelude__/str.py:895`.
   Proposal: Delete found_at_most and call `starts_at(s, old, i, n)` in replace.
-- **R237**, low, `compiler/src/lower/class.rs:957`: "copy" means any class of
-  the prelude, a tuple of any length, a function for some reps, and a copied
-  value.
-  Also: `compiler/src/lower/class.rs:1529`, `compiler/src/lower/class.rs:1543`,
-  `compiler/src/lower/class.rs:1551`, `compiler/src/lower/class.rs:1559` and 19
-  more.
-  Proposal: Keep copy for prelude_copy and rest_copy. Rename for a class of the
-  prelude: ClassCopy to PreludeClass, copy_file to prelude_file, is_copy to
-  is_prelude_class, existing_copy to known_prelude_class, exception_copy to
-  builtin_exception. For prelude_copy_of and copy_of use names that do not read
-  like the present prelude_class_of, such as prelude_class_of_type and
-  prelude_class_of_node. In tuple.rs use any_tuple_* names. Do it last, after
-  the moves, with the docs of the functions in the same commits.
 - **R238**, low, `compiler/src/lower/mod.rs:3544`: The four functions that give
   the list or tuple class of a rep follow no common rule.
   Also: `compiler/src/lower/mod.rs:3559`, `compiler/src/lower/mod.rs:3567`,

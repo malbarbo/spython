@@ -66,7 +66,7 @@ impl Lowering<'_, '_> {
                 // tuple comes last.
                 reps.sort_by_key(|rep| match rep {
                     Rep::Bool => 0,
-                    rep if self.tuple_copy(*rep).is_some() => 2,
+                    rep if self.any_tuple_class(*rep).is_some() => 2,
                     _ => 1,
                 });
                 (self.hold_value(&mut stmts, value), reps)
@@ -254,7 +254,7 @@ impl Lowering<'_, '_> {
             };
             let values = (done.into_iter())
                 .map(|(value, rep)| match value {
-                    Some((_, held)) if held != rep && self.tuple_copy(rep).is_some() => {
+                    Some((_, held)) if held != rep && self.any_tuple_class(rep).is_some() => {
                         let value = self.uniform(read_held(value));
                         self.narrow_for(value, rep, site, used)
                     }
@@ -278,7 +278,7 @@ impl Lowering<'_, '_> {
             // a value of a constraint of a tuple.
             let is_tuple = rep.class().is_some_and(|class| self.is_tuple(class));
             let takes =
-                |of: Rep| self.holds(of, rep) || (is_tuple && self.tuple_copy(of).is_some());
+                |of: Rep| self.holds(of, rep) || (is_tuple && self.any_tuple_class(of).is_some());
             let left: Vec<_> = (constraints.iter())
                 .filter(|reps| reps.iter().any(|of| takes(*of)))
                 .cloned()
@@ -306,7 +306,7 @@ impl Lowering<'_, '_> {
     /// The test of whether `value` is a value of `rep`. The one of a copy
     /// of `Tuple` finds each tuple, whose class may be another.
     pub(super) fn rep_test(&self, value: Held, rep: Rep) -> Expr {
-        match self.tuple_copy(rep) {
+        match self.any_tuple_class(rep) {
             Some(_) => self.tuple_test(self.uniform(read_held(value))),
             None => Expr::IsInstance {
                 value: Box::new(read_held(value)),

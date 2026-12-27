@@ -106,8 +106,8 @@ impl Lowering<'_, '_> {
             // A tuple of a fixed length becomes a tuple of the copy of
             // `Tuple` on the other side.
             let copy = self
-                .tuple_copy(left.rep())
-                .or_else(|| self.tuple_copy(right.rep()))
+                .any_tuple_class(left.rep())
+                .or_else(|| self.any_tuple_class(right.rep()))
                 .filter(|_| {
                     [left.rep(), right.rep()]
                         .iter()
@@ -121,7 +121,7 @@ impl Lowering<'_, '_> {
             else {
                 return Err(unsupported(c, "an order of tuples of two types"));
             };
-            return self.copy_order(c, op, left, right, site);
+            return self.any_tuple_order(c, op, left, right, site);
         }
         let uniform = |value| self.uniform(value);
         Ok(Expr::Compare(
@@ -360,7 +360,7 @@ impl Lowering<'_, '_> {
     /// `tuple[object, ...]`, as the tuple of `class` does, and the two
     /// compare item by item. A value of another type is not equal.
     fn uniform_tuple_eq(&self, class: ClassId) -> Result<FuncId, Error> {
-        let uniforms = self.uniform_copy();
+        let uniforms = self.uniform_tuple_class();
         let own = || param(0, Rep::Object(class));
         let other = || param(1, Rep::Uniform);
         let held = || param(2, Rep::Uniform);
@@ -422,7 +422,7 @@ impl Lowering<'_, '_> {
         }
         let func = self.reserve(vec![Rep::Uniform, Rep::Uniform], Rep::Uniform);
         self.classes.borrow_mut().uniform_orders.insert(op, func);
-        let uniforms = self.uniform_copy();
+        let uniforms = self.uniform_tuple_class();
         let held = |i: usize| param(i + 2, Rep::Uniform);
         let normalize = |i: usize| Stmt::Assign {
             targets: vec![Place::Local(VarId::new(i + 2))],
@@ -436,7 +436,7 @@ impl Lowering<'_, '_> {
             value: Box::new(held(i)),
             class: uniforms,
         };
-        let order = self.copy_order(node, op, tuple(0), tuple(1), Site::Caller)?;
+        let order = self.any_tuple_order(node, op, tuple(0), tuple(1), Site::Caller)?;
         let order = self.uniform(order);
         let both = if_exact(|| held(1), uniforms, |_| vec![Stmt::Return(Some(order))]);
         let body = vec![

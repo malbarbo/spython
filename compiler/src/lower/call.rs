@@ -569,7 +569,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut args = self.each_argument(call, sig, bindings, value, pure, RestItems::OfTuple)?;
         if let Some(rest) = sig.rest() {
             let class = self.rest_class(sig, rest);
-            args.collapse_rest(|items| self.copy_of_items(class, items));
+            args.collapse_rest(|items| self.any_tuple_of(class, items));
         }
         Ok(args)
     }
@@ -608,7 +608,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let item = match rest_items {
                     RestItems::Own => item,
                     RestItems::OfTuple => self
-                        .coerce_item(item, self.copy_item(self.rest_class(sig, rest)))
+                        .coerce_item(item, self.any_tuple_item(self.rest_class(sig, rest)))
                         .ok_or_else(|| {
                             self.unsupported_type(arg.value(), "an argument of this type")
                         })?,
@@ -723,14 +723,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // signature of a copy may leave it out.
             let func = func()?;
             let class = self.rest_class(self.funcs.borrow().get(func), rest);
-            let item = self.copy_item(class);
+            let item = self.any_tuple_item(class);
             for arg in args.rest_mut() {
                 let value = std::mem::replace(arg, Expr::None);
                 *arg = self
                     .coerce_item(value, item)
                     .ok_or_else(|| unsupported(call, "an argument of this type"))?;
             }
-            args.collapse_rest(|items| self.copy_of_items(class, items));
+            args.collapse_rest(|items| self.any_tuple_of(class, items));
             func
         } else {
             args.expand_rest();
@@ -772,14 +772,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             && sig.rest_items.is_none()
             && sig
                 .rest()
-                .is_some_and(|rest| self.copy_item(self.rest_class(sig, rest)) == Rep::Uniform)
+                .is_some_and(|rest| self.any_tuple_item(self.rest_class(sig, rest)) == Rep::Uniform)
     }
 
     /// The class of the tuple of `*args`, the parameter `rest` of `sig`.
     pub(super) fn rest_class(&self, sig: &Sig<'a, '_>, rest: usize) -> ClassId {
         sig.params
             .get(rest)
-            .and_then(|rep| self.tuple_copy(*rep))
+            .and_then(|rep| self.any_tuple_class(*rep))
             .expect("*args holds a tuple")
     }
 

@@ -566,7 +566,7 @@ impl<'a> Lowering<'a, '_> {
             || match seq.rep() {
                 Rep::Object(class) => {
                     self.list_object(seq.rep()).is_none()
-                        && self.tuple_copy(seq.rep()).is_none()
+                        && self.any_tuple_class(seq.rep()).is_none()
                         && (self.is_iterator(class)
                             || self.own_iter(class).is_some()
                             || self.program_method(class, "__iter__").is_some())
@@ -588,11 +588,11 @@ impl<'a> Lowering<'a, '_> {
                 stmts.extend(self.body(else_)?);
                 return Ok(stmts);
             }
-            seq = self.as_copy(iter, seq)?.1;
+            seq = self.as_any_tuple(iter, seq)?.1;
         }
         let rep = seq.rep();
         let list = self.list_object(rep);
-        let copy = self.tuple_copy(rep);
+        let copy = self.any_tuple_class(rep);
         if rep != Rep::Str && list.is_none() && copy.is_none() {
             return Err(self.unsupported_type(iter, "a for over this type"));
         }
@@ -625,11 +625,11 @@ impl<'a> Lowering<'a, '_> {
                 (item, *field("length"))
             }
             (None, Some(class)) => {
-                let items = || self.copy_items(*read(seq_var, rep), class);
+                let items = || self.any_tuple_items(*read(seq_var, rep), class);
                 let item = Expr::Item {
                     array: Box::new(items()),
                     index: read(index, Rep::Int),
-                    rep: self.copy_item(class),
+                    rep: self.any_tuple_item(class),
                 };
                 (item, Expr::ArrayLen(Box::new(items())))
             }

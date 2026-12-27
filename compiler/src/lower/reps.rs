@@ -168,7 +168,7 @@ impl Lowering<'_, '_> {
                     .map(|item| self.value_rep(Some(item)))
                     .collect::<Option<Vec<_>>>()?;
                 Some(Rep::Object(match items.len() > tuple::MAX_FIELDS {
-                    true => self.uniform_copy(),
+                    true => self.uniform_tuple_class(),
                     false => self.tuple_class(items),
                 }))
             }

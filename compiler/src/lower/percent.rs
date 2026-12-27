@@ -198,7 +198,7 @@ impl<'a> Lowering<'a, '_> {
     /// `%` from an object of `class`, a copy of a class of the prelude.
     fn percent_copy(&self, class: ClassId) -> Option<&'static str> {
         let rep = Rep::Object(class);
-        if self.tuple_copy(rep).is_some() {
+        if self.any_tuple_class(rep).is_some() {
             Some("percent_tuple")
         } else if self.list_class(rep).is_some() {
             Some("percent_list")

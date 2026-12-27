@@ -731,7 +731,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let funcs = self.funcs.borrow();
             let sig = funcs.get(method.func());
             let rest = sig.rest();
-            let item = rest.map(|rest| self.copy_item(self.rest_class(sig, rest)));
+            let item = rest.map(|rest| self.any_tuple_item(self.rest_class(sig, rest)));
             let params = sig.params.get(1..rest.unwrap_or(sig.params.len()));
             (params.expect("a method has self").to_vec(), item)
         };

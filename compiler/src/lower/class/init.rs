@@ -194,7 +194,7 @@ impl<'a> Lowering<'a, '_> {
         // An exception takes the tuple of the arguments by place after the
         // parameters, and keeps it in `args` before its `__init__` runs.
         let args_tuple =
-            (self.is_program_exception(class)).then(|| Rep::Object(self.uniform_copy()));
+            (self.is_program_exception(class)).then(|| Rep::Object(self.uniform_tuple_class()));
         let mut reps = params.clone();
         reps.extend(args_tuple);
         fills.extend(args_tuple.map(|_| Fill::Required));

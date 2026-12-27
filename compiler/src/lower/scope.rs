@@ -505,8 +505,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .map(|items| (items.name.clone(), items.item.clone()))?;
         let (var, held) = self.find_var(&name).expect("the variable of *args");
         let rep = (self.rep_of(Some(Shape::TupleOf(Box::new(item))))).expect("a tuple");
-        let class = self.tuple_copy(rep).expect("*args holds a tuple");
-        let item = self.copy_item(class);
+        let class = self.any_tuple_class(rep).expect("*args holds a tuple");
+        let item = self.any_tuple_item(class);
         let items = (first..first + count)
             .map(|i| {
                 let rep = *sig.params.get(i).expect("a parameter for each item");
@@ -516,7 +516,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .collect();
         Some(Stmt::Assign {
             targets: vec![var],
-            value: (self.coerce(self.copy_of_items(class, items), held))
+            value: (self.coerce(self.any_tuple_of(class, items), held))
                 .expect("a variable that joins the tuple"),
         })
     }

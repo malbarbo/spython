@@ -211,7 +211,7 @@ impl Lowering<'_, '_> {
                 .all(|item| self.orders(item, op)),
             // The items of a copy of the prelude are uniform values.
             Rep::Object(_)
-                if self.tuple_copy(item).is_some() || self.list_class(item).is_some() =>
+                if self.any_tuple_class(item).is_some() || self.list_class(item).is_some() =>
             {
                 true
             }
@@ -262,9 +262,9 @@ impl Lowering<'_, '_> {
         // type of variable length.
         if let [Rep::Object(class), Rep::Object(other)] = reps
             && class == other
-            && self.tuple_copy(reps[0]).is_some()
+            && self.any_tuple_class(reps[0]).is_some()
         {
-            return self.copy_order(node, op, left.0, right.0, site);
+            return self.any_tuple_order(node, op, left.0, right.0, site);
         }
         let has = |rep, name| {
             self.classes_of(rep, || None)
@@ -808,7 +808,7 @@ impl Lowering<'_, '_> {
         let receiver = self.receiver(func);
         let builtin = self.is_builtin(Rep::Object(receiver));
         let value = other();
-        if fixed && self.tuple_copy(Rep::Object(receiver)).is_some() {
+        if fixed && self.any_tuple_class(Rep::Object(receiver)).is_some() {
             let uniform = |value| Box::new(self.uniform(value));
             let eq = Expr::Compare(uniform(object), vec![(CmpOp::Eq, *uniform(value))]);
             return finish(eq);

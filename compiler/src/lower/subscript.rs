@@ -149,7 +149,7 @@ impl<'a> Lowering<'a, '_> {
         {
             let sliced = self.copy_slice(sub, value, slice)?;
             // The checker may know the length of a slice of a tuple.
-            let rep = (self.tuple_copy(sliced.rep()))
+            let rep = (self.any_tuple_class(sliced.rep()))
                 .and_then(|_| self.rep_of(expr_shape(self.model(), expr)))
                 .filter(|rep| self.tuple_object(*rep).is_some());
             return match rep {
@@ -158,7 +158,7 @@ impl<'a> Lowering<'a, '_> {
                 None => Ok(sliced),
             };
         }
-        if self.tuple_copy(value.rep()).is_some() {
+        if self.any_tuple_class(value.rep()).is_some() {
             let index = self.int_operand(&sub.slice)?;
             return self.special_getitem(sub, value, index);
         }

@@ -640,7 +640,7 @@ impl<'a> Lowering<'a, '_> {
         if let Some(func) = self.copy_news.borrow().get(&class) {
             return *func;
         }
-        let tuple = Rep::Object(self.uniform_copy());
+        let tuple = Rep::Object(self.uniform_tuple_class());
         let object = Rep::Object(class);
         let func = self.reserve_quiet(vec![tuple], object);
         self.copy_news.borrow_mut().insert(class, func);
@@ -687,7 +687,7 @@ impl<'a> Lowering<'a, '_> {
         values: Vec<(&ast::Expr, Expr)>,
         key: bool,
     ) -> Result<Expr, Error> {
-        let tuple = self.uniform_copy();
+        let tuple = self.uniform_tuple_class();
         let many = values.len() > 1;
         let items = (values.into_iter())
             .map(|(arg, value)| {
@@ -698,12 +698,12 @@ impl<'a> Lowering<'a, '_> {
                     .ok_or_else(|| self.unsupported_type(arg, "an argument of this type"))
             })
             .collect::<Result<_, _>>()?;
-        Ok(self.copy_of_items(tuple, items))
+        Ok(self.any_tuple_of(tuple, items))
     }
 
     /// The `args` of an exception made without arguments.
     pub(super) fn empty_args(&self) -> Expr {
-        self.copy_of_items(self.uniform_copy(), Vec::new())
+        self.any_tuple_of(self.uniform_tuple_class(), Vec::new())
     }
 
     /// Notes an assignment to the field `name` of an object of `class`. An
@@ -775,7 +775,7 @@ impl<'a> Lowering<'a, '_> {
             return *func;
         }
         let root = self.raisable();
-        let tuple = self.uniform_copy();
+        let tuple = self.uniform_tuple_class();
         let func = self.reserve_quiet(vec![Rep::StrOrNone], Rep::Object(root));
         self.exception_news.borrow_mut().insert(object, func);
         self.classes.borrow_mut().instantiated.insert(object);
@@ -786,7 +786,7 @@ impl<'a> Lowering<'a, '_> {
         };
         let arg = self.uniform(arg);
         let new = |items: Vec<Expr>| {
-            let args = self.copy_of_items(tuple, items);
+            let args = self.any_tuple_of(tuple, items);
             let new = self.new_with_args(object, args);
             let new = self
                 .coerce(new, Rep::Object(root))

@@ -1013,7 +1013,7 @@ impl Lowering<'_, '_> {
         if self.is_tuple_like(to) && self.is_tuple_like(from) {
             let items = |class| match self.is_tuple(class) {
                 true => self.field_reps(class),
-                false => vec![self.copy_item(class)],
+                false => vec![self.any_tuple_item(class)],
             };
             let (to_items, from_items) = (items(to), items(from));
             if self.is_tuple(to) && self.is_tuple(from) {

@@ -37,30 +37,30 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// The copy of the class `Tuple` of the prelude whose objects `rep`
-    /// holds, the class of a `tuple[T, ...]`, which may hold `None` too,
-    /// and `None` for a rep of another type.
-    pub(super) fn tuple_copy(&self, rep: Rep) -> Option<ClassId> {
+    /// The class `Tuple` of the prelude, the one of a `tuple[T, ...]`, when
+    /// `rep` holds its objects, which may hold `None` too, and `None` for a
+    /// rep of another type.
+    pub(super) fn any_tuple_class(&self, rep: Rep) -> Option<ClassId> {
         rep.class()
             .filter(|class| self.is_prelude_class(*class, PreludeClass::Tuple))
     }
 
     /// Returns `true` if `class` is the class of a tuple of a fixed length
-    /// or a copy of the class `Tuple`, `false` otherwise.
+    /// or `Tuple`, `false` otherwise.
     pub(super) fn is_tuple_like(&self, class: ClassId) -> bool {
-        self.is_tuple(class) || self.tuple_copy(Rep::Object(class)).is_some()
+        self.is_tuple(class) || self.any_tuple_class(Rep::Object(class)).is_some()
     }
 
-    /// The rep of the items of a tuple of `class`, a copy of `Tuple`.
-    pub(super) fn copy_item(&self, class: ClassId) -> Rep {
+    /// The rep of the items of a tuple of `class`, a `Tuple`.
+    pub(super) fn any_tuple_item(&self, class: ClassId) -> Rep {
         self.copy_args(class)
             .and_then(|args| args.first().map(|arg| arg.rep))
             .expect("a copy of Tuple")
     }
 
     /// `left op right` for an order `op` at `node` and at `site`, where
-    /// both are tuples of the copy of `Tuple`.
-    pub(super) fn copy_order(
+    /// both are tuples of `Tuple`.
+    pub(super) fn any_tuple_order(
         &self,
         node: &impl Ranged,
         op: CmpOp,
@@ -72,14 +72,18 @@ impl Lowering<'_, '_> {
         self.module_call_at("tuple", node, name, vec![left, right], site)
     }
 
-    /// `value`, the tuple of fixed length of `node`, as a tuple of the copy
-    /// of `Tuple`, with the copy.
-    pub(super) fn as_copy(&self, node: &ast::Expr, value: Expr) -> Result<(ClassId, Expr), Error> {
-        let copy = self.uniform_copy();
+    /// `value`, the tuple of fixed length of `node`, as a tuple of
+    /// `Tuple`, with the class.
+    pub(super) fn as_any_tuple(
+        &self,
+        node: &ast::Expr,
+        value: Expr,
+    ) -> Result<(ClassId, Expr), Error> {
+        let class = self.uniform_tuple_class();
         let value = self
-            .items_as(value, copy)
+            .items_as(value, class)
             .ok_or_else(|| self.unsupported_type(node, "a tuple of this type"))?;
-        Ok((copy, value))
+        Ok((class, value))
     }
 
     /// `value`, a tuple, as a tuple of `target` that gives its items to an
@@ -134,7 +138,7 @@ impl Lowering<'_, '_> {
         if !matches!(attr.attr.as_str(), "count" | "index") {
             return Err(unsupported(call, "a call of this method"));
         }
-        let (copy, value) = self.as_copy(&attr.value, value)?;
+        let (copy, value) = self.as_any_tuple(&attr.value, value)?;
         let file = self.prelude_file(copy).expect("a copy of Tuple");
         self.copy_method_call(call, (attr, &call.arguments.args), value, (copy, file))
     }
@@ -150,7 +154,7 @@ impl Lowering<'_, '_> {
         slice: &ast::ExprSlice,
     ) -> Result<Expr, Error> {
         let Some(Shape::Tuple(_)) = expr_shape(self.model(), sub) else {
-            let (_, value) = self.as_copy(&sub.value, value)?;
+            let (_, value) = self.as_any_tuple(&sub.value, value)?;
             return self.copy_slice(sub, value, slice);
         };
         let bound = |part: &Option<Box<ast::Expr>>| -> Result<Option<i64>, Error> {
@@ -232,13 +236,13 @@ impl Lowering<'_, '_> {
                 let operands = [left.rep(), right.rep()];
                 operands
                     .into_iter()
-                    .find(|rep| self.tuple_copy(*rep).is_some())
+                    .find(|rep| self.any_tuple_class(*rep).is_some())
             })
             .ok_or_else(|| unsupported(expr, "an operator on tuples"))?;
         let site = self.site(expr.range());
         let mut stmts = Vec::new();
         let [left, right] = [left, right].map(|side| self.hold(&mut stmts, self.items_only(side)));
-        let value = match (op, self.tuple_object(rep), self.tuple_copy(rep)) {
+        let value = match (op, self.tuple_object(rep), self.any_tuple_class(rep)) {
             (ast::Operator::Add, Some(target), _) => {
                 let mut fields = Vec::new();
                 for (side, node) in [(left, left_node), (right, right_node)] {
@@ -325,9 +329,9 @@ impl Lowering<'_, '_> {
         })
     }
 
-    /// The array of the items of `object`, a tuple of `class`, a copy of
+    /// The array of the items of `object`, a tuple of `class`, a
     /// `Tuple`.
-    pub(super) fn copy_items(&self, object: Expr, class: ClassId) -> Expr {
+    pub(super) fn any_tuple_items(&self, object: Expr, class: ClassId) -> Expr {
         let (field, rep) = self.named_field(class, "items");
         Expr::Field {
             object: Box::new(object),
@@ -337,22 +341,22 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// A new tuple of `class`, a copy of `Tuple`, with `items`, whose values
+    /// A new tuple of `class`, a `Tuple`, with `items`, whose values
     /// run in order.
-    pub(super) fn copy_of_items(&self, class: ClassId, items: Vec<Expr>) -> Expr {
-        let array = self.copy_array(class);
-        self.copy_with(class, Expr::Array { array, items })
+    pub(super) fn any_tuple_of(&self, class: ClassId, items: Vec<Expr>) -> Expr {
+        let array = self.any_tuple_array(class);
+        self.any_tuple_with(class, Expr::Array { array, items })
     }
 
-    /// A new tuple of `class`, a copy of `Tuple`, with `items`, an array of
+    /// A new tuple of `class`, a `Tuple`, with `items`, an array of
     /// its items.
-    fn copy_with(&self, class: ClassId, items: Expr) -> Expr {
+    fn any_tuple_with(&self, class: ClassId, items: Expr) -> Expr {
         self.new_copy(class, vec![items], Site::Never)
     }
 
     /// The `tuple[object, ...]` that two tuples of other types become, to
     /// compare as uniform values.
-    pub(super) fn uniform_copy(&self) -> ClassId {
+    pub(super) fn uniform_tuple_class(&self) -> ClassId {
         self.prelude_class(PreludeClass::Tuple)
     }
 
@@ -391,8 +395,8 @@ impl Lowering<'_, '_> {
     fn item_reps(&self, rep: Rep, count: usize) -> Option<Vec<Rep>> {
         match rep {
             Rep::Object(class) if self.is_tuple(class) => Some(self.field_reps(class)),
-            Rep::Object(class) if self.tuple_copy(rep).is_some() => {
-                Some(vec![self.copy_item(class); count])
+            Rep::Object(class) if self.any_tuple_class(rep).is_some() => {
+                Some(vec![self.any_tuple_item(class); count])
             }
             _ => None,
         }
@@ -408,7 +412,7 @@ impl Lowering<'_, '_> {
         let class = rep.class()?;
         Some(match self.is_tuple(class) {
             true => self.new_tuple(class, items),
-            false => self.copy_of_items(class, items),
+            false => self.any_tuple_of(class, items),
         })
     }
 
@@ -732,11 +736,11 @@ impl Lowering<'_, '_> {
         let body = match (self.is_tuple(class), self.is_tuple(target)) {
             (true, true) => self.fields_conversion(class, target),
             (true, false) => self
-                .items_of_fields(class, self.copy_item(target))
+                .items_of_fields(class, self.any_tuple_item(target))
                 .map(|items| {
-                    let array = self.copy_array(target);
+                    let array = self.any_tuple_array(target);
                     vec![Stmt::Return(Some(
-                        self.copy_with(target, Expr::Array { array, items }),
+                        self.any_tuple_with(target, Expr::Array { array, items }),
                     ))]
                 }),
             // A copy of `Tuple` is the one copy, which needs no conversion.
@@ -770,14 +774,14 @@ impl Lowering<'_, '_> {
         Some(vec![Stmt::Return(Some(self.new_tuple(target, fields)))])
     }
 
-    /// The code that converts a tuple of `class`, a copy of `Tuple`, to a
+    /// The code that converts a tuple of `class`, a `Tuple`, to a
     /// tuple of `target`, of a fixed length, and `None` when an item has no
     /// conversion. The checker gives a variable of `tuple[int, ...]` the
     /// type `tuple[int, int]` after `t = (1, 2)`, and a tuple of another
     /// length is a type that does not hold, which stops the program.
     fn length_conversion(&self, class: ClassId, target: ClassId) -> Option<Vec<Stmt>> {
-        let item = self.copy_item(class);
-        let items = || self.copy_items(param(0, Rep::Object(class)), class);
+        let item = self.any_tuple_item(class);
+        let items = || self.any_tuple_items(param(0, Rep::Object(class)), class);
         let reps = self.field_reps(target);
         let fields = reps
             .iter()
@@ -823,9 +827,9 @@ impl Lowering<'_, '_> {
             .collect()
     }
 
-    /// The type of the array of the items of a tuple of `class`, a copy of
+    /// The type of the array of the items of a tuple of `class`, a
     /// `Tuple`.
-    fn copy_array(&self, class: ClassId) -> ArrayId {
+    fn any_tuple_array(&self, class: ClassId) -> ArrayId {
         self.named_field(class, "items")
             .1
             .array()
