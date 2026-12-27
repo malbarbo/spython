@@ -929,9 +929,10 @@ pub(super) fn body_attribute<'d>(
     })
 }
 
-/// The end of the first statement of `suite` that binds each name, out of
-/// any `if` or `while`, first for the imports alone and then for every
-/// statement.
+/// The end of the first statement of `suite` that surely binds each name,
+/// first for the imports alone and then for every statement. It takes only
+/// the statements that always bind a plain name, so a name that an `if`, a
+/// loop, a `with` or an unpacking binds is not there.
 pub(super) fn first_bindings(
     suite: &[ast::Stmt],
 ) -> (HashMap<&str, TextSize>, HashMap<&str, TextSize>) {

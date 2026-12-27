@@ -658,7 +658,7 @@ impl<'a> Lowering<'a, '_> {
                 .map(|stmt| vec![stmt]);
         }
         let site = self.site(iter.range());
-        if self.dict_loop(iter).is_some() {
+        if self.for_dict(iter).is_some() {
             let value = self.loop_iterable(iter)?;
             let it = self.iter_from(iter, value, site)?;
             return self.for_iter((target, iter), it, site, body, else_);
@@ -973,7 +973,7 @@ impl<'a> Lowering<'a, '_> {
     /// over `iter` goes over, when the loop takes the iterator of the
     /// prelude: `d` and `Some("items")` for `d.items()`, and `s` and `None`
     /// for a `set` `s`. `None` for another `iter`.
-    pub(super) fn dict_loop<'e>(
+    pub(super) fn for_dict<'e>(
         &self,
         iter: &'e ast::Expr,
     ) -> Option<(&'e ast::Expr, Option<&'e str>)> {

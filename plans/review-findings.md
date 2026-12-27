@@ -168,29 +168,6 @@ is the rest.
   arguments. A move alone gives the same bytes.
   Joined: R076, The builtin functions are lowered in call.rs, and builtins as
   values are split between closure.rs and builtin_value.rs.
-- **R208**, medium, `compiler/src/lower/mod.rs:869`: mod.rs of lower holds six
-  subjects beside the entry: scopes, declarations, signatures, the table of
-  functions, unpacking of dicts and sites.
-  Also: `compiler/src/lower/mod.rs:1290`, `compiler/src/lower/mod.rs:2634`,
-  `compiler/src/lower/mod.rs:2685`, `compiler/src/lower/mod.rs:2778` and 15
-  more.
-  Seen: mod.rs of lower has 4202 lines and 391 commits. Its function list
-  confirms the subjects: Namespace to Items and def_scope to declare_cells,
-  declare_program to declare_import, Sig and Fill at 1153-1285 with ParamKind,
-  Param, params_of, bound_param and fill at 3727-3867, func_of, generated,
-  reserve, define and lower_queue, attr_ranges at 558 with SiteKey and the
-  sites at 3620-3719. The free dict_loop (4131) and the method dict_loop
-  (stmt.rs:973) share a name and dict_part. No plan records the file as a
-  choice.
-  Proposal: Move each subject to a file with its types and methods, one commit
-  each and with no other change: params.rs (Sig, Fill, Param, signature_of),
-  sites.rs, scope.rs, declare.rs, funcs.rs. The splitting of operands and
-  `substituting` (2798-3110) and the reps, coerce, holds and join (3254-3576
-  and 3879-4020) are two more subjects that the list leaves out, for split.rs
-  and reps.rs. Items that move need pub(super), since they are now private to
-  mod.rs and seen by its children. dict_loop, dict_part and unpacked_shape go
-  to unpack.rs, and the method of stmt.rs becomes for_dict. Do it after the
-  Context of 232, which changes the same functions.
 - **R209**, medium, `compiler/src/lower/prelude.rs:2304`: prelude.rs mixes the
   copies of the prelude with the intrinsics, and has 150 lines of code after
   its tests.
