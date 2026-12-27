@@ -2360,8 +2360,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         let info = function_info(self.model(), def).ok_or_else(|| unsupported(def, "this def"))?;
-        // The parameters zip with the ones of the checker by position.
-        debug_assert_eq!(params_of(def).count(), info.params.len(), "{}", def.name);
+        // The parameters zip with the ones of the checker by position. The
+        // checker gives one for each key of the `TypedDict` of a `**kwargs`.
+        if params_of(def).count() != info.params.len() {
+            let kwargs = parameters.kwarg.as_deref();
+            let node = kwargs.map_or(parameters.range(), Ranged::range);
+            return Err(unsupported(&node, "a parameter with Unpack"));
+        }
         let params = func_params(def, classmethod)
             .zip(info.params.iter().skip(usize::from(classmethod)))
             .enumerate()

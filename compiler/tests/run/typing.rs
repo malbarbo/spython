@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{path, run, same_as_cpython, same_as_cpython_314, unsupported};
+use super::{path, run, same_as_cpython, same_as_cpython_314, unsupported, unsupported_at};
 
 #[test]
 fn the_old_names_of_typing_annotate_as_the_builtins_do() {
@@ -734,5 +734,29 @@ fn a_failed_cast_stops_with_a_traceback() {
                 ~^^^
         "#},
         "a value is not of the type that the checker gives it",
+    );
+}
+
+/// The checker gives a parameter for each key of the `TypedDict`.
+#[test]
+fn kwargs_with_unpack_are_unsupported() {
+    let source = indoc! {"
+        from typing import TypedDict, Unpack
+
+
+        class K(TypedDict):
+            a: int
+            b: str
+
+
+        def f(**kwargs: Unpack[K]) -> None:
+            print(kwargs)
+
+
+        f(a=1, b='x')
+    "};
+    assert_eq!(
+        unsupported_at(source),
+        ("a parameter with Unpack".to_owned(), "**kwargs: Unpack[K]")
     );
 }
