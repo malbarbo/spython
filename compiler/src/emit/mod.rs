@@ -356,13 +356,12 @@ enum Exit {
 /// The state of a [`Stmt::Finally`] whose body the emitter is in.
 struct Cleanup {
     /// The local that tells which exit of the body runs the cleanup, as
-    /// [`WHICH_END`], [`WHICH_RAISE`], [`WHICH_RETURN`], [`WHICH_BREAK`]
-    /// and [`WHICH_CONTINUE`] say.
+    /// [`WHICH_END`], [`WHICH_RAISE`] and [`Jump::which`] say.
     which: LocalIdx,
     /// The label of the block that ends where the cleanup starts.
     start: Label,
-    /// The bit `1 << which` of each exit that leaves the body by a jump.
-    jumps: u8,
+    /// The jumps that leave the body.
+    jumps: BTreeSet<Jump>,
     /// The locals that hold the value of a `return` from the body while the
     /// cleanup runs, once the body has one. A `return` that the cleanup
     /// drops leaves the value of this one as it is. A function with
@@ -374,12 +373,32 @@ struct Cleanup {
 const WHICH_END: i32 = 0;
 /// The value of [`Cleanup::which`] when the body raises.
 const WHICH_RAISE: i32 = 1;
-/// The value of [`Cleanup::which`] at a `return` from the body.
-const WHICH_RETURN: i32 = 2;
-/// The value of [`Cleanup::which`] at a `break` from the body.
-const WHICH_BREAK: i32 = 3;
-/// The value of [`Cleanup::which`] at a `continue` from the body.
-const WHICH_CONTINUE: i32 = 4;
+
+/// A statement that leaves the body of a [`Stmt::Finally`] by a jump. The
+/// checks after the cleanup have this order.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Jump {
+    Return,
+    Loop(LoopExit),
+}
+
+impl Jump {
+    /// The value of [`Cleanup::which`] at the jump.
+    fn which(self) -> i32 {
+        match self {
+            Jump::Return => 2,
+            Jump::Loop(LoopExit::Break) => 3,
+            Jump::Loop(LoopExit::Continue) => 4,
+        }
+    }
+}
+
+/// A statement that leaves the body of the innermost loop.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum LoopExit {
+    Break,
+    Continue,
+}
 
 struct Loop {
     break_: Label,
@@ -623,7 +642,7 @@ impl<'a> Emitter<'a> {
             Stmt::Unreachable => {
                 f.ins().unreachable();
             }
-            Stmt::Break => self.leave_loop(f, WHICH_BREAK),
+            Stmt::Break => self.leave_loop(f, LoopExit::Break),
             Stmt::Example(body) => {
                 let capture = self.host.capture.expect("a program that runs doctests");
                 let done = self.reprs.begin_example(f, &capture);
@@ -757,7 +776,7 @@ impl<'a> Emitter<'a> {
                 self.expr(f, value);
                 self.at(f, *site, |e, f| e.reprs.throw(f));
             }
-            Stmt::Continue => self.leave_loop(f, WHICH_CONTINUE),
+            Stmt::Continue => self.leave_loop(f, LoopExit::Continue),
         }
     }
 
@@ -784,24 +803,23 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// Does what each exit of a `break` or a `continue` of the innermost
-    /// loop does, as `which` says, up to the innermost cleanup inside the
-    /// loop, and jumps to it. Out of every such cleanup, it jumps to the
-    /// loop.
-    fn leave_loop(&mut self, f: &mut FuncState, which: i32) {
+    /// Does what each exit from here to the innermost cleanup inside the
+    /// innermost loop does, and jumps to the cleanup. Out of every such
+    /// cleanup, it leaves the body of the loop by `exit`.
+    fn leave_loop(&mut self, f: &mut FuncState, exit: LoopExit) {
         let loops = self.code.loops.len();
         let from = (self.code.exits.iter())
             .rposition(|(_, around)| *around != loops)
             .map_or(0, |i| i + 1);
         if let Some(cleanup) = self.innermost_finally().filter(|(at, _)| *at >= from) {
-            self.jump_to_cleanup(f, cleanup, which);
+            self.jump_to_cleanup(f, cleanup, Jump::Loop(exit));
             return;
         }
         self.run_exits(f, from);
         let loop_ = self.code.loops.last().expect("a jump in a loop");
-        f.br(match which {
-            WHICH_BREAK => loop_.break_,
-            _ => loop_.continue_,
+        f.br(match exit {
+            LoopExit::Break => loop_.break_,
+            LoopExit::Continue => loop_.continue_,
         });
     }
 
@@ -853,18 +871,18 @@ impl<'a> Emitter<'a> {
         for &(_, local) in self.returned(f, index).iter().rev() {
             f.ins().local_set(local);
         }
-        self.jump_to_cleanup(f, (at, index), WHICH_RETURN);
+        self.jump_to_cleanup(f, (at, index), Jump::Return);
     }
 
     /// Does what each exit after the one at `at` among [`Code::exits`] does,
-    /// and jumps to its cleanup, the one at `index`, with `exit` in
+    /// and jumps to its cleanup, the one at `index`, with `jump` in
     /// [`Cleanup::which`]. [`Self::innermost_finally`] gives the two places.
-    fn jump_to_cleanup(&mut self, f: &mut FuncState, (at, index): (usize, usize), exit: i32) {
+    fn jump_to_cleanup(&mut self, f: &mut FuncState, (at, index): (usize, usize), jump: Jump) {
         self.run_exits(f, at + 1);
         let cleanup = (self.code.cleanups.get_mut(index)).expect("a cleanup of a finally");
-        cleanup.jumps |= 1 << exit;
+        cleanup.jumps.insert(jump);
         let (which, start) = (cleanup.which, cleanup.start);
-        f.ins().i32_const(exit).local_set(which);
+        f.ins().i32_const(jump.which()).local_set(which);
         f.br(start);
     }
 
@@ -1041,7 +1059,7 @@ impl<'a> Emitter<'a> {
         self.code.cleanups.push(Cleanup {
             which,
             start: open.done(),
-            jumps: 0,
+            jumps: BTreeSet::new(),
             returned: None,
         });
         (self.code.exits).push((Exit::Finally(index), self.code.loops.len()));
@@ -1067,20 +1085,17 @@ impl<'a> Emitter<'a> {
         self.body(f, cleanup);
         self.code.exits.pop();
         self.exit(f, Exit::Handled(saved));
-        for exit in [WHICH_RETURN, WHICH_BREAK, WHICH_CONTINUE] {
-            if state.jumps & 1 << exit == 0 {
-                continue;
-            }
-            f.ins().local_get(which).i32_const(exit).i32_eq();
+        for jump in state.jumps {
+            f.ins().local_get(which).i32_const(jump.which()).i32_eq();
             f.if_(BlockType::Empty);
-            match exit {
-                WHICH_RETURN => {
+            match jump {
+                Jump::Return => {
                     for &(rep, local) in state.returned.as_deref().unwrap_or_default() {
                         self.reprs.load(f, rep, local);
                     }
                     self.leave_function(f);
                 }
-                _ => self.leave_loop(f, exit),
+                Jump::Loop(exit) => self.leave_loop(f, exit),
             }
             f.end();
         }

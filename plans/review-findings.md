@@ -191,18 +191,6 @@ is the rest.
   Error::Stub keeps only the text of a statement. Put file.path in the panic of
   modules(). The test what_the_join_does_not_take_is_an_error changes with
   them, and gets the case of the decorator, which it does not have.
-- **R130**, low, `compiler/src/emit/mod.rs:812`: The exit of a finally is a
-  bare i32, and leave_loop takes every value but WHICH_BREAK for a continue.
-  Also: `compiler/src/emit/mod.rs:389`, `compiler/src/emit/mod.rs:877`,
-  `compiler/src/emit/mod.rs:1088`, `compiler/src/emit/mod.rs:384`.
-  Proposal: An `enum LoopExit { Break, Continue }` for leave_loop and an `enum
-  Jump { Return, Loop(LoopExit) }` with a method that gives its i32, for
-  jump_to_cleanup and for Cleanup::jumps. finally walks the jumps recorded, in
-  a fixed order so that the module does not change. The codes of the end and of
-  the raise stay as constants used in finally alone. Do it in the same area as
-  128, after its fix.
-  Joined: R227, The way out of a `try` with a `finally` is an `i32` constant in
-  the emitter.
 - **R132**, low, `compiler/src/emit/mod.rs:314`: The handlers of Code::caught
   are a pair with a bool that no comment explains.
   Also: `compiler/src/emit/mod.rs:686`, `compiler/src/emit/mod.rs:1024`,
