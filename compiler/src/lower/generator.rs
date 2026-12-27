@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 
 use super::around::Around;
 use super::build::param;
-use super::capture::{Captures, free_names_of_generator, inner_reads};
+use super::capture::{Captured, Captures, free_names_of_generator, inner_reads};
 use super::flow::names_in;
 use super::scope::{Locals, Scope};
 use super::shapes::{Shape, expr_shape};
@@ -42,14 +42,14 @@ impl Lowering<'_, '_> {
                 order.push(id.to_owned());
             }
         }
-        let mut inner = Captures::default();
+        let mut inner = Captured::default();
         for read in inner_reads(&generator.generators, &[&generator.elt]) {
             vars.put_in_cell(generator, read.name)?;
             inner.cells.insert(read.name.to_owned());
             let names = inner.funcs.entry(read.function).or_default();
             names.push((read.name.to_owned(), read.unbound));
         }
-        Ok((vars, order, inner))
+        Ok((vars, order, Captures::Generator(inner)))
     }
 
     /// The value of `generator`, an object of `Generator` of the prelude. As

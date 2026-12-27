@@ -278,13 +278,8 @@ impl<'a> Lowering<'a, '_> {
                 if rep == Rep::None {
                     return Err(unsupported(node, "a capture of a variable of None"));
                 }
-                let cell = scope.inner.cells.contains(name);
-                let unbound = scope
-                    .inner
-                    .funcs
-                    .get(&range)
-                    .and_then(|names| names.iter().find(|(found, _)| found == name))
-                    .is_some_and(|(_, unbound)| *unbound);
+                let cell = scope.inner.in_cell(name);
+                let unbound = scope.inner.may_lack_value(range, name);
                 let value = if cell {
                     Captured::Cell(Place::Local(var))
                 } else {

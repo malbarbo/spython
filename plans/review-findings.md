@@ -283,18 +283,6 @@ is the rest.
   special_truth and uniform_truth return Result<Expr, Error> and call it where
   they give Ok(Err(value)) today. special_truth then takes the place of
   truth_of_shape, with its name and its order of parameters.
-- **R072**, low, `compiler/src/lower/capture.rs:280`: The analysis of the
-  captures skips what it does not know, and the lookup of its result takes a
-  missing function as safe.
-  Also: `compiler/src/lower/closure.rs:270`,
-  `compiler/src/lower/capture.rs:485`, `compiler/src/lower/capture.rs:497`.
-  Proposal: List the remaining statements in Walk::stmt with no wildcard. Bind
-  every parameter in Free::lambda and Free::def, with the variadic ones.
-  Captures::of(function, name) panics when the scope is of a def and has no
-  record of the function. For a lambda, whose scope has Captures::default(),
-  and for a generator expression, which records only the reads of its own
-  names, a missing record means that the value is always there, so they need a
-  variant that says so.
 - **R082**, low, `compiler/src/lower/set.rs:27`: SetMethod loses which test the
   method is, so the name of the method goes on as a string and is parsed twice.
   Also: `compiler/src/lower/set.rs:40`, `compiler/src/lower/set.rs:54`,

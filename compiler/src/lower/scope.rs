@@ -598,7 +598,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for name in &inner.cells {
             scope.vars.put_in_cell(&def.name, name)?;
         }
-        scope.inner = inner;
+        scope.inner = Captures::Def(inner);
         scope.resuming = self.resuming(&def.body);
         Ok(())
     }

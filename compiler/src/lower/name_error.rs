@@ -2,7 +2,7 @@
 //! and the errors of a name that a module, a class or an object lacks, with
 //! the suggestion of CPython.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use ruff_python_ast as ast;
@@ -1182,9 +1182,7 @@ fn frame_locals(scope: &Scope) -> Vec<(Binding, String)> {
     // CPython keeps each local that a function inside captures in a cell,
     // even where the compiler keeps a copy. A cell that is not a parameter
     // comes after the other locals, in the order of the names.
-    let captured: HashSet<&str> = (scope.inner.funcs.values().flatten())
-        .map(|(name, _)| name.as_str())
-        .collect();
+    let captured = scope.inner.names();
     let mut locals: Vec<_> = (scope.order.iter().enumerate())
         .filter_map(|(i, local)| {
             let id = scope.vars.find(local)?.0;

@@ -12,9 +12,59 @@ use super::flow::{
     pattern_elts,
 };
 
+/// What the functions inside a function capture from it.
+#[derive(Default)]
+pub(super) enum Captures {
+    /// The function is a `lambda`, or one that the compiler writes. Its
+    /// parameters always have a value and never change.
+    #[default]
+    Lambda,
+    /// The function is a `def`, and each function inside it is recorded.
+    Def(Captured),
+    /// The function is a generator expression, and only the functions that
+    /// read a name of its loops are recorded.
+    Generator(Captured),
+}
+
+impl Captures {
+    /// Returns `true` if the variable `name` lives in a cell, `false`
+    /// otherwise.
+    pub(super) fn in_cell(&self, name: &str) -> bool {
+        match self {
+            Captures::Lambda => false,
+            Captures::Def(captured) | Captures::Generator(captured) => {
+                captured.cells.contains(name)
+            }
+        }
+    }
+
+    /// Returns `true` if the function at `function`, which captures `name`,
+    /// may read it before it has a value, `false` otherwise.
+    pub(super) fn may_lack_value(&self, function: TextRange, name: &str) -> bool {
+        match self {
+            Captures::Lambda => false,
+            Captures::Def(captured) => captured
+                .unbound(function, name)
+                .expect("a recorded capture of a def"),
+            Captures::Generator(captured) => captured.unbound(function, name).unwrap_or(false),
+        }
+    }
+
+    /// The names that the functions inside capture.
+    pub(super) fn names(&self) -> HashSet<&str> {
+        let captured = match self {
+            Captures::Lambda => return HashSet::new(),
+            Captures::Def(captured) | Captures::Generator(captured) => captured,
+        };
+        (captured.funcs.values().flatten())
+            .map(|(name, _)| name.as_str())
+            .collect()
+    }
+}
+
 /// The captures of the functions inside a body.
 #[derive(Default)]
-pub(super) struct Captures {
+pub(super) struct Captured {
     /// The variables of the body that live in a cell.
     pub cells: HashSet<String>,
     /// The variables of the body that each function inside it captures, by
@@ -22,6 +72,15 @@ pub(super) struct Captures {
     /// comes with `true` when the function may read it before it has a
     /// value.
     pub funcs: HashMap<TextRange, Vec<(String, bool)>>,
+}
+
+impl Captured {
+    /// Whether the function at `function` may read `name` before it has a
+    /// value, and `None` when the capture is not recorded.
+    fn unbound(&self, function: TextRange, name: &str) -> Option<bool> {
+        let (_, unbound) = (self.funcs.get(&function)?.iter()).find(|(found, _)| found == name)?;
+        Some(*unbound)
+    }
 }
 
 /// The captures of the functions inside `body`, whose parameters are
@@ -37,7 +96,7 @@ pub(super) fn captures<'a>(
     body: &'a [ast::Stmt],
     is_local: &dyn Fn(&str) -> bool,
     unbound: &HashSet<String>,
-) -> Captures {
+) -> Captured {
     let mut walk = Walk {
         is_local,
         bindings: params.iter().map(|param| (*param, 1)).collect(),
@@ -73,7 +132,7 @@ pub(super) fn captures<'a>(
             (range, names)
         })
         .collect();
-    Captures { cells, funcs }
+    Captured { cells, funcs }
 }
 
 /// The names that `body`, the body of a module, may bind more than once.
@@ -278,7 +337,16 @@ impl<'a> Walk<'a, '_> {
                     }
                 }
             }
-            _ => {}
+            ast::Stmt::Pass(_)
+            | ast::Stmt::Break(_)
+            | ast::Stmt::Continue(_)
+            | ast::Stmt::Global(_) => {}
+            // The lowering refuses a function with one of them.
+            ast::Stmt::ClassDef(_)
+            | ast::Stmt::Match(_)
+            | ast::Stmt::Nonlocal(_)
+            | ast::Stmt::TypeAlias(_)
+            | ast::Stmt::IpyEscapeCommand(_) => {}
         }
     }
 
@@ -480,11 +548,9 @@ impl<'a> Free<'a> {
     }
 
     fn lambda(&mut self, lambda: &'a ast::ExprLambda) {
-        let params = lambda
-            .parameters
-            .iter()
-            .flat_map(|parameters| parameters.iter_non_variadic_params())
-            .map(|param| param.parameter.name.as_str())
+        let params = (lambda.parameters.iter())
+            .flat_map(|parameters| parameters.iter())
+            .map(|param| param.name().as_str())
             .collect();
         self.bound.push(params);
         self.visit_expr(&lambda.body);
@@ -495,8 +561,8 @@ impl<'a> Free<'a> {
         let bindings = Bindings::of(&def.body);
         let bound = def
             .parameters
-            .iter_non_variadic_params()
-            .map(|param| param.parameter.name.as_str())
+            .iter()
+            .map(|param| param.name().as_str())
             .chain(bindings.assigned.iter().copied())
             .chain(bindings.globals.iter().copied())
             .collect();
