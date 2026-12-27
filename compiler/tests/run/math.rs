@@ -1077,6 +1077,16 @@ fn a_nan_keeps_the_sign_that_cpython_gives() {
                 print(sign(math.acos(n)), sign(math.atan(n)), sign(math.sinh(n)), sign(math.cosh(n)))
                 print(sign(math.asinh(n)), sign(math.acosh(n)), sign(math.atanh(n)), sign(math.cbrt(n)))
                 print(sign(math.erfc(n)))
+            values = [inf - inf, abs(inf - inf), 1.0, 0.0, inf]
+            for x in values:
+                for y in values:
+                    print(sign(math.nextafter(x, y)), sign(math.pow(x, y)))
+                    for z in values:
+                        invalid = x * y != x * y and x == x and y == y
+                        if not invalid or z != z:
+                            print(sign(math.fma(x, y, z)))
+            for x in values[:2]:
+                print(sign(math.exp2(x)), sign(math.tanh(x)), sign(math.ulp(x)), sign(math.ldexp(x, 2)))
             print(sign(float.fromhex('nan')), sign(float.fromhex('-nan')), sign(float.fromhex('+nan')))
             print(sign(float('nan')), sign(float('-nan')))
         "},

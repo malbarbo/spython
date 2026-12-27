@@ -43,6 +43,13 @@ unary! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn f64_nextafter(x: f64, y: f64) -> f64 {
+    // Of two nans, glibc on x86-64 gives back `y`.
+    if y.is_nan() {
+        return y;
+    }
+    if x.is_nan() {
+        return x;
+    }
     libm::nextafter(x, y)
 }
 
@@ -107,6 +114,13 @@ pub extern "C" fn f64_remainder(x: f64, y: f64) -> f64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn f64_fma(x: f64, y: f64, z: f64) -> f64 {
+    // The instruction of x86-64 that glibc uses looks for a nan in this
+    // order.
+    for operand in [y, x, z] {
+        if operand.is_nan() {
+            return operand;
+        }
+    }
     libm::fma(x, y, z)
 }
 
