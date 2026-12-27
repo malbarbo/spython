@@ -67,6 +67,7 @@ mod re_compile;
 mod re_match;
 mod re_module;
 mod recursion;
+mod relative_imports;
 mod repr;
 mod set;
 mod special;
