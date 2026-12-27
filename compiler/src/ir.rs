@@ -893,8 +893,8 @@ pub(crate) enum Expr {
     FloatRound(Box<Expr>),
     /// The object that `value` gives, the one place where a value of an
     /// object may be null, because a call may assign `None` to a field
-    /// after the test that narrows the field. A null raises `AttributeError` with `text` at
-    /// the site, as an attribute of `None` does in CPython.
+    /// after the test that narrows the field. A null raises `AttributeError`
+    /// with `text` at the site, as an attribute of `None` does in CPython.
     NotNone {
         value: Box<Expr>,
         text: String,

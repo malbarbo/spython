@@ -6,9 +6,8 @@ text needs no deep recursion. A position is the index of a code point, and -1 st
 A word of the code turns into an `int` by `i32_int`. The bits of a charset stay `I32`s, and
 `u32_int` reads the two widths that may pass 2^31. The word of the `MAXREPEAT` of CPython is
 `_UNBOUNDED` here, and the engine compares it by equality before any other test, as the original
-does. Only a pattern of `bytes`
-takes `re.LOCALE`, and the compiler has no `bytes`, so the operations of the locale stop the
-program."""
+does. Only a pattern of `bytes` takes `re.LOCALE`, and the compiler has no `bytes`, so the
+operations of the locale stop the program."""
 
 from __spython_prelude__.arrays import resized
 from __spython_prelude__.int import is_ascii_digit, is_ascii_space

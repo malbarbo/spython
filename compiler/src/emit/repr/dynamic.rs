@@ -379,8 +379,7 @@ impl Reprs {
     }
 
     fn add_uniform_eq(&mut self, m: &mut ModuleState, eqs: &[(ClassId, FuncIdx)]) -> FuncIdx {
-        let uniform = UNIFORM;
-        let ty = m.func_type(&[uniform, uniform], &[ValType::I32]);
+        let ty = m.func_type(&[UNIFORM, UNIFORM], &[ValType::I32]);
         let mut f = FuncState::new(2);
         let (a, b) = (f.param(0), f.param(1));
         let classes: Vec<ClassId> = eqs.iter().map(|(class, _)| *class).collect();
@@ -412,8 +411,7 @@ impl Reprs {
     /// between values without one, so only `==` and `!=` see a 2 that is
     /// not a NaN.
     pub(super) fn add_uniform_compare(&mut self, m: &mut ModuleState) -> FuncIdx {
-        let uniform = UNIFORM;
-        let ty = m.func_type(&[uniform, uniform], &[ValType::I32]);
+        let ty = m.func_type(&[UNIFORM, UNIFORM], &[ValType::I32]);
         let mut f = FuncState::new(2);
         let (a, b) = (f.param(0), f.param(1));
         let unordered = 2;
