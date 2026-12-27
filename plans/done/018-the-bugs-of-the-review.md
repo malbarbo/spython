@@ -1,8 +1,8 @@
 # Plan: the bugs of the review
 
-Status: in progress, from 4ad5d4f3. The user approved it on 2026-12-26. Three
-subagents checked it on 2026-12-26, one for each wave, against a6bbe23d, each
-with a prototype and programs of its own compared with CPython 3.13.5. All the
+Status: done, on 2026-12-26, in 7bb08121, from 4ad5d4f3. The user approved it on
+2026-12-26. Three subagents checked it on 2026-12-26, one for each wave, against
+a6bbe23d, each with a prototype and programs of its own compared with CPython 3.13.5. All the
 fixes but those of R182 and R253 were tried. The one of wave A found that
 `print(*xs)` traps without an Enum and that the proposal broke a program, that a
 generator has the bug of R128 too, and that a file for the trap is simpler than
@@ -201,6 +201,10 @@ Wave C, the prelude, the checker, and the crashes of `PENDING.md`:
       `Callable`; it gives the class of the classes.
     - The overload with `float` over a Protocol stops with a limit.
 
+Wave C landed on 2026-12-26, in 7bb08121. `/code-review` found nothing, and
+`/simplify` gave six commits. The tests cover 95.86% of the lines, and the 80
+programs of the corpus stay at 1,466,249 bytes.
+
 Each wave ends with `make check`, `make test`, `make coverage`, `/code-review
 medium` and `/simplify`, with the size of the corpus of programs before and
 after. The plan is done when no bug of the review is left in
@@ -281,3 +285,21 @@ None is open.
    bytes in each program. The user chose on 2026-12-26 to leave it: the
    exception, its message and the exit code are right, and the limit would take
    away a traceback that still helps.
+
+## What landed
+
+The 21 steps, in the three waves above. Of the 42 bugs of the review, 41 are
+fixed and R154 stays as decision 6 says. The crashes of `PENDING.md` that step
+21 lists are gone: a program that they stopped now runs, is refused with a
+message, or stops with a limit and a traceback. The fork of ruff has one new
+commit, the shape of a recursive alias.
+
+Left out, in `PENDING.md`:
+
+- A class other than `str` in a `Callable` of a union or of a container is a
+  value, and its call stops with a limit.
+- An overload that gives a `float` to a Protocol, and a `dict` with keys that
+  are not `str` under `isinstance`, stop with a limit.
+- `**kwargs: Unpack[K]` is refused.
+- A field of a value that `isinstance` finds to be of a generic class is refused
+  in a union, which the tests of the recursive alias showed.

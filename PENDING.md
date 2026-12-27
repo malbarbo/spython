@@ -230,12 +230,6 @@ standard library meets it, or after plan 014.
   should take under one. Its slow tests have to move behind a target of
   their own.
 
-## Bugs found by the review of the code
-
-Each one has its program and a proposal in `plans/review-findings.md`, under its
-id. The other findings of the review are only there.
-
-
 ## The compiler, left for later
 
 - `None` as a common `Rep` with one join per name, and `names_in` with
