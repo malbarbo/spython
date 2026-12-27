@@ -491,13 +491,6 @@ is the rest.
   of the match, or check the parameters inside each arm. Taking the writing of
   the overloads out to a function of its own is a fair second step. No struct
   is needed.
-- **R119**, low, `compiler/src/emit/repr/str.rs:743`: Each write of the program
-  ends twice: the functions of the representations call end_write, and the
-  emitter calls it again.
-  Also: `compiler/src/emit/repr/float.rs:880`, `compiler/src/emit/mod.rs:2709`,
-  `compiler/src/emit/runtime/host.rs:77`.
-  Proposal: Remove the call in Emitter::write and say in the doc of
-  Reprs::write that it ends the write, as one call of `write` in CPython.
 - **R122**, low, `compiler/src/emit/repr/mod.rs:627`: The value of a rep that
   no read sees is written in four places, and the narrowest one makes the
   lowering refuse fields of an Enum.

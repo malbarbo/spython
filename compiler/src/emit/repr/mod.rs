@@ -2652,7 +2652,8 @@ impl Reprs {
     }
 
     /// Pops a value of `rep` and writes what `str` gives for it to the
-    /// standard output. `None` has no value to pop.
+    /// standard output, as one call of `write` in CPython. `None` has no
+    /// value to pop.
     pub fn write(&mut self, m: &mut ModuleState, f: &mut FuncState, rep: Rep) {
         match rep {
             Rep::Int => self.int.write(f, &self.str),

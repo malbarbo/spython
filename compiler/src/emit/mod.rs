@@ -2704,7 +2704,6 @@ impl<'a> Emitter<'a> {
         } else {
             self.reprs.write(&mut self.m, f, rep);
         }
-        f.ins().call(self.host.end_write);
         self.raise_write_error(f, site);
     }
 
