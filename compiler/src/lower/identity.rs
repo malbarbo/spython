@@ -1,4 +1,4 @@
-//! The identity of an object, which `id` gives.
+//! The identity of an object, which `id` gives and `is` compares.
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
@@ -49,10 +49,92 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// `left is right` of `c`.
+    pub(super) fn is_compare(
+        &self,
+        c: &ast::ExprCompare,
+        left: &ast::Expr,
+        right: &ast::Expr,
+    ) -> Result<Expr, Error> {
+        if let (ast::Expr::NoneLiteral(_), value) | (value, ast::Expr::NoneLiteral(_)) =
+            (left, right)
+        {
+            return self.is_none(value);
+        }
+        // A value that the checker narrows to `None` has no reference, and
+        // gets the null of the other class.
+        let reference = |node: &ast::Expr, value: Expr, other: Rep| match (value.rep(), other) {
+            (rep, _) if rep.class().is_some() || rep.func().is_some() => Some(value),
+            (Rep::Uniform, other) if self.always_object(node) || self.never_shared(other) => {
+                Some(value)
+            }
+            (Rep::None, Rep::Object(class) | Rep::ObjectOrNone(class)) => {
+                self.coerce(value, Rep::ObjectOrNone(class))
+            }
+            _ => None,
+        };
+        let (left_value, right_value) = (self.expr(left)?, self.expr(right)?);
+        // A member of an `IntEnum` or of a `StrEnum` is an object of its own,
+        // and so is the value on the other side when it is the member.
+        let member = |node: &ast::Expr| {
+            expr_shape(self.model(), node)
+                .is_some_and(|shape| self.primitive_enum_of(&shape).is_some())
+        };
+        // `NotImplemented` is no other value, so a uniform value is it when it
+        // is the same reference. `True` and `False` are two objects, each with
+        // one boxed value.
+        let fixed = [&left_value, &right_value]
+            .iter()
+            .any(|value| matches!(value, Expr::NotImplemented) || value.rep() == Rep::Bool)
+            || member(left)
+            || member(right);
+        let needs_test = !fixed && self.is_needs_test([(left, &left_value), (right, &right_value)]);
+        let pair = if fixed || needs_test {
+            let uniform = |value| self.coerce(value, Rep::Uniform);
+            uniform(left_value).zip(uniform(right_value))
+        } else {
+            let (left_rep, right_rep) = (left_value.rep(), right_value.rep());
+            reference(left, left_value, right_rep).zip(reference(right, right_value, left_rep))
+        };
+        let (left, right) =
+            pair.ok_or_else(|| unsupported(c, "is between values that are not objects"))?;
+        // An adapter is the function that it calls, as the checker sees one
+        // value where the code has two. A `fixed` side is no function.
+        let may_be_func = |rep: Rep| rep.func().is_some() || rep == Rep::Uniform;
+        // The class `str` as a function is an adapter too.
+        let may_be_class = |rep: Rep| {
+            may_be_func(rep) || rep.class().is_some_and(|class| self.is_type_copy(class))
+        };
+        let (l, r) = (left.rep(), right.rep());
+        Ok(if needs_test {
+            self.uniform_is(left, right, self.site(c.range()))
+        } else if !fixed && (may_be_func(l) && may_be_class(r) || may_be_class(l) && may_be_func(r))
+        {
+            let unwrap = |value| {
+                let value = self.coerce(value, Rep::Uniform).expect("a uniform value");
+                Expr::Unwrap(Box::new(value))
+            };
+            Expr::Is(Box::new(unwrap(left)), Box::new(unwrap(right)))
+        } else {
+            Expr::Is(Box::new(left), Box::new(right))
+        })
+    }
+
+    /// `value is None`.
+    fn is_none(&self, value: &ast::Expr) -> Result<Expr, Error> {
+        let mut value = self.expr(value)?;
+        // A place that changed after the test of its type may be `None` now.
+        let result = value.result_mut();
+        if let Expr::Expect { value, .. } = result {
+            *result = std::mem::replace(value, Expr::None);
+        }
+        Ok(Expr::IsNone(Box::new(value)))
+    }
+
     /// Returns `true` if `is` of `sides`, each a node and its value, has a
     /// uniform value that may hold no object and no side that is never
     /// shared, so that [`Self::uniform_is`] gives it, `false` otherwise.
-    pub(super) fn is_needs_test(&self, sides: [(&ast::Expr, &Expr); 2]) -> bool {
+    fn is_needs_test(&self, sides: [(&ast::Expr, &Expr); 2]) -> bool {
         let maybe = |(node, value): (&ast::Expr, &Expr)| {
             value.rep() == Rep::Uniform && !self.always_object(node)
         };
@@ -69,7 +151,7 @@ impl Lowering<'_, '_> {
     /// ways that the compiler does not follow, so `is` of two of them stops
     /// the program at `site`. One of them is never an object of another
     /// class.
-    pub(super) fn uniform_is(&self, left: Expr, right: Expr, site: Site) -> Expr {
+    fn uniform_is(&self, left: Expr, right: Expr, site: Site) -> Expr {
         let found = self.classes.borrow().uniform_is;
         let func = found.unwrap_or_else(|| {
             let shared = self.shared_test();
@@ -102,7 +184,7 @@ impl Lowering<'_, '_> {
 
     /// Returns `true` if no value of `rep` is one that CPython may share, so
     /// `is` of it needs no test, `false` otherwise.
-    pub(super) fn never_shared(&self, rep: Rep) -> bool {
+    fn never_shared(&self, rep: Rep) -> bool {
         match rep.class() {
             Some(class) => {
                 !(self.descendants(class).into_iter()).any(|class| self.is_shared_class(class))

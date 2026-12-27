@@ -128,17 +128,6 @@ is the rest.
   arguments. A move alone gives the same bytes.
   Joined: R076, The builtin functions are lowered in call.rs, and builtins as
   values are split between closure.rs and builtin_value.rs.
-- **R047**, low, `compiler/src/lower/expr.rs:2297`: compare holds the whole
-  rule of `is` in its body, while identity.rs has only its helpers.
-  Also: `compiler/src/lower/expr.rs:2271`, `compiler/src/lower/expr.rs:2330`,
-  `compiler/src/lower/identity.rs:56`, `compiler/src/lower/identity.rs:73` and
-  1 more.
-  Proposal: Move the block to identity.rs as `is_compare(c, left, right) ->
-  Result<Expr, Error>`, with the `None` case in a function of its own, and make
-  `is_needs_test`, `uniform_is` and `never_shared` private there. Move the
-  block of `in` beside `contains` as `membership`. Put the part of the comment
-  about `NotImplemented` above `fixed`. `compare` dispatches to the two, and
-  its doc says so and then describes the chain.
 - **R093**, low, `compiler/src/lower/stmt.rs:1093`: The lowering of `raise` is
   in `stmt.rs`, apart from `try`, the cause and the creation of exceptions in
   `exceptions.rs`.

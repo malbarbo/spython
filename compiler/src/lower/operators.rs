@@ -215,7 +215,7 @@ impl Lowering<'_, '_> {
         self.binary(b, (b.op, false), (left, &*b.left), (right, &*b.right))
     }
 
-    /// A chain of comparisons, where every operand is a `str`, or every
+    /// `is`, `in`, or a chain of comparisons, where every operand is a `str`, or every
     /// operand is a number. When one operand is a `float`, every operand
     /// becomes a `float`, which is exact for an `int`.
     pub(super) fn compare(&self, c: &ast::ExprCompare) -> Result<Expr, Error> {
@@ -241,119 +241,18 @@ impl Lowering<'_, '_> {
         {
             return Err(unsupported(c, "a comparison of a view of a mapping"));
         }
-        if let ([op @ (ast::CmpOp::Is | ast::CmpOp::IsNot)], [left, right]) =
-            (&*c.ops, &*c.operands)
-        {
-            let is = match (left, right) {
-                (ast::Expr::NoneLiteral(_), value) | (value, ast::Expr::NoneLiteral(_)) => {
-                    let mut value = self.expr(value)?;
-                    // A place that changed after the test of its type may
-                    // be `None` now.
-                    let result = value.result_mut();
-                    if let Expr::Expect { value, .. } = result {
-                        *result = std::mem::replace(value, Expr::None);
-                    }
-                    Expr::IsNone(Box::new(value))
+        if let ([op], [left, right]) = (&*c.ops, &*c.operands) {
+            match op {
+                ast::CmpOp::Is => return self.is_compare(c, left, right),
+                ast::CmpOp::IsNot => {
+                    return Ok(Expr::Not(Box::new(self.is_compare(c, left, right)?)));
                 }
-                _ => {
-                    // A value that the checker narrows to `None` has no
-                    // reference, and gets the null of the other class.
-                    let reference =
-                        |node: &ast::Expr, value: Expr, other: Rep| match (value.rep(), other) {
-                            (rep, _) if rep.class().is_some() || rep.func().is_some() => {
-                                Some(value)
-                            }
-                            (Rep::Uniform, other)
-                                if self.always_object(node) || self.never_shared(other) =>
-                            {
-                                Some(value)
-                            }
-                            (Rep::None, Rep::Object(class) | Rep::ObjectOrNone(class)) => {
-                                self.coerce(value, Rep::ObjectOrNone(class))
-                            }
-                            _ => None,
-                        };
-                    let (left_value, right_value) = (self.expr(left)?, self.expr(right)?);
-                    // `NotImplemented` is no other value, so a uniform value
-                    // is it when it is the same reference.
-                    // A member of an `IntEnum` or of a `StrEnum` is an object
-                    // of its own, and so is the value on the other side when
-                    // it is the member.
-                    let member = |node: &ast::Expr| {
-                        expr_shape(self.model(), node)
-                            .is_some_and(|shape| self.primitive_enum_of(&shape).is_some())
-                    };
-                    // `True` and `False` are two objects, each with one
-                    // boxed value.
-                    let fixed = [&left_value, &right_value].iter().any(|value| {
-                        matches!(value, Expr::NotImplemented) || value.rep() == Rep::Bool
-                    }) || member(left)
-                        || member(right);
-                    let needs_test =
-                        !fixed && self.is_needs_test([(left, &left_value), (right, &right_value)]);
-                    let pair = if fixed || needs_test {
-                        let uniform = |value| self.coerce(value, Rep::Uniform);
-                        uniform(left_value).zip(uniform(right_value))
-                    } else {
-                        let (left_rep, right_rep) = (left_value.rep(), right_value.rep());
-                        reference(left, left_value, right_rep).zip(reference(
-                            right,
-                            right_value,
-                            left_rep,
-                        ))
-                    };
-                    let (left, right) = pair
-                        .ok_or_else(|| unsupported(c, "is between values that are not objects"))?;
-                    // An adapter is the function that it calls, as the
-                    // checker sees one value where the code has two. A
-                    // `fixed` side is no function.
-                    let may_be_func = |rep: Rep| rep.func().is_some() || rep == Rep::Uniform;
-                    // The class `str` as a function is an adapter too.
-                    let may_be_class = |rep: Rep| {
-                        may_be_func(rep)
-                            || rep.class().is_some_and(|class| self.is_type_copy(class))
-                    };
-                    let (l, r) = (left.rep(), right.rep());
-                    if needs_test {
-                        self.uniform_is(left, right, self.site(c.range()))
-                    } else if !fixed
-                        && (may_be_func(l) && may_be_class(r) || may_be_class(l) && may_be_func(r))
-                    {
-                        let unwrap = |value| {
-                            let value = self.coerce(value, Rep::Uniform).expect("a uniform value");
-                            Expr::Unwrap(Box::new(value))
-                        };
-                        Expr::Is(Box::new(unwrap(left)), Box::new(unwrap(right)))
-                    } else {
-                        Expr::Is(Box::new(left), Box::new(right))
-                    }
+                ast::CmpOp::In => return self.membership(c, left, right),
+                ast::CmpOp::NotIn => {
+                    return Ok(Expr::Not(Box::new(self.membership(c, left, right)?)));
                 }
-            };
-            return Ok(match op {
-                ast::CmpOp::Is => is,
-                _ => Expr::Not(Box::new(is)),
-            });
-        }
-        if let ([op @ (ast::CmpOp::In | ast::CmpOp::NotIn)], [left, right]) =
-            (&*c.ops, &*c.operands)
-        {
-            let sub = self.expr(left)?;
-            let s = self.container(right)?;
-            let is_in = match self.union_reps(&s, right) {
-                None => self.contains(c, (sub, left), (s, right))?,
-                Some(reps) => {
-                    let mut stmts = Vec::new();
-                    let sub = self.hold_value(&mut stmts, sub);
-                    let is_in = self.by_reps(self.site(c.range()), [(s, reps)], &|[s]| {
-                        self.contains(c, (read_held(sub), left), (s, right))
-                    })?;
-                    Expr::block(stmts, is_in)
-                }
-            };
-            return Ok(match op {
-                ast::CmpOp::In => is_in,
-                _ => Expr::Not(Box::new(is_in)),
-            });
+                _ => {}
+            }
         }
         let ops = c
             .ops
@@ -430,6 +329,28 @@ impl Lowering<'_, '_> {
                 _ => Err(unsupported(c, "a chain of comparisons of this type")),
             }
         })
+    }
+
+    /// `left in right` of `c`.
+    fn membership(
+        &self,
+        c: &ast::ExprCompare,
+        left: &ast::Expr,
+        right: &ast::Expr,
+    ) -> Result<Expr, Error> {
+        let sub = self.expr(left)?;
+        let s = self.container(right)?;
+        match self.union_reps(&s, right) {
+            None => self.contains(c, (sub, left), (s, right)),
+            Some(reps) => {
+                let mut stmts = Vec::new();
+                let sub = self.hold_value(&mut stmts, sub);
+                let is_in = self.by_reps(self.site(c.range()), [(s, reps)], &|[s]| {
+                    self.contains(c, (read_held(sub), left), (s, right))
+                })?;
+                Ok(Expr::block(stmts, is_in))
+            }
+        }
     }
 
     /// `sub in s` of the comparison `c`, with each operand lowered beside
