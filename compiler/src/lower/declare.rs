@@ -10,6 +10,7 @@ use ty_python_semantic::SemanticModel;
 
 use super::build::read;
 use super::flow::{Assigned, Bindings, Declared, bindings_within, is_pattern, pattern_elts};
+use super::narrow::TupleUse;
 use super::params::{ParamKind, Sig, check_self, check_value_params, fill, params_of};
 use super::resolve::TypeForm;
 use super::scope::Namespace;
@@ -416,7 +417,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if !elts.iter().any(is_pattern) {
             return match from {
                 Rep::Uniform if self.narrows_to(rep) => {
-                    Some(self.narrow_seen(item, rep, site, false))
+                    Some(self.narrow_for(item, rep, site, TupleUse::Items))
                 }
                 _ => self.convert(item, rep, site),
             };
@@ -424,7 +425,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let item = match from {
             Rep::Uniform => {
                 let items = Rep::Object(self.tuple_class(vec![Rep::Uniform; elts.len()]));
-                self.narrow_seen(item, items, site, false)
+                self.narrow_for(item, items, site, TupleUse::Items)
             }
             _ => item,
         };

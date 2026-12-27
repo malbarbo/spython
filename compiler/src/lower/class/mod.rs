@@ -25,6 +25,7 @@ use ty_python_semantic::types::KnownClass;
 use super::build::{generated_call, load_global};
 use super::class_value::object_literals;
 use super::enums::StrTest;
+use super::narrow::TupleUse;
 use super::params::Sig;
 use super::prelude::prelude_fills;
 use super::prelude_class::PreludeClass;
@@ -74,9 +75,9 @@ pub(super) struct Classes<'a, 'db> {
     /// of another class or `None`, by the two classes.
     pub optional_conversions: HashMap<(ClassId, ClassId), FuncId>,
     /// The function that converts a uniform value that holds a tuple to a
-    /// tuple of a class, by the class and whether the program sees the
+    /// tuple of a class, by the class and what the program does with the
     /// tuple.
-    pub normalizers: Vec<(ClassId, bool, FuncId)>,
+    pub normalizers: Vec<(ClassId, TupleUse, FuncId)>,
     /// The function that tells whether a uniform value holds a tuple.
     pub tuple_test: Option<FuncId>,
     /// The function that gives `x is y` for two uniform values.

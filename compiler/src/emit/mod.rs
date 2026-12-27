@@ -1802,6 +1802,12 @@ impl<'a> Emitter<'a> {
                 f.ins().ref_eq();
             }
             Expr::Load { place, rep, check } => self.load(f, *place, *rep, check.as_ref()),
+            Expr::SeenTuple {
+                value, func, site, ..
+            } => {
+                self.expr(f, value);
+                self.invoke(f, *func, *site);
+            }
             Expr::Call { .. } => {
                 if let Some(form) = self.values(f, expr) {
                     self.reshape(f, form, None);

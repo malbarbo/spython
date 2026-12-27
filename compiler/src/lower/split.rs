@@ -6,6 +6,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
 use super::build::{read, read_held};
+use super::narrow::TupleUse;
 use super::shapes::shared_constraints;
 use super::{Held, Lowering, unsupported};
 use crate::Error;
@@ -247,11 +248,15 @@ impl Lowering<'_, '_> {
                 Some(class) => self.copy_file(class).is_none() && !self.is_tuple(class),
                 None => *rep == Rep::Uniform,
             });
+            let used = match seen {
+                true => TupleUse::Seen,
+                false => TupleUse::Items,
+            };
             let values = (done.into_iter())
                 .map(|(value, rep)| match value {
                     Some((_, held)) if held != rep && self.tuple_copy(rep).is_some() => {
                         let value = self.uniform(read_held(value));
-                        self.narrow_seen(value, rep, site, seen)
+                        self.narrow_for(value, rep, site, used)
                     }
                     Some((_, held)) if held != rep => Expr::Narrow {
                         value: Box::new(read_held(value)),

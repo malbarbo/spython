@@ -4,6 +4,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{generated_call, if_exact, param, quiet_call, read};
+use super::narrow::TupleUse;
 use super::number::{float_value, int_of};
 use super::shapes::{expr_shape, object_shape};
 use super::special::Operand;
@@ -393,7 +394,7 @@ impl Lowering<'_, '_> {
             Stmt::Assign {
                 targets: vec![Place::Local(VarId::new(2))],
                 value: quiet_call(
-                    self.normalizer(uniforms, false),
+                    self.normalizer(uniforms, TupleUse::Items),
                     vec![other()],
                     Rep::Uniform,
                 ),
@@ -429,7 +430,7 @@ impl Lowering<'_, '_> {
         let normalize = |i: usize| Stmt::Assign {
             targets: vec![Place::Local(VarId::new(i + 2))],
             value: quiet_call(
-                self.normalizer(uniforms, false),
+                self.normalizer(uniforms, TupleUse::Items),
                 vec![param(i, Rep::Uniform)],
                 Rep::Uniform,
             ),

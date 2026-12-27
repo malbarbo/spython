@@ -6,6 +6,7 @@ use ruff_text_size::{Ranged, TextRange};
 use super::build::{generated_call, read};
 use super::call::{named_param, one_arg};
 use super::call_args::RestItems;
+use super::narrow::is_seen_tuple;
 use super::number::float_value;
 use super::params::Sig;
 use super::prelude_class::PreludeClass;
@@ -40,7 +41,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         if consumer && arg.is_name_expr() {
             let value = self.expr(arg)?;
-            if self.seen_tuple(&value).is_some() {
+            if is_seen_tuple(&value) {
                 let value = self.items_only(value);
                 (self.context.substitutes.borrow_mut())
                     .push((arg.range(), Substitute::Once(value)));

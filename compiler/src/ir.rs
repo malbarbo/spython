@@ -695,6 +695,17 @@ pub(crate) enum Expr {
     /// A uniform value, or the function that it calls when it is an
     /// adapter, as a uniform value.
     Unwrap(Box<Expr>),
+    /// `value`, a uniform value, where a tuple of another class whose items
+    /// convert to the ones of `class` is a tuple of `class`. The function
+    /// `func` converts it, and stops the program at the site for a
+    /// `NamedTuple`, whose class the program may see. Code that reads only
+    /// the items has a call of another function in place of this node.
+    SeenTuple {
+        value: Box<Expr>,
+        class: ClassId,
+        func: FuncId,
+        site: Site,
+    },
     /// Whether the binding, flagged when it is a variable, has a value. The
     /// test of a global gives any number but 0 for `True`, so only a
     /// condition takes it.
@@ -2013,7 +2024,7 @@ impl Expr {
             | Expr::InRepr(_)
             | Expr::IsOwnStr(_) => Rep::Bool,
             Expr::None => Rep::None,
-            Expr::NotImplemented | Expr::Unwrap(_) => Rep::Uniform,
+            Expr::NotImplemented | Expr::Unwrap(_) | Expr::SeenTuple { .. } => Rep::Uniform,
             Expr::Load { rep, .. }
             | Expr::Call { rep, .. }
             | Expr::CallValue { rep, .. }
@@ -2280,6 +2291,7 @@ impl Expr {
             | Expr::IsBound(value)
             | Expr::IsBuiltinMethod(value)
             | Expr::Unwrap(value)
+            | Expr::SeenTuple { value, .. }
             | Expr::BoolAsInt(value)
             | Expr::IntAsFloat(value)
             | Expr::FloatNeg(value)
