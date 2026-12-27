@@ -513,16 +513,6 @@ is the rest.
   for Str, which avoids the extra local that `has` would add. Make the reps of
   the boxes a constant list, take the type with box_type in the dispatch, and
   add the comment about the IntEnum member there.
-- **R126**, low, `compiler/src/emit/repr/mod.rs:682`: Each function of a
-  uniform value that is made on first use needs a field, a None in new and the
-  same lookup by hand.
-  Also: `compiler/src/emit/repr/mod.rs:695`,
-  `compiler/src/emit/repr/mod.rs:1072`, `compiler/src/emit/repr/mod.rs:1643`,
-  `compiler/src/emit/repr/mod.rs:1658` and 6 more.
-  Proposal: An enum of the helpers with their wasm signatures in the docs, one
-  map, and one `helper(m, which)` that looks up, defines on first use and
-  stores. The arm of FuncEq asks for the helper Unwrap first, as func_eq does
-  now.
 - **R131**, low, `compiler/src/emit/generator.rs:76`: The locals of a variable
   and the start of a parameter are written once for a function and again for a
   generator.

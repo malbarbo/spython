@@ -63,35 +63,56 @@ pub(super) fn needs_flag(rep: Rep) -> bool {
     }
 }
 
+/// A function on uniform values that the module gets at its first use.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Helper {
+    /// `(func (param (ref null eq)))`, which writes a value of a union.
+    Write,
+    /// `(func (param (ref null eq) (ref null eq)) (result i32))`, which
+    /// compares two values of a union, as [`Reprs::add_compare_uniform`]
+    /// says.
+    Compare,
+    /// `(func (param (ref null eq)) (result (ref $Str)))`, which gives the
+    /// `repr` of a value of a union.
+    Repr,
+    /// `(func (param (ref null eq)) (result (ref $Str)))`, which gives the
+    /// `str` of a value of a union.
+    Str,
+    /// `(func (param (ref null eq)) (result i32))`, which gives the truth
+    /// of a value of a union, true for an object.
+    Truth,
+    /// `(func (param (ref null eq)) (result i64))`, which gives the `hash`
+    /// of `None`, a number, a `str` or a function of a union.
+    Hash,
+    /// `(func (param (ref null eq)) (result i32))`, which tells whether
+    /// the `repr` of an object runs.
+    InRepr,
+    /// `(func (param (ref null eq)) (result i32))`, which tells whether a
+    /// value is a bound method.
+    IsBound,
+    /// The same for a [`ValueKind::BuiltinMethod`] alone.
+    IsBuiltinMethod,
+    /// `(func (param (ref null eq) (ref null eq)) (result i32))`, which
+    /// tells whether two functions are equal, as [`Reprs::add_func_eq`]
+    /// says.
+    FuncEq,
+    /// `(func (param (ref null eq)) (result (ref null eq)))`, which gives
+    /// the function that a chain of adapters calls, as
+    /// [`Reprs::add_unwrap`] says.
+    Unwrap,
+}
+
 pub(crate) struct Reprs {
     int: IntRepr,
     float: FloatRepr,
     str: StrRepr,
     uniform: UniformRepr,
     array: ArrayRepr,
-    /// `(func (param (ref null eq)))`, which writes a value of a union. A
-    /// module that writes none goes without it.
-    write_uniform: Option<FuncIdx>,
-    /// `(func (param (ref null eq) (ref null eq)) (result i32))`, which
-    /// compares two values of a union, as [`Self::add_compare_uniform`]
-    /// says.
-    compare_uniform: Option<FuncIdx>,
+    /// The functions of [`Helper`] that the module has.
+    helpers: HashMap<Helper, FuncIdx>,
     /// The function of [`Self::uniform_eq`] for each list of dataclasses
     /// and their functions.
     uniform_eqs: HashMap<Vec<(ClassId, FuncIdx)>, FuncIdx>,
-    /// `(func (param (ref null eq)) (result (ref $Str)))`, which gives the
-    /// `repr` of a value of a union. A module that gives none goes without
-    /// it.
-    repr_uniform: Option<FuncIdx>,
-    /// `(func (param (ref null eq)) (result (ref $Str)))`, which gives the
-    /// `str` of a value of a union.
-    str_uniform: Option<FuncIdx>,
-    /// `(func (param (ref null eq)) (result i32))`, which gives the truth
-    /// of a value of a union, true for an object.
-    truth_uniform: Option<FuncIdx>,
-    /// `(func (param (ref null eq)) (result i64))`, which gives the `hash`
-    /// of `None`, a number, a `str` or a function of a union.
-    hash_uniform: Option<FuncIdx>,
     /// `(func (param (ref null $Obj)) (result i32))`, which gives the
     /// identity of an object, by the root of the classes whose objects it
     /// takes, or `None` when it takes every object.
@@ -99,28 +120,12 @@ pub(crate) struct Reprs {
     /// The global of the last identity given, which the functions of
     /// `identities` share.
     identity_last: Option<GlobalIdx>,
-    /// `(func (param (ref null eq)) (result i32))`, which tells whether
-    /// the `repr` of an object runs.
-    in_repr: Option<FuncIdx>,
     /// The struct of the value of each bound method, of either kind, with
     /// the field of the object. The number of the name of the method is in
     /// the next one.
     bound: Vec<(TypeIdx, u32)>,
-    /// `(func (param (ref null eq)) (result i32))`, which tells whether a
-    /// value is a bound method.
-    is_bound: Option<FuncIdx>,
     /// The ones of [`Self::bound`] of a [`ValueKind::BuiltinMethod`].
     builtin_methods: Vec<(TypeIdx, u32)>,
-    /// [`Self::is_bound`] for [`Self::builtin_methods`].
-    is_builtin_method: Option<FuncIdx>,
-    /// `(func (param (ref null eq) (ref null eq)) (result i32))`, which
-    /// tells whether two functions are equal, as [`Self::add_func_eq`]
-    /// says.
-    func_eq: Option<FuncIdx>,
-    /// `(func (param (ref null eq)) (result (ref null eq)))`, which gives
-    /// the function that a chain of adapters calls, as
-    /// [`Self::add_unwrap`] says.
-    unwrap: Option<FuncIdx>,
     /// The struct of each adapter, with the field of the function that it
     /// calls.
     adapters: Vec<(TypeIdx, u32)>,
@@ -250,22 +255,12 @@ impl Reprs {
             str,
             uniform: UniformRepr::new(),
             array: ArrayRepr::new(m, &array_types),
-            write_uniform: None,
-            repr_uniform: None,
-            str_uniform: None,
-            truth_uniform: None,
-            hash_uniform: None,
+            helpers: HashMap::new(),
             identities: HashMap::new(),
             identity_last: None,
-            compare_uniform: None,
             uniform_eqs: HashMap::new(),
-            in_repr: None,
             bound: Vec::new(),
-            is_bound: None,
             builtin_methods: Vec::new(),
-            is_builtin_method: None,
-            func_eq: None,
-            unwrap: None,
             adapters: Vec::new(),
             exc,
             layout,
@@ -662,29 +657,42 @@ impl Reprs {
         self.tuple_eqs = eqs;
     }
 
+    /// The function of `which`, which the module gets at the first use.
+    fn helper(&mut self, m: &mut ModuleState, which: Helper) -> FuncIdx {
+        if let Some(func) = self.helpers.get(&which) {
+            return *func;
+        }
+        let func = match which {
+            Helper::Write => self.add_write_uniform(m),
+            Helper::Compare => self.add_compare_uniform(m),
+            Helper::Repr => self.add_repr_uniform(m),
+            Helper::Str => self.add_str_uniform(m),
+            Helper::Truth => self.add_truth_uniform(m),
+            Helper::Hash => self.add_hash_uniform(m),
+            Helper::InRepr => self.add_in_repr(m),
+            Helper::IsBound => add_is_one_of(m, self.bound.iter().map(|(ty, _)| *ty)),
+            Helper::IsBuiltinMethod => {
+                add_is_one_of(m, self.builtin_methods.iter().map(|(ty, _)| *ty))
+            }
+            Helper::FuncEq => {
+                let unwrap = self.helper(m, Helper::Unwrap);
+                self.add_func_eq(m, unwrap)
+            }
+            Helper::Unwrap => self.add_unwrap(m),
+        };
+        self.helpers.insert(which, func);
+        func
+    }
+
     /// Pops a value of a union and pushes its `repr`, which may raise.
     pub fn uniform_repr(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        let func = match self.repr_uniform {
-            Some(func) => func,
-            None => {
-                let func = self.add_repr_uniform(m);
-                self.repr_uniform = Some(func);
-                func
-            }
-        };
+        let func = self.helper(m, Helper::Repr);
         f.ins().call(func);
     }
 
     /// Pops a value of a union and pushes its `str`, which may raise.
     pub fn uniform_str(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        let func = match self.str_uniform {
-            Some(func) => func,
-            None => {
-                let func = self.add_str_uniform(m);
-                self.str_uniform = Some(func);
-                func
-            }
-        };
+        let func = self.helper(m, Helper::Str);
         f.ins().call(func);
     }
 
@@ -1058,14 +1066,7 @@ impl Reprs {
 
     /// Pops an object and pushes whether its `repr` runs, as an `i32`.
     pub fn in_repr(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        let func = match self.in_repr {
-            Some(func) => func,
-            None => {
-                let func = self.add_in_repr(m);
-                self.in_repr = Some(func);
-                func
-            }
-        };
+        let func = self.helper(m, Helper::InRepr);
         f.ins().call(func);
     }
 
@@ -1629,14 +1630,7 @@ impl Reprs {
     /// method, or an adapter that calls one.
     pub fn is_bound(&mut self, m: &mut ModuleState, f: &mut FuncState) {
         self.unwrap(m, f);
-        let func = match self.is_bound {
-            Some(func) => func,
-            None => {
-                let func = add_is_one_of(m, self.bound.iter().map(|(ty, _)| *ty));
-                self.is_bound = Some(func);
-                func
-            }
-        };
+        let func = self.helper(m, Helper::IsBound);
         f.ins().call(func);
     }
 
@@ -1644,25 +1638,8 @@ impl Reprs {
     /// [`ValueKind::BuiltinMethod`], or an adapter that calls one.
     pub fn is_builtin_method(&mut self, m: &mut ModuleState, f: &mut FuncState) {
         self.unwrap(m, f);
-        let func = match self.is_builtin_method {
-            Some(func) => func,
-            None => {
-                let func = add_is_one_of(m, self.builtin_methods.iter().map(|(ty, _)| *ty));
-                self.is_builtin_method = Some(func);
-                func
-            }
-        };
+        let func = self.helper(m, Helper::IsBuiltinMethod);
         f.ins().call(func);
-    }
-
-    fn func_eq(&mut self, m: &mut ModuleState) -> FuncIdx {
-        if let Some(func) = self.func_eq {
-            return func;
-        }
-        let unwrap = self.unwrap_func(m);
-        let func = self.add_func_eq(m, unwrap);
-        self.func_eq = Some(func);
-        func
     }
 
     /// Pops a uniform value and pushes the function that it calls when it
@@ -1671,17 +1648,8 @@ impl Reprs {
         if self.adapters.is_empty() {
             return;
         }
-        let func = self.unwrap_func(m);
+        let func = self.helper(m, Helper::Unwrap);
         f.ins().call(func);
-    }
-
-    fn unwrap_func(&mut self, m: &mut ModuleState) -> FuncIdx {
-        if let Some(func) = self.unwrap {
-            return func;
-        }
-        let func = self.add_unwrap(m);
-        self.unwrap = Some(func);
-        func
     }
 
     /// Defines the function that gives the function that an adapter calls,
@@ -1871,14 +1839,7 @@ impl Reprs {
                 f.free(value);
             }
             Rep::Uniform => {
-                let func = match self.truth_uniform {
-                    Some(func) => func,
-                    None => {
-                        let func = self.add_truth_uniform(m);
-                        self.truth_uniform = Some(func);
-                        func
-                    }
-                };
+                let func = self.helper(m, Helper::Truth);
                 f.ins().call(func);
             }
             // A function is true.
@@ -2415,14 +2376,7 @@ impl Reprs {
                 f.free(value);
             }
             Rep::Uniform => {
-                let func = match self.hash_uniform {
-                    Some(func) => func,
-                    None => {
-                        let func = self.add_hash_uniform(m);
-                        self.hash_uniform = Some(func);
-                        func
-                    }
-                };
+                let func = self.helper(m, Helper::Hash);
                 f.ins().call(func);
             }
             _ => unreachable!("the hash of {rep:?}"),
@@ -2592,7 +2546,7 @@ impl Reprs {
     pub fn compare(&mut self, m: &mut ModuleState, f: &mut FuncState, rep: Rep, op: CmpOp) {
         match rep {
             Rep::Uniform => {
-                let compare = self.compare_uniform(m);
+                let compare = self.helper(m, Helper::Compare);
                 f.ins().call(compare);
                 // -1, 0 and 1 are the order, and 2 is no order.
                 let mut ins = f.ins();
@@ -2626,7 +2580,7 @@ impl Reprs {
                 };
             }
             Rep::Func(_) => {
-                let eq = self.func_eq(m);
+                let eq = self.helper(m, Helper::FuncEq);
                 f.ins().call(eq);
                 match op {
                     CmpOp::Eq => {}
@@ -2680,14 +2634,7 @@ impl Reprs {
                 f.free(value);
             }
             Rep::Uniform => {
-                let write = match self.write_uniform {
-                    Some(write) => write,
-                    None => {
-                        let write = self.add_write_uniform(m);
-                        self.write_uniform = Some(write);
-                        write
-                    }
-                };
+                let write = self.helper(m, Helper::Write);
                 f.ins().call(write);
             }
             Rep::None => {
@@ -2721,16 +2668,6 @@ impl Reprs {
             .copied()
             .flatten()
             .expect("the str of a class whose objects the program writes")
-    }
-
-    /// The function that compares two values of a union.
-    fn compare_uniform(&mut self, m: &mut ModuleState) -> FuncIdx {
-        if let Some(compare) = self.compare_uniform {
-            return compare;
-        }
-        let compare = self.add_compare_uniform(m);
-        self.compare_uniform = Some(compare);
-        compare
     }
 
     /// Pops two uniform values and pushes the `bool` of whether they are
@@ -2800,7 +2737,7 @@ impl Reprs {
             f.ins().call(eq).return_();
         });
         f.free(id);
-        let compare = self.compare_uniform(m);
+        let compare = self.helper(m, Helper::Compare);
         f.ins().local_get(a).local_get(b).call(compare).i32_eqz();
         m.add_func(ty, f.finish())
     }
@@ -2906,7 +2843,7 @@ impl Reprs {
         }
         f.ins().i32_and().i32_eqz();
         f.if_(BlockType::Empty);
-        let eq = self.func_eq(m);
+        let eq = self.helper(m, Helper::FuncEq);
         f.ins()
             .local_get(a)
             .local_get(b)
