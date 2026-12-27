@@ -160,7 +160,8 @@ impl<'a> Lowering<'a, '_> {
         self.expr_by(expr, || self.lower_expr(expr))
     }
 
-    /// The value of `expr`, which `lower` gives, as [`Self::expr`] gives it.
+    /// The value of `expr`, which `lower` gives when nothing stands for
+    /// `expr`, as [`Self::expr`] gives it.
     pub(super) fn expr_by(
         &self,
         expr: &ast::Expr,
@@ -170,7 +171,10 @@ impl<'a> Lowering<'a, '_> {
             let node = (self.context.unit.get(), expr.range());
             self.context.program_node.replace(Some(node))
         });
-        let lowered = lower();
+        let lowered = match self.substitute(expr) {
+            Some(value) => Ok(value),
+            None => lower(),
+        };
         if let Some(outer) = outer {
             self.context.program_node.set(outer);
         }
@@ -206,9 +210,6 @@ impl<'a> Lowering<'a, '_> {
     }
 
     fn lower_expr(&self, expr: &ast::Expr) -> Result<Expr, Error> {
-        if let Some(value) = self.substitute(expr) {
-            return Ok(value);
-        }
         match expr {
             ast::Expr::StringLiteral(s) => {
                 let value = s.value.to_str();

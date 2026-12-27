@@ -831,10 +831,7 @@ impl Lowering<'_, '_> {
     /// `node`, which `used` takes when it is a display of a `set`.
     pub(super) fn display_in(&self, node: &ast::Expr, used: SetUse) -> Result<Expr, Error> {
         let value = match node {
-            ast::Expr::Set(set) => self.expr_by(node, || match self.substitute(node) {
-                Some(value) => Ok(value),
-                None => self.set(node, set, Some(used)),
-            })?,
+            ast::Expr::Set(set) => self.expr_by(node, || self.set(node, set, Some(used)))?,
             _ => self.expr(node)?,
         };
         Ok(self.items_only(value))
