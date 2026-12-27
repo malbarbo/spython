@@ -260,7 +260,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ));
         }
         let name = attr.attr.as_str();
-        if name.starts_with("__") && name.ends_with("__") {
+        if is_special(name) {
             return Err(unsupported(
                 call,
                 "a call of a special method of a Protocol",

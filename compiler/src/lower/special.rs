@@ -7,9 +7,10 @@ use ruff_text_size::{Ranged, TextRange};
 use super::build::{generated_call, param, switch, try_switch, widen};
 use super::class::enum_members::VALUE;
 use super::flow::return_values;
-use super::operators::{ARITH, COMPARE, Op, Side, arith_methods, bit_op, inplace_method};
+use super::operators::{Op, Side, arith_methods, bit_op, inplace_method};
 use super::reps::arg_rep;
 use super::shapes::{Shape, expr_shape};
+use super::special_form::{SpecialForm, special_form};
 use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, Rep, Site, Stmt};
@@ -1312,8 +1313,11 @@ impl Lowering<'_, '_> {
     /// has a method of the name with `return NotImplemented`, so the
     /// methods of the name keep one result, which holds the singleton.
     pub(super) fn may_not_implement(&self, class: ClassId, name: &str) -> bool {
-        let mut ops = (ARITH.map(Op::Arith).into_iter()).chain(COMPARE.map(Op::Compare));
-        if !ops.any(|op| op.has_method(name)) {
+        let operator = matches!(
+            special_form(name),
+            Some(SpecialForm::Arith | SpecialForm::Equality | SpecialForm::Order)
+        );
+        if !operator {
             return false;
         }
         let classes = self.classes.borrow();
