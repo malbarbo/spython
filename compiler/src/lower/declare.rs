@@ -388,7 +388,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             {
                 let site = self.site(iter.range());
                 (shape.and_then(|shape| self.pattern_value(target, (shape, rep), item, site)))
-                    .ok_or_else(|| unsupported(target, "items of this type"))
+                    .ok_or_else(|| self.unsupported_type(target, "items of this type"))
             }
             _ => Ok(item),
         }

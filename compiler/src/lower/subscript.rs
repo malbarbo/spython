@@ -52,7 +52,7 @@ impl<'a> Lowering<'a, '_> {
             None => "slice_of",
         };
         let Some(module) = unit.prelude().filter(|_| unit.defs.contains_key(name)) else {
-            return Err(unsupported(&*sub.value, "a subscript of this type"));
+            return Err(self.unsupported_type(&*sub.value, "a subscript of this type"));
         };
         let args = std::iter::once(value)
             .chain(self.list_slice_bounds(slice)?)
@@ -154,7 +154,7 @@ impl<'a> Lowering<'a, '_> {
                 .filter(|rep| self.tuple_object(*rep).is_some());
             return match rep {
                 Some(rep) => (self.coerce(sliced, rep))
-                    .ok_or_else(|| unsupported(expr, "a slice of this type")),
+                    .ok_or_else(|| self.unsupported_type(expr, "a slice of this type")),
                 None => Ok(sliced),
             };
         }
@@ -181,7 +181,7 @@ impl<'a> Lowering<'a, '_> {
             Some(structure) if structure.kind == Kind::Mapping => {
                 let ret = self
                     .value_rep(expr_shape(self.model(), expr))
-                    .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
+                    .ok_or_else(|| self.unsupported_type(expr, "a subscript of this type"))?;
                 let call = (value, vec![self.expr(&sub.slice)?]);
                 let site = self.site(sub.range());
                 let structure = (&*sub.value, structure);
@@ -191,7 +191,7 @@ impl<'a> Lowering<'a, '_> {
             _ => {}
         }
         if value.rep() != Rep::Str {
-            return Err(unsupported(&*sub.value, "a subscript of this type"));
+            return Err(self.unsupported_type(&*sub.value, "a subscript of this type"));
         }
         if let ast::Expr::Slice(slice) = &*sub.slice {
             // `None` stands for a bound that the slice leaves out.
@@ -301,7 +301,9 @@ impl<'a> Lowering<'a, '_> {
                     move |this, target, value, container| {
                         let value = (value
                             .and_then(|v| this.item_in_arm(&class, container.rep(), v)))
-                        .ok_or_else(|| unsupported(target, "an assignment of this type"))?;
+                        .ok_or_else(|| {
+                            this.unsupported_type(target, "an assignment of this type")
+                        })?;
                         let stmt = this.assign_item_of(target, value, container)?;
                         Ok(Expr::block(vec![stmt], Expr::None))
                     }
@@ -338,7 +340,11 @@ impl<'a> Lowering<'a, '_> {
                 index: self.expr(&target.slice)?,
                 value,
             }),
-            _ => Err(unsupported(target, "an assignment to an item of this type")),
+            _ => Err(self.unsupported_type_of(
+                target,
+                "an assignment to an item of this type",
+                &*target.value,
+            )),
         }
     }
 
@@ -354,9 +360,10 @@ impl<'a> Lowering<'a, '_> {
         items: Expr,
     ) -> Result<Stmt, Error> {
         if items.rep() != container.rep() {
-            return Err(unsupported(
+            return Err(self.unsupported_type_of(
                 target,
                 "an assignment to a slice of a value of this type",
+                &*target.value,
             ));
         }
         let name = match slice.step {
@@ -383,7 +390,11 @@ impl<'a> Lowering<'a, '_> {
         self.converting(target, || {
             let container = self.expr(&target.value)?;
             if container.rep().class().is_none() {
-                return Err(unsupported(target, "an assignment to an item of this type"));
+                return Err(self.unsupported_type_of(
+                    target,
+                    "an assignment to an item of this type",
+                    &*target.value,
+                ));
             }
             if let ast::Expr::Slice(slice) = &*target.slice {
                 return self.augmented_slice(a, target, slice, container);
@@ -416,16 +427,17 @@ impl<'a> Lowering<'a, '_> {
         container: Expr,
     ) -> Result<Stmt, Error> {
         if self.list_object(container.rep()).is_none() {
-            return Err(unsupported(
+            return Err(self.unsupported_type_of(
                 target,
                 "an operator with assignment on a slice of this type",
+                &*target.value,
             ));
         }
         // CPython gives the `int` of a bound of a class with `__index__`
         // to the slice and again to the assignment.
         let bounds = [&slice.lower, &slice.upper, &slice.step];
         if let Some(bound) = (bounds.into_iter().flatten()).find(|bound| self.has_index(bound)) {
-            return Err(unsupported(
+            return Err(self.unsupported_type(
                 &**bound,
                 "an operator with assignment on a slice with a bound of this type",
             ));
@@ -451,9 +463,10 @@ impl<'a> Lowering<'a, '_> {
         let right = self.expr(&a.value)?;
         let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
         if value.rep() != container.1 {
-            return Err(unsupported(
+            return Err(self.unsupported_type_of(
                 a,
                 "an operator with assignment on a slice of this type",
+                &*target.value,
             ));
         }
         let args = [value, read(container)].into_iter().chain(bounds());

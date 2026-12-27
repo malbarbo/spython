@@ -1758,24 +1758,6 @@ is the rest.
 
 ## Comments and docs
 
-- **R256**, medium, `compiler/src/lower/mod.rs:4117`: About 180 refusals say
-  "of this type" and never name the type.
-  Also: `compiler/src/lower/call.rs:674`, `compiler/src/lower/call.rs:637`,
-  `compiler/src/lower/call.rs:930`, `compiler/src/lower/prelude.rs:861` and 6
-  more.
-  Seen: Ran `app(int, "3")`: the message is only "does not support an argument
-  of this type". By my count, 83 distinct texts with "of this type" are in 177
-  places. `unsupported` takes a fixed text. No plan gives a reason, and plans
-  014 and 016 have tables that pair each of these texts with the program that
-  caused it, which is the work that the message leaves to the reader. The
-  published behavior is only the text of a refusal.
-  Proposal: Add `unsupported_type(node, what, ty)` beside `unsupported`, which
-  writes the type that the checker displays for the node, and use it first for
-  the texts with the most places: "an argument of this type", "a variable of
-  this type", "an iterable of this type". For a failed `coerce`, add the wanted
-  type only where the caller has the annotation, since a Rep does not say it.
-  Cut a long display. The tests that compare the text change in the same
-  commits.
 - **R036**, low, `compiler/src/lower/class.rs:7827`: Comments on the forms of a
   class say what was true before the later kinds and special methods.
   Also: `compiler/src/lower/class.rs:7338`, `compiler/src/lower/class.rs:694`,

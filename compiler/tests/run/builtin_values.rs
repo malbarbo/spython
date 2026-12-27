@@ -520,8 +520,16 @@ fn an_error_in_a_call_of_ord_as_a_value() {
 #[test]
 fn a_builtin_as_a_function_in_these_forms_is_unsupported() {
     for (body, what, at) in [
-        ("print(app(int, '3'))", "an argument of this type", "int"),
-        ("xs = [len, repr]", "a list of this type", "[len, repr]"),
+        (
+            "print(app(int, '3'))",
+            "an argument of this type: <class 'int'>",
+            "int",
+        ),
+        (
+            "xs = [len, repr]",
+            "a list of this type: list[((obj: Sized, /) -> int) | ((obj: object, /) -> str)]",
+            "[len, repr]",
+        ),
         ("f = hash", "this builtin as a value", "hash"),
     ] {
         let source = formatdoc! {"

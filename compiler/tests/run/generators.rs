@@ -2818,7 +2818,6 @@ fn some_uses_of_the_value_of_a_generator_are_unsupported() {
             USE
             yield x
     "};
-    let value = "the value of a yield from over this type";
     for (line, what, node) in [
         (
             "print((yield from g()))",
@@ -2826,10 +2825,14 @@ fn some_uses_of_the_value_of_a_generator_are_unsupported() {
             "yield from g()",
         ),
         ("x += yield from g()", "this expression", "yield from g()"),
-        ("x = yield from T()", value, "yield from T()"),
+        (
+            "x = yield from T()",
+            "the value of a yield from over this type: T",
+            "yield from T()",
+        ),
         (
             "y = yield from (g() if b else s())",
-            value,
+            "the value of a yield from over this type: Generator[int, None, int] | Generator[int, None, str]",
             "yield from (g() if b else s())",
         ),
         ("g().send(None)", "a call of this method", "g().send(None)"),

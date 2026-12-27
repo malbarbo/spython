@@ -250,7 +250,7 @@ fn a_named_tuple_as_a_wider_tuple_is_unsupported() {
 
                 f(P('a', 'b'))
             "},
-            "an argument of this type",
+            "an argument of this type: P",
         ),
         // A tuple of the types of the fields of a `NamedTuple` may be one.
         (

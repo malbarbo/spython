@@ -57,7 +57,7 @@ fn len_of_a_bool_or_an_int_is_unsupported() {
         unsupported(indoc! {"
             print(len(1))  # ty: ignore[invalid-argument-type]
         "}),
-        "len of this type"
+        "len of this type: Literal[1]"
     );
 }
 

@@ -78,7 +78,7 @@ use ruff_db::parsed::{ParsedModuleRef, parsed_module};
 use ruff_db::source::{SourceText, source_text};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange, TextSize};
-use ty_python_semantic::{Db, SemanticModel};
+use ty_python_semantic::{Db, HasType, SemanticModel};
 
 use crate::cpython::names;
 use crate::cpython::traceback::FileLines;
@@ -100,7 +100,7 @@ use operators::{Op, Side};
 use params::{MAX_PARAMS, Sig};
 use reps::{Arrays, FuncTypes, TypeArg};
 use scope::{Comprehension, Namespace, Scope, Vars, extended};
-use shapes::{DefId, Shape, expr_shape};
+use shapes::{DefId, Shape, expr_shape, type_text};
 use sites::{SiteKey, attr_ranges};
 use split::{HeldNode, Substitute};
 
@@ -812,6 +812,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.context.unit.get().model
     }
 
+    /// The refusal of `what` at `node`, a text that says "this type", with
+    /// the type of `node` after it.
+    fn unsupported_type(&self, node: &(impl HasType + Ranged), what: &str) -> Error {
+        self.unsupported_type_of(node, what, node)
+    }
+
+    /// [`Self::unsupported_type`] with the type of `typed`, a node of the
+    /// same file. A type in the prelude is not of the program, whose
+    /// expression the error points at, so the text stays alone.
+    fn unsupported_type_of(&self, node: &impl Ranged, what: &str, typed: &impl HasType) -> Error {
+        let ty = (!self.in_prelude())
+            .then(|| type_text(self.model(), typed))
+            .flatten();
+        unsupported_as(node, what, ty)
+    }
+
     /// The names of the module that the lowering is in.
     fn namespace(&self) -> &'a RefCell<Namespace> {
         &self.context.unit.get().names
@@ -946,6 +962,15 @@ fn is_plain(node: &ast::Expr) -> bool {
             | ast::Expr::NoneLiteral(_)
             | ast::Expr::EllipsisLiteral(_)
     )
+}
+
+/// The refusal of `what` at `node`, with the text of a type after it, when
+/// there is one.
+fn unsupported_as(node: &impl Ranged, what: &str, ty: Option<String>) -> Error {
+    match ty {
+        Some(ty) => unsupported(node, &format!("{what}: {ty}")),
+        None => unsupported(node, what),
+    }
 }
 
 fn unsupported(node: &impl Ranged, what: &str) -> Error {

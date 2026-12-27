@@ -259,8 +259,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         return Err(unsupported(call, "a call with these arguments"));
                     };
                     let value = self.expr(&keyword.value)?;
-                    let value = (self.coerce(value, *rep))
-                        .ok_or_else(|| unsupported(&keyword.value, "an argument of this type"))?;
+                    let value = (self.coerce(value, *rep)).ok_or_else(|| {
+                        self.unsupported_type(&keyword.value, "an argument of this type")
+                    })?;
                     *slot = Some(read(self.hold(stmts, value)));
                 }
                 Ok(values)
@@ -343,7 +344,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Ok(self.structural_method((arg, structure), Method::Len, call, len, site));
         }
         if operand.rep() != Rep::Str {
-            return Err(unsupported(arg, "len of this type"));
+            return Err(self.unsupported_type(arg, "len of this type"));
         }
         Ok(Expr::Len {
             operand: Box::new(operand),
@@ -374,7 +375,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             | Rep::Array(_)
             | Rep::I64
             | Rep::I32
-            | Rep::Func(_) => Err(unsupported(arg, "abs of this type")),
+            | Rep::Func(_) => Err(self.unsupported_type(arg, "abs of this type")),
         }
     }
 
@@ -384,7 +385,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn hash(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let arg = one_arg(call, "this call of hash")?;
         if !expr_shape(self.model(), arg).is_some_and(|shape| self.hashable(&shape)) {
-            return Err(unsupported(arg, "hash of this type"));
+            return Err(self.unsupported_type(arg, "hash of this type"));
         }
         let value = self.expr(arg)?;
         let site = self.site(call.range());
@@ -545,7 +546,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 | Rep::I32
                 | Rep::Func(_),
                 _,
-            ) => Err(unsupported(arg, "round of this type")),
+            ) => Err(self.unsupported_type(arg, "round of this type")),
         }
     }
 
@@ -623,7 +624,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         self.prelude_call(call, "number", "as_float", vec![lowered])
                     }
                     Rep::Object(_) => (self.float_of(lowered, arg))
-                        .ok_or_else(|| unsupported(arg, "float of this type")),
+                        .ok_or_else(|| self.unsupported_type(arg, "float of this type")),
                     Rep::None
                     | Rep::StrOrNone
                     | Rep::Uniform
@@ -631,7 +632,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     | Rep::Array(_)
                     | Rep::I64
                     | Rep::I32
-                    | Rep::Func(_) => Err(unsupported(arg, "float of this type")),
+                    | Rep::Func(_) => Err(self.unsupported_type(arg, "float of this type")),
                 }
             }
             _ => Err(unsupported(call, "this call of float")),
@@ -796,7 +797,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     Rep::Object(_) => {
                         let site = self.site(call.range());
                         self.number_of(lowered, &["__int__", "__index__"], Rep::Int, site)
-                            .ok_or_else(|| unsupported(arg, "int of this type"))
+                            .ok_or_else(|| self.unsupported_type(arg, "int of this type"))
                     }
                     Rep::None
                     | Rep::StrOrNone
@@ -805,7 +806,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     | Rep::Array(_)
                     | Rep::I64
                     | Rep::I32
-                    | Rep::Func(_) => Err(unsupported(arg, "int of this type")),
+                    | Rep::Func(_) => Err(self.unsupported_type(arg, "int of this type")),
                 }
             }
             ([arg, base], []) => self.int_with_base(call, arg, base),
@@ -830,7 +831,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         let lowered = self.expr(arg)?;
         if lowered.rep() != Rep::Str {
-            return Err(unsupported(arg, "int with a base of this type"));
+            return Err(self.unsupported_type(arg, "int with a base of this type"));
         }
         let base = self.int_operand(base)?;
         self.prelude_call(call, "int", "int_of_str", vec![lowered, base])
@@ -841,7 +842,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let arg = one_arg(call, "this call of ord")?;
         let lowered = self.expr(arg)?;
         if lowered.rep() != Rep::Str {
-            return Err(unsupported(arg, "ord of this type"));
+            return Err(self.unsupported_type(arg, "ord of this type"));
         }
         self.prelude_call(call, "str", "ord_of", vec![lowered])
     }

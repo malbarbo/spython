@@ -481,12 +481,18 @@ fn a_use_of_a_function_of_re_outside_what_the_compiler_covers_is_unsupported() {
             "print(list(map(re.compile, ['x+'])))",
             "a function whose parameters differ from the items",
         ),
-        ("f = re.escape\nprint(f('a'))", "a variable of this type"),
-        ("f = re.purge\nf()", "a variable of this type"),
+        (
+            "f = re.escape\nprint(f('a'))",
+            "a variable of this type: def escape(pattern: str) -> str",
+        ),
+        (
+            "f = re.purge\nf()",
+            "a variable of this type: def purge() -> None",
+        ),
         ("print(re.escape)", "print of a function"),
         (
             "from typing import Callable\n\n\ndef app(f: Callable[[str], re.Pattern[str]], s: str) -> None:\n    print(f(s).pattern)\n\n\napp(re.compile, 'x')",
-            "an argument of this type",
+            "an argument of this type: def compile(pattern: str | Pattern[str], flags: int = 0) -> Pattern[str]",
         ),
     ] {
         let file = path("re_function_value_unsupported", "py");

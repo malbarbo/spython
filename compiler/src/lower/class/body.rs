@@ -479,7 +479,7 @@ impl<'a> Lowering<'a, '_> {
         }
         let lowered = self
             .coerce(lowered, rep)
-            .ok_or_else(|| unsupported(value, "a default of this type"))?;
+            .ok_or_else(|| self.unsupported_type(value, "a default of this type"))?;
         let lowered = self.not_staticmethod(value, lowered)?;
         // In the body of a dataclass, the name may give the object of
         // `field(...)`, which the compiler does not have.

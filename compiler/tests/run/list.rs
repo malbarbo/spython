@@ -73,7 +73,7 @@ fn a_literal_of_many_items_sets_each_item() {
 fn what_a_list_lacks_yet_is_unsupported() {
     assert_eq!(
         unsupported("xs: list[None] = [None]\n"),
-        "a list of this type"
+        "a list of this type: list[None]"
     );
 }
 
@@ -1423,7 +1423,7 @@ fn an_assignment_to_a_slice_of_another_type_is_unsupported() {
             xs = ['a']
             xs[0:] = 'bc'
         "}),
-        "an assignment to a slice of a value of this type"
+        "an assignment to a slice of a value of this type: list[str]"
     );
 }
 

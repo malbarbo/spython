@@ -127,7 +127,7 @@ impl<'a> Lowering<'a, '_> {
                 let rep = self.vars.borrow().get(var).rep;
                 let value = self
                     .coerce(self.expr(default)?, rep)
-                    .ok_or_else(|| unsupported(default, "a default of this type"))?;
+                    .ok_or_else(|| self.unsupported_type(default, "a default of this type"))?;
                 Ok(Stmt::Assign {
                     targets: vec![Place::Global(var)],
                     value,
@@ -192,7 +192,7 @@ impl<'a> Lowering<'a, '_> {
                     .expect("a copy of a name of the module");
                 let (from, rep) = self
                     .global_var(from)
-                    .ok_or_else(|| unsupported(&*a.value, "a variable of this type"))?;
+                    .ok_or_else(|| self.unsupported_type(&*a.value, "a variable of this type"))?;
                 // The copy asks whether `from` has a value.
                 self.vars.borrow_mut().get_mut(from).flagged = true;
                 let (to, _) = self.place(target, rep)?;
@@ -523,7 +523,7 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         self.loop_item_shape(target, iter)
             .and_then(|shape| self.type_arg(shape))
-            .ok_or_else(|| unsupported(iter, "a for over this type"))?;
+            .ok_or_else(|| self.unsupported_type(iter, "a for over this type"))?;
         let class = Rep::Object(self.prelude_class(PreludeClass::Iter));
         self.each_iter((iter, seq), Some(reps), class, &|seq| {
             self.loop_iter((iter, twice), seq, site)
@@ -594,7 +594,7 @@ impl<'a> Lowering<'a, '_> {
         let list = self.list_object(rep);
         let copy = self.tuple_copy(rep);
         if rep != Rep::Str && list.is_none() && copy.is_none() {
-            return Err(unsupported(iter, "a for over this type"));
+            return Err(self.unsupported_type(iter, "a for over this type"));
         }
         let (seq_var, index) = (self.hidden_var(rep), self.hidden_var(Rep::Int));
         let read = |place, rep| {
@@ -768,7 +768,7 @@ impl<'a> Lowering<'a, '_> {
             Some(value) => self
                 .coerce(self.expr(value)?, ret)
                 .map(|value| Stmt::Return(Some(value)))
-                .ok_or_else(|| unsupported(value, "a return of this type")),
+                .ok_or_else(|| self.unsupported_type(value, "a return of this type")),
         }
     }
 }

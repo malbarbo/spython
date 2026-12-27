@@ -861,7 +861,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .expect("a type variable of a method that a parameter takes");
                 expr_shape(self.model(), arg)
                     .and_then(|shape| self.type_arg(shape))
-                    .ok_or_else(|| unsupported(arg, "an argument of this type"))
+                    .ok_or_else(|| self.unsupported_type(arg, "an argument of this type"))
             })
             .collect()
     }

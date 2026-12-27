@@ -272,10 +272,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let value = self.expr(arg)?;
         let rep = self
             .rep_of(expr_shape(self.model(), call))
-            .ok_or_else(|| unsupported(call, "a value of this type"))?;
+            .ok_or_else(|| self.unsupported_type(call, "a value of this type"))?;
         let value = self
             .coerce(value, rep)
-            .ok_or_else(|| unsupported(arg, "an argument of this type"))?;
+            .ok_or_else(|| self.unsupported_type(arg, "an argument of this type"))?;
         self.after(Binding::Global(var), name, value)
     }
 
@@ -383,7 +383,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Ok(Expr::block(vec![check], self.str(call)?));
         }
         let Rep::Func(id) = callee.rep() else {
-            return Err(unsupported(&*call.func, "a call of a value of this type"));
+            return Err(self.unsupported_type(&*call.func, "a call of a value of this type"));
         };
         let ty = self.func_type_of(id);
         let refused = || unsupported(call, "a call of a function value with these arguments");
@@ -412,7 +412,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let param = bound_param(i, &arg, (None, None), named).ok_or_else(refused)?;
             let rep = *ty.params.get(param).ok_or_else(refused)?;
             let value = (self.coerce(self.expr(arg.value())?, rep))
-                .ok_or_else(|| unsupported(arg.value(), "an argument of this type"))?;
+                .ok_or_else(|| self.unsupported_type(arg.value(), "an argument of this type"))?;
             let value = match by_name {
                 true => self.kept(&mut stmts, value),
                 false => value,
@@ -617,7 +617,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     RestItems::Own => item,
                     RestItems::OfTuple => self
                         .coerce_item(item, self.copy_item(self.rest_class(sig, rest)))
-                        .ok_or_else(|| unsupported(arg.value(), "an argument of this type"))?,
+                        .ok_or_else(|| {
+                            self.unsupported_type(arg.value(), "an argument of this type")
+                        })?,
                 };
                 items.push(item);
                 continue;
@@ -637,7 +639,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let name = self.coerce(Expr::Str(name.to_string()), key_rep);
                 let value = self.coerce_item(value(i, arg.value())?, value_rep);
                 let (Some(name), Some(value)) = (name, value) else {
-                    return Err(unsupported(arg.value(), "an argument of this type"));
+                    return Err(self.unsupported_type(arg.value(), "an argument of this type"));
                 };
                 names.push(name);
                 values.push(match pure {
@@ -654,7 +656,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             let lowered = self
                 .coerce(value(i, arg.value())?, *rep)
-                .ok_or_else(|| unsupported(arg.value(), "an argument of this type"))?;
+                .ok_or_else(|| self.unsupported_type(arg.value(), "an argument of this type"))?;
             args.push(param, Expr::block(take(&mut held), lowered));
         }
         // The `def` gives each default its value, and a call that finds the

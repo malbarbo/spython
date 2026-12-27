@@ -28,7 +28,7 @@ impl Lowering<'_, '_> {
     pub(super) fn dict(&self, expr: &ast::Expr, dict: &ast::ExprDict) -> Result<Expr, Error> {
         let class = self
             .copy_of(expr)
-            .ok_or_else(|| unsupported(dict, "a dict of this type"))?;
+            .ok_or_else(|| self.unsupported_type(dict, "a dict of this type"))?;
         let site = self.site(expr.range());
         let seen = match expr_shape(self.model(), expr) {
             Some(Shape::Dict(key, _)) => self.hash_may_call(*key),
@@ -116,7 +116,7 @@ impl Lowering<'_, '_> {
                 .class()
                 .filter(|&other| self.is_copy(other, PreludeClass::Dict));
             let (Some(other), Some(keys)) = (other, keys) else {
-                return Err(unsupported(node, "a ** item of this type"));
+                return Err(self.unsupported_type(node, "a ** item of this type"));
             };
             if self.hash_may_call(keys) {
                 return Err(unsupported(node, "a ** item of a dict of objects"));
@@ -227,7 +227,7 @@ impl Lowering<'_, '_> {
         let class = self
             .copy_of(call)
             .filter(|&class| self.is_copy(class, PreludeClass::Dict))
-            .ok_or_else(|| unsupported(call, "a dict of this type"))?;
+            .ok_or_else(|| self.unsupported_type(call, "a dict of this type"))?;
         let site = self.site(call.range());
         let (stmts, arg, keywords) = self.dict_args((call, "dict"), class, &call.arguments.args)?;
         let mut dict = self.new_copy(class, Vec::new(), site);
@@ -284,7 +284,7 @@ impl Lowering<'_, '_> {
         let class = self
             .copy_of(call)
             .filter(|&class| self.is_copy(class, PreludeClass::Dict))
-            .ok_or_else(|| unsupported(call, "a dict of this type"))?;
+            .ok_or_else(|| self.unsupported_type(call, "a dict of this type"))?;
         let (arg, value) = match (&call.arguments.args[..], &call.arguments.keywords[..]) {
             ([arg], []) if !arg.is_starred_expr() => (arg, None),
             ([arg, value], []) if !arg.is_starred_expr() && !value.is_starred_expr() => {
@@ -311,7 +311,7 @@ impl Lowering<'_, '_> {
             Some(value) => self.literal_item(value, value_rep)?,
             None => self
                 .coerce(Expr::None, value_rep)
-                .ok_or_else(|| unsupported(call, "a dict of this type"))?,
+                .ok_or_else(|| self.unsupported_type(call, "a dict of this type"))?,
         };
         let value = self.hold(&mut stmts, value);
         let step = |keys| {
@@ -432,7 +432,7 @@ impl Lowering<'_, '_> {
         }
         let dict = |class: &ClassId| self.is_copy(*class, PreludeClass::Dict);
         if classes.iter().any(dict) {
-            return Err(unsupported(arg, "a dict of a mapping of this type"));
+            return Err(self.unsupported_type(arg, "a dict of a mapping of this type"));
         }
         let mapping = |class: &ClassId| self.classes.borrow().may_have_attribute(*class, "keys");
         if classes.iter().any(mapping) {
@@ -442,7 +442,7 @@ impl Lowering<'_, '_> {
             .and_then(|shape| self.item_shape(shape))
             .is_some_and(|item| is_pair(&item))
         {
-            return Err(unsupported(arg, "a dict of items of this type"));
+            return Err(self.unsupported_type(arg, "a dict of items of this type"));
         }
         Ok((stmts, value))
     }

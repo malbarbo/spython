@@ -334,8 +334,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.protocol_unary(attr, protocol, (object, ret), |this, attr, object| {
             let class = object.rep().class();
             let method = class.and_then(|class| Some((class, this.method(class, &attr.attr)?)));
-            let (class, method) =
-                method.ok_or_else(|| unsupported(attr, "a method of this type as a value"))?;
+            let (class, method) = method.ok_or_else(|| {
+                this.unsupported_type_of(attr, "a method of this type as a value", &*attr.value)
+            })?;
             this.bound_method(attr, object, class, method)
         })
     }
@@ -368,7 +369,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// it, which an operation that tests the type of its operands gives.
     pub(super) fn result_rep<T: HasType + Ranged>(&self, node: &T) -> Result<Rep, Error> {
         self.value_rep(expr_shape(self.model(), node))
-            .ok_or_else(|| unsupported(node, "a value of this type"))
+            .ok_or_else(|| self.unsupported_type(node, "a value of this type"))
     }
 
     /// The protocol of the program of `value`, the lowered `node`, when it
@@ -662,7 +663,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             let value = match rep {
                 Some(rep) => (self.converted(value, rep))
-                    .ok_or_else(|| unsupported(operand, "an argument of this type"))?,
+                    .ok_or_else(|| self.unsupported_type(operand, "an argument of this type"))?,
                 None => value,
             };
             converted.push((operand.range(), self.hold_value(&mut stmts, value)));

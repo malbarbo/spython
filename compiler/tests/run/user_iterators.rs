@@ -656,9 +656,13 @@ fn in_takes_the_items_of_iter() {
 #[test]
 fn the_protocol_of_getitem_is_refused() {
     for (line, what, at) in [
-        ("for x in s:\n    pass", "a for over this type", "s"),
+        ("for x in s:\n    pass", "a for over this type: Seq", "s"),
         ("print(1 in s)", "this operation on an object", "1 in s"),
-        ("print(list(reversed(s)))", "an iterable of this type", "s"),
+        (
+            "print(list(reversed(s)))",
+            "an iterable of this type: Seq",
+            "s",
+        ),
     ] {
         let source = format!(
             "{}{line}\n",

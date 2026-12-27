@@ -2013,7 +2013,7 @@ fn a_reversed_of_a_protocol_of_these_forms_is_unsupported() {
     "};
     assert_eq!(
         unsupported_at(source),
-        ("an iterable of this type".to_owned(), "p")
+        ("an iterable of this type: Sequence".to_owned(), "p")
     );
     let source = indoc! {"
         from enum import StrEnum

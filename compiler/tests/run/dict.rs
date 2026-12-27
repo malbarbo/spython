@@ -58,7 +58,7 @@ fn a_method_of_a_dict_as_a_value_is_unsupported() {
             def f(d: dict[str, int]) -> None:
                 print(d.keys)
         "}),
-        "a method of this type as a value"
+        "a method of this type as a value: dict[str, int]"
     );
 }
 
@@ -223,16 +223,23 @@ fn a_set_and_a_dict_of_a_type_with_a_hash_run() {
 /// a list.
 #[test]
 fn a_set_and_a_dict_key_without_a_hash_are_unsupported() {
-    for source in [
-        indoc! {"
+    for (source, ty) in [
+        (
+            indoc! {"
             def f(s: set[list[int]]) -> None:
                 pass
         "},
-        indoc! {"
+            "set[list[int]]",
+        ),
+        (
+            indoc! {"
             def f(d: dict[list[int], int]) -> None:
                 pass
         "},
-        indoc! {"
+            "dict[list[int], int]",
+        ),
+        (
+            indoc! {"
             class Ponto:
                 x: int
 
@@ -245,7 +252,10 @@ fn a_set_and_a_dict_key_without_a_hash_are_unsupported() {
             def f(s: set[Ponto]) -> None:
                 pass
         "},
-        indoc! {"
+            "set[Ponto]",
+        ),
+        (
+            indoc! {"
             class Ponto:
                 x: int
 
@@ -262,7 +272,10 @@ fn a_set_and_a_dict_key_without_a_hash_are_unsupported() {
             def f(s: set[Ponto]) -> None:
                 pass
         "},
-        indoc! {"
+            "set[Ponto]",
+        ),
+        (
+            indoc! {"
             from dataclasses import dataclass
 
             @dataclass
@@ -272,7 +285,10 @@ fn a_set_and_a_dict_key_without_a_hash_are_unsupported() {
             def f(d: dict[Ponto, int]) -> None:
                 pass
         "},
-        indoc! {"
+            "dict[Ponto, int]",
+        ),
+        (
+            indoc! {"
             from dataclasses import dataclass
 
             @dataclass(frozen=True)
@@ -282,7 +298,10 @@ fn a_set_and_a_dict_key_without_a_hash_are_unsupported() {
             def f(s: set[Ponto]) -> None:
                 pass
         "},
-        indoc! {"
+            "set[Ponto]",
+        ),
+        (
+            indoc! {"
             from dataclasses import dataclass
 
             @dataclass
@@ -292,12 +311,29 @@ fn a_set_and_a_dict_key_without_a_hash_are_unsupported() {
             def f(s: set[int | Ponto]) -> None:
                 pass
         "},
-        indoc! {"
+            "set[int | Ponto]",
+        ),
+        (
+            indoc! {"
             def f(s: set[int | list[int]]) -> None:
                 pass
         "},
+            "set[int | list[int]]",
+        ),
+        // The text of a long type is cut.
+        (
+            indoc! {"
+                def f(s: set[tuple[list[int], dict[str, int], dict[str, float], dict[str, bool], dict[str, str]]]) -> None:
+                    pass
+            "},
+            "set[tuple[list[int], dict[str, int], dict[str, float], dict[str, bool], dict[str...",
+        ),
     ] {
-        assert_eq!(unsupported(source), "a parameter of this type", "{source}");
+        assert_eq!(
+            unsupported(source),
+            format!("a parameter of this type: {ty}"),
+            "{source}"
+        );
     }
 }
 
@@ -377,7 +413,7 @@ fn hash_of_a_value_without_a_hash_is_unsupported() {
 
         print(hash(Ponto(1)))
     "};
-    assert_eq!(unsupported(source), "hash of this type");
+    assert_eq!(unsupported(source), "hash of this type: Ponto");
 }
 
 #[test]
@@ -1365,7 +1401,7 @@ fn dict_of_items_that_are_not_pairs_is_unsupported() {
     for (source, what) in [
         (
             "print(dict([['a', 'b']]))\n",
-            "a dict of items of this type",
+            "a dict of items of this type: list[list[str]]",
         ),
         (
             indoc! {"

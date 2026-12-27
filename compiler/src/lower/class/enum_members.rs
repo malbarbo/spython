@@ -99,7 +99,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let rep = self.rep_of(Some(attribute.shape.clone()));
             let Some(rep @ (Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::Uniform)) = rep
             else {
-                return Err(unsupported(init.def, "a field of this type in an Enum"));
+                return Err(self.unsupported_type(init.def, "a field of this type in an Enum"));
             };
             let shape = Some(attribute.shape.clone());
             fields.push(Field::new(attribute.name.clone(), rep, shape));

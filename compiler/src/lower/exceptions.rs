@@ -721,7 +721,7 @@ impl<'a> Lowering<'a, '_> {
                     self.any_args.set(true);
                 }
                 (self.coerce(value, Rep::Uniform))
-                    .ok_or_else(|| unsupported(arg, "an argument of this type"))
+                    .ok_or_else(|| self.unsupported_type(arg, "an argument of this type"))
             })
             .collect::<Result<_, _>>()?;
         Ok(self.copy_of_items(tuple, items))
@@ -997,7 +997,7 @@ impl<'a> Lowering<'a, '_> {
         let object = self.hold(&mut stmts, value);
         let value = self.raised_value(cause, caused)?;
         let value = (self.exception_or_none(value))
-            .ok_or_else(|| unsupported(cause, "a cause of this type"))?;
+            .ok_or_else(|| self.unsupported_type(cause, "a cause of this type"))?;
         set_cause(&mut stmts, object, value);
         let value = Expr::block(stmts, read(object));
         Ok(Stmt::Raise { value, site })

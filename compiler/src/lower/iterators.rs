@@ -267,7 +267,7 @@ impl<'a> Lowering<'a, '_> {
         };
         self.by_reps(self.site(node.range()), [(value, reps)], &|[value]| {
             (self.coerce(iter(value)?, rep))
-                .ok_or_else(|| unsupported(node, "an iterable of this type"))
+                .ok_or_else(|| self.unsupported_type(node, "an iterable of this type"))
         })
     }
 
@@ -293,7 +293,7 @@ impl<'a> Lowering<'a, '_> {
             };
             return match iterator {
                 true => Ok(it),
-                false => Err(unsupported(node, "an iterable of this type")),
+                false => Err(self.unsupported_type(node, "an iterable of this type")),
             };
         }
         if value.rep() == Rep::Uniform
@@ -343,7 +343,7 @@ impl<'a> Lowering<'a, '_> {
         let structure = (self.iterated_shape(node))
             .and_then(|item| self.type_arg(item))
             .map(Structure::iterator)
-            .ok_or_else(|| unsupported(node, "an iterable of this type"))?;
+            .ok_or_else(|| self.unsupported_type(node, "an iterable of this type"))?;
         let it = widen(it, Rep::Uniform);
         Ok(self.structural_iter((node, structure), it, Method::Iter { hinted }, site))
     }
@@ -358,7 +358,7 @@ impl<'a> Lowering<'a, '_> {
         };
         let ret = self
             .rep_of(expr_shape(self.model(), call))
-            .ok_or_else(|| unsupported(call, "an iterator of this type"))?;
+            .ok_or_else(|| self.unsupported_type(call, "an iterator of this type"))?;
         let value = self.items_expr(node)?;
         let site = self.site(call.range());
         let it = match self.structure(node) {
@@ -373,7 +373,7 @@ impl<'a> Lowering<'a, '_> {
             _ => self.iter_from(node, value, site)?,
         };
         self.coerce(it, ret)
-            .ok_or_else(|| unsupported(call, "an iterator of this type"))
+            .ok_or_else(|| self.unsupported_type(call, "an iterator of this type"))
     }
 
     /// The iterator over `value`, the value of `node`, that the method
@@ -390,7 +390,7 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         if let Some(class) = self.tuple_object(value.rep()) {
             if self.is_empty_tuple(class) {
-                return Err(unsupported(node, "an iterable of this type"));
+                return Err(self.unsupported_type(node, "an iterable of this type"));
             }
             value = self.as_copy(node, value)?.1;
         }
@@ -399,13 +399,13 @@ impl<'a> Lowering<'a, '_> {
             return Ok(self.new_copy(class, vec![value], site));
         }
         let Rep::Object(class) = value.rep() else {
-            return Err(unsupported(node, "an iterable of this type"));
+            return Err(self.unsupported_type(node, "an iterable of this type"));
         };
         let func = match self.copy_file(class) {
             Some(_) => self.method_func(class, method),
             None => None,
         };
-        let func = func.ok_or_else(|| unsupported(node, "an iterable of this type"))?;
+        let func = func.ok_or_else(|| self.unsupported_type(node, "an iterable of this type"))?;
         Ok(self.call_own(func, value, Vec::new(), site))
     }
 
@@ -752,7 +752,7 @@ impl<'a> Lowering<'a, '_> {
         let site = self.site(call.range());
         let rep_of = |node: &ast::Expr, shape| {
             self.rep_of(shape)
-                .ok_or_else(|| unsupported(node, "next over a value of this type"))
+                .ok_or_else(|| self.unsupported_type(node, "next over a value of this type"))
         };
         let ret = || rep_of(call.func.as_ref(), expr_shape(self.model(), call));
         let protocol = self.protocol_value(&value, it);
@@ -785,11 +785,11 @@ impl<'a> Lowering<'a, '_> {
                     Some(_) => self.next_or_caught(call, (value, default), (ret()?, site), next),
                 };
             }
-            _ => return Err(unsupported(it, "next over a value of this type")),
+            _ => return Err(self.unsupported_type(it, "next over a value of this type")),
         }
         let as_item = |item: Expr| {
             self.convert(item, item_rep, site)
-                .ok_or_else(|| unsupported(it, "next over a value of this type"))
+                .ok_or_else(|| self.unsupported_type(it, "next over a value of this type"))
         };
         let Some(default) = default else {
             return as_item(self.iterator_call(value, "__next__", site));
@@ -1070,7 +1070,7 @@ impl<'a> Lowering<'a, '_> {
             let reversed = self.special_unary(call, "__reversed__", value)?;
             let rep = self
                 .rep_of(expr_shape(self.model(), call))
-                .ok_or_else(|| unsupported(call, "a value of this type"))?;
+                .ok_or_else(|| self.unsupported_type(call, "a value of this type"))?;
             return self.coerce(reversed, rep).ok_or_else(|| {
                 unsupported(call, "a __reversed__ that gives a value of this type")
             });
@@ -1100,7 +1100,7 @@ impl<'a> Lowering<'a, '_> {
                 Some(node) if funcs.get(i) == Some(&true) => {
                     unsupported(node, "a function whose parameters differ from the items")
                 }
-                _ => unsupported(call, "an iterator of this type"),
+                _ => self.unsupported_type(call, "an iterator of this type"),
             }
         })?;
         Ok(Expr::block(stmts, object))

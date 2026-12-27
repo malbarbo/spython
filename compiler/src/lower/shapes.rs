@@ -43,6 +43,29 @@ pub(super) fn expr_shape<T: HasType + ?Sized>(
     lowering::expr_shape(model, expr).map(|shape| erase(model, shape, Role::Value))
 }
 
+/// The most characters of a type in a message.
+const TYPE_LIMIT: usize = 80;
+
+/// The type of `node` as the checker writes it in its messages, cut when it
+/// is long. `None` for a node without a type.
+pub(super) fn type_text<T: HasType + ?Sized>(
+    model: &SemanticModel<'_>,
+    node: &T,
+) -> Option<String> {
+    let ty = node.inferred_type(model)?;
+    let text = (ty.display(model.db(), &model.program_environment())).to_string();
+    Some(cut(text, TYPE_LIMIT))
+}
+
+/// `text`, with `...` for what is after its first `limit` characters.
+fn cut(mut text: String, limit: usize) -> String {
+    if let Some((end, _)) = text.char_indices().nth(limit) {
+        text.truncate(end);
+        text.push_str("...");
+    }
+    text
+}
+
 /// [`lowering::declared_shape`] without the type variables of the program.
 pub(super) fn declared_shape(model: &SemanticModel<'_>, ann: &ast::StmtAnnAssign) -> Option<Shape> {
     lowering::declared_shape(model, ann).map(|shape| erase(model, shape, Role::Place))
@@ -221,4 +244,15 @@ pub(super) fn is_module(db: &dyn Db, file: File, known: KnownModule) -> bool {
 /// The module of `file`, if `file` is one.
 fn defining_module(db: &dyn Db, file: File) -> Option<Module<'_>> {
     file_to_module(db, db.program_file(file).resolver_file(db))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cut;
+
+    #[test]
+    fn a_text_is_cut_after_the_limit() {
+        assert_eq!(cut("é[int]".to_owned(), 6), "é[int]");
+        assert_eq!(cut("é[int]".to_owned(), 5), "é[int...");
+    }
 }

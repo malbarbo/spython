@@ -382,7 +382,7 @@ fn sum_of_ints_stops_at_the_int_limit() {
 fn a_sum_of_tuples_is_unsupported() {
     assert_eq!(
         unsupported("print(sum([(1,)], (0,)))\n"),
-        "sum of an iterable of this type"
+        "sum of an iterable of this type: list[tuple[int]]"
     );
 }
 
@@ -1360,7 +1360,7 @@ fn a_key_that_may_be_two_types_of_function_is_unsupported() {
             def f(xs: list[int], key: Callable[[int], int] | Callable[[int], str] | None) -> None:
                 print(sorted(xs, key=key))
         "}),
-        "a key of this type"
+        "a key of this type: ((int, /) -> int) | ((int, /) -> str) | None"
     );
 }
 

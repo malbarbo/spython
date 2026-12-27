@@ -2064,7 +2064,7 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
                 class P:
                     xs: object = field(default_factory=list)
             "},
-            "a default_factory of this type",
+            "a default_factory of this type: object",
         ),
         (
             indoc! {"
@@ -2083,7 +2083,7 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
                 class P:
                     x: None
             "},
-            "a field of this type",
+            "a field of this type: None",
         ),
         (
             indoc! {"

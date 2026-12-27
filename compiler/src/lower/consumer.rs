@@ -56,7 +56,9 @@ impl Lowering<'_, '_> {
             (_, Rep::Bool) => return Err(unsupported(call, "sum with a start of bool")),
             // The checker says that the uniform items are lists.
             (Some(_), start) if self.list_class(start).is_some() => "sum_lists",
-            (Some(_), _) => return Err(unsupported(arg, "sum of an iterable of this type")),
+            (Some(_), _) => {
+                return Err(self.unsupported_type(arg, "sum of an iterable of this type"));
+            }
             (None, _) => return Err(unsupported(arg, "sum of this iterable")),
         };
         let start = match name {
@@ -242,7 +244,7 @@ impl Lowering<'_, '_> {
                 Some("reverse") => {
                     let value = self.expr(&keyword.value)?;
                     if value.rep() != Rep::Bool {
-                        return Err(unsupported(&keyword.value, "a reverse of this type"));
+                        return Err(self.unsupported_type(&keyword.value, "a reverse of this type"));
                     }
                     reverse = Some(self.hold(stmts, value));
                 }
@@ -289,14 +291,14 @@ impl Lowering<'_, '_> {
             .filter(|rep| items.iter().all(|item| item.rep() == *rep) || *rep == Rep::Uniform)
             .ok_or_else(|| unsupported(call, "min or max of values of two types"))?;
         if ordered && !self.is_ordered(rep) {
-            return Err(unsupported(call, "min or max of values of this type"));
+            return Err(self.unsupported_type(call, "min or max of values of this type"));
         }
         let items = items
             .into_iter()
             .map(|item| self.coerce(item, rep).expect("the join holds each value"))
             .collect();
         let Some(list) = self.list_copy() else {
-            return Err(unsupported(call, "min or max of values of this type"));
+            return Err(self.unsupported_type(call, "min or max of values of this type"));
         };
         Ok(self.list_from(list, items, self.site(ruff_text_size::Ranged::range(call))))
     }
@@ -306,7 +308,7 @@ impl Lowering<'_, '_> {
     fn ordered_items(&self, arg: &ast::Expr, it: &Expr) -> Result<(), Error> {
         match self.iterator_item(it.rep()) {
             Some(item) if self.is_ordered(item) => Ok(()),
-            Some(_) => Err(unsupported(arg, "min or max of an iterable of this type")),
+            Some(_) => Err(self.unsupported_type(arg, "min or max of an iterable of this type")),
             None => Err(unsupported(arg, "min or max of this iterable")),
         }
     }
@@ -353,7 +355,7 @@ impl Lowering<'_, '_> {
                     false => Key::Func(held),
                 })
             }
-            _ => Err(unsupported(node, "a key of this type")),
+            _ => Err(self.unsupported_type(node, "a key of this type")),
         }
     }
 

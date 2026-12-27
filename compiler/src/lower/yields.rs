@@ -114,7 +114,7 @@ impl Lowering<'_, '_> {
         let value = match r.value.as_deref() {
             None => Expr::None,
             Some(value) => (self.coerce(self.expr(value)?, yields.result))
-                .ok_or_else(|| unsupported(value, "a return of this type"))?,
+                .ok_or_else(|| self.unsupported_type(value, "a return of this type"))?,
         };
         Ok(self.end_of_generator(yields, value))
     }
@@ -218,7 +218,7 @@ impl Lowering<'_, '_> {
         let body = |it, item| {
             let item = (self.rep_of(self.iterated_shape(iterable)))
                 .and_then(|rep| self.convert(item, rep, site))
-                .ok_or_else(|| unsupported(iterable, "items of this type"))?;
+                .ok_or_else(|| self.unsupported_type(iterable, "items of this type"))?;
             let delegate = |on| {
                 let args = vec![widen(read(it), iter), Expr::Bool(on)];
                 (self.module_call_at("iterators", node, "delegate", args, site)).map(Stmt::Expr)
@@ -245,7 +245,7 @@ impl Lowering<'_, '_> {
         // The `StopIteration` of another iterator may have a value too.
         let shape = expr_shape(self.model(), &*node.value)
             .and_then(|shape| self.generator_result(&shape))
-            .ok_or_else(|| unsupported(node, what))?;
+            .ok_or_else(|| self.unsupported_type_of(node, what, &*node.value))?;
         let (mut stmts, it) = self.yield_from(node)?;
         let site = self.site(node.range());
         let iter = Rep::Object(self.prelude_class(PreludeClass::Iter));

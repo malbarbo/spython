@@ -1259,16 +1259,20 @@ fn a_method_of_these_forms_as_a_value_is_unsupported() {
         ),
         (
             "print(xs.pop)",
-            "a method of this type as a value",
+            "a method of this type as a value: list[int]",
             "xs.pop",
         ),
         (
             "print('a'.lower)",
-            "a method of this type as a value",
+            r#"a method of this type as a value: Literal["a"]"#,
             "'a'.lower",
         ),
         ("print(a.f)", "print of a function", "a.f"),
-        ("print(hash(a.f))", "hash of this type", "a.f"),
+        (
+            "print(hash(a.f))",
+            "hash of this type: bound method A.f() -> int",
+            "a.f",
+        ),
         ("print(f'{a.f}')", "str of a function", "a.f"),
     ] {
         let source = formatdoc! {"
@@ -1454,7 +1458,7 @@ fn a_method_of_str_as_a_value_in_these_forms_is_unsupported() {
     for (body, what, at) in [
         (
             "f = str.lower",
-            "a method of this type as a value",
+            "a method of this type as a value: <class 'str'>",
             "str.lower",
         ),
         (
@@ -1484,7 +1488,7 @@ fn a_method_of_str_as_a_value_in_these_forms_is_unsupported() {
         ),
         (
             "g = 'a'.upper",
-            "a method of this type as a value",
+            r#"a method of this type as a value: Literal["a"]"#,
             "'a'.upper",
         ),
     ] {

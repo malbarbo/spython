@@ -367,7 +367,7 @@ impl Lowering<'_, '_> {
             Some((node, shape)) => Some(
                 shape
                     .and_then(|shape| self.type_arg(shape))
-                    .ok_or_else(|| unsupported(node, "an argument of this type"))?,
+                    .ok_or_else(|| self.unsupported_type(node, "an argument of this type"))?,
             ),
         };
         let site = self.site(call.range());

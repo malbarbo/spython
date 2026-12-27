@@ -76,7 +76,7 @@ impl Lowering<'_, '_> {
         let copy = self.uniform_copy();
         let value = self
             .items_as(value, copy)
-            .ok_or_else(|| unsupported(node, "a tuple of this type"))?;
+            .ok_or_else(|| self.unsupported_type(node, "a tuple of this type"))?;
         Ok((copy, value))
     }
 
@@ -179,7 +179,7 @@ impl Lowering<'_, '_> {
         }
         let rep = self
             .rep_of(expr_shape(self.model(), sub))
-            .ok_or_else(|| unsupported(sub, "a slice of this type"))?;
+            .ok_or_else(|| self.unsupported_type(sub, "a slice of this type"))?;
         let count = self.field_count(class);
         let Some(fields) = slice_fields(count, start, stop, step) else {
             stmts.push(self.raise_stmt(
@@ -198,7 +198,7 @@ impl Lowering<'_, '_> {
             .collect();
         let value = self
             .tuple_with(rep, fields)
-            .ok_or_else(|| unsupported(sub, "a slice of this type"))?;
+            .ok_or_else(|| self.unsupported_type(sub, "a slice of this type"))?;
         Ok(Expr::Block {
             stmts,
             value: Box::new(value),
@@ -366,12 +366,12 @@ impl Lowering<'_, '_> {
                 (Some(Shape::Tuple(items)), _) => {
                     self.starred_tuple(expr, tuple, rep, Shape::Union(items))
                 }
-                _ => Err(unsupported(tuple, "a tuple of this type")),
+                _ => Err(self.unsupported_type(tuple, "a tuple of this type")),
             };
         }
         let count = tuple.elts.len();
         let Some((rep, reps)) = rep.and_then(|rep| Some((rep, self.item_reps(rep, count)?))) else {
-            return Err(unsupported(tuple, "a tuple of this type"));
+            return Err(self.unsupported_type(tuple, "a tuple of this type"));
         };
         let fields = tuple
             .elts
@@ -380,7 +380,7 @@ impl Lowering<'_, '_> {
             .map(|(elt, rep)| self.literal_item(elt, rep))
             .collect::<Result<_, _>>()?;
         self.tuple_with(rep, fields)
-            .ok_or_else(|| unsupported(tuple, "a tuple of this type"))
+            .ok_or_else(|| self.unsupported_type(tuple, "a tuple of this type"))
     }
 
     /// The rep of each item of a tuple of `count` items that `rep` holds, of
@@ -421,7 +421,7 @@ impl Lowering<'_, '_> {
         rep: Option<Rep>,
         item: Shape,
     ) -> Result<Expr, Error> {
-        let unsupported_here = || unsupported(tuple, "a tuple of this type");
+        let unsupported_here = || self.unsupported_type(tuple, "a tuple of this type");
         let rep = rep.ok_or_else(unsupported_here)?;
         let list = self
             .rep_of(Some(Shape::List(Box::new(item))))
@@ -470,13 +470,13 @@ impl Lowering<'_, '_> {
                         .map(|i| self.field_at(read(held), spread, i))
                         .collect()
                 } else {
-                    return Err(unsupported(elt, "a starred item of this type"));
+                    return Err(self.unsupported_type(elt, "a starred item of this type"));
                 };
             for item in items {
                 let rep = reps.next().expect("a field for each item");
                 let item = self
                     .coerce_item(item, rep)
-                    .ok_or_else(|| unsupported(elt, "a starred item of this type"))?;
+                    .ok_or_else(|| self.unsupported_type(elt, "a starred item of this type"))?;
                 fields.push(item);
             }
         }
@@ -571,7 +571,7 @@ impl Lowering<'_, '_> {
         let reps = self.field_reps(class);
         let rep = self
             .join_all(reps.iter().copied())
-            .ok_or_else(|| unsupported(sub, "an item of this type"))?;
+            .ok_or_else(|| self.unsupported_type(sub, "an item of this type"))?;
         if let Some(&func) = self.classes.borrow().tuple_indexes.get(&class) {
             return Ok(generated_call(func, vec![value, index], rep, site));
         }
@@ -891,12 +891,12 @@ impl Lowering<'_, '_> {
     pub(super) fn tuple_builtin(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let rep = self
             .rep_of(expr_shape(self.model(), call))
-            .ok_or_else(|| unsupported(call, "a tuple of this type"))?;
+            .ok_or_else(|| self.unsupported_type(call, "a tuple of this type"))?;
         let arg = match (&call.arguments.args[..], &call.arguments.keywords[..]) {
             ([], []) => {
                 let class = self
                     .tuple_object(rep)
-                    .ok_or_else(|| unsupported(call, "a tuple of this type"))?;
+                    .ok_or_else(|| self.unsupported_type(call, "a tuple of this type"))?;
                 return Ok(self.new_tuple(class, Vec::new()));
             }
             ([arg], []) if !arg.is_starred_expr() => arg,
@@ -914,7 +914,7 @@ impl Lowering<'_, '_> {
             }
         };
         self.coerce(value, rep)
-            .ok_or_else(|| unsupported(call, "a tuple of this type"))
+            .ok_or_else(|| self.unsupported_type(call, "a tuple of this type"))
     }
 }
 

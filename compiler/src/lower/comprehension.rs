@@ -24,7 +24,7 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         let rep = self.rep_of(expr_shape(self.model(), expr));
         let Some(list) = rep.and_then(|rep| self.list_class(rep)) else {
-            return Err(unsupported(expr, "a list of this type"));
+            return Err(self.unsupported_type(expr, "a list of this type"));
         };
         let rep = Rep::Object(list);
         let item = self.list_item_of(rep).expect("a list");
@@ -61,7 +61,7 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         let class = self
             .copy_of(expr)
-            .ok_or_else(|| unsupported(expr, "a set of this type"))?;
+            .ok_or_else(|| self.unsupported_type(expr, "a set of this type"))?;
         let add = self.method_func(class, "add").expect("Set has add");
         let params = self.funcs.borrow().get(add).params.clone();
         let [_, item] = params[..] else {
@@ -89,7 +89,7 @@ impl<'a> Lowering<'a, '_> {
         };
         let class = self
             .copy_of(expr)
-            .ok_or_else(|| unsupported(expr, "a dict of this type"))?;
+            .ok_or_else(|| self.unsupported_type(expr, "a dict of this type"))?;
         let (set, key_rep, value_rep) = self.dict_setitem(class);
         let site = self.site(TextRange::new(key.start(), comp.value.end()));
         let loops = (&comp.generators[..], &[key, &*comp.value][..]);
@@ -184,7 +184,7 @@ impl<'a> Lowering<'a, '_> {
             }
             let rep = self
                 .rep_of(expr_shape(self.model(), target))
-                .ok_or_else(|| unsupported(target, "a variable of this type"))?;
+                .ok_or_else(|| self.unsupported_type(target, "a variable of this type"))?;
             if rep == Rep::None {
                 return Err(unsupported(target, "a capture of a variable of None"));
             }

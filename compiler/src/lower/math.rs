@@ -215,7 +215,7 @@ impl<'a> Lowering<'a, '_> {
     /// `math.fsum(xs)` of `arg`, an iterable of numbers.
     fn fsum(&self, call: &ast::ExprCall, arg: &ast::Expr) -> Result<Expr, Error> {
         if !self.is_number_shape(self.item_of(arg)) {
-            return Err(unsupported(arg, "fsum of an iterable of this type"));
+            return Err(self.unsupported_type(arg, "fsum of an iterable of this type"));
         }
         let it = self.iter_from(arg, self.items_expr(arg)?, self.site(arg.range()))?;
         self.module_call(call, "math", "fsum", vec![it])
@@ -231,12 +231,15 @@ impl<'a> Lowering<'a, '_> {
         keywords: &[ast::Keyword],
     ) -> Result<Expr, Error> {
         if !self.is_number_shape(self.item_of(arg)) {
-            return Err(unsupported(arg, "prod of an iterable of this type"));
+            return Err(self.unsupported_type(arg, "prod of an iterable of this type"));
         }
         let start =
             start_keyword(keywords).ok_or_else(|| unsupported(call, "this call of prod"))?;
-        if start.is_some_and(|start| !self.is_number_shape(expr_shape(self.model(), start))) {
-            return Err(unsupported(call, "prod with a start of this type"));
+        if let Some(start) =
+            start.filter(|start| !self.is_number_shape(expr_shape(self.model(), *start)))
+        {
+            let what = "prod with a start of this type";
+            return Err(self.unsupported_type_of(call, what, start));
         }
         let mut stmts = Vec::new();
         let value = read(self.hold(&mut stmts, self.items_expr(arg)?));
@@ -264,7 +267,7 @@ impl<'a> Lowering<'a, '_> {
         for arg in [p, q] {
             if !self.is_number_shape(self.item_of(arg)) {
                 let what = format!("{name} of an iterable of this type");
-                return Err(unsupported(arg, &what));
+                return Err(self.unsupported_type(arg, &what));
             }
         }
         let p = read(self.hold(stmts, self.items_expr(p)?));
@@ -398,7 +401,7 @@ impl<'a> Lowering<'a, '_> {
             Rep::Int | Rep::Bool | Rep::Float => Ok(operand),
             Rep::Uniform if self.is_number_union(arg) => Ok(operand),
             Rep::Object(_) => (self.float_of(operand, arg))
-                .ok_or_else(|| unsupported(arg, "a function of math of this type")),
+                .ok_or_else(|| self.unsupported_type(arg, "a function of math of this type")),
             Rep::Str
             | Rep::None
             | Rep::StrOrNone
@@ -407,7 +410,7 @@ impl<'a> Lowering<'a, '_> {
             | Rep::Array(_)
             | Rep::I64
             | Rep::I32
-            | Rep::Func(_) => Err(unsupported(arg, "a function of math of this type")),
+            | Rep::Func(_) => Err(self.unsupported_type(arg, "a function of math of this type")),
         }
     }
 
@@ -427,7 +430,7 @@ impl<'a> Lowering<'a, '_> {
             | Rep::Array(_)
             | Rep::I64
             | Rep::I32
-            | Rep::Func(_) => Err(unsupported(arg, "a function of math of this type")),
+            | Rep::Func(_) => Err(self.unsupported_type(arg, "a function of math of this type")),
         }
     }
 

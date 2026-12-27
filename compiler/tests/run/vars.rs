@@ -297,7 +297,7 @@ fn a_variable_of_none_is_unsupported() {
         unsupported(indoc! {"
         x = print(1)
     "}),
-        "a variable of this type"
+        "a variable of this type: None"
     );
 }
 

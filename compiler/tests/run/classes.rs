@@ -5942,24 +5942,25 @@ fn only_a_class_whose_identity_the_program_asks_for_has_the_field() {
 /// parameter keeps the type that the checker would narrow in a variable.
 #[test]
 fn id_of_a_value_without_identity_is_unsupported() {
-    for (setup, value) in [
-        ("x = 1", "x"),
-        ("x = 1.5", "x"),
-        ("x = True", "x"),
-        ("x = 'a'", "x"),
-        ("x = (1, 2)", "x"),
-        ("x = frozenset([1])", "x"),
-        ("x = range(3)", "x"),
-        ("def f() -> None:\n    pass", "f"),
+    for (setup, value, ty) in [
+        ("x = 1", "x", "Literal[1]"),
+        ("x = 1.5", "x", "float*"),
+        ("x = True", "x", "Literal[True]"),
+        ("x = 'a'", "x", r#"Literal["a"]"#),
+        ("x = (1, 2)", "x", "tuple[Literal[1], Literal[2]]"),
+        ("x = frozenset([1])", "x", "frozenset[int]"),
+        ("x = range(3)", "x", "range"),
+        ("def f() -> None:\n    pass", "f", "def f() -> None"),
         (
             "from typing import NamedTuple\nclass N(NamedTuple):\n    a: int\nx = N(1)",
             "x",
+            "N",
         ),
     ] {
         let source = format!("{setup}\nprint(id({value}))\n");
         assert_eq!(
             unsupported_at(&source),
-            ("id of this type".to_owned(), value),
+            (format!("id of this type: {ty}"), value),
             "{setup}"
         );
     }
@@ -5967,7 +5968,7 @@ fn id_of_a_value_without_identity_is_unsupported() {
         let source = format!("def f(x: {param}) -> int:\n    return id(x)\n");
         assert_eq!(
             unsupported_at(&source),
-            ("id of this type".to_owned(), "x"),
+            (format!("id of this type: {param}"), "x"),
             "{param}"
         );
     }

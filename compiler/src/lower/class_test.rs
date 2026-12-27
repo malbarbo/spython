@@ -462,7 +462,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let named = builtin || self.class_named(class).is_some();
         if !named && self.class_value_of(class).is_some() {
             let x = (self.coerce(lowered, Rep::Uniform))
-                .ok_or_else(|| unsupported(value, "isinstance of this type"))?;
+                .ok_or_else(|| self.unsupported_type(value, "isinstance of this type"))?;
             let c = self.expr(class)?;
             return self.prelude_call(call, "type", "is_instance", vec![x, c]);
         }

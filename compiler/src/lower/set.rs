@@ -473,9 +473,10 @@ impl Lowering<'_, '_> {
             ));
         }
         let Some(set) = class.filter(|class| self.is_copy(*class, PreludeClass::Set)) else {
-            return Err(unsupported(
+            return Err(self.unsupported_type_of(
                 node,
                 "an operator on a view of a dict of this type",
+                left_node,
             ));
         };
         if op == ast::Operator::BitAnd {
@@ -856,7 +857,7 @@ impl Lowering<'_, '_> {
     ) -> Result<Expr, Error> {
         let class = self
             .copy_of(expr)
-            .ok_or_else(|| unsupported(set, "a set of this type"))?;
+            .ok_or_else(|| self.unsupported_type(set, "a set of this type"))?;
         let site = self.site(expr.range());
         let done = self.method_func(class, "done").expect("Set has done");
         let params = self.funcs.borrow().get(done).params.clone();
@@ -933,7 +934,7 @@ impl Lowering<'_, '_> {
     pub(super) fn set_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let class = self
             .copy_of(call)
-            .ok_or_else(|| unsupported(call, "a set of this type"))?;
+            .ok_or_else(|| self.unsupported_type(call, "a set of this type"))?;
         let arg = match (&call.arguments.args[..], &call.arguments.keywords[..]) {
             ([], []) => None,
             ([arg], []) if !arg.is_starred_expr() => Some(arg),
@@ -948,7 +949,7 @@ impl Lowering<'_, '_> {
     pub(super) fn frozenset_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let class = self
             .copy_of(call)
-            .ok_or_else(|| unsupported(call, "a frozenset of this type"))?;
+            .ok_or_else(|| self.unsupported_type(call, "a frozenset of this type"))?;
         let arg = match (&call.arguments.args[..], &call.arguments.keywords[..]) {
             ([], []) => None,
             ([arg], []) if !arg.is_starred_expr() => Some(arg),

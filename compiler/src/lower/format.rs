@@ -78,7 +78,7 @@ impl Lowering<'_, '_> {
                 let func = self.union_format(rep, Vec::new())?;
                 Ok(generated_call(func, vec![lowered, spec], Rep::Str, site))
             }
-            _ => Err(unsupported(node, "a format of this type")),
+            _ => Err(self.unsupported_type(node, "a format of this type")),
         }
     }
 
@@ -304,7 +304,9 @@ impl Lowering<'_, '_> {
                 let value = self.coerce(lowered, Rep::StrOrNone).expect("a str or None");
                 self.prelude_call_at("str", "str_or_none", vec![value], self.site(range))
             }
-            Rep::I64 | Rep::I32 | Rep::Array(_) => Err(unsupported(node, "str of this type")),
+            Rep::I64 | Rep::I32 | Rep::Array(_) => {
+                Err(self.unsupported_type(node, "str of this type"))
+            }
             Rep::Func(_) if !self.is_builtin_func(node) => {
                 Err(unsupported(node, "str of a function"))
             }

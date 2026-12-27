@@ -289,7 +289,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (node, copies): (&N, Option<Copies<'_>>),
         arm: impl FnMut(ClassId, &[HeldNode]) -> Result<Result<Expr, Stmt>, Error>,
     ) -> Result<Expr, Error> {
-        let unknown = || unsupported(node, "a value of this type");
+        let unknown = || self.unsupported_type(node, "a value of this type");
         let rep = self
             .rep_of(expr_shape(self.model(), node))
             .ok_or_else(unknown)?;

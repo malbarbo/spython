@@ -129,7 +129,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if self.is_builtin_class(class)
                 && let Some(Shape::Function(_)) = expr_shape(self.model(), attr)
             {
-                return Err(unsupported(attr, "a method of this type as a value"));
+                return Err(self.unsupported_type_of(
+                    attr,
+                    "a method of this type as a value",
+                    &*attr.value,
+                ));
             }
             return Err(unsupported(attr, "this attribute of a class"));
         };
@@ -206,7 +210,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(call, what));
         }
         if !expr_shape(self.model(), arg).is_some_and(|shape| self.finds_member(&shape, class)) {
-            return Err(unsupported(arg, "an argument of this type for an Enum"));
+            return Err(self.unsupported_type(arg, "an argument of this type for an Enum"));
         }
         let receiver = self.expr(&call.func)?;
         let value = self.expr(arg)?;

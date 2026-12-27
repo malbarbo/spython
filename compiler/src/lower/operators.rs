@@ -159,7 +159,7 @@ impl Lowering<'_, '_> {
     fn mixed_concat(&self, expr: &ast::Expr, left: Expr, right: Expr) -> Result<Expr, Error> {
         let rep = self.rep_of(expr_shape(self.model(), expr));
         let Some(class) = rep.and_then(|rep| self.list_class(rep)) else {
-            return Err(unsupported(expr, "a list of this type"));
+            return Err(self.unsupported_type(expr, "a list of this type"));
         };
         let mut stmts = Vec::new();
         let empty = self.list_of_items(class, &[], self.site(expr.range()))?;
@@ -317,7 +317,7 @@ impl Lowering<'_, '_> {
             })?;
             match test.rep() {
                 Rep::Bool => Ok(test),
-                _ => Err(unsupported(c, "a chain of comparisons of this type")),
+                _ => Err(self.unsupported_type(c, "a chain of comparisons of this type")),
             }
         })
     }
@@ -370,7 +370,7 @@ impl Lowering<'_, '_> {
             && let Some(structure) = self.structure(right)
         {
             if structure.kind == Kind::ItemsView && !self.is_pair(sub.rep()) {
-                return Err(unsupported(left, "an argument of this type"));
+                return Err(self.unsupported_type(left, "an argument of this type"));
             }
             let site = self.site(c.range());
             let call = (s, vec![sub]);

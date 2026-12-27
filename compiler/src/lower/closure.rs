@@ -40,7 +40,7 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(expr, "a lambda in the body of a class"));
         }
         let Some(Rep::Func(ty)) = self.rep_of(expr_shape(self.model(), expr)) else {
-            return Err(unsupported(expr, "a lambda of this type"));
+            return Err(self.unsupported_type(expr, "a lambda of this type"));
         };
         let names = lambda_params(lambda)?;
         let ty_of = self.func_type_of(ty);
@@ -50,7 +50,7 @@ impl<'a> Lowering<'a, '_> {
             .filter_map(|(param, rep)| Some((param.default.as_deref()?, *rep)))
             .collect();
         if defaults.len() != ty_of.defaults {
-            return Err(unsupported(expr, "a lambda of this type"));
+            return Err(self.unsupported_type(expr, "a lambda of this type"));
         }
         let mut stmts = Vec::new();
         let defaults = self.closure_defaults(&mut stmts, &defaults)?;
@@ -78,9 +78,9 @@ impl<'a> Lowering<'a, '_> {
             Ok(match ty_of.ret {
                 Rep::None => vec![Stmt::Expr(value), Stmt::Return(None)],
                 ret => {
-                    let value = self
-                        .coerce(value, ret)
-                        .ok_or_else(|| unsupported(&*lambda.body, "a lambda of this type"))?;
+                    let value = self.coerce(value, ret).ok_or_else(|| {
+                        self.unsupported_type(&*lambda.body, "a lambda of this type")
+                    })?;
                     vec![Stmt::Return(Some(value))]
                 }
             })
@@ -167,7 +167,7 @@ impl<'a> Lowering<'a, '_> {
         let mut values = Vec::new();
         for (node, rep) in defaults {
             let value = (self.coerce(self.expr(node)?, *rep))
-                .ok_or_else(|| unsupported(*node, "a default of this type"))?;
+                .ok_or_else(|| self.unsupported_type(*node, "a default of this type"))?;
             values.push(match defaults.len() {
                 1 => value,
                 _ => self.kept(stmts, value),
@@ -743,6 +743,12 @@ impl<'a> Lowering<'a, '_> {
             _ => None,
         };
         if builtin.is_none() {
+            let program = self.copy_file(class).is_none()
+                && self.classes.borrow().get(class).statement().is_some();
+            if !program {
+                let what = "a method of this type as a value";
+                return Err(self.unsupported_type_of(attr, what, &*attr.value));
+            }
             self.check_bound(attr, class, method)?;
         }
         let text = format!(
@@ -936,20 +942,15 @@ impl<'a> Lowering<'a, '_> {
         Some(self.bind_method_as(object, class, method, kind))
     }
 
-    /// Refuses `attr`, a read of `method` of `class` as a value, when the
-    /// bound method takes what a value of a function does not, or when the
-    /// object is not an object of a class of the program.
+    /// Refuses `attr`, a read of `method` of `class`, a class of the
+    /// program, as a value, when the bound method takes what a value of a
+    /// function does not.
     pub(super) fn check_bound(
         &self,
         attr: &impl Ranged,
         class: ClassId,
         method: Method<'a>,
     ) -> Result<(), Error> {
-        let program = self.copy_file(class).is_none()
-            && self.classes.borrow().get(class).statement().is_some();
-        if !program {
-            return Err(unsupported(attr, "a method of this type as a value"));
-        }
         let plain = method.kind == MethodKind::Instance
             && (!is_special(&method.def.name) || method.def.name.as_str() == "__next__")
             && params_of(method.def)

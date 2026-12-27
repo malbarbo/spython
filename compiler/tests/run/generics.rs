@@ -1861,7 +1861,10 @@ fn a_generic_named_tuple_as_a_tuple_of_other_types_is_unsupported() {
     "};
     assert_eq!(
         unsupported_at(program),
-        ("an argument of this type".to_owned(), "P(1, 'a')")
+        (
+            r#"an argument of this type: P[Literal[1], Literal["a"]]"#.to_owned(),
+            "P(1, 'a')"
+        )
     );
 }
 

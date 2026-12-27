@@ -7412,7 +7412,7 @@ fn a_package_that_binds_the_name_of_its_module_is_refused() {
             "Xx = 1\n".to_owned(),
             "a name of an import and of a variable",
         ),
-        ("Xx = None\n".to_owned(), "a variable of this type"),
+        ("Xx = None\n".to_owned(), "a variable of this type: None"),
         (
             "Xx = int | str\n".to_owned(),
             "a name of an import and of a variable",

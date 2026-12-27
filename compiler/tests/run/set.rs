@@ -1249,7 +1249,7 @@ fn a_frozenset_of_objects_without_a_hash_is_unsupported() {
 
             f = frozenset([A()])
         "}),
-        "a frozenset of this type"
+        "a frozenset of this type: frozenset[A]"
     );
     assert_eq!(
         unsupported(indoc! {"
@@ -1260,7 +1260,7 @@ fn a_frozenset_of_objects_without_a_hash_is_unsupported() {
 
             f: frozenset[A | int] = frozenset([1])
         "}),
-        "a variable of this type"
+        "a variable of this type: frozenset[int]"
     );
 }
 

@@ -482,8 +482,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     let ast::Expr::Name(name) = &**target else {
                         return Err(unsupported(stmt, "this statement in a NamedTuple"));
                     };
-                    let shape = declared_shape(self.model(), node)
-                        .ok_or_else(|| unsupported(node, "a field of this type"))?;
+                    let shape = declared_shape(self.model(), node).ok_or_else(|| {
+                        self.unsupported_type_of(node, "a field of this type", &*node.annotation)
+                    })?;
                     fields.push((name.id.to_string(), shape));
                 }
                 _ => return Err(unsupported(stmt, "this statement in a NamedTuple")),
@@ -604,8 +605,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     },
                 ) if target.is_name_expr() => {
                     let name = target.as_name_expr().expect("a name").id.to_string();
-                    let shape = declared_shape(self.model(), field)
-                        .ok_or_else(|| unsupported(stmt, "a field of this type"))?;
+                    let shape = declared_shape(self.model(), field).ok_or_else(|| {
+                        self.unsupported_type_of(stmt, "a field of this type", &*field.annotation)
+                    })?;
                     checked.push((name, shape));
                 }
                 // An annotation with a value gives the class an attribute,
@@ -625,8 +627,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         .iter()
                         .any(|attribute| attribute.name == name)
                     {
-                        let shape = declared_shape(self.model(), field)
-                            .ok_or_else(|| unsupported(stmt, "a field of this type"))?;
+                        let shape = declared_shape(self.model(), field).ok_or_else(|| {
+                            self.unsupported_type_of(
+                                stmt,
+                                "a field of this type",
+                                &*field.annotation,
+                            )
+                        })?;
                         checked.push((name, shape));
                     }
                 }

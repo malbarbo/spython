@@ -21,11 +21,11 @@ impl Lowering<'_, '_> {
     pub(super) fn id(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let arg = one_arg(call, "this call of id")?;
         if !expr_shape(self.model(), arg).is_some_and(|shape| self.has_identity(&shape)) {
-            return Err(unsupported(arg, "id of this type"));
+            return Err(self.unsupported_type(arg, "id of this type"));
         }
         let object = self.expr(arg)?;
         if !matches!(object.rep(), Rep::Object(_) | Rep::Uniform) {
-            return Err(unsupported(arg, "id of this type"));
+            return Err(self.unsupported_type(arg, "id of this type"));
         }
         let site = self.site(call.range());
         Ok(Expr::Arith {

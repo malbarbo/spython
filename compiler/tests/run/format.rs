@@ -538,7 +538,7 @@ fn a_format_of_another_form_is_unsupported() {
 
                 print(f'{f:>5}')
             "},
-            "a format of this type",
+            "a format of this type: def f() -> None",
         ),
     ] {
         assert_eq!(unsupported(source), what, "{source}");

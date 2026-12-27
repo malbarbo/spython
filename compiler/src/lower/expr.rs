@@ -329,7 +329,10 @@ impl<'a> Lowering<'a, '_> {
                                 Some(Rep::Uniform) => {
                                     "a method of a value of a Protocol as a value"
                                 }
-                                _ => "a method of this type as a value",
+                                _ => {
+                                    let what = "a method of this type as a value";
+                                    return Err(self.unsupported_type_of(expr, what, value));
+                                }
                             };
                             Err(unsupported(expr, what))
                         }
@@ -393,7 +396,7 @@ impl<'a> Lowering<'a, '_> {
                 if let Some(protocol) = self.protocol_value(&value, &sub.value) {
                     let ret = self
                         .value_rep(expr_shape(self.model(), expr))
-                        .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
+                        .ok_or_else(|| self.unsupported_type(expr, "a subscript of this type"))?;
                     let owned = expr.clone();
                     let method = (&protocol, "__getitem__");
                     return self.item_op(

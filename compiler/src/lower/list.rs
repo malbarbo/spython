@@ -37,7 +37,7 @@ impl Lowering<'_, '_> {
             shape => self.rep_of(shape).and_then(|rep| self.list_class(rep)),
         };
         let Some(class) = class else {
-            return Err(unsupported(list, "a list of this type"));
+            return Err(self.unsupported_type(list, "a list of this type"));
         };
         let site = self.site(expr.range());
         self.list_of_items(class, &list.elts, site)
@@ -365,7 +365,7 @@ impl Lowering<'_, '_> {
             return Err(unsupported(node, "a starred item"));
         }
         self.coerce_item(self.expr(node)?, rep)
-            .ok_or_else(|| unsupported(node, "an item of this type"))
+            .ok_or_else(|| self.unsupported_type(node, "an item of this type"))
     }
 
     /// `value` as an item of `rep`, as [`Self::coerce`] gives it, where a
@@ -398,7 +398,7 @@ impl Lowering<'_, '_> {
         let class = self
             .rep_of(expr_shape(self.model(), call))
             .and_then(|rep| self.list_class(rep))
-            .ok_or_else(|| unsupported(call, "a list of this type"))?;
+            .ok_or_else(|| self.unsupported_type(call, "a list of this type"))?;
         match (&call.arguments.args[..], &call.arguments.keywords[..]) {
             ([], []) => self.list_of_items(class, &[], self.site(call.range())),
             ([arg], []) if !arg.is_starred_expr() => {

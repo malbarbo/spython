@@ -1380,7 +1380,7 @@ fn a_call_of_a_union_or_of_a_class_attribute_is_unsupported() {
     "};
     assert_eq!(
         unsupported_at(union),
-        ("a call of a value of this type".to_owned(), "u")
+        ("a call of a value of this type: F | H".to_owned(), "u")
     );
 }
 
@@ -1634,7 +1634,7 @@ fn index_where_cpython_does_more_is_unsupported() {
     assert_eq!(
         unsupported_at(bool_index),
         (
-            "a __index__ that gives a value of this type".to_owned(),
+            "a __index__ that gives a value of this type: Literal[True]".to_owned(),
             "True"
         )
     );
@@ -1662,7 +1662,7 @@ fn index_where_cpython_does_more_is_unsupported() {
     assert_eq!(
         unsupported_at(&slice),
         (
-            "an operator with assignment on a slice with a bound of this type".to_owned(),
+            "an operator with assignment on a slice with a bound of this type: I".to_owned(),
             "I(1)"
         )
     );
@@ -1725,7 +1725,7 @@ fn int_and_float_of_another_type_are_unsupported() {
     assert_eq!(
         unsupported_at(int),
         (
-            "a __int__ that gives a value of this type".to_owned(),
+            "a __int__ that gives a value of this type: Literal[False]".to_owned(),
             "False"
         )
     );
@@ -1740,7 +1740,7 @@ fn int_and_float_of_another_type_are_unsupported() {
     assert_eq!(
         unsupported_at(float),
         (
-            "a __float__ that gives a value of this type".to_owned(),
+            "a __float__ that gives a value of this type: int".to_owned(),
             "self.n"
         )
     );

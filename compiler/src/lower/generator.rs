@@ -37,7 +37,7 @@ impl Lowering<'_, '_> {
                 }
                 let rep = self
                     .rep_of(expr_shape(self.model(), name))
-                    .ok_or_else(|| unsupported(name, "a variable of this type"))?;
+                    .ok_or_else(|| self.unsupported_type(name, "a variable of this type"))?;
                 vars.add(id, rep);
                 order.push(id.to_owned());
             }
@@ -74,7 +74,8 @@ impl Lowering<'_, '_> {
             shape => self.value_rep(shape),
         };
         let yields = Yields {
-            item: item.ok_or_else(|| unsupported(generator, "a generator of this type"))?,
+            item: item
+                .ok_or_else(|| self.unsupported_type(generator, "a generator of this type"))?,
             result: Rep::None,
         };
         let iterable = self.loop_iterable(&first.iter)?;

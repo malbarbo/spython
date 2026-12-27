@@ -426,7 +426,7 @@ fn an_enum_outside_the_accepted_form_has_its_own_message() {
 
                 print(Cor([1]))
             "},
-            "an argument of this type for an Enum",
+            "an argument of this type for an Enum: list[int]",
         ),
         (
             indoc! {"

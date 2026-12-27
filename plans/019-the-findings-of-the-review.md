@@ -415,6 +415,10 @@ three findings that wait for the user; without them the file is deleted.
   of this type: type[int]`, cut when it is long; the type in place of "this
   type"; or no change. Suggestion: the type after the text. The fixed part
   stays, so the lists of plans 014 and 016 and a search still find it.
+  Decided on 2026-12-27: the type after the text, cut after 80 characters. It
+  is the type of a node of the program, as the checker writes it. Where only a
+  rep says what is wrong, as an argument that a function of the prelude does
+  not take, and in the code of the prelude, the text stays alone.
 - R257: the text of a limit that stops a program. Today some are only the name
   of a thing, as `spython: the hash of a re.Pattern`, while a refusal says `the
   wasmgc backend does not support ...`. Options: the same start for the limits

@@ -27,10 +27,10 @@ use crate::lower::params::{
     MAX_PARAMS, ParamKind, Sig, check_type_params, fill, func_params, params_of,
 };
 use crate::lower::shapes::{
-    Shape, class_info, declared_shape, declares_type_var, expr_shape, function_info,
+    Shape, class_info, declared_shape, declares_type_var, expr_shape, function_info, type_text,
 };
 use crate::lower::special_form::{SpecialForm, is_special, special_form};
-use crate::lower::{Lowering, unsupported};
+use crate::lower::{Lowering, unsupported, unsupported_as};
 
 /// A field that the body of no class annotates, or that an assignment
 /// through an object gives to an attribute of the class, with the type
@@ -312,7 +312,9 @@ impl<'a> Lowering<'a, '_> {
             let rep = self
                 .rep_of(Some(shape.clone()))
                 .filter(|rep| *rep != Rep::None)
-                .ok_or_else(|| unsupported(node, "a field of this type"))?;
+                .ok_or_else(|| {
+                    self.unsupported_type_of(node, "a field of this type", &*node.annotation)
+                })?;
             // The value of a field of a class of the plain form is an
             // attribute of the class, which `__init__` does not read.
             let (value, options) = match kind {
@@ -320,7 +322,11 @@ impl<'a> Lowering<'a, '_> {
                 _ => (node.value.as_deref(), FieldOptions::default()),
             };
             if options.factory && self.factory_class(rep).is_none() {
-                return Err(unsupported(node, "a default_factory of this type"));
+                return Err(self.unsupported_type_of(
+                    node,
+                    "a default_factory of this type",
+                    &*node.annotation,
+                ));
             }
             // The object reads the default from the class, and CPython binds
             // a function to the object.
@@ -488,7 +494,9 @@ impl<'a> Lowering<'a, '_> {
             .filter(|rep| *rep != Rep::None)
             .map(Some)
             .ok_or_else(|| {
-                unsupported(node, "an attribute of a class of this type").in_file(unit.path)
+                let what = "an attribute of a class of this type";
+                unsupported_as(node, what, type_text(unit.model, &*node.annotation))
+                    .in_file(unit.path)
             })
     }
 
@@ -556,7 +564,9 @@ impl<'a> Lowering<'a, '_> {
             }
             let rep = self
                 .value_rep(attribute_shape(self.model(), stmt, name))
-                .ok_or_else(|| unsupported(name, "an attribute of a class of this type"))?;
+                .ok_or_else(|| {
+                    self.unsupported_type(name, "an attribute of a class of this type")
+                })?;
             let entry = found.iter_mut().find(|(first, ..)| first.id == name.id);
             let declared = match &entry {
                 Some((.., declared)) => *declared,
@@ -593,7 +603,7 @@ impl<'a> Lowering<'a, '_> {
                     .ok_or_else(|| unsupported(name, "an attribute with values of two types"))?;
             }
             if rep == Rep::None {
-                return Err(unsupported(name, "an attribute of a class of this type"));
+                return Err(self.unsupported_type(name, "an attribute of a class of this type"));
             }
             // A read may give the value of the base, which may have another
             // type than the annotation of this one.
@@ -1030,10 +1040,10 @@ impl<'a> Lowering<'a, '_> {
             _ => None,
         };
         match wrong {
-            Some(value) => Err(unsupported(
-                value,
-                &format!("a {name} that gives a value of this type"),
-            )),
+            Some(value) => {
+                Err(self
+                    .unsupported_type(value, &format!("a {name} that gives a value of this type")))
+            }
             None => Ok(()),
         }
     }

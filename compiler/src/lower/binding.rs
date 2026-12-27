@@ -196,7 +196,7 @@ impl<'a> Lowering<'a, '_> {
             let Some(key) = &keyword.arg else {
                 put(stmts, &mut run)?;
                 if value.rep() != Rep::Object(dict) {
-                    return Err(unsupported(&keyword.value, "a ** of this type"));
+                    return Err(self.unsupported_type(&keyword.value, "a ** of this type"));
                 }
                 let args = vec![func(), read(kw), value];
                 stmts.push(Stmt::Expr(self.prelude_call_at(
@@ -208,7 +208,7 @@ impl<'a> Lowering<'a, '_> {
                 continue;
             };
             let value = (self.coerce_item(value, Rep::Uniform))
-                .ok_or_else(|| unsupported(&keyword.value, "an argument of this type"))?;
+                .ok_or_else(|| self.unsupported_type(&keyword.value, "an argument of this type"))?;
             run.push((key.to_string(), self.kept(stmts, value)));
         }
         put(stmts, &mut run)?;

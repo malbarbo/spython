@@ -180,7 +180,8 @@ impl Lowering<'_, '_> {
         value: Expr,
         reps: Vec<Rep>,
     ) -> Result<Vec<Stmt>, Error> {
-        let unsupported_here = || unsupported(target, "an unpacking of a value of this type");
+        let unsupported_here =
+            || self.unsupported_type_of(target, "an unpacking of a value of this type", node);
         let item = expr_shape(self.model(), node)
             .and_then(|shape| self.item_shape(shape))
             .ok_or_else(unsupported_here)?;
@@ -369,12 +370,12 @@ impl Lowering<'_, '_> {
         if let Some(star) = star {
             let list = self
                 .starred_list(star)
-                .ok_or_else(|| unsupported(star, "a starred target of this type"))?;
+                .ok_or_else(|| self.unsupported_type(star, "a starred target of this type"))?;
             let item = self.list_item_of(Rep::Object(list)).expect("a list");
             let rest = (before..reps.len() - after)
                 .map(|i| {
                     self.coerce(field(i), item)
-                        .ok_or_else(|| unsupported(star, "a starred target of this type"))
+                        .ok_or_else(|| self.unsupported_type(star, "a starred target of this type"))
                 })
                 .collect::<Result<_, _>>()?;
             items.push(self.list_from(list, rest, self.site(star.range())));

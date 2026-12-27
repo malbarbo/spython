@@ -535,10 +535,7 @@ impl<'a> Lowering<'a, '_> {
         let class = match target.rep() {
             Rep::Object(class) if self.is_dataclass(class) => class,
             _ => {
-                return Err(unsupported(
-                    obj,
-                    "a call of replace on a value of this type",
-                ));
+                return Err(self.unsupported_type(obj, "a call of replace on a value of this type"));
             }
         };
         if !(self.descendants(class).into_iter()).all(|class| self.is_dataclass(class)) {
@@ -786,7 +783,9 @@ impl<'a> Lowering<'a, '_> {
             let rep = self
                 .rep_of(Some(shape))
                 .filter(|rep| *rep != Rep::None)
-                .ok_or_else(|| unsupported(node, "an InitVar of this type"))?;
+                .ok_or_else(|| {
+                    self.unsupported_type_of(node, "an InitVar of this type", &*node.annotation)
+                })?;
             let default = node
                 .value
                 .is_some()

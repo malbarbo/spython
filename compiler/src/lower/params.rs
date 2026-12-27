@@ -303,9 +303,13 @@ impl Lowering<'_, '_> {
                     }
                     _ => info.shape.clone(),
                 };
-                let rep = self
-                    .rep_of(Some(shape))
-                    .ok_or_else(|| unsupported(&param, "a parameter of this type"))?;
+                let rep = self.rep_of(Some(shape)).ok_or_else(|| {
+                    let what = "a parameter of this type";
+                    match param.param.annotation() {
+                        Some(annotation) => self.unsupported_type_of(&param, what, annotation),
+                        None => unsupported(&param, what),
+                    }
+                })?;
                 self.check_self_param(param.name(), rep, &param)?;
                 Ok(rep)
             })
@@ -315,7 +319,7 @@ impl Lowering<'_, '_> {
             // result is that of a function without one.
             Shape::None | Shape::Never => Rep::None,
             shape => self.rep_of(Some(shape)).ok_or_else(|| match &def.returns {
-                Some(returns) => unsupported(&**returns, "a result of this type"),
+                Some(returns) => self.unsupported_type(&**returns, "a result of this type"),
                 None => unsupported(&def.name, "a result of this type"),
             })?,
         };
