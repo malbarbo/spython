@@ -169,11 +169,7 @@ impl Lowering<'_, '_> {
             return lower();
         }
         let mut stmts = Vec::new();
-        let mut held = Vec::new();
-        for operand in operands {
-            let value = self.expr(operand)?;
-            held.push((operand.range(), self.hold_value(&mut stmts, value)));
-        }
+        let held = self.hold_nodes(&mut stmts, operands)?;
         let value = self.substituting(expr, &held, lower)?;
         Ok(Expr::Block {
             stmts,

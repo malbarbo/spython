@@ -175,7 +175,7 @@ impl<'a> Lowering<'a, '_> {
             ("log", [x, base], []) => self.held_math(call, &[x, base], |stmts| {
                 let log = |arg| {
                     Ok::<_, Error>(Expr::MathCall {
-                        func: MathFunc::of("log").expect("a function of math"),
+                        func: MathFunc::Log,
                         operand: Box::new(self.math_float(arg)?),
                         site: self.site(call.range()),
                     })
@@ -206,14 +206,8 @@ impl<'a> Lowering<'a, '_> {
         lower: impl FnOnce(&mut Vec<Stmt>) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
         let mut stmts = Vec::new();
-        let mut held = Vec::new();
-        for operand in operands {
-            let value = self.expr(operand)?;
-            held.push((operand.range(), self.hold_value(&mut stmts, value)));
-        }
-        let mut converted = Vec::new();
-        let value = self.substituting(call, &held, || lower(&mut converted))?;
-        stmts.extend(converted);
+        let held = self.hold_nodes(&mut stmts, operands.iter().copied())?;
+        let value = self.substituting(call, &held, || lower(&mut stmts))?;
         Ok(Expr::block(stmts, value))
     }
 

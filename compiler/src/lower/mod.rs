@@ -3026,16 +3026,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let after = (after.iter().take(last + 1)).filter(|node| !is_plain(node) || reads(node));
         let mut stmts = Vec::new();
         let value = read_held(self.hold_value(&mut stmts, value));
-        let mut held = Vec::new();
-        for node in after {
-            let lowered = self.expr(node)?;
-            held.push((node.range(), self.hold_value(&mut stmts, lowered)));
-        }
+        let held = self.hold_nodes(&mut stmts, after.copied())?;
         let value = split(value, &held)?;
         Ok(Expr::Block {
             stmts,
             value: Box::new(value),
         })
+    }
+
+    /// The value of each of `nodes`, which run in order in `stmts`, in a
+    /// hidden variable.
+    fn hold_nodes<'n>(
+        &self,
+        stmts: &mut Vec<Stmt>,
+        nodes: impl IntoIterator<Item = &'n ast::Expr>,
+    ) -> Result<Vec<HeldNode>, Error> {
+        (nodes.into_iter())
+            .map(|node| {
+                let value = self.expr(node)?;
+                Ok((node.range(), self.hold_value(stmts, value)))
+            })
+            .collect()
     }
 
     /// The value that `lower` gives for `node`, where the lowering of each
