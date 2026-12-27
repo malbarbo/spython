@@ -484,3 +484,35 @@ fn int_of_a_str_outside_31_bits_stops_the_program() {
         );
     }
 }
+
+/// An `int` that equals a `bool` is still an `int`.
+#[test]
+fn an_int_equal_to_a_bool_stays_an_int() {
+    same_as_cpython(
+        "an_int_equal_to_a_bool_stays_an_int",
+        indoc! {"
+        def f(a: int, t: bool, u: int | str, ts: list[bool]) -> None:
+            if a == t:
+                print(a, a + 1)
+            if a != t:
+                print('ne', a)
+            else:
+                print('eq', a)
+            if u == t:
+                print(u)
+            if a in ts:
+                print('in', a)
+            if a in (True, 2):
+                print('in two', a)
+            while a == t:
+                a = a + 1
+            print(a)
+
+
+        f(1, True, 1, [True])
+        f(0, False, 'a', [False])
+        f(2, True, 0, [True, False])
+        f(True, True, True, [])
+    "},
+    );
+}
