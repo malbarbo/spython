@@ -181,16 +181,16 @@ impl<'a> Lowering<'a, '_> {
             let args = std::iter::once(Some(widen(object, self.self_rep(func))))
                 .chain(
                     (params.iter().zip(&own).enumerate().skip(1))
-                        .map(|(i, (rep, own))| self.convert(param(i, *rep), *own, Site::NONE)),
+                        .map(|(i, (rep, own))| self.convert(param(i, *rep), *own, Site::Caller)),
                 )
                 .chain(added)
                 .collect::<Option<_>>()
                 .ok_or_else(unsupported)?;
             let value = self
                 .convert(
-                    generated_call(func, args, own_ret, Site::NONE),
+                    generated_call(func, args, own_ret, Site::Caller),
                     ret,
-                    Site::NONE,
+                    Site::Caller,
                 )
                 .ok_or_else(unsupported)?;
             Ok(return_body(value, ret))
@@ -326,7 +326,7 @@ impl<'a> Lowering<'a, '_> {
         let args = (params.iter().enumerate())
             .map(|(i, rep)| param(i + 1, *rep))
             .collect();
-        let body = return_body(generated_call(copy, args, ret, Site::NONE), ret);
+        let body = return_body(generated_call(copy, args, ret, Site::Caller), ret);
         let params = std::iter::once(Rep::Object(class)).chain(params).collect();
         let bound = self.generated(params, ret, body);
         let mut classes = self.classes.borrow_mut();

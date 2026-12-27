@@ -151,7 +151,7 @@ impl Lowering<'_, '_> {
             let eq = self.item_eq(
                 &|| self.param_field(0, class, field),
                 &|| self.param_field(1, other, field),
-                Site::NONE,
+                Site::Caller,
             )?;
             same = match same {
                 Expr::Bool(true) => eq,
@@ -196,7 +196,7 @@ impl Lowering<'_, '_> {
             let right = || self.param_field(1, other, field);
             let order = self.item_order(node, left(), right(), op)?;
             body.push(Stmt::If {
-                cond: Expr::Not(Box::new(self.item_eq(&left, &right, Site::NONE)?)),
+                cond: Expr::Not(Box::new(self.item_eq(&left, &right, Site::Caller)?)),
                 then: vec![Stmt::Return(Some(order))],
                 else_: Vec::new(),
             });
@@ -301,7 +301,7 @@ impl Lowering<'_, '_> {
                 func,
                 vec![ours, theirs],
                 Rep::Bool,
-                Site::NONE,
+                Site::Caller,
             ));
         }
         if primitive_pair(a, b) {
@@ -309,7 +309,7 @@ impl Lowering<'_, '_> {
         }
         // A uniform item finds its order by its class when the program runs.
         if a.class().is_some() || b.class().is_some() || a == Rep::Uniform || b == Rep::Uniform {
-            return self.special_order(node, op, (ours, None), (theirs, None), Site::NONE);
+            return self.special_order(node, op, (ours, None), (theirs, None), Site::Caller);
         }
         Err(unsupported(
             node,
@@ -372,10 +372,10 @@ impl Lowering<'_, '_> {
                 class,
             };
             let eq = self.tuple_eq(class, class)?;
-            generated_call(eq, vec![own(), theirs], Rep::Bool, Site::NONE)
+            generated_call(eq, vec![own(), theirs], Rep::Bool, Site::Caller)
         } else {
             let eq = self.method_func(class, "__eq__").expect("Tuple has __eq__");
-            generated_call(eq, vec![own(), other()], Rep::Bool, Site::NONE)
+            generated_call(eq, vec![own(), other()], Rep::Bool, Site::Caller)
         };
         let converted = if class == uniforms {
             own()
@@ -403,7 +403,7 @@ impl Lowering<'_, '_> {
                     eq,
                     vec![converted, held()],
                     Rep::Bool,
-                    Site::NONE,
+                    Site::Caller,
                 )))]
             }),
             Stmt::Return(Some(Expr::Bool(false))),
@@ -438,7 +438,7 @@ impl Lowering<'_, '_> {
             value: Box::new(held(i)),
             class: uniforms,
         };
-        let order = self.copy_order(node, op, tuple(0), tuple(1), Site::NONE)?;
+        let order = self.copy_order(node, op, tuple(0), tuple(1), Site::Caller)?;
         let order = self
             .coerce(order, Rep::Uniform)
             .expect("a uniform value holds a bool");

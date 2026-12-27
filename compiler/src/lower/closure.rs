@@ -493,17 +493,17 @@ impl<'a> Lowering<'a, '_> {
                         })
                     });
                 let args = (outer.params.iter().zip(&inner.params).enumerate())
-                    .map(|(i, (outer, inner))| self.convert(param(i, *outer), *inner, Site::NONE))
+                    .map(|(i, (outer, inner))| self.convert(param(i, *outer), *inner, Site::Caller))
                     .chain(defaults)
                     .collect::<Option<Vec<_>>>()?;
                 let call = Expr::CallValue {
                     callee: Box::new(wrapped()),
                     args,
                     rep: inner.ret,
-                    site: Site::NONE,
-                    limit: Site::NONE,
+                    site: Site::Caller,
+                    limit: Site::Caller,
                 };
-                let body = return_body(self.convert(call, outer.ret, Site::NONE)?, outer.ret);
+                let body = return_body(self.convert(call, outer.ret, Site::Caller)?, outer.ret);
                 let code = self.reserve(outer.params.clone(), outer.ret);
                 self.define_value(code, (to, ValueKind::Adapter), &[Rep::Func(from)], body);
                 self.func_adapters.borrow_mut().insert((from, to), code);
@@ -573,7 +573,7 @@ impl<'a> Lowering<'a, '_> {
         }
         // Another class than `str` has no function that calls it.
         if let Some(class) = self.existing_type_class() {
-            let limit = self.limit("a call of a class as a function", Site::NONE);
+            let limit = self.limit("a call of a class as a function", Site::Caller);
             body.push(if_rep(uniform(), Rep::Object(class), vec![limit]));
         }
         body.push(Stmt::Return(Some(uniform())));
@@ -683,7 +683,7 @@ impl<'a> Lowering<'a, '_> {
             func
         });
         let value = (self.coerce(value, Rep::Uniform)).expect("a uniform value");
-        generated_call(func, vec![value], Rep::Bool, Site::NONE)
+        generated_call(func, vec![value], Rep::Bool, Site::Never)
     }
 
     /// `value`, which goes to the attribute of a class at `node`. A read of
@@ -889,7 +889,7 @@ impl<'a> Lowering<'a, '_> {
                     args,
                     order: None,
                     rep: inner_ret,
-                    site: None,
+                    site: Site::Never,
                     check: None,
                 };
                 let call = self.coerce(call, ret).expect("a result of the method");
@@ -994,7 +994,7 @@ impl<'a> Lowering<'a, '_> {
                 args,
                 order: None,
                 rep: ret,
-                site: None,
+                site: Site::Never,
                 check: None,
             };
             let body = return_body(call, ret);
@@ -1031,7 +1031,7 @@ impl<'a> Lowering<'a, '_> {
             },
             |known| known.getter,
         );
-        generated_call(getter, Vec::new(), Rep::Func(ty), Site::NONE)
+        generated_call(getter, Vec::new(), Rep::Func(ty), Site::Never)
     }
 
     /// A new value of `func`, a function of the module, whose code is
@@ -1078,7 +1078,7 @@ impl<'a> Lowering<'a, '_> {
             );
             refresher
         });
-        generated_call(refresher, Vec::new(), Rep::None, Site::NONE)
+        generated_call(refresher, Vec::new(), Rep::None, Site::Never)
     }
 }
 

@@ -81,7 +81,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let func = self
             .prelude_named(module, name)?
             .expect("a function of the prelude of the compiler");
-        Ok(self.prelude_call_of(func, args, Some(site)))
+        Ok(self.prelude_call_of(func, args, site))
     }
 
     /// A call of `def`, a generic function of the prelude, from the code of
@@ -143,7 +143,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         let (func, args) = self.module_args(module, node, name, args)?;
         let raises = self.funcs.borrow().raises.get(func.index()).copied();
-        Ok(self.prelude_call_of(func, args, raises.unwrap_or(true).then_some(site)))
+        let site = match raises.unwrap_or(true) {
+            true => site,
+            false => Site::Never,
+        };
+        Ok(self.prelude_call_of(func, args, site))
     }
 
     /// The call at `node` of the function `name` of the module `module` of
@@ -300,7 +304,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The call of `func`, a function of the prelude, with one argument for
     /// each parameter.
-    fn prelude_call_of(&self, func: FuncId, args: Vec<Expr>, site: Option<Site>) -> Expr {
+    fn prelude_call_of(&self, func: FuncId, args: Vec<Expr>, site: Site) -> Expr {
         let funcs = self.funcs.borrow();
         let sig = funcs.get(func);
         debug_assert!(
@@ -482,11 +486,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.context.unit.get().at_range(node.range(), result)
     }
 
-    /// The site of the call of `func` at `node`, and `None` when the call
-    /// raises nothing.
-    pub(super) fn call_site(&self, func: FuncId, node: &impl Ranged) -> Option<Site> {
+    /// The site of the call of `func` at `node`.
+    pub(super) fn call_site(&self, func: FuncId, node: &impl Ranged) -> Site {
         let raises = self.funcs.borrow().raises.get(func.index()).copied();
-        raises.unwrap_or(true).then(|| self.site(node.range()))
+        match raises.unwrap_or(true) {
+            true => self.site(node.range()),
+            false => Site::Never,
+        }
     }
 
     /// The function of the prelude that `def` names, as [`Self::prelude_func`]

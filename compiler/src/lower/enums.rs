@@ -81,7 +81,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let list = self.prelude_class(PreludeClass::List);
         let lists =
-            [members, values, names, named].map(|items| self.list_from(list, items, Site::NONE));
+            [members, values, names, named].map(|items| self.list_from(list, items, Site::Caller));
         let (flag, global_enum) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
@@ -102,7 +102,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .chain(lists)
                 .chain(flags)
                 .collect(),
-            Site::NONE,
+            Site::Caller,
         );
         self.define_lazy_global(func, rep, value);
         generated_call(func, Vec::new(), rep, site)
@@ -311,7 +311,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Expr::after(value, Expr::Str("str".to_owned()));
         }
         let func = self.str_test(StrTest::TypeName);
-        generated_call(func, vec![value], Rep::Str, Site::NONE)
+        generated_call(func, vec![value], Rep::Str, Site::Never)
     }
 
     /// The class of `value`, a `str`, as `type(x)` gives it. A member of a
@@ -321,7 +321,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Expr::after(value, self.builtin_object("str"));
         }
         let ret = Rep::Object(self.type_class());
-        generated_call(self.str_test(StrTest::Type), vec![value], ret, Site::NONE)
+        generated_call(self.str_test(StrTest::Type), vec![value], ret, Site::Never)
     }
 
     /// The function that gives what `test` gives for its argument, a
@@ -368,19 +368,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         this.str_member_of(class),
                         vec![param(0, Rep::Str)],
                         Rep::ObjectOrNone(class),
-                        Site::NONE,
+                        Site::Caller,
                     );
                     let value = match test {
                         StrTest::Repr => {
-                            let object = this.member_object(param(0, Rep::Str), class, Site::NONE);
+                            let object =
+                                this.member_object(param(0, Rep::Str), class, Site::Caller);
                             let repr = this.class_conversion(class, true);
-                            let text = generated_call(repr, vec![object], Rep::Str, Site::NONE);
+                            let text = generated_call(repr, vec![object], Rep::Str, Site::Caller);
                             this.coerce(text, ret).expect("a str or None")
                         }
                         StrTest::TypeName => {
                             Expr::Str(this.classes.borrow().get(class).name().to_owned())
                         }
-                        StrTest::Type => widen(this.enum_value(class, Site::NONE), ret),
+                        StrTest::Type => widen(this.enum_value(class, Site::Caller), ret),
                     };
                     body.push(Stmt::If {
                         cond: Expr::IsInstance {
@@ -572,7 +573,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             class,
         };
         let args = vec![self.uniform(x()), self.uniform(object())];
-        let raise = (self.prelude_call_at("enum", "no_contains", args, Site::NONE))
+        let raise = (self.prelude_call_at("enum", "no_contains", args, Site::Caller))
             .expect("a function of the prelude");
         Expr::IfElse {
             cond: Box::new(Expr::IsExact {

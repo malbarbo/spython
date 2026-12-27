@@ -212,28 +212,6 @@ is the rest.
   hidden variable. A first step that stands alone is to drop is_name_expr() in
   split_call and to call items_only before hold_value in assign_all when every
   target is a pattern.
-- **R147**, medium, `compiler/src/ir.rs:184`: The IR has two spellings for no
-  site, Site::NONE and an Option<Site> of None, and the emitter cannot tell a
-  mistake from either.
-  Also: `compiler/src/ir.rs:713`, `compiler/src/emit/mod.rs:1412`,
-  `compiler/src/emit/mod.rs:1639`, `compiler/src/lower/call.rs:512` and 1 more.
-  Seen: Site::NONE is documented as the site of a function without a frame, but
-  `at` in the emitter also takes it in a function with a frame as "raises
-  nothing", and Expr::Call has an Option<Site> besides. call.rs:512 writes
-  Some(Site::NONE), and quiet_call writes None. The lowering has about 150
-  uses. Commits 1a6b1e42, edf0b9b3 and 8dda9fb6 show the history: a NONE in a
-  function with a frame used to panic in the emitter, and now it is silent, so
-  a node that raises there keeps the line of the previous site. I did not find
-  a program with a wrong line. Option<Site> alone, as in the first proposal,
-  would keep the two meanings in one None.
-  Proposal: Use the enum of R221: Site::At(id), Site::Caller for code of a
-  function without a frame, and Site::Never for code that does not raise. `at`
-  asserts that Caller comes only when the code has no site local, and leaves
-  the site for Never. Lowering::site returns Caller in the prelude without a
-  frame. Call takes a plain Site, with Never in quiet_call, and Fma gets a flag
-  or a variant for the fma of C.
-  Joined: R221, `Site::NONE` is a sentinel with two meanings, beside an
-  `Option<Site>`.
 - **R004**, low, `compiler/src/lower/class.rs:5090`: A bare bool `checker` goes
   through seven functions to say how the arguments of a call are bound.
   Also: `compiler/src/lower/class.rs:5189`, `compiler/src/lower/class.rs:5446`,

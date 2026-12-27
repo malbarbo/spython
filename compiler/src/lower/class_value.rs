@@ -459,7 +459,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     init,
                     values,
                     object,
-                    Site::NONE,
+                    Site::Caller,
                 ))));
             }
             // The run-time binding has no tuple of the arguments by place for
@@ -481,7 +481,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         binder,
                         args,
                         Rep::None,
-                        Site::NONE,
+                        Site::Caller,
                     )));
                 } else if let Some(owner) = self.writer(class, "__init__") {
                     let init = self.reinit_at(call, owner)?;
@@ -496,11 +496,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         init,
                         args,
                         Rep::None,
-                        Site::NONE,
+                        Site::Caller,
                     )));
                 } else {
                     let args = vec![Expr::Str(name), list(), dict()];
-                    let check = self.prelude_call_at("calls", "no_arguments", args, Site::NONE)?;
+                    let check =
+                        self.prelude_call_at("calls", "no_arguments", args, Site::Caller)?;
                     body.push(Stmt::Expr(check));
                 }
                 body.push(Stmt::Return(Some(read(local))));
@@ -531,7 +532,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.constructor(call, arm)?,
                 args,
                 Rep::Object(arm),
-                Site::NONE,
+                Site::Caller,
             );
             let made = widen(made, object);
             arms.push((arm, vec![Stmt::Return(Some(made))]));
@@ -555,7 +556,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// their builtin.
     pub(super) fn class_of_object(&self, class: ClassId, object: Expr) -> Expr {
         let value = if self.has_value(class) {
-            Expr::after(object, self.value_of_class(class, Site::NONE))
+            Expr::after(object, self.value_of_class(class, Site::Never))
         } else {
             let name = self.type_name_of(class, object);
             self.builtin_named(name)
@@ -583,7 +584,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 func
             }
         };
-        generated_call(func, Vec::new(), rep, Site::NONE)
+        generated_call(func, Vec::new(), rep, Site::Never)
     }
 
     /// [`Self::builtin_object`] for the name that `name` gives.
@@ -596,16 +597,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             None => {
                 let func = self.reserve(Vec::new(), rep);
                 self.classes.borrow_mut().builtins = Some(func);
-                let table = self.new_copy(builtins, Vec::new(), Site::NONE);
+                let table = self.new_copy(builtins, Vec::new(), Site::Caller);
                 self.define_lazy_global(func, rep, table);
                 func
             }
         };
-        let table = generated_call(func, Vec::new(), rep, Site::NONE);
+        let table = generated_call(func, Vec::new(), rep, Site::Never);
         let of = (self.method(builtins, "of"))
             .and_then(|method| method.func)
             .expect("the method of of Builtins");
-        self.call_own(of, table, vec![name], Site::NONE)
+        self.call_own(of, table, vec![name], Site::Never)
     }
 
     /// Defines `func`, a function of no parameters, to give a global that
@@ -797,6 +798,6 @@ impl Lowering<'_, '_> {
             .iter()
             .map(|item| Expr::Str((*item).to_owned()))
             .collect();
-        self.list_from(list, items, Site::NONE)
+        self.list_from(list, items, Site::Never)
     }
 }

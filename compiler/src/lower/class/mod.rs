@@ -1385,7 +1385,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             args,
             order,
             rep: Rep::Object(class),
-            site: Some(self.site(call.range())),
+            site: self.site(call.range()),
             check: None,
         })
     }

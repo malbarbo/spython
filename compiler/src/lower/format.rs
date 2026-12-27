@@ -121,7 +121,7 @@ impl Lowering<'_, '_> {
     fn union_format_body(&self, rep: Rep, classes: Vec<ClassId>) -> Result<Vec<Stmt>, Error> {
         // The call gives the site, so each union of the same classes
         // shares the function.
-        let site = Site::NONE;
+        let site = Site::Caller;
         let value = || param(0, rep);
         let spec = || param(1, Rep::Str);
         let mut body = vec![Stmt::If {

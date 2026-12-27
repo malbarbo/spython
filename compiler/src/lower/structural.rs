@@ -390,7 +390,7 @@ impl Lowering<'_, '_> {
             args: args.into_iter().rev().collect(),
             order: Some(vec![1, 0]),
             rep: ret,
-            site: Some(site),
+            site,
             check: None,
         }
     }
@@ -566,7 +566,7 @@ impl Lowering<'_, '_> {
                 Method::Items => self.own_method(object, "items", Vec::new()),
             },
         };
-        Ok(value.and_then(|value| self.convert(value, call.ret, Site::NONE)))
+        Ok(value.and_then(|value| self.convert(value, call.ret, Site::Caller)))
     }
 
     /// The call of `call` on `object`, an object of a class of the program
@@ -587,15 +587,15 @@ impl Lowering<'_, '_> {
         };
         let method = self.program_method(class, name)?;
         Some(match call.method {
-            Method::AsIter => self.next_iter(&node, (object, class), method, Site::NONE),
+            Method::AsIter => self.next_iter(&node, (object, class), method, Site::Caller),
             Method::NextValue => (self.check_bound(&node, class, method))
                 .map(|()| self.bind_method(object, class, method)),
-            Method::Contains => self.special_contains(&node, arg(call, 0), object, Site::NONE),
+            Method::Contains => self.special_contains(&node, arg(call, 0), object, Site::Caller),
             Method::Iter { hinted: true } if self.program_method(class, "__len__").is_some() => {
-                self.hinted_iter_of_class(&node, object, class, Site::NONE)
+                self.hinted_iter_of_class(&node, object, class, Site::Caller)
             }
-            Method::Iter { .. } => self.iter_of_class(&node, object, class, Site::NONE),
-            _ => self.special_unary_at(&node, name, object, Site::NONE),
+            Method::Iter { .. } => self.iter_of_class(&node, object, class, Site::Caller),
+            _ => self.special_unary_at(&node, name, object, Site::Caller),
         })
     }
 
@@ -626,7 +626,7 @@ impl Lowering<'_, '_> {
             }
             return Some(self.by_own_class(
                 (object(), own),
-                (&node, Site::NONE),
+                (&node, Site::Caller),
                 &|_| {
                     let value = match call.method {
                         Method::Index => self.index_arm(object, call),
@@ -643,7 +643,7 @@ impl Lowering<'_, '_> {
         }
         Some(match self.method(class, name) {
             Some(_) => method_call(object(), class),
-            None => Ok(self.call_of_field((object(), class, name), Site::NONE)),
+            None => Ok(self.call_of_field((object(), class, name), Site::Caller)),
         })
     }
 
@@ -659,7 +659,7 @@ impl Lowering<'_, '_> {
     ) -> Option<Expr> {
         if object.rep() == Rep::Str {
             let class = self.prelude_class(str_iter);
-            return Some(self.new_copy(class, vec![object], Site::NONE));
+            return Some(self.new_copy(class, vec![object], Site::Caller));
         }
         let class = object.rep().class()?;
         if self.is_iterator(class) {
@@ -668,7 +668,7 @@ impl Lowering<'_, '_> {
         if self.classes.borrow().get(class).flag().is_some() {
             let bits = self.field_at(object, class, VALUE);
             return (call.method != Method::Reversed)
-                .then(|| self.flag_iter_of(class, bits, Site::NONE));
+                .then(|| self.flag_iter_of(class, bits, Site::Caller));
         }
         // Only the second `iter` of a comprehension gets an iterator without
         // `__iter__`.
@@ -696,7 +696,7 @@ impl Lowering<'_, '_> {
         if rep == Rep::Str {
             return Expr::Len {
                 operand: Box::new(object),
-                site: Site::NONE,
+                site: Site::Caller,
             };
         }
         if let Some(class) = self.tuple_object(rep) {
@@ -715,7 +715,7 @@ impl Lowering<'_, '_> {
             return Some(Expr::Index {
                 value: Box::new(object),
                 index: Box::new(index),
-                site: Site::NONE,
+                site: Site::Caller,
             });
         }
         let (class, object) = self.as_tuple_of(object)?;
@@ -735,7 +735,7 @@ impl Lowering<'_, '_> {
         let (class, object) = self.as_tuple_of(object)?;
         let module = self.prelude_unit_of(self.copy_file(class)?).prelude()?;
         let args = std::iter::once(object).chain(bounds).collect();
-        self.module_call_at(module, &node, "slice_step", args, Site::NONE)
+        self.module_call_at(module, &node, "slice_step", args, Site::Caller)
             .ok()
     }
 
@@ -910,7 +910,7 @@ impl Lowering<'_, '_> {
     /// The call of the function `name` of the module `module` of the
     /// prelude with `args`, in the code of a function of a structural type.
     fn sequence_prelude(&self, module: &str, name: &str, args: Vec<Expr>) -> Expr {
-        self.prelude_call_at(module, name, args, Site::NONE)
+        self.prelude_call_at(module, name, args, Site::Caller)
             .expect("a function of the prelude")
     }
 
@@ -939,7 +939,7 @@ impl Lowering<'_, '_> {
         let args = (args.into_iter().zip(params.iter().skip(1)))
             .map(|(arg, rep)| self.coerce(arg, *rep))
             .collect::<Option<Vec<_>>>()?;
-        Some(self.call_own(func, object, args, Site::NONE))
+        Some(self.call_own(func, object, args, Site::Caller))
     }
 
     /// Returns `true` if the checker may take an object of `class` as a

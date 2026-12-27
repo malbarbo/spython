@@ -550,7 +550,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let ret = self.value_rep(expr_shape(self.model(), call))?;
         let text = format!("'{}' object has no attribute '{name}'", primitive_name(rep));
         let body = vec![
-            self.raise_stmt(Class::AttributeError, Some(Expr::Str(text)), Site::NONE),
+            self.raise_stmt(Class::AttributeError, Some(Expr::Str(text)), Site::Caller),
             Stmt::Unreachable,
         ];
         let func = self.generated(Vec::new(), ret, body);

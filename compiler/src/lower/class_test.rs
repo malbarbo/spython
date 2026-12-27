@@ -195,7 +195,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 else_: Vec::new(),
             });
         }
-        let str = || self.leaf_str(leaf, self.narrow(param(0, rep), Rep::Str, Site::NONE));
+        let str = || self.leaf_str(leaf, self.narrow(param(0, rep), Rep::Str, Site::Caller));
         if rep == Rep::StrOrNone {
             body.push(give(str()));
         }
@@ -219,7 +219,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 },
             ));
             // A uniform value that is no object and no primitive is a function.
-            body.push(give(self.func_class(leaf, Site::NONE, || param(0, rep))));
+            body.push(give(self.func_class(leaf, Site::Caller, || param(0, rep))));
         } else {
             body.push(Stmt::Unreachable);
         }
@@ -315,7 +315,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         let func = self.generated(vec![rep], Rep::Int, body);
-        generated_call(func, vec![value], Rep::Int, Site::NONE)
+        generated_call(func, vec![value], Rep::Int, Site::Never)
     }
 
     /// `isinstance(x, t)` of a class of the program, or of `int`, `float`,

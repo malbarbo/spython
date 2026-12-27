@@ -78,7 +78,7 @@ impl Lowering<'_, '_> {
                         self.class_hash(class),
                         vec![object],
                         Rep::I64,
-                        Site::NONE,
+                        Site::Caller,
                     ))),
                 ];
                 let func = self.generated(vec![rep], Rep::I64, body);
@@ -232,13 +232,13 @@ impl Lowering<'_, '_> {
                         hash,
                         vec![widen(object, self.self_rep(hash))],
                         Rep::I64,
-                        Site::NONE,
+                        Site::Caller,
                     ))),
                     Arm::Unhashable => Stmt::Return(Some(self.prelude_call_at(
                         "dict",
                         "unhashable",
                         vec![uniform()],
-                        Site::NONE,
+                        Site::Caller,
                     )?)),
                 };
                 Ok(vec![stmt])
@@ -304,7 +304,7 @@ impl Lowering<'_, '_> {
             vec![self.raise_stmt(
                 Class::Limit,
                 Some(Expr::Str("the hash of this type".to_owned())),
-                Site::NONE,
+                Site::Caller,
             )],
         );
         self.classes.borrow_mut().get_mut(owner).funcs.hash = Some(func);
@@ -331,9 +331,9 @@ impl Lowering<'_, '_> {
                         "dict",
                         "unhashable",
                         vec![widen(object, Rep::Uniform)],
-                        Site::NONE,
+                        Site::Caller,
                     )?,
-                    _ => Expr::Hash(Box::new(self.identity(object, Site::NONE))),
+                    _ => Expr::Hash(Box::new(self.identity(object, Site::Caller))),
                 };
                 let func = self.generated(
                     vec![Rep::Object(class)],
@@ -355,7 +355,7 @@ impl Lowering<'_, '_> {
         let site = if frame {
             self.dataclass_site(owner, "__hash__", 0)
         } else {
-            Site::NONE
+            Site::Caller
         };
         let field = |field| self.own_field(owner, field);
         let hash = match source {
@@ -367,7 +367,7 @@ impl Lowering<'_, '_> {
                 self.method_func(class, "hash").expect("a method hash"),
                 vec![param(0, Rep::Object(owner))],
                 Rep::I64,
-                Site::NONE,
+                Site::Caller,
             ),
             Source::Name(_) => {
                 let field = if self.is_int_enum(owner) { VALUE } else { NAME };
@@ -381,7 +381,7 @@ impl Lowering<'_, '_> {
             }
             _ => {
                 let node = def.map_or(TextRange::default(), Ranged::range);
-                let tuple = |name, args| self.prelude_call_at("tuple", name, args, Site::NONE);
+                let tuple = |name, args| self.prelude_call_at("tuple", name, args, Site::Never);
                 let mut hash = tuple("hash_start", Vec::new())?;
                 for &i in &fields {
                     let item = self.hash_value(&node, field(i), site)?;

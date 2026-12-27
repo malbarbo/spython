@@ -345,7 +345,7 @@ impl Lowering<'_, '_> {
     /// A new tuple of `class`, a copy of `Tuple`, with `items`, an array of
     /// its items.
     fn copy_with(&self, class: ClassId, items: Expr) -> Expr {
-        self.new_copy(class, vec![items], Site::NONE)
+        self.new_copy(class, vec![items], Site::Never)
     }
 
     /// The `tuple[object, ...]` that two tuples of other types become, to
@@ -587,7 +587,7 @@ impl Lowering<'_, '_> {
                     op: ArithOp::Add,
                     left: Box::new(i()),
                     right: Box::new(Expr::Int(count)),
-                    site: Site::NONE,
+                    site: Site::Caller,
                 },
             }],
             else_: Vec::new(),
@@ -606,7 +606,7 @@ impl Lowering<'_, '_> {
         body.push(self.raise_stmt(
             Class::IndexError,
             Some(Expr::Str("tuple index out of range".to_owned())),
-            Site::NONE,
+            Site::Caller,
         ));
         let func = self.generated(vec![Rep::Object(class), Rep::Int], rep, body);
         self.classes.borrow_mut().tuple_indexes.insert(class, func);
@@ -763,7 +763,7 @@ impl Lowering<'_, '_> {
         }
         let fields = (0..from.len())
             .zip(&to)
-            .map(|(field, to)| self.convert(self.param_field(0, class, field), *to, Site::NONE))
+            .map(|(field, to)| self.convert(self.param_field(0, class, field), *to, Site::Caller))
             .collect::<Option<Vec<_>>>()?;
         Some(vec![Stmt::Return(Some(self.new_tuple(target, fields)))])
     }
@@ -788,7 +788,7 @@ impl Lowering<'_, '_> {
                 };
                 match self.coerce(read(), *rep) {
                     Some(value) => Some(value),
-                    None if self.holds(item, *rep) => Some(self.narrow(read(), *rep, Site::NONE)),
+                    None if self.holds(item, *rep) => Some(self.narrow(read(), *rep, Site::Caller)),
                     None => None,
                 }
             })
@@ -805,7 +805,7 @@ impl Lowering<'_, '_> {
                     Some(Expr::Str(
                         "the tuple has another length than its type".to_owned(),
                     )),
-                    Site::NONE,
+                    Site::Caller,
                 )],
                 else_: Vec::new(),
             },

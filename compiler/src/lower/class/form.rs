@@ -449,7 +449,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Expr::Int(-2),
         ];
         let class = self.prelude_class(PreludeClass::TypedDictType);
-        let value = self.new_copy(class, args.into(), Site::NONE);
+        let value = self.new_copy(class, args.into(), Site::Never);
         Ok(Some(Stmt::Assign {
             targets: vec![place],
             value: Expr::block(reads, widen(value, type_rep)),

@@ -1254,7 +1254,7 @@ impl<'a> Lowering<'a, '_> {
             .chain((fields.iter().enumerate()).map(|(i, param)| {
                 let rep = *reps.get(i).expect("a parameter of each field");
                 let default = match param.default.is_factory() {
-                    true => Some(self.factory_value(rep, Site::NONE)),
+                    true => Some(self.factory_value(rep, Site::Caller)),
                     false => fills.get(i).and_then(|fill| fill.load(rep)),
                 };
                 Bound {

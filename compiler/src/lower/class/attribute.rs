@@ -350,7 +350,7 @@ impl<'a> Lowering<'a, '_> {
         }
         let func = self.is_function();
         Ok(Some(Stmt::If {
-            cond: generated_call(func, vec![read(held)], Rep::Bool, Site::NONE),
+            cond: generated_call(func, vec![read(held)], Rep::Bool, Site::Never),
             then: vec![self.raise_stmt(
                 Class::Limit,
                 Some(Expr::Str(what.to_owned())),
@@ -643,7 +643,7 @@ impl<'a> Lowering<'a, '_> {
         let func = self.generated(
             vec![Rep::Object(class), rep],
             Rep::None,
-            vec![self.raise_stmt(Class::AttributeError, Some(Expr::Str(text)), Site::NONE)],
+            vec![self.raise_stmt(Class::AttributeError, Some(Expr::Str(text)), Site::Caller)],
         );
         self.classes.borrow_mut().no_setters.insert(key, func);
         func

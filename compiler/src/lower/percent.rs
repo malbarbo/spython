@@ -136,7 +136,7 @@ impl<'a> Lowering<'a, '_> {
         rep: Rep,
         own: &[ClassId],
     ) -> Result<Vec<Stmt>, Error> {
-        let site = Site::NONE;
+        let site = Site::Caller;
         Ok(match rep {
             Rep::ObjectOrNone(class) => {
                 let object = Expr::Narrow {
@@ -240,7 +240,7 @@ impl<'a> Lowering<'a, '_> {
             node,
             "start",
             vec![param(0, Rep::Str), count],
-            Site::NONE,
+            Site::Caller,
         )?;
         let p_rep = start.rep();
         let p = || param(2, p_rep);
@@ -254,13 +254,13 @@ impl<'a> Lowering<'a, '_> {
             // a union may be an object of any class, as the type of the
             // item is `object` to the tuple.
             let step = if rep == Rep::None {
-                self.module_call_at("percent", node, "step_none", vec![p()], Site::NONE)?
+                self.module_call_at("percent", node, "step_none", vec![p()], Site::Caller)?
             } else {
-                self.module_call_at("percent", node, "step", vec![p(), item], Site::NONE)?
+                self.module_call_at("percent", node, "step", vec![p(), item], Site::Caller)?
             };
             body.push(Stmt::Expr(step));
         }
-        let text = self.module_call_at("percent", node, "finish", vec![p()], Site::NONE)?;
+        let text = self.module_call_at("percent", node, "finish", vec![p()], Site::Caller)?;
         body.push(Stmt::Return(Some(text)));
         let func = self.reserve(vec![Rep::Str, Rep::Object(class)], Rep::Str);
         self.classes.borrow_mut().percents.insert(class, func);

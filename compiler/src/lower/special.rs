@@ -595,7 +595,7 @@ impl Lowering<'_, '_> {
                     (found, fixed),
                     object,
                     &|| operand_param(reps, 1),
-                    Site::NONE,
+                    Site::Caller,
                 )?;
                 Ok(vec![Stmt::Return(Some(value))])
             },
@@ -698,13 +698,13 @@ impl Lowering<'_, '_> {
             let mut then = Vec::new();
             if self.list_object(Rep::Object(class)).is_some() && others.contains(&class) {
                 let args = vec![exact(0, class), exact(1, class)];
-                let value = self.list_call_at(node, name, args, Site::NONE)?;
+                let value = self.list_call_at(node, name, args, Site::Caller)?;
                 then.push((class, vec![Stmt::Return(Some(uniform(value)))]));
             }
             for &other in others {
                 if let Some(set) = self.mixed_sets([Rep::Object(class), Rep::Object(other)]) {
                     let operands = [exact(0, class), exact(1, other)];
-                    let value = self.mixed_set_order(method, operands, set, Site::NONE);
+                    let value = self.mixed_set_order(method, operands, set, Site::Caller);
                     then.push((other, vec![Stmt::Return(Some(uniform(value)))]));
                 }
             }
@@ -749,7 +749,7 @@ impl Lowering<'_, '_> {
             func,
             args.into(),
             Rep::Uniform,
-            Site::NONE,
+            Site::Caller,
         )))
     }
 
@@ -812,7 +812,7 @@ impl Lowering<'_, '_> {
             if !self.gives_not_implemented(func) {
                 return Ok(uniform(Expr::Not(Box::new(call))));
             }
-            self.prelude_call_at("operators", "ne_of", vec![uniform(call)], Site::NONE)
+            self.prelude_call_at("operators", "ne_of", vec![uniform(call)], Site::Caller)
         };
         let receiver = self.receiver(func);
         let builtin = self.is_builtin(Rep::Object(receiver));
@@ -972,7 +972,7 @@ impl Lowering<'_, '_> {
         }
         let reps = [x.rep(), y.rep()];
         let func = self.operands_func(reps, Rep::Bool, class_pairs_body(reps, pairs));
-        self.operands_call(func, [x, y], Rep::Bool, Site::NONE)
+        self.operands_call(func, [x, y], Rep::Bool, Site::Never)
     }
 
     /// `left op= right` of an augmented assignment `node`, the value that
@@ -1178,7 +1178,7 @@ impl Lowering<'_, '_> {
         let truth = match method {
             Some((_, func)) => {
                 let len = self.int_call(func, vec![object]);
-                let len = self.prelude_call_at("int", "length", vec![len], Site::NONE)?;
+                let len = self.prelude_call_at("int", "length", vec![len], Site::Caller)?;
                 Expr::Compare(Box::new(len), vec![(CmpOp::Ne, Expr::Int(0))])
             }
             // A member of an `IntEnum` or of a `Flag` has the truth of its
@@ -1206,7 +1206,7 @@ impl Lowering<'_, '_> {
     /// `int`.
     pub(super) fn int_call(&self, func: FuncId, args: Vec<Expr>) -> Expr {
         let ret = self.funcs.borrow().get(func).ret;
-        as_int(generated_call(func, args, ret, Site::NONE))
+        as_int(generated_call(func, args, ret, Site::Caller))
     }
 
     /// The call at `node` of the method `name` of the class of an object,
@@ -1287,7 +1287,7 @@ impl Lowering<'_, '_> {
             args,
             order: (!in_order).then_some(order),
             rep: sig.ret,
-            site: Some(site),
+            site,
             check: None,
         })
     }
@@ -1445,7 +1445,7 @@ impl Lowering<'_, '_> {
         let theirs = dataclasses(&y, rights);
         let mut shared = dataclasses(&x, lefts);
         shared.retain(|class| theirs.contains(class));
-        let eq = self.equal_values(x, y, shared, Site::NONE)?;
+        let eq = self.equal_values(x, y, shared, Site::Caller)?;
         Ok(match op {
             Op::Compare(CmpOp::Ne) => Expr::Not(Box::new(eq)),
             _ => eq,

@@ -504,7 +504,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     args,
                     order,
                     rep: sig.ret,
-                    site: Some(Site::NONE),
+                    site: Site::Caller,
                     check: None,
                 })
             })

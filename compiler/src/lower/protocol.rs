@@ -570,7 +570,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         let uniform = |value| self.uniform(value);
         let call = |name: &str, args: Vec<Expr>| {
-            self.module_call_at("operators", &range, name, args, Site::NONE)
+            self.module_call_at("operators", &range, name, args, Site::Caller)
         };
         let iterable_left = matches!(
             (op, x),
@@ -705,7 +705,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let value = self.uniform(read_held(held));
                 let text = "the compiler does not take an index of this type".to_owned();
                 let value = self.expect_numbers(value, vec![Rep::Int], text, self.site(range));
-                let value = self.narrow(value, Rep::Int, Site::NONE);
+                let value = self.narrow(value, Rep::Int, Site::Caller);
                 (range, self.hold_value(&mut stmts, value))
             })
             .collect();
@@ -768,13 +768,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn converted(&self, value: Expr, rep: Rep) -> Option<Expr> {
         let from = value.rep();
         if from == Rep::Uniform || self.holds(rep, from) {
-            return self.convert(value, rep, Site::NONE);
+            return self.convert(value, rep, Site::Caller);
         }
         if rep == Rep::None {
             return Some(Expr::block(vec![Stmt::Expr(value)], Expr::None));
         }
         let value = self.coerce(value, Rep::Uniform)?;
-        self.convert(value, rep, Site::NONE)
+        self.convert(value, rep, Site::Caller)
     }
 
     /// The operation that `arm` gives for `args`, the lowered operands,
@@ -935,7 +935,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             let value = match generic {
                 true => self.converted(value, ret),
-                false => self.convert(value, ret, Site::NONE),
+                false => self.convert(value, ret, Site::Caller),
             };
             let value = value.ok_or_else(|| unsupported(&node, "results of two types"))?;
             Ok::<_, Error>(vec![Stmt::Return(Some(value))])

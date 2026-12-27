@@ -15,8 +15,8 @@ use wasm_encoder::{BlockType, ConstExpr, ValType};
 use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
     Binding, Capture, Captured, CellStart, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId,
-    ImportId, Link, LogicOp, MachineOp, MinMaxOp, ModuleId, Place, Program, Rep, Site, Spread,
-    Stmt, Tolerance, Undefined, ValueKind, Var, VarId,
+    ImportId, Link, LogicOp, MachineOp, MinMaxOp, ModuleId, Place, Program, Rep, Site, SiteId,
+    Spread, Stmt, Tolerance, Undefined, ValueKind, Var, VarId,
 };
 use generator::Generator;
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Ins, Label, LocalIdx, ModuleState, TypeIdx};
@@ -1413,12 +1413,15 @@ impl<'a> Emitter<'a> {
             emit(self, f);
             return;
         };
-        // An instruction without a site raises nothing, and the site of the
-        // frame stays as it is.
-        if site == Site::NONE {
-            emit(self, f);
-            return;
-        }
+        let site = match site {
+            Site::At(site) => site,
+            // The site of the frame stays as it is.
+            Site::Never => {
+                emit(self, f);
+                return;
+            }
+            Site::Caller => panic!("the site of the caller in a function with a frame"),
+        };
         f.ins().i32_const(site_index(site)).local_set(local);
         let start = f.position();
         emit(self, f);
@@ -1609,7 +1612,7 @@ impl<'a> Emitter<'a> {
         f: &mut FuncState,
         func: FuncId,
         (args, order): (&[Expr], Option<&[u32]>),
-        site: Option<Site>,
+        site: Site,
         check: Option<&Check>,
     ) {
         if let Some(check) = check {
@@ -1642,18 +1645,13 @@ impl<'a> Emitter<'a> {
     }
 
     /// The call of `func` on the arguments that the stack holds.
-    fn invoke(&mut self, f: &mut FuncState, func: FuncId, site: Option<Site>) {
+    fn invoke(&mut self, f: &mut FuncState, func: FuncId, site: Site) {
         let index = self.func_slots(func).index;
         // A function with a frame tests the limit of the recursion at its
         // entry, and the exception goes to the site of the call.
-        match site {
-            Some(site) => self.at(f, site, |_, f| {
-                f.ins().call(index);
-            }),
-            None => {
-                f.ins().call(index);
-            }
-        }
+        self.at(f, site, |_, f| {
+            f.ins().call(index);
+        });
     }
 
     /// The call of the value of `callee` with `args`, through the code that
@@ -1999,8 +1997,10 @@ impl<'a> Emitter<'a> {
                 self.expr(f, y);
                 self.expr(f, z);
                 match site {
-                    Some(site) => self.at(f, *site, |e, f| e.reprs.fma(&mut e.m, f)),
-                    None => self.reprs.c_fma(&mut self.m, f),
+                    Site::Never => self.reprs.c_fma(&mut self.m, f),
+                    Site::At(_) | Site::Caller => {
+                        self.at(f, *site, |e, f| e.reprs.fma(&mut e.m, f));
+                    }
                 }
             }
             Expr::Float2Call { func, x, y } => {
@@ -2768,7 +2768,7 @@ fn binding(place: Place) -> Binding {
     }
 }
 
-fn site_index(site: Site) -> i32 {
+fn site_index(site: SiteId) -> i32 {
     i32::try_from(site.index()).expect("fewer than 2^31 sites")
 }
 

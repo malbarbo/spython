@@ -93,7 +93,7 @@ impl<'a> Lowering<'a, '_> {
                 // Only an argument by name reads the name, and each of them
                 // reads the one that the object gives once.
                 let held = (!call.arguments.keywords.is_empty()).then(|| {
-                    let name = generated_call(named, vec![read(object)], Rep::Str, Site::NONE);
+                    let name = generated_call(named, vec![read(object)], Rep::Str, Site::Never);
                     self.hold(&mut stmts, name)
                 });
                 let name = move || read(held.expect("an argument by name"));
@@ -252,7 +252,7 @@ impl<'a> Lowering<'a, '_> {
         );
         let body = vec![
             bind,
-            Stmt::Return(Some(generated_call(func, values, sig.ret, Site::NONE))),
+            Stmt::Return(Some(generated_call(func, values, sig.ret, Site::Caller))),
         ];
         self.define_with(binder, false, &[lists], body);
         binder
@@ -299,8 +299,8 @@ impl<'a> Lowering<'a, '_> {
         let params_class = self.prelude_class(PreludeClass::Params);
         let fields = vec![
             Expr::Str(qualified),
-            self.list_from(list_class, names, Site::NONE),
-            self.list_from(list_class, required, Site::NONE),
+            self.list_from(list_class, names, Site::Caller),
+            self.list_from(list_class, required, Site::Caller),
             count(|kind| kind == ParamKind::PositionalOnly),
             count(ParamKind::takes_position),
             has(ParamKind::Args),
@@ -308,7 +308,7 @@ impl<'a> Lowering<'a, '_> {
         ];
         let params_rep = Rep::Object(params_class);
         let getter = self.reserve(Vec::new(), params_rep);
-        let made = self.new_copy(params_class, fields, Site::NONE);
+        let made = self.new_copy(params_class, fields, Site::Caller);
         self.define_lazy_global(getter, params_rep, made);
         // A parameter with an argument does not read its default, and a
         // required one always has an argument.
@@ -326,18 +326,18 @@ impl<'a> Lowering<'a, '_> {
                 Some(receiver) if place == 0 => receiver(),
                 _ => {
                     let index = vec![Expr::Int(small(i))];
-                    let item = self.call_own(get, read(bound), index, Site::NONE);
-                    let value = self.convert(item, param.rep, Site::NONE);
+                    let item = self.call_own(get, read(bound), index, Site::Caller);
+                    let value = self.convert(item, param.rep, Site::Caller);
                     value.expect("a value of the rep of the parameter")
                 }
             };
             *values.get_mut(place).expect("a parameter") = Some(value);
         }
         let mut args = vec![
-            generated_call(getter, Vec::new(), params_rep, Site::NONE),
+            generated_call(getter, Vec::new(), params_rep, Site::Caller),
             list,
             dict,
-            self.list_from(list_class, defaults, Site::NONE),
+            self.list_from(list_class, defaults, Site::Caller),
         ];
         let bind = match receiver {
             Some(receiver) => {
@@ -347,7 +347,7 @@ impl<'a> Lowering<'a, '_> {
             None => "bind",
         };
         let bind =
-            (self.prelude_call_at("calls", bind, args, Site::NONE)).expect("bind of the prelude");
+            (self.prelude_call_at("calls", bind, args, Site::Caller)).expect("bind of the prelude");
         let values = values
             .into_iter()
             .map(|value| value.expect("a value"))

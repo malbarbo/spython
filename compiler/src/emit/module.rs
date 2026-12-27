@@ -13,7 +13,7 @@ use wasm_encoder::{
 };
 use wasmparser::{Parser, Payload};
 
-use crate::ir::Site;
+use crate::ir::SiteId;
 
 mod builtins;
 
@@ -127,7 +127,7 @@ pub(crate) struct ModuleState {
 pub(crate) struct SiteRange {
     pub start: u32,
     pub end: u32,
-    pub site: Site,
+    pub site: SiteId,
 }
 
 /// Where the code of the Python frames is in the module.
@@ -605,7 +605,7 @@ impl FuncState {
 
     /// Marks the code from `start` to the next instruction as code that
     /// runs at `site`.
-    pub fn mark(&mut self, start: u32, site: Site) {
+    pub fn mark(&mut self, start: u32, site: SiteId) {
         let end = self.position();
         self.sites.push(SiteRange { start, end, site });
     }

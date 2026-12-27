@@ -131,7 +131,7 @@ impl<'a> Lowering<'a, '_> {
                 x: Box::new(self.math_float(x)?),
                 y: Box::new(self.math_float(y)?),
                 z: Box::new(self.math_float(z)?),
-                site: Some(self.site(call.range())),
+                site: self.site(call.range()),
             },
             ("hypot", args, []) => self.hypot(call, args)?,
             (_, [x, y], []) if let Some(func) = FloatFunc2::of(member) => Expr::Float2Call {

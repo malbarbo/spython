@@ -154,7 +154,7 @@ impl Lowering<'_, '_> {
                 Some(Expr::Str(
                     "the NamedTuple cannot become a tuple of another type".to_owned(),
                 )),
-                Site::NONE,
+                Site::Caller,
             )],
             Normalize::Convert(convert) => {
                 let converted = quiet_call(convert, vec![object], Rep::Object(target));

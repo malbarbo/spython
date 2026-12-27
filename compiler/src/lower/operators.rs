@@ -420,7 +420,7 @@ impl Lowering<'_, '_> {
                     args: vec![widen(sub, Rep::Uniform), widen(s, self.self_rep(object))],
                     order: Some(vec![1, 0]),
                     rep: Rep::Bool,
-                    site: Some(self.site(c.range())),
+                    site: self.site(c.range()),
                     check: None,
                 });
             }

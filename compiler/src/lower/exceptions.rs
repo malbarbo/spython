@@ -625,7 +625,7 @@ impl<'a> Lowering<'a, '_> {
                 order: None,
                 args: vec![args],
                 rep: Rep::Object(class),
-                site: None,
+                site: Site::Never,
                 check: None,
             },
             None => Expr::New {
@@ -655,7 +655,7 @@ impl<'a> Lowering<'a, '_> {
             init,
             vec![widen(object, self_rep), args],
             Rep::None,
-            Site::NONE,
+            Site::Never,
         )
     }
 
@@ -765,7 +765,7 @@ impl<'a> Lowering<'a, '_> {
                     }
                     Expr::UniformStr {
                         value: Box::new(value),
-                        site: Site::NONE,
+                        site: Site::Caller,
                     }
                 }
                 false => this.as_rep(value, Rep::Str),

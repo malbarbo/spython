@@ -963,7 +963,7 @@ impl<'a> Lowering<'a, '_> {
         // The slot converts the arguments and the result, whose types the
         // checker compares.
         let converts = |from: Rep, to: Rep| {
-            from == to || self.convert(param(0, from), to, Site::NONE).is_some()
+            from == to || self.convert(param(0, from), to, Site::Caller).is_some()
         };
         let (same, added) = our_params.split_at(their_params.len().min(our_params.len()));
         let same = (same.iter().zip(&their_params)).all(

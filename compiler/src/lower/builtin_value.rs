@@ -137,11 +137,11 @@ impl<'a> Lowering<'a, '_> {
             let len = if self.tuple_object(Rep::Object(class)).is_some() {
                 self.len_arm(object)
             } else if let Some(func) = self.method_func(class, "__len__") {
-                let len = as_int(self.call_own(func, object, Vec::new(), Site::NONE));
-                self.prelude_call_at("int", "length", vec![len], Site::NONE)?
+                let len = as_int(self.call_own(func, object, Vec::new(), Site::Caller));
+                self.prelude_call_at("int", "length", vec![len], Site::Caller)?
             } else if self.classes.borrow().get(class).flag().is_some() {
                 let bits = self.field_at(object, class, VALUE);
-                self.prelude_call_at("int", "bit_count", vec![bits], Site::NONE)?
+                self.prelude_call_at("int", "bit_count", vec![bits], Site::Caller)?
             } else {
                 continue;
             };
@@ -157,7 +157,7 @@ impl<'a> Lowering<'a, '_> {
                 "values",
                 "no_len",
                 vec![value()],
-                Site::NONE,
+                Site::Caller,
             )?)),
         ])
     }
@@ -166,7 +166,7 @@ impl<'a> Lowering<'a, '_> {
     /// `made` with `__abs__`.
     fn abs_body(&self, made: Vec<ClassId>) -> Result<Vec<Stmt>, Error> {
         let value = || param(0, Rep::Uniform);
-        let absolute = |x| self.prelude_call_at("number", "absolute", vec![x], Site::NONE);
+        let absolute = |x| self.prelude_call_at("number", "absolute", vec![x], Site::Caller);
         let mut body = Vec::new();
         for rep in PRIMITIVES.into_iter().filter(|rep| *rep != Rep::Str) {
             body.push(when(value(), rep, absolute(value())?));
@@ -178,7 +178,7 @@ impl<'a> Lowering<'a, '_> {
                 class,
             };
             let abs = if let Some(func) = self.method_func(class, "__abs__") {
-                let abs = self.call_own(func, object, Vec::new(), Site::NONE);
+                let abs = self.call_own(func, object, Vec::new(), Site::Caller);
                 (self.coerce(abs, Rep::Uniform)).expect("a uniform value holds a result")
             } else if self.is_int_enum(class) {
                 absolute(widen(self.field_at(object, class, VALUE), Rep::Uniform))?
@@ -194,7 +194,7 @@ impl<'a> Lowering<'a, '_> {
             "values",
             "no_abs",
             vec![value()],
-            Site::NONE,
+            Site::Caller,
         )?)));
         Ok(body)
     }
@@ -236,7 +236,7 @@ impl<'a> Lowering<'a, '_> {
             );
             func
         });
-        generated_call(func, vec![self.uniform(value)], Rep::Str, Site::NONE)
+        generated_call(func, vec![self.uniform(value)], Rep::Str, Site::Never)
     }
 
     /// Declares the function that gives the `repr` of a uniform value that
@@ -314,10 +314,10 @@ impl<'a> Lowering<'a, '_> {
                         &TextRange::default(),
                         "str_value",
                         vec![arg],
-                        Site::NONE,
+                        Site::Caller,
                     )
                     .expect("the str of a uniform value");
-                let body = return_body(self.convert(text, ty.ret, Site::NONE)?, ty.ret);
+                let body = return_body(self.convert(text, ty.ret, Site::Caller)?, ty.ret);
                 let code = self.reserve(ty.params.clone(), ty.ret);
                 self.define_value(code, (to, ValueKind::Adapter), &[value.rep()], body);
                 self.str_adapters.borrow_mut().insert(to, code);

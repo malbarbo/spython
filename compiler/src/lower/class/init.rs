@@ -221,7 +221,7 @@ impl<'a> Lowering<'a, '_> {
         }
         body.extend(self.class_values(class, || param(local, object)));
         body.extend([
-            Stmt::Expr(generated_call(method, args, Rep::None, Site::NONE)),
+            Stmt::Expr(generated_call(method, args, Rep::None, Site::Caller)),
             Stmt::Return(Some(param(local, object))),
         ]);
         self.define_with(func, false, &[object], body);

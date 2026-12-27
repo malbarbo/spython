@@ -12,7 +12,7 @@ use super::library::LibraryFrame;
 use super::scope::Scope;
 use super::{Lowering, flow};
 use crate::cpython::traceback::{self, FileLines};
-use crate::ir::{Site, SiteFrame};
+use crate::ir::{Site, SiteFrame, SiteId};
 
 /// The file, the function and the range of a site.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -28,19 +28,19 @@ impl Lowering<'_, '_> {
     pub(super) fn site(&self, range: TextRange) -> Site {
         if self.in_prelude() {
             self.context.raises.set(true);
-            let frame = self
-                .context
-                .scope
-                .borrow()
-                .as_ref()
-                .and_then(|scope| scope.frame);
-            return match frame {
+            let scope = self.context.scope.borrow();
+            // The code of a module of the prelude, with the bodies of its
+            // classes, runs when the program starts and raises nothing.
+            let Some(scope) = scope.as_ref().filter(|scope| scope.class.is_none()) else {
+                return Site::Never;
+            };
+            return match &scope.frame {
                 Some(LibraryFrame {
                     call: Some((call, site)),
                     ..
-                }) if range == call => site,
+                }) if range == *call => *site,
                 Some(frame) => frame.site,
-                None => Site::NONE,
+                None => Site::Caller,
             };
         }
         let (key, number) = self.site_key(range);
@@ -123,7 +123,7 @@ impl Lowering<'_, '_> {
         let line = *lines.entry((name, number)).or_insert(count);
         let mut sites = self.sites.borrow_mut();
         sites.push(SiteFrame { text, line });
-        Site::new(sites.len() - 1)
+        Site::At(SiteId::new(sites.len() - 1))
     }
 }
 

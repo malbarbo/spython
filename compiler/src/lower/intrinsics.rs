@@ -75,7 +75,7 @@ impl Lowering<'_, '_> {
             )),
         ];
         let func = self.generated(vec![Rep::Uniform], rep, body);
-        generated_call(func, vec![other], rep, Site::NONE)
+        generated_call(func, vec![other], rep, Site::Never)
     }
 
     /// `intrinsic` at `range` of `x`, one of the classes `xs`, and `y`,
@@ -156,7 +156,7 @@ impl Lowering<'_, '_> {
                 let func = this.method(class, name).expect("a method").func();
                 let ret = this.funcs.borrow().get(func).ret;
                 let receiver = super::build::widen(exact, this.self_rep(func));
-                let number = generated_call(func, vec![receiver], ret, Site::NONE);
+                let number = generated_call(func, vec![receiver], ret, Site::Caller);
                 vec![Stmt::Return(Some(this.uniform(number)))]
             };
             Ok(vec![
@@ -256,7 +256,7 @@ impl Lowering<'_, '_> {
                     x,
                     y,
                     z,
-                    site: None,
+                    site: Site::Never,
                 })
             }
             "sqrt" => arg().map(|operand| Expr::FloatSqrt {
@@ -298,12 +298,12 @@ impl Lowering<'_, '_> {
                     .first()
                     .expect("type_name has an argument");
                 let value = arg().expect("type_name has an argument");
-                return self.type_name(*value, node, Site::NONE);
+                return self.type_name(*value, node, Site::Never);
             }
             "traceback_name" => {
                 let node = (call.arguments.args.first()).expect("an exception");
                 let value = arg().expect("an exception");
-                return self.class_test(Leaf::Traceback, *value, node, Site::NONE);
+                return self.class_test(Leaf::Traceback, *value, node, Site::Never);
             }
             "number_by" => {
                 let value = *arg().expect("a value");
@@ -367,7 +367,7 @@ impl Lowering<'_, '_> {
             }
             "hash_of" => {
                 let arg = arg().expect("hash_of has an argument");
-                return self.hash_value(call, *arg, Site::NONE);
+                return self.hash_value(call, *arg, Site::Caller);
             }
             "exact" => {
                 let class = arg().and_then(|x| x.rep().class());
@@ -402,7 +402,7 @@ impl Lowering<'_, '_> {
                     Rep::Object(_) => *value,
                     _ => self.coerce(*value, Rep::Uniform).expect("a uniform value"),
                 };
-                self.identity(object, Site::NONE)
+                self.identity(object, Site::Caller)
             }),
             "is_int_member" => arg().map(|value| {
                 let value = self.coerce(*value, Rep::Uniform).expect("a uniform value");
@@ -420,7 +420,7 @@ impl Lowering<'_, '_> {
                     self.str_test(StrTest::Repr),
                     vec![*value],
                     Rep::StrOrNone,
-                    Site::NONE,
+                    Site::Caller,
                 )
             }),
             "in_repr" => arg().map(Expr::InRepr),

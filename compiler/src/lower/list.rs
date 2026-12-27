@@ -285,7 +285,7 @@ impl Lowering<'_, '_> {
             (Class::Limit, Expr::Str(text.to_owned()))
         } else {
             let args = vec![self.uniform(value)];
-            let text = self.module_call_at("operators", node, "not_iterable", args, Site::NONE)?;
+            let text = self.module_call_at("operators", node, "not_iterable", args, Site::Never)?;
             (Class::TypeError, text)
         };
         stmts.push(self.raise_stmt(error, Some(text), site));

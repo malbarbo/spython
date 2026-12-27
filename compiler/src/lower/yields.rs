@@ -156,7 +156,7 @@ impl Lowering<'_, '_> {
             defaults: Vec::new(),
         };
         let class = self.class_of_generator(yields);
-        let object = self.new_copy(class, vec![resume, Expr::Str(name)], Site::NONE);
+        let object = self.new_copy(class, vec![resume, Expr::Str(name)], Site::Never);
         let mut vars = Vars::default();
         for rep in params {
             vars.add_named(*rep);

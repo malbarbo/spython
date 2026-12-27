@@ -352,7 +352,7 @@ impl Lowering<'_, '_> {
                 eq,
                 vec![narrow(0), narrow(1)],
                 Rep::Bool,
-                Site::NONE,
+                Site::Caller,
             ))));
         } else {
             let arms = (classes.into_iter())
@@ -370,7 +370,7 @@ impl Lowering<'_, '_> {
                                 eq,
                                 vec![a, b],
                                 Rep::Bool,
-                                Site::NONE,
+                                Site::Caller,
                             )))]
                         },
                     )]

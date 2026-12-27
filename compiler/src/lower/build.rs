@@ -49,7 +49,7 @@ pub(super) fn generated_call(func: FuncId, args: Vec<Expr>, rep: Rep, site: Site
         args,
         order: None,
         rep,
-        site: Some(site),
+        site,
         check: None,
     }
 }
@@ -174,7 +174,7 @@ pub(super) fn quiet_call(func: FuncId, args: Vec<Expr>, rep: Rep) -> Expr {
         args,
         order: None,
         rep,
-        site: None,
+        site: Site::Never,
         check: None,
     }
 }

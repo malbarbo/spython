@@ -554,8 +554,8 @@ impl<'a> Lowering<'a, '_> {
                 callee: Box::new(param(0, Rep::Func(ty))),
                 args: Vec::new(),
                 rep: Rep::Str,
-                site: Site::NONE,
-                limit: Site::NONE,
+                site: Site::Caller,
+                limit: Site::Caller,
             };
             let body = vec![Stmt::Return(Some(call))];
             let call = self.generated(vec![Rep::Func(ty)], Rep::Str, body);
@@ -1011,7 +1011,7 @@ impl Suggestion {
                             op: ArithOp::Add,
                             left: Box::new(load()),
                             right: Box::new(Expr::Int(1)),
-                            site: Site::NONE,
+                            site: Site::Caller,
                         };
                         body.push(when(test.cond(), vec![set(more)]));
                     }

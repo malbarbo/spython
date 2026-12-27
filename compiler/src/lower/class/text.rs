@@ -89,22 +89,22 @@ impl<'a> Lowering<'a, '_> {
         let text = if self.is_int_enum(class) {
             Expr::StrOf {
                 operand: Box::new(self.own_field(class, VALUE)),
-                site: Site::NONE,
+                site: Site::Caller,
             }
         } else {
             let named = |member: Expr| Expr::Concat {
                 left: Box::new(Expr::Str(format!("{name}."))),
                 right: Box::new(member),
-                site: Site::NONE,
+                site: Site::Caller,
             };
-            let value = self.repr_at(self.own_field(class, VALUE), Site::NONE)?;
+            let value = self.repr_at(self.own_field(class, VALUE), Site::Caller)?;
             self.by_name(class, named, || Expr::Join {
                 parts: vec![
                     Expr::Str(format!("{name}(")),
                     value,
                     Expr::Str(")".to_owned()),
                 ],
-                site: Site::NONE,
+                site: Site::Caller,
             })
         };
         let body = vec![Stmt::Return(Some(text))];
@@ -157,7 +157,7 @@ impl<'a> Lowering<'a, '_> {
             self.exact_str(class)?,
             vec![own(class)],
             Rep::Str,
-            Site::NONE,
+            Site::Caller,
         );
         let spec = param(1, Rep::Str);
         let body = if self.is_int_enum(class) {
@@ -172,22 +172,22 @@ impl<'a> Lowering<'a, '_> {
             let value = self.own_field(class, VALUE);
             let text = if global_enum {
                 let args = vec![text, value, spec, name];
-                self.prelude_call_at("enum", "global_flag_format", args, Site::NONE)?
+                self.prelude_call_at("enum", "global_flag_format", args, Site::Caller)?
             } else {
                 let args = vec![value, spec, name];
-                self.prelude_call_at("format", "format_int_of", args, Site::NONE)?
+                self.prelude_call_at("format", "format_int_of", args, Site::Caller)?
             };
             vec![Stmt::Return(Some(text))]
         } else if kind == Kind::Enum {
             let text =
-                self.prelude_call_at("format", "format_str", vec![text, spec], Site::NONE)?;
+                self.prelude_call_at("format", "format_str", vec![text, spec], Site::Caller)?;
             vec![Stmt::Return(Some(text))]
         } else {
             let check = self.prelude_call_at(
                 "format",
                 "format_object",
                 vec![self.type_name_of(class, own(class)), spec],
-                Site::NONE,
+                Site::Caller,
             )?;
             vec![Stmt::Expr(check), Stmt::Return(Some(text))]
         };
@@ -205,7 +205,7 @@ impl<'a> Lowering<'a, '_> {
         let file = self.copy_file(class);
         if let Some(method) = self.method(class, "type_name").filter(|_| file.is_some()) {
             let func = method.func.expect("a method without type variables");
-            return self.call_own(func, object, Vec::new(), Site::NONE);
+            return self.call_own(func, object, Vec::new(), Site::Never);
         }
         let classes = self.classes.borrow();
         let declared = classes.get(class);
@@ -318,7 +318,7 @@ impl<'a> Lowering<'a, '_> {
         // A uniform value may hold an object whose fields hold a function.
         if !self.has_repr(class) {
             let text = Some(Expr::Str(FUNCTION_REPR.to_owned()));
-            let body = vec![self.raise_stmt(Class::Limit, text, Site::NONE)];
+            let body = vec![self.raise_stmt(Class::Limit, text, Site::Caller)];
             let func = self.generated(vec![Rep::Object(class)], Rep::Str, body);
             self.classes.borrow_mut().get_mut(class).funcs.repr = Some(func);
             return Ok(func);
@@ -336,9 +336,9 @@ impl<'a> Lowering<'a, '_> {
         if kind == Kind::Plain {
             let args = vec![
                 Expr::Str(self.classes.borrow().get(class).full_name()),
-                self.identity(own(class), Site::NONE),
+                self.identity(own(class), Site::Caller),
             ];
-            let repr = self.prelude_call_at("format", "default_repr", args, Site::NONE)?;
+            let repr = self.prelude_call_at("format", "default_repr", args, Site::Caller)?;
             let body = vec![Stmt::Return(Some(repr))];
             let func = self.generated(vec![Rep::Object(class)], Rep::Str, body);
             self.classes.borrow_mut().get_mut(class).funcs.repr = Some(func);
@@ -349,7 +349,7 @@ impl<'a> Lowering<'a, '_> {
         }
         // The local after the object holds the `repr` of the value, which
         // both texts write.
-        let value = self.repr_at(self.own_field(class, VALUE), Site::NONE)?;
+        let value = self.repr_at(self.own_field(class, VALUE), Site::Caller)?;
         let held = (Place::Local(VarId::new(1)), value.rep());
         let named = |member: Expr| Expr::Join {
             parts: vec![
@@ -359,7 +359,7 @@ impl<'a> Lowering<'a, '_> {
                 read(held),
                 Expr::Str(">".to_owned()),
             ],
-            site: Site::NONE,
+            site: Site::Caller,
         };
         let text = self.by_name(class, named, || Expr::Join {
             parts: vec![
@@ -367,7 +367,7 @@ impl<'a> Lowering<'a, '_> {
                 read(held),
                 Expr::Str(">".to_owned()),
             ],
-            site: Site::NONE,
+            site: Site::Caller,
         });
         let body = vec![
             Stmt::Assign {
@@ -399,7 +399,7 @@ impl<'a> Lowering<'a, '_> {
             self.own_field(class, NAME),
             self.own_field(class, VALUE),
         ];
-        let repr = self.prelude_call_at("enum", "global_flag_repr", args, Site::NONE)?;
+        let repr = self.prelude_call_at("enum", "global_flag_repr", args, Site::Caller)?;
         let func = self.generated(
             vec![Rep::Object(class)],
             Rep::Str,
@@ -462,13 +462,13 @@ impl<'a> Lowering<'a, '_> {
                 if field > 0 {
                     parts.push(Expr::Str(", ".to_owned()));
                 }
-                parts.push(self.repr_at(self.own_field(class, field), Site::NONE)?);
+                parts.push(self.repr_at(self.own_field(class, field), Site::Caller)?);
             }
             let end = if count == 1 { ",)" } else { ")" };
             parts.push(Expr::Str(end.to_owned()));
             let text = Expr::Join {
                 parts,
-                site: Site::NONE,
+                site: Site::Caller,
             };
             // Only an item that holds an object may hold the tuple again.
             let primitive = self.field_reps(class).iter().all(|rep| {
@@ -536,7 +536,7 @@ impl<'a> Lowering<'a, '_> {
                     rep: Rep::Object(class),
                 }],
                 Rep::Str,
-                Site::NONE,
+                Site::Caller,
             )),
         }))];
         let func = self.generated(vec![Rep::ObjectOrNone(class)], Rep::Str, body);

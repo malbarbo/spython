@@ -321,7 +321,7 @@ impl<'a> Lowering<'a, '_> {
                                 Method::NextValue,
                                 (object, Vec::new()),
                                 (Rep::Func(self.next_type()), None),
-                                Site::NONE,
+                                Site::Never,
                             ))
                         }
                         rep if self.reads_bound_method(expr) => {

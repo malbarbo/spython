@@ -177,7 +177,7 @@ impl<'a> Lowering<'a, '_> {
                     args: Vec::new(),
                     order: None,
                     rep: Rep::None,
-                    site: Some(site),
+                    site,
                     check: None,
                 }),
             ];

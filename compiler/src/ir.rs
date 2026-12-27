@@ -164,7 +164,18 @@ pub(crate) struct SiteFrame {
 
 /// A place in the program that can raise an exception.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Site(u32);
+pub(crate) struct SiteId(u32);
+
+/// Where an exception of an instruction shows in a traceback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Site {
+    /// At a place of the frame of the function.
+    At(SiteId),
+    /// At the call of the function, which has no frame.
+    Caller,
+    /// Nowhere, since the instruction raises nothing.
+    Never,
+}
 
 /// The ids of the IR, each the index of what it names in its list.
 macro_rules! id {
@@ -183,13 +194,8 @@ macro_rules! id {
     };
 }
 
-impl Site {
-    /// The site of the code of a function without a frame.
-    pub const NONE: Site = Site(u32::MAX);
-}
-
 id! {
-    Site, "sites";
+    SiteId, "sites";
     VarId, "variables";
     FuncId, "functions";
     ImportId, "imports";
@@ -712,14 +718,13 @@ pub(crate) enum Expr {
     /// arguments come in the order of the call, and `order` has the
     /// argument of each parameter, or `None` when each parameter takes the
     /// argument in its place. Only a call with a check may come before
-    /// the `def`. A call of a function without a frame that raises nothing
-    /// has no site.
+    /// the `def`.
     Call {
         func: FuncId,
         args: Vec<Expr>,
         order: Option<Vec<u32>>,
         rep: Rep,
-        site: Option<Site>,
+        site: Site,
         check: Option<Check>,
     },
     /// A call of `callee`, a value of a type of function, with one argument
@@ -935,14 +940,14 @@ pub(crate) enum Expr {
         y: Box<Expr>,
         site: Site,
     },
-    /// `math.fma(x, y, z)` of three `float`s. With a site, a nan from
-    /// values that are not nan, and an infinity from finite values, raise
-    /// there. Without one, it is the `fma` of C, which raises nothing.
+    /// `math.fma(x, y, z)` of three `float`s. A nan from values that are not
+    /// nan, and an infinity from finite values, raise at the site. With
+    /// [`Site::Never`], it is the `fma` of C, which raises nothing.
     Fma {
         x: Box<Expr>,
         y: Box<Expr>,
         z: Box<Expr>,
-        site: Option<Site>,
+        site: Site,
     },
     /// A function of `math` of two `float`s that never raises, with `x`
     /// the first argument and `y` the second.
