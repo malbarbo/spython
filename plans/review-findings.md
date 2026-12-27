@@ -19,105 +19,8 @@ can meet, or a design that already made a change wrong. Medium is a wrong result
 that only a rare program meets, or what costs time in most changes near it. Low
 is the rest.
 
-## Interfaces
-
-- **R145**, low, `compiler/src/trap.rs:31`: Module gives one method per kind of
-  trap, and every caller has to chain the two.
-  Also: `compiler/src/trap.rs:43`, `cli/src/wasmgc.rs:177`,
-  `compiler/tests/run/main.rs:186`, `compiler/src/lib.rs:68`.
-  Proposal: One Module::trap_traceback(&self, stderr) -> Option<String>, with a
-  method of Trap that gives its Message. Remove the two methods and the two
-  parameters, and update the docs of RUNNER in lib.rs and of with_traceback. Do
-  it with R143, which changes the same interface.
-
-## Where the code lives
-
-- **R214**, low, in part, `compiler/src/emit/layout.rs:7`: In emit, layout,
-  repr, dispatch and runtime import each other for a few types of values.
-  Also: `compiler/src/emit/layout.rs:8`, `compiler/src/emit/dispatch.rs:13`,
-  `compiler/src/emit/runtime/exc.rs:18`, `compiler/src/emit/runtime/exc.rs:19`
-  and 5 more.
-  Seen: The imports are as listed: layout.rs takes UNIFORM and needs_flag from
-  repr and CAUGHT from runtime::exc, dispatch.rs takes UNIFORM, exc.rs takes
-  UNIFORM and StrRepr, and repr/mod.rs takes all of them. But what crosses is
-  four constants and one match over Rep, so nobody needs all of repr in mind to
-  change the layout. The move does not end the cycle either: exc.rs still names
-  StrRepr of repr, which uses exc, and dispatch.rs uses super::Emitter.
-  Proposal: Move EQ, UNIFORM, STRUCT, CAUGHT and needs_flag to a small
-  emit/types.rs, as a cheap tidying that frees layout.rs from repr and exc. Do
-  it together with a change of layout.rs (134 or 135), and leave the import of
-  StrRepr in exc.rs.
-
-## Types and state
-
-- **R006**, low, in part, `compiler/src/lower/class.rs:5622`: enclosing_method
-  finds the method of a super() by a scan of all the classes and a match of the
-  name of the scope.
-  Also: `compiler/src/lower/class.rs:5554`, `compiler/src/lower/class.rs:5478`.
-  Seen: enclosing_method (class.rs:5622) scans classes.list and compares
-  scope.name with the name of the method, as described. An inner `def f` in the
-  method `f` passes the test, but the checker refuses the program with
-  unavailable-implicit-super-arguments (run), a lambda and a generator
-  expression have scope names of their own, and the prelude is excluded. So no
-  program gets a wrong result. The proposal needs more than the finding says:
-  func_of builds the Scope from a Sig, which has the def and `cls` but neither
-  the class nor the kind of the method, so the Sig needs them too, for instance
-  and setter functions.
-  Proposal: Give Sig the owner of a method, `method: Option<(ClassId,
-  MethodKind)>`, set where the methods are declared, and copy it to Scope in
-  func_of when the function has no doctest. super_method reads it from the
-  scope and enclosing_method goes away. It is worth doing with the next change
-  to Sig or super(), not as a fix.
-- **R193**, low, `compiler/builtins/src/round.rs:50`: The mode of `digits` is a
-  bare `i32`, and a mode that does not exist rounds as mode 3.
-  Also: `compiler/builtins/src/round.rs:82`,
-  `compiler/builtins/src/round.rs:87`.
-  Proposal: An enum Mode { Shortest, Significant(NonZeroU32), AfterPoint(u32) }
-  that `digits` takes, and that f64_digits builds from the two i32s. The crate
-  cannot panic, so a pair that is no mode gives the length 0, and the emitted
-  code or format.py has to stop on it with a message, since today the loop that
-  looks for the `e` in format.py would run off the start of an empty text.
-
 ## Repeated decisions and long functions
 
-- **R007**, low, in part, `compiler/src/lower/class.rs:4775`: Each function
-  that a class gets from the compiler repeats its own cache, and exact_repr
-  stores its result at seven places.
-  Also: `compiler/src/lower/class.rs:4792`, `compiler/src/lower/class.rs:4813`,
-  `compiler/src/lower/class.rs:4850`, `compiler/src/lower/class.rs:4877` and 8
-  more.
-  Seen: own_repr is stored at seven places (class.rs:4792, 4813, 4850, 4877,
-  4899, 4952, 5027), three after an own body in exact_repr and four in the
-  functions that it calls, some before the body and some after. No store is
-  missing or late today. The wide proposal does not fit the others: class_init
-  and reinit reserve with fills and with a frame flag, dataclass_repr reserves
-  two functions and caches the wrapper, own_truth and own_hash are cached by
-  the class that writes the method (hash.rs:309-398, special.rs:1187), and
-  has_repr_in reads the presence of own_repr (4726). One helper for all of them
-  would need parameters for the frame, the locals, the fills and the owner. The
-  other fields have one or two stores each.
-  Proposal: Limit the change to the repr. exact_repr reserves the function,
-  stores it in own_repr before any body, and then defines it with what the form
-  gives: the body, the locals and whether it has a frame. tuple_repr,
-  global_flag_repr, named_tuple_repr and the arms of a plain class and of an
-  Enum return only that. dataclass_repr returns the body of the wrapper and
-  keeps its inner function to itself. Leave the other caches as they are.
-- **R106**, low, in part, `compiler/src/lower/modules.rs:706`: The case of a
-  missing name of a module is chosen twice, once for `ImportError` and once for
-  `AttributeError`.
-  Also: `compiler/src/lower/modules.rs:1026`.
-  Seen: The two functions do share the order of the choice: `shadows(unit)`,
-  then Loading, then the dot in the name. All else differs on purpose: the
-  texts, the `repr` of the path against the plain one, the case of a submodule
-  still loading, which only the AttributeError has, and a Result against a
-  plain value. The common part is three tests. A `missing_text` that takes four
-  ready texts would also force `import_error` to build the `repr` of a path out
-  of ASCII, with the tables of Unicode, in the cases that do not use it.
-  Proposal: One small function gives the case by the unit, as an enum
-  `MissingName { Shadows, MayShadow, Partial }`, where the last two hold while
-  the module loads, and the two callers match on it and build their own texts.
-  Add a comment at `attribute_check` that CPython writes the path as it is
-  there and with its `repr` in the ImportError.
 - **R169**, low, in part, `engine/src/checker.rs:1451`: Four functions walk the
   targets of an assignment, and the lint of variable names knows fewer binding
   forms than the scope walker.
@@ -139,23 +42,6 @@ is the rest.
   the captures of a function, without the names in `global` and `nonlocal`, and
   drop the calls of check_assign_target_names from visit_stmt. unused-variable
   keeps reading only the kinds it reports today.
-- **R187**, low, in part, `cli/src/wasmgc.rs:57`: The conversion of the
-  doctests of the engine to the ones of the compiler is written in the CLI and
-  again in the tests.
-  Also: `compiler/tests/run/doctests.rs:46`, `engine/src/check.rs:481`,
-  `engine/src/doctests.rs:98`.
-  Seen: The map is written twice, in cli/src/wasmgc.rs:57 and
-  compiler/tests/run/doctests.rs:46. The types are not the same, though: the
-  Example of the engine has `lines` (the count that lays out the synthetic
-  source) and the one of the compiler has `line` (where the code starts). The
-  compiler does not depend on engine, only its tests do, so the two structs are
-  the boundary of two crates. The copies are about 15 lines, and a new field
-  fails to compile in both. `library` and `prelude` hold Python sources, and
-  are no place for the types of a doctest.
-  Proposal: Small gain. If it is done, put the record { owner, function,
-  examples: [{ line, source, want, exc_msg }] } in a crate that both already
-  use only if one fits its subject. Otherwise leave the two maps, since the
-  compiler turns a forgotten field into an error.
 
 ## Against a recorded decision
 
