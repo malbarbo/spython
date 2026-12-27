@@ -417,6 +417,9 @@ three findings that wait for the user; without them the file is deleted.
 - R106: the two functions share two tests. An enum, its function and two matches
   are longer, and the texts differ on purpose.
 - R145: closed by plan 018, in commit 013e4c73.
+- R155: a step `_FAIL` for the failure of an arm makes the lexer of `measure_re`
+  3 to 5% slower in V8, with a turn of the loop of its own (953 and 1000 ms) or
+  with the arm of `_EXIT` (978 and 1006 ms). No arm is wrong today.
 - R187: the two structs are the boundary of two crates, the copy is about 15
   lines, and the compiler reports a forgotten field.
 - R193: the one caller, in `format.py`, gives a fixed mode of the three. The

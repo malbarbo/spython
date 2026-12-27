@@ -236,28 +236,6 @@ is the rest.
   of the match, or check the parameters inside each arm. Taking the writing of
   the overloads out to a function of its own is a fair second step. No struct
   is needed.
-- **R155**, low, in part,
-  `compiler/prelude/__spython_prelude__/re_engine.py:750`: _match writes by
-  hand at each site the failure of an arm and the entry in an inner context,
-  which the original has once as macros.
-  Also: `compiler/prelude/__spython_prelude__/re_engine.py:777`,
-  `compiler/prelude/__spython_prelude__/re_engine.py:1053`,
-  `compiler/prelude/__spython_prelude__/re_engine.py:1074`,
-  `compiler/prelude/__spython_prelude__/re_engine.py:1103` and 13 more.
-  Seen: The counts are right: 33 failures written as `ret = False` / `step =
-  _EXIT`, and 16 calls of _save with the same nine arguments. `ret` does stay
-  True when _JUMP_ASSERT, _JUMP_ATOMIC_GROUP and the possessive repeat go back
-  to _DISPATCH. No arm is wrong today, and the arms mirror sre_lib.h line by
-  line, which plan 009 wants. `_FAIL` is a clear gain at the cost of one more
-  turn of the loop for each failed context. `_CALL` is weaker: it adds a turn
-  to every inner context in the hottest loop, and next_toplevel becomes a
-  second value that stays between arms. An arm that forgets to set it would
-  have the same kind of fault that the finding wants to remove.
-  Proposal: Add the step `_FAIL`, tested just before `_EXIT`, which sets `ret =
-  False` and goes on to `_EXIT`, and write `step = _FAIL` in the 33 places. Do
-  the `_CALL` step only if measure_re shows no loss. In that case `_CALL`
-  itself sets next_toplevel back to `toplevel` (or the arm passes a flag that
-  `_CALL` clears), so an arm that says nothing keeps the context's own value.
 - **R169**, low, in part, `engine/src/checker.rs:1451`: Four functions walk the
   targets of an assignment, and the lint of variable names knows fewer binding
   forms than the scope walker.
