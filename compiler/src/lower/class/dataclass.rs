@@ -14,6 +14,7 @@ use crate::cpython::dataclasses::{DATACLASSES, REPLACE_FRAMES};
 use crate::ir::{ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
 use crate::lower::binding::Bound;
 use crate::lower::build::{generated_call, load_global, own, param, read, try_switch, widen};
+use crate::lower::call_args::CallArgs;
 use crate::lower::imported::LibraryRead;
 use crate::lower::init::check_post_init;
 use crate::lower::params::{Fill, MAX_PARAMS, ParamKind};
@@ -683,28 +684,16 @@ impl<'a> Lowering<'a, '_> {
     /// Writes in `args`, the arguments of `call`, a call of the `__init__`
     /// of `class`, a dataclass, whether the call gives each field of a
     /// factory, as [`Self::init_params`] says. The arguments after the
-    /// ones of `call` are the defaults, and `order` gives the argument of
-    /// each parameter.
-    pub(super) fn fill_factories(
-        &self,
-        class: ClassId,
-        call: &ast::ExprCall,
-        args: &mut [Expr],
-        order: Option<&[u32]>,
-    ) {
+    /// ones of `call` are the defaults.
+    pub(super) fn fill_factories(&self, class: ClassId, call: &ast::ExprCall, args: &mut CallArgs) {
         let given = call.arguments.len();
         let layout = self.init_layout(class);
-        let arg = |param: usize| {
-            order.map_or(param, |order| {
-                *order.get(param).expect("an argument of each parameter") as usize
-            })
-        };
         let flags = (layout.iter().enumerate())
             .filter(|(_, param)| param.default.is_factory())
             .map(|(i, _)| i);
         for (k, param) in flags.enumerate() {
-            let flag = arg(layout.len() + k);
-            *args.get_mut(flag).expect("an argument") = Expr::Bool(arg(param) < given);
+            let given = args.place(param) < given;
+            *args.get_mut(layout.len() + k) = Expr::Bool(given);
         }
     }
 

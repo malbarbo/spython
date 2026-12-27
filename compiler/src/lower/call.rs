@@ -1,7 +1,6 @@
 //! Calls of the functions of the module and of the builtins.
 
 use std::mem::take;
-use std::ops::Range;
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
@@ -9,6 +8,7 @@ use ty_python_semantic::SemanticModel;
 
 use super::binding::unpacks;
 use super::build::{generated_call, param, read};
+use super::call_args::{CallArgs, RestItems};
 use super::class::MethodKind;
 use super::params::{Fill, Sig, bound_param, params_of};
 use super::prelude::arg_values;
@@ -243,7 +243,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some((Binding::Func(_), check)) => (Some(check), None),
             check => (None, check),
         };
-        let (args, order) = self.arguments(call, &sig, bindings.as_deref())?;
+        let (args, order) = (self.arguments(call, &sig, bindings.as_deref())?).finish();
         let value = Expr::Call {
             func,
             args,
@@ -497,7 +497,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .iter()
             .map(|func| {
                 let sig = self.funcs.borrow().get(*func).clone();
-                let (args, order) = self.arguments_with(call, &sig, None, &value, true)?;
+                let args = self.arguments_with(call, &sig, None, &value, true)?;
+                let (args, order) = args.finish();
                 Ok(Expr::Call {
                     func: *func,
                     args,
@@ -547,20 +548,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(generated_call(func, args, rep, self.site(call.range())))
     }
 
-    /// The arguments of `call` in the order of the call, and the argument
-    /// of each parameter of `sig`, or `None` when each parameter takes the
-    /// argument in its place. Without the `bindings` of the checker, a
-    /// keyword argument goes to the parameter of its name. The arguments of
-    /// `*args` are the last positional ones, and they make one tuple in
-    /// the place of the first, since a keyword argument comes after them.
-    /// The keyword arguments of `**kwargs` make one `dict` after the other
-    /// arguments.
+    /// The arguments of `call` for the parameters of `sig`. Without the
+    /// `bindings` of the checker, a keyword argument goes to the parameter of
+    /// its name. The arguments of `*args` are the last positional ones, and
+    /// they make one tuple in the place of the first, since a keyword argument
+    /// comes after them. The keyword arguments of `**kwargs` make one `dict`
+    /// after the other arguments.
     pub(super) fn arguments(
         &self,
         call: &ast::ExprCall,
         sig: &Sig<'a, '_>,
         bindings: Option<&[ArgBinding]>,
-    ) -> Result<(Vec<Expr>, Option<Vec<u32>>), Error> {
+    ) -> Result<CallArgs, Error> {
         self.arguments_with(call, sig, bindings, &|_, arg| self.expr(arg), false)
     }
 
@@ -574,27 +573,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
         bindings: Option<&[ArgBinding]>,
         value: &dyn Fn(usize, &ast::Expr) -> Result<Expr, Error>,
         pure: bool,
-    ) -> Result<(Vec<Expr>, Option<Vec<u32>>), Error> {
-        let (args, order, rest) = self.each_argument(call, sig, bindings, value, pure, false)?;
-        let (args, order) = match rest {
-            Some((rest, range)) => {
-                let class = self.rest_class(sig, rest);
-                collapse_rest(args, order, rest, range, |items| {
-                    self.copy_of_items(class, items)
-                })
-            }
-            None => (args, order),
-        };
-        let order = in_place(order, args.len());
-        Ok((args, order))
+    ) -> Result<CallArgs, Error> {
+        let mut args = self.each_argument(call, sig, bindings, value, pure, RestItems::OfTuple)?;
+        if let Some(rest) = sig.rest() {
+            let class = self.rest_class(sig, rest);
+            args.collapse_rest(|items| self.copy_of_items(class, items));
+        }
+        Ok(args)
     }
 
-    /// The arguments of `call` as [`Self::arguments_with`] gives them,
-    /// with the place of the argument of each parameter, and with the
-    /// arguments of `*args` as arguments of their own. The parameter of
-    /// `*args`, with the range of its arguments, comes last. When `spread`,
-    /// each argument of `*args` keeps its rep, and otherwise it has the rep
-    /// of the items of the tuple.
+    /// The arguments of `call` as [`Self::arguments_with`] gives them, but
+    /// with the arguments of `*args` as arguments of their own, whose rep
+    /// `rest_items` gives.
     pub(super) fn each_argument(
         &self,
         call: &ast::ExprCall,
@@ -602,10 +592,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         bindings: Option<&[ArgBinding]>,
         value: &dyn Fn(usize, &ast::Expr) -> Result<Expr, Error>,
         pure: bool,
-        spread: bool,
-    ) -> Result<EachArgument, Error> {
-        let mut order: Vec<Option<u32>> = sig.params.iter().map(|_| None).collect();
-        let mut args = Vec::new();
+        rest_items: RestItems,
+    ) -> Result<CallArgs, Error> {
+        let mut args = CallArgs::new(sig.params.len());
         let rest = sig.rest();
         let mut items = Vec::new();
         let keywords = sig.keywords();
@@ -624,9 +613,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             if let Some(rest) = rest.filter(|rest| param == Some(*rest)) {
                 let item = value(i, arg.value())?;
-                let item = match spread {
-                    true => item,
-                    false => self
+                let item = match rest_items {
+                    RestItems::Own => item,
+                    RestItems::OfTuple => self
                         .coerce_item(item, self.copy_item(self.rest_class(sig, rest)))
                         .ok_or_else(|| unsupported(arg.value(), "an argument of this type"))?,
                 };
@@ -634,7 +623,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 continue;
             }
             if let Some(rest) = rest.filter(|_| !items.is_empty()) {
-                push_rest(&mut order, rest, &mut args, take(&mut items));
+                args.push_rest(rest, take(&mut items));
             }
             if let (Some(keywords), ast::ArgOrKeyword::Keyword(keyword)) = (keywords, arg)
                 && param == Some(keywords)
@@ -657,22 +646,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 });
                 continue;
             }
-            let slot = param
-                .and_then(|param| Some((order.get_mut(param)?, sig.params.get(param)?)))
-                .filter(|(slot, _)| slot.is_none());
-            let Some((slot, rep)) = slot else {
+            let open = param
+                .filter(|param| args.takes(*param))
+                .and_then(|param| Some((param, sig.params.get(param)?)));
+            let Some((param, rep)) = open else {
                 return Err(unsupported(call, "a call with these arguments"));
             };
             let lowered = self
                 .coerce(value(i, arg.value())?, *rep)
                 .ok_or_else(|| unsupported(arg.value(), "an argument of this type"))?;
-            *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
-            args.push(Expr::block(take(&mut held), lowered));
+            args.push(param, Expr::block(take(&mut held), lowered));
         }
         // The `def` gives each default its value, and a call that finds the
         // function comes after the `def`.
         for (param, (fill, rep)) in sig.fills.iter().zip(&sig.params).enumerate() {
-            if order.get(param).is_some_and(Option::is_some) {
+            if !args.takes(param) {
                 continue;
             }
             let value = match fill {
@@ -680,7 +668,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Fill::Default(_) => fill.load(*rep).expect("a default"),
                 Fill::Literal(_) => self.literal_default(sig, param),
                 Fill::Rest => {
-                    push_rest(&mut order, param, &mut args, take(&mut items));
+                    args.push_rest(param, take(&mut items));
                     continue;
                 }
                 Fill::Keywords => {
@@ -690,19 +678,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     Expr::block(take(&mut held), dict)
                 }
             };
-            push_arg(&mut order, param, &mut args, value);
+            args.push(param, value);
         }
-        let order: Vec<u32> = order
-            .into_iter()
-            .collect::<Option<_>>()
-            .ok_or_else(|| unsupported(call, "a call with these arguments"))?;
-        // Each parameter but `*args` takes one argument, and the arguments
-        // of `*args` sit together from the place of the first.
-        let rest = rest.map(|rest| {
-            let first = *order.get(rest).expect("a place for *args") as usize;
-            (rest, first..first + args.len() + 1 - sig.params.len())
-        });
-        Ok((args, order, rest))
+        match args.is_complete() {
+            true => Ok(args),
+            false => Err(unsupported(call, "a call with these arguments")),
+        }
     }
 
     /// `call` of `func`, a function with `*args` of `sig`, through the copy
@@ -716,40 +697,34 @@ impl<'a, 'db> Lowering<'a, 'db> {
         bindings: Option<&[ArgBinding]>,
     ) -> Result<Expr, Error> {
         let value = |_, arg: &ast::Expr| self.expr(arg);
-        let (args, order, rest) = self.each_argument(call, sig, bindings, &value, false, true)?;
-        let rest = rest.expect("a function with *args");
-        let value = self.call_with_rest(call, (&|| Ok(func), sig), (args, order), rest)?;
+        let args = self.each_argument(call, sig, bindings, &value, false, RestItems::Own)?;
+        let value = self.call_with_rest(call, (&|| Ok(func), sig), args)?;
         self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
     }
 
-    /// The call of the function of `sig`, which `func` gives, with `args`,
-    /// where `order` gives the place of the argument of each parameter, and
-    /// the arguments of `range` go to `*args`, the parameter `rest`. The
-    /// call goes to the copy of the function for the reps of the arguments
-    /// of `*args`, or to the function itself with the tuple of them when
-    /// the option is off or each of them is uniform.
+    /// The call of the function of `sig`, which has `*args` and which `func`
+    /// gives, with `args`, where each argument of `*args` is an argument of
+    /// its own. The call goes to the copy of the function for the reps of
+    /// the arguments of `*args`, or to the function itself with the tuple of
+    /// them when the option is off or each of them is uniform.
     pub(super) fn call_with_rest(
         &self,
         call: &ast::ExprCall,
         (func, sig): (&dyn Fn() -> Result<FuncId, Error>, &Sig<'a, 'db>),
-        (args, order): (Vec<Expr>, Vec<u32>),
-        (rest, range): (usize, Range<usize>),
+        mut args: CallArgs,
     ) -> Result<Expr, Error> {
         // `None` has no value of the wasm for a parameter of its own.
-        let args: Vec<Expr> = (args.into_iter().enumerate())
-            .map(|(i, arg)| match arg.rep() {
-                Rep::None if range.contains(&i) => {
-                    self.coerce(arg, Rep::Uniform).expect("a uniform None")
-                }
-                _ => arg,
-            })
-            .collect();
-        let reps: Vec<Rep> = (args.get(range.clone()).unwrap_or_default().iter())
-            .map(Expr::rep)
-            .collect();
+        for arg in args.rest_mut() {
+            if arg.rep() == Rep::None {
+                let none = std::mem::replace(arg, Expr::None);
+                *arg = self.coerce(none, Rep::Uniform).expect("a uniform None");
+            }
+        }
+        let rest = sig.rest().expect("a function with *args");
+        let reps: Vec<Rep> = args.rest_mut().iter().map(|arg| arg.rep()).collect();
         // A copy has a parameter for each argument, and a function of the
         // wasm has at most 1000 of them.
-        let (func, args, order) = if !self.options.copy_varargs
+        let func = if !self.options.copy_varargs
             || args.len() > super::MAX_PARAMS
             || reps.iter().all(|rep| *rep == Rep::Uniform)
         {
@@ -758,22 +733,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let func = func()?;
             let class = self.rest_class(self.funcs.borrow().get(func), rest);
             let item = self.copy_item(class);
-            let mut args = args;
-            for arg in args.get_mut(range.clone()).unwrap_or_default() {
+            for arg in args.rest_mut() {
                 let value = std::mem::replace(arg, Expr::None);
                 *arg = self
                     .coerce_item(value, item)
                     .ok_or_else(|| unsupported(call, "an argument of this type"))?;
             }
-            let (args, order) = collapse_rest(args, order, rest, range, |items| {
-                self.copy_of_items(class, items)
-            });
-            (func, args, order)
+            args.collapse_rest(|items| self.copy_of_items(class, items));
+            func
         } else {
-            let order = expand_rest(&order, rest, range);
-            (self.rest_copy(sig, rest, reps), args, order)
+            args.expand_rest();
+            self.rest_copy(sig, rest, reps)
         };
-        let order = in_place(order, args.len());
+        let (args, order) = args.finish();
         Ok(Expr::Call {
             func,
             args,
@@ -873,69 +845,4 @@ pub(super) fn one_arg<'c>(call: &'c ast::ExprCall, what: &str) -> Result<&'c ast
         ([arg], []) => Ok(arg),
         _ => Err(unsupported(call, what)),
     }
-}
-
-/// The arguments of a call, the place among them of the argument of each
-/// parameter, and the parameter of `*args` with the range of its arguments.
-type EachArgument = (Vec<Expr>, Vec<u32>, Option<(usize, Range<usize>)>);
-
-/// Pushes `items`, the arguments of `*args`, the parameter `rest`, and
-/// gives `rest` the place of the first of them.
-fn push_rest(order: &mut [Option<u32>], rest: usize, args: &mut Vec<Expr>, items: Vec<Expr>) {
-    if let Some(slot) = order.get_mut(rest) {
-        *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
-    }
-    args.extend(items);
-}
-
-/// `order`, the place of the argument of each parameter, with a place for
-/// each of the arguments of `range` in place of the one of `rest`.
-fn expand_rest(order: &[u32], rest: usize, range: Range<usize>) -> Vec<u32> {
-    let range = range.map(|i| u32::try_from(i).expect("fewer than 2^32 arguments"));
-    (order.iter().enumerate())
-        .flat_map(|(param, place)| match param == rest {
-            true => range.clone().collect::<Vec<_>>(),
-            false => vec![*place],
-        })
-        .collect()
-}
-
-/// `args` and `order`, with the arguments of `range`, which `*args`, the
-/// parameter `rest`, takes, in one argument that `tuple` makes of them.
-fn collapse_rest(
-    mut args: Vec<Expr>,
-    order: Vec<u32>,
-    rest: usize,
-    range: Range<usize>,
-    tuple: impl FnOnce(Vec<Expr>) -> Expr,
-) -> (Vec<Expr>, Vec<u32>) {
-    let first = range.start;
-    let count = range.len();
-    let items: Vec<Expr> = args.splice(range, []).collect();
-    args.insert(first, tuple(items));
-    let order = (order.into_iter().enumerate())
-        .map(
-            |(param, place)| match param != rest && place as usize >= first {
-                true => place + 1 - u32::try_from(count).expect("fewer than 2^32 arguments"),
-                false => place,
-            },
-        )
-        .collect();
-    (args, order)
-}
-
-/// `order`, or `None` when each parameter takes the argument in its place
-/// among `len` arguments.
-pub(super) fn in_place(order: Vec<u32>, len: usize) -> Option<Vec<u32>> {
-    let in_place = order.iter().map(|arg| *arg as usize).eq(0..len);
-    (!in_place).then_some(order)
-}
-
-/// Pushes `value`, the argument of the parameter `param`, to `args`, and
-/// its place to `order`.
-pub(super) fn push_arg(order: &mut [Option<u32>], param: usize, args: &mut Vec<Expr>, value: Expr) {
-    if let Some(slot) = order.get_mut(param) {
-        *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
-    }
-    args.push(value);
 }

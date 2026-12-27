@@ -281,7 +281,7 @@ impl<'a> Lowering<'a, '_> {
         }
         let skip = usize::from(method.kind == MethodKind::Class);
         let bindings = self.param_bindings(call, (method.def, skip), checker)?;
-        let (args, order) = self.arguments(call, &sig, Some(&bindings))?;
+        let (args, order) = self.arguments(call, &sig, Some(&bindings))?.finish();
         let value = Expr::Call {
             func,
             args,
@@ -470,19 +470,15 @@ impl<'a> Lowering<'a, '_> {
         let mut rest = sig.clone();
         rest.params.remove(0);
         rest.fills.remove(0);
-        let (mut args, order) = self.arguments(call, &rest, Some(bindings))?;
+        let mut args = self.arguments(call, &rest, Some(bindings))?;
         if let Some(class) = dataclass {
-            self.fill_factories(class, call, &mut args, order.as_deref());
+            self.fill_factories(class, call, &mut args);
         }
         let receiver = widen(receiver, self.self_rep(func));
-        let order = order.map(|order| {
-            std::iter::once(0)
-                .chain(order.into_iter().map(|arg| arg + 1))
-                .collect()
-        });
+        let (args, order) = args.with_receiver(receiver).finish();
         Ok(Expr::Call {
             func,
-            args: std::iter::once(receiver).chain(args).collect(),
+            args,
             order,
             rep: sig.ret,
             site: self.call_site(func, call),

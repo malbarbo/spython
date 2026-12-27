@@ -186,25 +186,6 @@ is the rest.
 
 ## Types and state
 
-- **R073**, medium, `compiler/src/lower/call.rs:1893`: The arguments of a call
-  are two parallel vectors and a range that each caller keeps in step.
-  Also: `compiler/src/lower/call.rs:604`, `compiler/src/lower/call.rs:576`,
-  `compiler/src/lower/call.rs:737`, `compiler/src/lower/call.rs:1897` and 6
-  more.
-  Seen: call.rs:1893-1954 has the tuple type EachArgument and five free
-  functions that edit args and order together. push_rest and push_arg push the
-  value even when order.get_mut finds no slot. The range of *args is computed
-  again at the end from sig.params.len(). self_call (class.rs:5429) shifts the
-  order by hand to put the receiver first. exceptions.rs:463 pushes an argument
-  at the end and does not shift, as the finding says. prelude.rs:641-686 uses
-  push_arg and in_place too, and bound_call writes the same slots by hand.
-  Proposal: struct CallArgs { args, places: Vec<Option<u32>>, rest:
-  Option<Rest> } in its own module, with push(param, value) that panics on an
-  unknown parameter, push_rest, with_receiver, push_last (for exceptions.rs),
-  collapse_rest, expand_rest and finish. each_argument, self_call,
-  exceptions.rs, and generic_call and bound_call of prelude.rs use it.
-  fill_factories, which reads args and order, takes it also. The flag spread
-  becomes an enum.
 - **R079**, medium, `compiler/src/lower/tuple.rs:918`: Whether the program sees
   a narrowed tuple is recovered from the shape of the IR, so a valid read of a
   NamedTuple stops or runs by how it is written.

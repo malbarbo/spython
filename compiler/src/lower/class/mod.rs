@@ -1379,7 +1379,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let bindings = self.param_bindings(call, (def, 1), true)?;
         let mut sig = self.funcs.borrow().get(init).clone();
         sig.def = Some(def);
-        let (args, order) = self.arguments(call, &sig, Some(&bindings))?;
+        let (args, order) = self.arguments(call, &sig, Some(&bindings))?.finish();
         Ok(Expr::Call {
             func: init,
             args,

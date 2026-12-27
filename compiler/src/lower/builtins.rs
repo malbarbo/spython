@@ -5,6 +5,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{generated_call, read};
 use super::call::{named_param, one_arg};
+use super::call_args::RestItems;
 use super::number::float_value;
 use super::params::Sig;
 use super::prelude_class::PreludeClass;
@@ -224,9 +225,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             true => self.printed(arg, call),
             false => self.expr(arg),
         };
-        let (args, order, rest) = self.each_argument(call, &sig, None, &value, false, true)?;
-        let rest = rest.expect("print with *values");
-        self.call_with_rest(call, (&func, &sig), (args, order), rest)
+        let args = self.each_argument(call, &sig, None, &value, false, RestItems::Own)?;
+        self.call_with_rest(call, (&func, &sig), args)
     }
 
     /// `call` of `print` with a `*xs`, through `func`, the `print` of the

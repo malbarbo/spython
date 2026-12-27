@@ -6,7 +6,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
 use super::build::{generated_call, read};
-use super::call::{in_place, push_arg};
+use super::call_args::CallArgs;
 use super::class::MethodKind;
 use super::class_test::primitive_name;
 use super::params::{Param, params_of};
@@ -645,12 +645,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // `join` makes a list of an iterable that is not a list first, from
         // its iterator, as `PySequence_Fast` does.
         let join = unit.prelude() == Some("str") && name == "join";
-        let mut slots: Vec<Option<u32>> = params.iter().map(|_| None).collect();
         let first = usize::from(receiver.is_some());
-        let mut args: Vec<Expr> = receiver.into_iter().collect();
-        let mut kinds = vec![ArgKind::Other; args.len()];
-        if let (1, Some(slot)) = (first, slots.first_mut()) {
-            *slot = Some(0);
+        let mut args = CallArgs::new(params.len());
+        // The kind of the argument of each parameter.
+        let mut kinds = vec![ArgKind::Other; params.len()];
+        if let Some(receiver) = receiver {
+            args.push(0, receiver);
         }
         for (i, arg) in call.arguments.iter_source_order().enumerate() {
             // A positional parameter of the stubs may have another name in
@@ -667,17 +667,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     })
                     .map(|param| param + first),
             };
-            let Some(slot) = param
-                .and_then(|param| slots.get_mut(param))
-                .filter(|slot| slot.is_none())
-            else {
+            let Some(param) = param.filter(|param| args.takes(*param)) else {
                 return Err(unsupported(
                     call,
                     &format!("a call of this {what} with these arguments"),
                 ));
             };
-            *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
-            args.push(match arg.value() {
+            let value = match arg.value() {
                 value if join => {
                     let items = self.expr(value)?;
                     match self.list_class(items.rep()) {
@@ -690,53 +686,35 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     }
                 }
                 value => self.expr(value)?,
-            });
-            kinds.push(self.arg_kind(arg.value()));
+            };
+            args.push(param, value);
+            *kinds.get_mut(param).expect("a parameter") = self.arg_kind(arg.value());
         }
-        for (slot, param) in slots.iter_mut().zip(&params) {
-            if slot.is_none() {
+        for (i, param) in params.iter().enumerate() {
+            if args.takes(i) {
                 let default = param.default().and_then(literal).ok_or_else(|| {
                     unsupported(call, &format!("a call of this {what} with these arguments"))
                 })?;
-                *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
-                args.push(default);
-                kinds.push(ArgKind::Other);
+                args.push(i, default);
             }
         }
-        let order: Vec<u32> = slots
-            .into_iter()
-            .map(|slot| slot.expect("an argument for each parameter"))
-            .collect();
-        let reps: Vec<Rep> = order
-            .iter()
-            .filter_map(|arg| args.get(*arg as usize))
-            .map(Expr::rep)
-            .collect();
         let (func, params) = self
-            .prelude_for(call, unit, name, &reps, &[])?
+            .prelude_for(call, unit, name, &args.reps(), &[])?
             .ok_or_else(|| unsupported(call, &format!("a call of this {what}")))?;
         let sig = self.funcs.borrow().get(func).clone();
-        let mut param_of = vec![0; args.len()];
-        for (param, arg) in order.iter().enumerate() {
-            if let Some(slot) = param_of.get_mut(*arg as usize) {
-                *slot = param;
-            }
-        }
-        let args = (args.into_iter().zip(kinds))
-            .zip(param_of)
-            .map(|((value, kind), param)| {
-                sig.params
-                    .get(param)
-                    .zip(params.0.get(param))
-                    .and_then(|(rep, shape)| self.prelude_arg(value, (*rep, shape), kind, call))
-                    .ok_or_else(|| unsupported(call, "an argument of this type"))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let in_place = order.iter().map(|arg| *arg as usize).eq(0..args.len());
+        let args = args.try_map(|param, value| {
+            let kind = *kinds.get(param).expect("a parameter");
+            sig.params
+                .get(param)
+                .zip(params.0.get(param))
+                .and_then(|(rep, shape)| self.prelude_arg(value, (*rep, shape), kind, call))
+                .ok_or_else(|| unsupported(call, "an argument of this type"))
+        })?;
+        let (args, order) = args.finish();
         Ok(Expr::Call {
             func,
             args,
-            order: (!in_place).then_some(order),
+            order,
             rep: sig.ret,
             site: self.call_site(func, call),
             check: None,
@@ -786,20 +764,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(refused());
         }
         let text = format!("'NoneType' object has no attribute '{name}'");
-        let mut given = vec![self.not_none(receiver, text, attr)];
-        let mut kinds = vec![ArgKind::Other];
-        for arg in args {
-            given.push(self.expr(arg)?);
-            kinds.push(self.arg_kind(arg));
+        let mut given = CallArgs::new(params.len());
+        given.push(0, self.not_none(receiver, text, attr));
+        // The kind of the argument of each parameter.
+        let mut kinds = vec![ArgKind::Other; params.len()];
+        for (i, arg) in args.iter().enumerate() {
+            given.push(i + 1, self.expr(arg)?);
+            *kinds.get_mut(i + 1).expect("a parameter") = self.arg_kind(arg);
         }
-        // The argument of each parameter, by its place in `given`, which
-        // keeps the order of the source.
-        let mut slots: Vec<Option<u32>> = (0..params.len())
-            .map(|param| {
-                (param < given.len())
-                    .then(|| u32::try_from(param).expect("fewer than 2^32 arguments"))
-            })
-            .collect();
         for keyword in &call.arguments.keywords {
             let param = (keyword.arg.as_ref())
                 .and_then(|bound| {
@@ -807,21 +779,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         param.kind.takes_name() && param.name().as_str() == bound.as_str()
                     })
                 })
-                .filter(|param| slots.get(*param).is_some_and(Option::is_none))
+                .filter(|param| given.takes(*param))
                 .ok_or_else(refused)?;
-            push_arg(&mut slots, param, &mut given, self.expr(&keyword.value)?);
-            kinds.push(self.arg_kind(&keyword.value));
+            given.push(param, self.expr(&keyword.value)?);
+            *kinds.get_mut(param).expect("a parameter") = self.arg_kind(&keyword.value);
         }
         // A missing argument takes the default of its parameter, and `None`
         // stands for a default that is not a literal.
         for (i, param) in params.iter().enumerate() {
-            if slots.get(i).is_some_and(Option::is_none) {
+            if given.takes(i) {
                 let default = param.default().and_then(literal).unwrap_or(Expr::None);
-                push_arg(&mut slots, i, &mut given, default);
-                kinds.push(ArgKind::Other);
+                given.push(i, default);
             }
         }
-        let order: Vec<u32> = slots.into_iter().flatten().collect();
         let func = match method.func {
             Some(_) => self.dispatched(class, method),
             None => {
@@ -832,30 +802,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let unit = self.prelude_unit_of(file);
         let info = function_info(unit.model, method.def).expect("a method of the prelude");
         let shapes: Vec<Shape> = info.params.into_iter().map(|param| param.shape).collect();
-        let mut given: Vec<Option<(Expr, ArgKind)>> =
-            given.into_iter().zip(kinds).map(Some).collect();
-        let (by_param, kinds): (Vec<Expr>, Vec<ArgKind>) = (order.iter())
-            .map(|arg| {
-                (given.get_mut(*arg as usize))
-                    .and_then(Option::take)
-                    .expect("one parameter for each argument")
-            })
-            .unzip();
-        let args = self.prelude_args(
-            call,
-            (func, &shapes),
-            (by_param, &kinds),
-            "a call of this method with these arguments",
-        )?;
-        // The arguments go in the order of the source, and `order` gives the
-        // argument of each parameter.
-        let mut in_source: Vec<(u32, Expr)> = order.iter().copied().zip(args).collect();
-        in_source.sort_by_key(|(place, _)| *place);
-        let args: Vec<Expr> = in_source.into_iter().map(|(_, arg)| arg).collect();
+        let args = given.try_map_by_param(|by_param| {
+            self.prelude_args(
+                call,
+                (func, &shapes),
+                (by_param, &kinds),
+                "a call of this method with these arguments",
+            )
+        })?;
+        let (args, order) = args.finish();
         Ok(Expr::Call {
             func,
-            order: in_place(order, args.len()),
             args,
+            order,
             rep: self.funcs.borrow().get(func).ret,
             site: self.call_site(func, call),
             check: None,

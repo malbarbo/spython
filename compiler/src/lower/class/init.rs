@@ -76,10 +76,11 @@ impl<'a> Lowering<'a, '_> {
             Kind::Tuple => unreachable!("the class of a tuple has no name"),
         };
         let sig = self.funcs.borrow().get(init).clone();
-        let (mut args, order) = self.arguments(call, &sig, Some(&bindings))?;
+        let mut args = self.arguments(call, &sig, Some(&bindings))?;
         if kind.is_dataclass() {
-            self.fill_factories(class, call, &mut args, order.as_deref());
+            self.fill_factories(class, call, &mut args);
         }
+        let (args, order) = args.finish();
         Ok(Expr::Call {
             func: init,
             args,

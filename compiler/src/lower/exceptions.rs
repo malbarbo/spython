@@ -489,15 +489,12 @@ impl<'a> Lowering<'a, '_> {
             sig.fills.pop();
             // A default of an `__init__` of the prelude is a literal of the `def`.
             sig.def = Some(def);
-            let (mut values, order) = self.arguments(call, &sig, Some(&bindings))?;
-            let order = order.map(|mut order| {
-                order.push(u32::try_from(values.len()).expect("fewer than 2^32 arguments"));
-                order
-            });
-            values.push(read(args));
+            let mut values = self.arguments(call, &sig, Some(&bindings))?;
+            values.push_last(read(args));
+            let (args, order) = values.finish();
             Ok(Expr::Call {
                 func: init,
-                args: values,
+                args,
                 order,
                 rep: Rep::Object(class),
                 site: self.call_site(init, call),
