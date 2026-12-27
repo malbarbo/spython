@@ -437,15 +437,6 @@ is the rest.
   the runner wrote the traceback (error.rs, both places); the full list of the
   imports with args_sizes_get (wasi.ts). In main.rs say what still hides
   --backend, which the user should confirm, or show the option.
-- **R198**, low, `compiler/builtins/src/lib.rs:1`: The headers of the crate and
-  of `math.rs` describe less than what they hold.
-  Also: `compiler/builtins/src/math.rs:1`.
-  Proposal: In lib.rs: a builtin takes and returns numbers, or bytes in linear
-  memory, gives the result of CPython for a float, a hash or a code point, and
-  leaves the GC values and the exceptions to the emitted code. In math.rs:
-  limit the last bit to the functions of `unary!` and f64_atan2, and say that
-  nextafter, ldexp, fma, ulp and remainder are exact. Change the line of
-  compiler/builtins/ in AGENTS.md with it.
 - **R264**, low, `PENDING.md:43`: PENDING.md lists as open several cases that
   the compiler already runs as CPython.
   Also: `PENDING.md:60`, `PENDING.md:106`, `PENDING.md:150`, `PENDING.md:171`

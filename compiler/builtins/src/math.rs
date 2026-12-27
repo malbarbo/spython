@@ -1,6 +1,8 @@
-//! The functions of `math` that CPython takes from the libm of the system,
-//! from the `libm` crate. They can differ from the libm of glibc in the last
-//! bit.
+//! The functions of `math`. The ones that `unary!` takes from the `libm`
+//! crate, and `atan2`, can differ in the last bit from the libm of glibc,
+//! which CPython calls. The ones of `exp`, `exp2`, `log`, `tanh`, `gamma` and
+//! `lgamma` are ports of what CPython calls, in modules of their own, and the
+//! other functions here are exact.
 
 use crate::div::fmod;
 use crate::gamma::{gamma, lgamma};

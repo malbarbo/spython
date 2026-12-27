@@ -279,7 +279,9 @@ say of them and of the rustpython backend holds only with the feature.
   join with the types of their stubs
   (`plans/014-the-leaf-modules-of-the-standard-library.md`), and
   `compiler/builtins/` is a crate of its own, outside the workspace, with
-  the numeric builtins in Rust compiled for `wasm32`.
+  the builtins in Rust compiled for `wasm32`: the text and the hash of a
+  `float`, the functions of `math`, the hash of a `str`, and the tables of
+  Unicode.
   `compiler/tests/library/` has the tests of CPython for those files, changed
   as the first lines of each one say, and a small `unittest` for them.
 - `lib/spython/`: the Python library that ships in the binary. The stubs

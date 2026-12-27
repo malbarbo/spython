@@ -1,8 +1,11 @@
-//! Numeric builtins that the compiler links into the modules it emits.
+//! The builtins that the compiler links into the modules it emits: the
+//! arithmetic, the text and the hash of a float, the functions of `math`,
+//! the hash of a `str`, and the properties of a code point.
 //!
 //! A builtin takes numbers, or bytes at an address in linear memory, and
-//! returns numbers. It knows nothing of GC values, Python or exceptions. The
-//! emitted code raises the exception when a builtin reports a failure.
+//! returns numbers or writes bytes there. It gives the result of CPython, and
+//! a value that the emitted code turns into an exception when CPython raises
+//! one. It knows nothing of GC values, and it raises nothing itself.
 //!
 //! Every function here has to be free of panics. The test of the `.wasm`
 //! rejects an `unreachable`, which is where a panic would go.
