@@ -1,4 +1,4 @@
-//! The values of `dict` and of `set`.
+//! The values of `dict` and its views, and the keys of a `dict` and of a `set`.
 
 use indoc::{formatdoc, indoc};
 
@@ -102,15 +102,6 @@ fn a_dict_display_merges_each_mapping_of_a_double_star() {
             print(len(h), [key.n for key in h], list(h.values()))
         "},
     );
-}
-
-#[test]
-fn a_call_of_a_method_that_the_prelude_lacks_is_unsupported() {
-    let source = indoc! {"
-        def f(s: set[int]) -> None:
-            s.pop()
-    "};
-    assert_eq!(unsupported(source), "a call of this method");
 }
 
 /// `setdefault` looks for the key once, so a collision of the `hash`
@@ -2448,35 +2439,6 @@ fn an_object_of_any_type_is_a_key() {
             print(grupos([('a', 1), ('b', 2), ('a', 3)]))
             for k, v in conta(['x', 'y']).items():
                 print(k.upper(), v)
-        "},
-    );
-}
-
-/// A function, also the one of a method of a list, is an item of a set of
-/// `object`.
-#[test]
-fn a_function_is_a_key_of_an_object() {
-    same_as_cpython(
-        "a_function_is_a_key_of_an_object",
-        indoc! {"
-            from typing import Callable
-            def solta(x: object) -> object:
-                return x
-            def f(n: int) -> int:
-                return n
-            xs = [1]
-            s: set[object] = {f, xs.append, 1, 'a'}
-            print(len(s), f in s, xs.append in s, [2].append in s, hash(solta(f)) == hash(solta(f)))
-            def unicos[T](xs: list[T]) -> list[T]:
-                vistos: set[T] = set()
-                r: list[T] = []
-                for x in xs:
-                    if x not in vistos:
-                        vistos.add(x)
-                        r.append(x)
-                return r
-            hs: list[Callable[[int], int]] = [f, lambda n: n + 1, f]
-            print([h(1) for h in unicos(hs)])
         "},
     );
 }

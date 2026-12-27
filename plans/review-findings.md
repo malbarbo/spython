@@ -159,19 +159,6 @@ is the rest.
 
 ## Tests
 
-- **R268**, low, `compiler/tests/run/classes.rs:1`: classes.rs, modules.rs and
-  dict.rs of the tests have several subjects each under a doc line that names
-  one.
-  Also: `compiler/tests/run/classes.rs:2666`,
-  `compiler/tests/run/classes.rs:3162`, `compiler/tests/run/classes.rs:3951`,
-  `compiler/tests/run/classes.rs:5838` and 7 more.
-  Proposal: Split with moves only, one commit for each file: class_value.rs,
-  class_methods.rs, inheritance.rs and identity.rs out of classes.rs;
-  from_import.rs, packages.rs, relative_imports.rs and local_imports.rs out of
-  modules.rs, with write_files, same_as_cpython_files, unsupported_files and
-  stops_with in main.rs. Move the hash() tests to hash.rs and the tests of set
-  alone to set.rs, and correct the doc line of dict.rs. Check that the count of
-  tests stays the same.
 - **R269**, low, `cli/tests/cli.rs:1495`: The tests of the lints of the engine
   are split between checker.rs and 157 tests that start the binary.
   Also: `cli/tests/cli.rs:1501`, `cli/tests/cli.rs:3945`,

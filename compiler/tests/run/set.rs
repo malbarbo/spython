@@ -1479,3 +1479,41 @@ fn a_set_display_with_a_shift_of_zero_has_the_order_of_cpython() {
         );
     }
 }
+
+#[test]
+fn a_call_of_a_method_that_the_prelude_lacks_is_unsupported() {
+    let source = indoc! {"
+        def f(s: set[int]) -> None:
+            s.pop()
+    "};
+    assert_eq!(unsupported(source), "a call of this method");
+}
+
+/// A function, also the one of a method of a list, is an item of a set of
+/// `object`.
+#[test]
+fn a_function_is_a_key_of_an_object() {
+    same_as_cpython(
+        "a_function_is_a_key_of_an_object",
+        indoc! {"
+            from typing import Callable
+            def solta(x: object) -> object:
+                return x
+            def f(n: int) -> int:
+                return n
+            xs = [1]
+            s: set[object] = {f, xs.append, 1, 'a'}
+            print(len(s), f in s, xs.append in s, [2].append in s, hash(solta(f)) == hash(solta(f)))
+            def unicos[T](xs: list[T]) -> list[T]:
+                vistos: set[T] = set()
+                r: list[T] = []
+                for x in xs:
+                    if x not in vistos:
+                        vistos.add(x)
+                        r.append(x)
+                return r
+            hs: list[Callable[[int], int]] = [f, lambda n: n + 1, f]
+            print([h(1) for h in unicos(hs)])
+        "},
+    );
+}
