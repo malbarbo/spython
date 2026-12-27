@@ -279,12 +279,12 @@ pub(super) struct ClassBody {
 #[derive(Clone)]
 pub(super) struct ClassName {
     pub(super) name: String,
-    pub(super) value: ClassValue,
+    pub(super) value: BodyName,
 }
 
 /// What a name of the namespace of a class gives in the body of the class.
 #[derive(Clone, Copy)]
-pub(super) enum ClassValue {
+pub(super) enum BodyName {
     /// The global that holds the value, with its rep.
     Attribute(VarId, Rep),
     /// A `staticmethod` of the class.
@@ -299,7 +299,7 @@ impl ClassName {
     pub(super) fn unread(name: &str) -> ClassName {
         ClassName {
             name: name.to_owned(),
-            value: ClassValue::Unread,
+            value: BodyName::Unread,
         }
     }
 }

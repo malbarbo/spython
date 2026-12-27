@@ -11,7 +11,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{param, read};
 use super::class::{Holder, Listed};
-use super::scope::{ClassValue, Scope};
+use super::scope::{BodyName, Scope};
 use super::shapes::{Shape, expr_shape, is_builtins};
 use super::{Lowering, Unit, unsupported};
 use crate::Error;
@@ -513,7 +513,7 @@ impl<'a> Lowering<'a, '_> {
                 .rev()
                 .find(|name| name.name == "self");
             return match bound.map(|bound| bound.value) {
-                None | Some(ClassValue::Missing) => Ok(None),
+                None | Some(BodyName::Missing) => Ok(None),
                 Some(_) => Err(unsupported(attr, "a name self in the body of a class")),
             };
         }

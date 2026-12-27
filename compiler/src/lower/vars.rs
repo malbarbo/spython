@@ -10,7 +10,7 @@ use super::flow::named_target;
 use super::name_error::may_suggest;
 use super::private::mangled;
 use super::resolve::{Named, TypeForm};
-use super::scope::{ClassValue, Scope};
+use super::scope::{BodyName, Scope};
 use super::shapes::{Shape, expr_shape, is_definitely_bound, is_implicit_global};
 use super::{Lowering, unbound_local, unsupported};
 use crate::Error;
@@ -198,20 +198,20 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// What `name` gives when it reads a name of the class in its body.
-    pub(super) fn body_value(&self, name: &str) -> Option<ClassValue> {
+    pub(super) fn body_value(&self, name: &str) -> Option<BodyName> {
         if !self.reads_class_names() {
             return None;
         }
         let scope = self.context.scope.borrow();
         let mut names = scope.as_ref()?.namespace.iter().rev();
         let value = names.find(|bound| bound.name == name)?.value;
-        (!matches!(value, ClassValue::Missing)).then_some(value)
+        (!matches!(value, BodyName::Missing)).then_some(value)
     }
 
     /// The `staticmethod` that `name` reads in the body of its class.
     pub(super) fn body_static(&self, name: &str) -> Option<(Method<'a>, ClassId)> {
         match self.body_value(name)? {
-            ClassValue::Static(class) => Some((self.method(class, name)?, class)),
+            BodyName::Static(class) => Some((self.method(class, name)?, class)),
             _ => None,
         }
     }
@@ -233,7 +233,7 @@ impl<'a> Lowering<'a, '_> {
     /// body of its class, `false` if it reads a global.
     pub(super) fn binds_locally(&self, name: &str) -> bool {
         self.comprehension_var(name).is_some()
-            || (self.body_value(name)).is_some_and(|value| !matches!(value, ClassValue::Unread))
+            || (self.body_value(name)).is_some_and(|value| !matches!(value, BodyName::Unread))
             || self.captures(name)
             || self
                 .context
@@ -289,7 +289,7 @@ impl<'a> Lowering<'a, '_> {
         }
         // No other code has the class before its body ends, so the value
         // stays as the body left it.
-        if let Some(ClassValue::Attribute(var, rep)) = self.body_value(id) {
+        if let Some(BodyName::Attribute(var, rep)) = self.body_value(id) {
             return self.narrowed(name, load_global(var, rep));
         }
         if let Some((method, _)) = self.body_static(id) {
@@ -588,7 +588,7 @@ impl<'a> Lowering<'a, '_> {
             && scope
                 .namespace
                 .iter()
-                .filter(|bound| !matches!(bound.value, ClassValue::Missing))
+                .filter(|bound| !matches!(bound.value, BodyName::Missing))
                 .any(|bound| may_suggest(name.id.as_str(), &mangled(&scope.name, &bound.name)))
         {
             return Err(unsupported(name, "a name near a name of the class"));

@@ -455,7 +455,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 targets: vec![local.0],
                 value: Expr::Empty(class),
             });
-            body.extend(self.class_values(class, || read(local)));
+            body.extend(self.assign_field_defaults(class, || read(local)));
         };
         let mut body = Vec::new();
         match kind {

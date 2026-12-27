@@ -700,7 +700,7 @@ impl<'a> Lowering<'a, '_> {
     /// the class holds. A field without a default gets its value from the
     /// `__post_init__`, as [`Self::check_post_init_of`] proves, and no read
     /// sees the first one.
-    fn class_value(&self, class: ClassId, field: FieldId) -> Expr {
+    fn field_default(&self, class: ClassId, field: FieldId) -> Expr {
         let (var, rep) = {
             let classes = self.classes.borrow();
             let field = classes.get(class).field(field);
@@ -854,7 +854,7 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         let mut stmts = Vec::new();
         let object = self.hold(&mut stmts, Expr::Empty(class));
-        stmts.extend(self.class_values(class, || read(object)));
+        stmts.extend(self.assign_field_defaults(class, || read(object)));
         let bindings = self.field_bindings(call, owner, checker)?;
         let init = self.reinit_at(call, owner)?;
         stmts.push(Stmt::Expr(self.call_self(
@@ -870,7 +870,7 @@ impl<'a> Lowering<'a, '_> {
     /// The assignment to each field of `object`, a new object of `class`,
     /// that a dataclass of the chain of the class declares and its
     /// `__init__` leaves alone, of the default that the class holds.
-    pub(in crate::lower) fn class_values(
+    pub(in crate::lower) fn assign_field_defaults(
         &self,
         class: ClassId,
         object: impl Fn() -> Expr,
@@ -880,7 +880,7 @@ impl<'a> Lowering<'a, '_> {
                 object: object(),
                 class,
                 field: i,
-                value: self.class_value(class, i),
+                value: self.field_default(class, i),
             })
             .collect()
     }
@@ -900,7 +900,7 @@ impl<'a> Lowering<'a, '_> {
             .map(|(rep, default)| (rep, Fill::from(default)))
             .unzip();
         let fields = (values.into_iter().enumerate())
-            .map(|(i, value)| value.unwrap_or_else(|| self.class_value(class, FieldId::new(i))))
+            .map(|(i, value)| value.unwrap_or_else(|| self.field_default(class, FieldId::new(i))))
             .collect();
         let new = Expr::New { class, fields };
         let object = || param(reps.len(), Rep::Object(class));

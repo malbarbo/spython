@@ -211,7 +211,7 @@ impl<'a> Lowering<'a, '_> {
         if let Some(rep) = args_tuple {
             body.push(self.set_args(class, param(local, object), param(params.len(), rep)));
         }
-        body.extend(self.class_values(class, || param(local, object)));
+        body.extend(self.assign_field_defaults(class, || param(local, object)));
         body.extend([
             Stmt::Expr(generated_call(method, args, Rep::None, Site::Caller)),
             Stmt::Return(Some(param(local, object))),

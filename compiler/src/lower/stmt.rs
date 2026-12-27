@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 use super::flow::{Declared, is_added_import, is_pattern, live_body, live_clauses};
 use super::params::{check_type_params, func_params};
 use super::prelude_class::PreludeClass;
-use super::scope::ClassValue;
+use super::scope::BodyName;
 use super::shapes::{Shape, declared_shape, expr_shape};
 use super::special::is_not_implemented;
 use super::split::Substitute;
@@ -380,7 +380,7 @@ impl<'a> Lowering<'a, '_> {
     fn delete_name(&self, name: &ast::ExprName) -> Result<Stmt, Error> {
         if self.reads_class_names() {
             // The `del` deletes no name of the module.
-            let Some(ClassValue::Attribute(var, _)) = self.body_value(&name.id) else {
+            let Some(BodyName::Attribute(var, _)) = self.body_value(&name.id) else {
                 return Err(unsupported(name, "a del of this name in a class"));
             };
             self.vars.borrow_mut().get_mut(var).flagged = true;

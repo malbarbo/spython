@@ -501,7 +501,7 @@ impl<'a> Lowering<'a, '_> {
             Some(init) => Stmt::Expr(self.init_call(init, read(object), args)),
             None => self.set_args(class, read(object), args),
         });
-        stmts.extend(self.class_values(class, || read(object)));
+        stmts.extend(self.assign_field_defaults(class, || read(object)));
         Expr::block(stmts, read(object))
     }
 

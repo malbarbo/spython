@@ -12,7 +12,7 @@ use crate::cpython::{Class, traceback};
 use crate::ir::{Binding, ClassId, Expr, Func, Place, Rep, Stmt, VarId};
 use crate::lower::build::{generated_call, load_global};
 use crate::lower::class_flow::{Flow, Held as HeldNames, changed_names};
-use crate::lower::scope::{ClassBody, ClassName, ClassValue, Comprehension, Locals, Scope};
+use crate::lower::scope::{BodyName, ClassBody, ClassName, Comprehension, Locals, Scope};
 use crate::lower::shapes::{Shape, expr_shape};
 use crate::lower::{HashSet, Lowering, Unit, unsupported};
 
@@ -280,8 +280,8 @@ impl<'a> Lowering<'a, '_> {
                     body.extend(self.default_values(method, declared.func())?);
                     let plain = self.classes.borrow().get(class).kind == Kind::Plain;
                     let value = match declared.kind {
-                        MethodKind::Static if plain => ClassValue::Static(class),
-                        _ => ClassValue::Unread,
+                        MethodKind::Static if plain => BodyName::Static(class),
+                        _ => BodyName::Unread,
                     };
                     self.add_class_name(ClassName {
                         name: method.name.to_string(),
@@ -307,9 +307,9 @@ impl<'a> Lowering<'a, '_> {
                 .map(|&name| ClassName {
                     name: name.to_owned(),
                     value: match (held.get(name), self.body_attribute(class, name)) {
-                        (None, _) => ClassValue::Missing,
-                        (Some(true), Some((var, rep))) => ClassValue::Attribute(var, rep),
-                        _ => ClassValue::Unread,
+                        (None, _) => BodyName::Missing,
+                        (Some(true), Some((var, rep))) => BodyName::Attribute(var, rep),
+                        _ => BodyName::Unread,
                     },
                 })
                 .collect()
@@ -317,7 +317,7 @@ impl<'a> Lowering<'a, '_> {
         let before: HeldNames = (changed.iter())
             .filter_map(|name| {
                 let value = self.body_value(name)?;
-                Some((*name, matches!(value, ClassValue::Attribute(..))))
+                Some((*name, matches!(value, BodyName::Attribute(..))))
             })
             .collect();
         let mut flow = Flow::default();
@@ -484,8 +484,8 @@ impl<'a> Lowering<'a, '_> {
         // In the body of a dataclass, the name may give the object of
         // `field(...)`, which the compiler does not have.
         let value = match self.classes.borrow().get(class).kind {
-            Kind::Plain => ClassValue::Attribute(var, rep),
-            _ => ClassValue::Unread,
+            Kind::Plain => BodyName::Attribute(var, rep),
+            _ => BodyName::Unread,
         };
         self.add_class_name(ClassName {
             name: name.to_owned(),
