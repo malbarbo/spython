@@ -856,7 +856,7 @@ impl Lowering<'_, '_> {
             return Some(self.sequence_prelude("sequence", "range_index_arguments", vec![given]));
         }
         // `index` of a range takes an `int` alone, as a value of any type.
-        self.object_method(object, call, ("index_object", "index_object"), Vec::new)
+        self.own_method(object, "index_object", vec![uniform(x())])
     }
 
     /// `object.count(x)`, with the `x` of `call`, where `object` is a `str`
