@@ -1681,40 +1681,6 @@ fn level1_forbids_for() {
 }
 
 #[test]
-fn level1_forbids_while() {
-    let (_, err, success) = run_level(
-        1,
-        indoc! {"
-        x: int = 0
-        while x < 10:
-            x = x + 1
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("forbidden-loop"));
-}
-
-#[test]
-fn level1_forbids_list_literal() {
-    let (_, err, success) = run_level(1, "x: list[int] = [1, 2, 3]\n");
-    assert!(!success);
-    assert!(err.contains("forbidden-collection-literal"));
-}
-
-#[test]
-fn level1_forbids_class() {
-    let (_, err, success) = run_level(
-        1,
-        indoc! {"
-        class Foo:
-            x: int = 0
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("forbidden-class"));
-}
-
-#[test]
 fn level1_allows_string_indexing() {
     let (out, _, success) = run_level(
         1,
@@ -1729,21 +1695,6 @@ fn level1_allows_string_indexing() {
 }
 
 #[test]
-fn level2_allows_class() {
-    let (_, _, success) = run_level(
-        2,
-        indoc! {"
-        from dataclasses import dataclass
-        @dataclass
-        class Point:
-            x: int
-            y: int
-    "},
-    );
-    assert!(success);
-}
-
-#[test]
 fn level2_forbids_methods() {
     let (_, err, success) = run_level(
         2,
@@ -1755,19 +1706,6 @@ fn level2_forbids_methods() {
     );
     assert!(!success);
     assert!(err.contains("forbidden-class-method"));
-}
-
-#[test]
-fn level2_forbids_for() {
-    let (_, err, success) = run_level(
-        2,
-        indoc! {"
-        for i in range(10):
-            pass
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("forbidden-loop"));
 }
 
 #[test]
@@ -1814,27 +1752,6 @@ fn level3_allows_while() {
     );
     assert!(success);
     assert_eq!(out, "3\n");
-}
-
-#[test]
-fn level3_forbids_comprehension() {
-    let (_, err, success) = run_level(3, "x: list[int] = [i for i in range(10)]\n");
-    assert!(!success);
-    assert!(err.contains("forbidden-comprehension"));
-}
-
-#[test]
-fn level3_forbids_lambda() {
-    let (_, err, success) = run_level(3, "f = lambda x: x + 1\n");
-    assert!(!success);
-    assert!(err.contains("forbidden-lambda"));
-}
-
-#[test]
-fn level3_forbids_dict_literal() {
-    let (_, err, success) = run_level(3, "x: dict[str, int] = {'a': 1}\n");
-    assert!(!success);
-    assert!(err.contains("forbidden-collection-literal"));
 }
 
 #[test]
@@ -1890,21 +1807,6 @@ fn level4_forbids_global() {
     );
     assert!(!success);
     assert!(err.contains("forbidden-construct"));
-}
-
-#[test]
-fn level5_allows_global() {
-    let (_, _, success) = run_level(
-        5,
-        indoc! {"
-        x: int = 0
-        def f() -> None:
-            global x
-            x = 1
-        f()
-    "},
-    );
-    assert!(success);
 }
 
 #[test]
@@ -1966,27 +1868,6 @@ fn level5_accepts_a_yield_from_statement_over_an_iterator_or_a_list() {
 }
 
 #[test]
-fn level5_rejects_the_value_of_a_yield_from_over_an_iterator() {
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        from typing import Iterator
-
-        def i() -> Iterator[int]:
-            yield 1
-
-        def b() -> Iterator[int]:
-            r = yield from i()
-            print(r)
-
-        print(list(b()))
-        "},
-    );
-    assert!(!success);
-    assert!(err.contains("Unknown"), "{err}");
-}
-
-#[test]
 fn level5_accepts_an_attribute_that_a_base_declares_without_an_annotation() {
     let (out, err, success) = run_level(
         5,
@@ -2006,43 +1887,6 @@ fn level5_accepts_an_attribute_that_a_base_declares_without_an_annotation() {
     );
     assert!(success, "{err}");
     assert_eq!(out, "default default None\n");
-}
-
-#[test]
-fn level5_checks_an_attribute_that_a_base_declares_against_its_type() {
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        class Style:
-            name: str = 'unnamed'
-
-        class Default(Style):
-            name = 1
-        "},
-    );
-    assert!(!success);
-    assert!(err.contains("invalid-assignment"), "{err}");
-    assert!(!err.contains("missing-attribute-annotation"), "{err}");
-}
-
-#[test]
-fn level5_requires_an_annotation_for_an_attribute_that_no_base_declares() {
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        class Style:
-            plain = abs(1)
-
-        class Default(Style):
-            plain = abs(2)
-        "},
-    );
-    assert!(!success);
-    assert_eq!(
-        err.matches("missing-attribute-annotation").count(),
-        2,
-        "{err}"
-    );
 }
 
 #[test]
@@ -2073,65 +1917,7 @@ fn level5_takes_the_type_of_an_attribute_from_a_literal() {
     assert_eq!(out, "Sub -1 0.5 True\n('py', 'pyw') ['py'] {'py'}\n");
 }
 
-#[test]
-fn level5_checks_an_override_against_the_type_of_a_literal() {
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        class Lexer:
-            name = 'Python'
-            priority = 1
-
-        class Sub(Lexer):
-            name: int = 3
-            priority = 'high'
-        "},
-    );
-    assert!(!success);
-    assert!(err.contains("incompatible-attribute-override"), "{err}");
-    assert!(err.contains("invalid-assignment"), "{err}");
-    assert!(!err.contains("missing-attribute-annotation"), "{err}");
-}
-
-#[test]
-fn level5_requires_an_annotation_for_an_attribute_that_a_literal_cannot_declare() {
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        class Lexer:
-            empty = []
-            numbers = [1, 2]
-            text = f'{1}'
-            twice = 1
-            twice = 2
-        "},
-    );
-    assert!(!success);
-    assert_eq!(
-        err.matches("missing-attribute-annotation").count(),
-        5,
-        "{err}"
-    );
-}
-
 // --- Non-boolean condition tests (levels 0–3) ---
-
-#[test]
-fn level1_forbids_non_bool_if() {
-    let (_, err, success) = run_level(
-        1,
-        indoc! {"
-        x: int = 3
-        if x:
-            pass
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("non-boolean-condition"),
-        "expected non-boolean-condition in stderr: {err}"
-    );
-}
 
 #[test]
 fn level1_allows_bool_if() {
@@ -2145,36 +1931,6 @@ fn level1_allows_bool_if() {
     );
     assert!(success, "stderr: {err}");
     assert_eq!(out, "ok\n");
-}
-
-#[test]
-fn level1_forbids_non_bool_elif() {
-    let (_, err, success) = run_level(
-        1,
-        indoc! {"
-        def f(x: int) -> None:
-            if x > 0:
-                pass
-            elif x:
-                pass
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("non-boolean-condition"), "stderr: {err}");
-}
-
-#[test]
-fn level3_forbids_non_bool_while() {
-    let (_, err, success) = run_level(
-        3,
-        indoc! {"
-        x: int = 3
-        while x:
-            x = x - 1
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("non-boolean-condition"), "stderr: {err}");
 }
 
 #[test]
@@ -2193,58 +1949,6 @@ fn level3_allows_bool_while() {
 }
 
 #[test]
-fn level1_forbids_non_bool_ternary() {
-    let (_, err, success) = run_level(
-        1,
-        indoc! {"
-        def f(x: int) -> int:
-            return 1 if x else 0
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("non-boolean-condition"), "stderr: {err}");
-}
-
-#[test]
-fn level1_forbids_non_bool_and_operand() {
-    let (_, err, success) = run_level(
-        1,
-        indoc! {"
-        def f(x: int, y: int) -> bool:
-            return x and y > 0
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("non-boolean-condition"), "stderr: {err}");
-}
-
-#[test]
-fn level1_forbids_non_bool_or_operand() {
-    let (_, err, success) = run_level(
-        1,
-        indoc! {"
-        def f(x: int, y: int) -> bool:
-            return x > 0 or y
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("non-boolean-condition"), "stderr: {err}");
-}
-
-#[test]
-fn level1_forbids_non_bool_not_operand() {
-    let (_, err, success) = run_level(
-        1,
-        indoc! {"
-        def f(x: int) -> bool:
-            return not x
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("non-boolean-condition"), "stderr: {err}");
-}
-
-#[test]
 fn level1_allows_bool_logical_ops() {
     let (out, err, success) = run_level(
         1,
@@ -2258,131 +1962,7 @@ fn level1_allows_bool_logical_ops() {
     assert_eq!(out, "True\n");
 }
 
-#[test]
-fn level1_forbids_non_bool_assert() {
-    let (_, err, success) = run_level(
-        1,
-        indoc! {"
-        x: int = 1
-        assert x
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("non-boolean-condition"), "stderr: {err}");
-}
-
 // --- Bool in arithmetic tests (levels 0–3) ---
-
-#[test]
-fn level0_forbids_bool_plus_int() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int) -> int:
-            return x + True
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("bool-in-arithmetic"),
-        "expected bool-in-arithmetic in stderr: {err}"
-    );
-}
-
-#[test]
-fn level0_forbids_int_times_bool() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int, b: bool) -> int:
-            return x * b
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("bool-in-arithmetic"), "stderr: {err}");
-}
-
-#[test]
-fn level0_forbids_bool_sub() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int) -> int:
-            return True - x
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("bool-in-arithmetic"), "stderr: {err}");
-}
-
-#[test]
-fn level0_forbids_bool_div() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int) -> float:
-            return x / True
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("bool-in-arithmetic"), "stderr: {err}");
-}
-
-#[test]
-fn level0_forbids_bool_floordiv() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int) -> int:
-            return x // True
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("bool-in-arithmetic"), "stderr: {err}");
-}
-
-#[test]
-fn level0_forbids_bool_mod() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int) -> int:
-            return x % True
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("bool-in-arithmetic"), "stderr: {err}");
-}
-
-#[test]
-fn level0_forbids_bool_pow() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int) -> int:
-            return x ** True
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("bool-in-arithmetic"), "stderr: {err}");
-}
-
-#[test]
-fn level0_forbids_bool_arguments_of_pow() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int, b: bool) -> int:
-            return pow(b, x) + pow(x, exp=b) + pow(x, x, b)
-    "},
-    );
-    assert!(!success);
-    assert_eq!(
-        err.matches("error[bool-in-arithmetic]").count(),
-        3,
-        "stderr: {err}"
-    );
-}
 
 #[test]
 fn level4_allows_bool_arguments_of_pow() {
@@ -2396,73 +1976,6 @@ fn level4_allows_bool_arguments_of_pow() {
     );
     assert!(success, "stderr: {err}");
     assert_eq!(out, "3\n");
-}
-
-#[test]
-fn level0_forbids_bool_shift() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int) -> int:
-            return True << x
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("bool-in-arithmetic"), "stderr: {err}");
-}
-
-#[test]
-fn level3_forbids_bool_aug_assign() {
-    let (_, err, success) = run_level(
-        3,
-        indoc! {"
-        def f() -> int:
-            x: int = 0
-            x += True
-            return x
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("bool-in-arithmetic"), "stderr: {err}");
-}
-
-#[test]
-fn level0_forbids_unary_minus_bool() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(b: bool) -> int:
-            return -b
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("bool-in-arithmetic"), "stderr: {err}");
-}
-
-#[test]
-fn level0_forbids_unary_plus_bool() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(b: bool) -> int:
-            return +b
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("bool-in-arithmetic"), "stderr: {err}");
-}
-
-#[test]
-fn level1_forbids_a_union_with_bool_in_arithmetic() {
-    let (_, err, success) = run_level(
-        1,
-        indoc! {"
-        def f(c: bool, x: int) -> int:
-            return (True if c else x) * 2
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("bool-in-arithmetic"), "stderr: {err}");
 }
 
 #[test]
@@ -2525,20 +2038,6 @@ fn level4_allows_bool_variables_in_arithmetic() {
 }
 
 #[test]
-fn level3_reports_only_the_lint_for_a_bool_in_arithmetic() {
-    let (_, err, success) = run_level(
-        3,
-        indoc! {"
-        def f(x: int, b: bool) -> int:
-            return x + b
-    "},
-    );
-    assert!(!success);
-    assert_eq!(err.matches("error[").count(), 1, "stderr: {err}");
-    assert!(err.contains("bool-in-arithmetic"), "stderr: {err}");
-}
-
-#[test]
 fn level3_rejects_an_int_where_a_float_goes() {
     let (_, err, success) = run_level(
         3,
@@ -2571,88 +2070,6 @@ fn level3_rejects_an_int_where_a_float_goes() {
 }
 
 #[test]
-fn level3_rejects_an_int_assigned_to_a_float() {
-    let (_, err, success) = run_level(
-        3,
-        indoc! {"
-        from dataclasses import dataclass
-
-        @dataclass
-        class Point:
-            x: float
-
-        def f(p: Point) -> float:
-            t: float = 0.0
-            t = 1
-            p.x = 3
-            a: float = 0.0
-            b: float = 0.0
-            a, b = 1, 2.0
-            print(t, a, b)
-            return 0.0
-    "},
-    );
-    assert!(!success);
-    assert_eq!(
-        err.matches("error[int-as-float]").count(),
-        3,
-        "stderr: {err}"
-    );
-}
-
-#[test]
-fn level3_rejects_a_number_in_the_items_of_a_display() {
-    let (_, err, success) = run_level(
-        3,
-        indoc! {"
-        def f(c: bool, more: dict[str, float]) -> list[float]:
-            ys: list[float] = [1, 2.0, *[3.0]]
-            zs: tuple[float, float] = (1, 2.0)
-            ws: tuple[float, ...] = (1.0, 2)
-            s: set[float] = {x for x in [3]}
-            d: dict[str, float] = {'a': 1, **more}
-            ns: list[int] = [True, 2]
-            print(ys, zs, ws, s, d, ns)
-            return [3 if c else 3.5]
-    "},
-    );
-    assert!(!success);
-    assert_eq!(
-        err.matches("error[int-as-float]").count(),
-        6,
-        "stderr: {err}"
-    );
-    assert_eq!(
-        err.matches("error[bool-as-number]").count(),
-        1,
-        "stderr: {err}"
-    );
-}
-
-#[test]
-fn level3_rejects_a_union_with_a_bool_where_an_int_goes() {
-    let (_, err, success) = run_level(
-        3,
-        indoc! {"
-        def k(n: int) -> int:
-            return n
-
-        def f(c: bool) -> int:
-            y = True if c else 1
-            m: int = y
-            print(m, k(y))
-            return y
-    "},
-    );
-    assert!(!success);
-    assert_eq!(
-        err.matches("error[bool-as-number]").count(),
-        3,
-        "stderr: {err}"
-    );
-}
-
-#[test]
 fn level3_allows_an_int_beside_a_power_of_ints() {
     let (out, err, success) = run_level(
         3,
@@ -2676,25 +2093,6 @@ fn level3_allows_an_int_where_a_complex_goes() {
         print(w)
     "},
         "1\n",
-    );
-}
-
-#[test]
-fn level3_rejects_an_int_in_a_call_of_a_callable() {
-    let (_, err, success) = run_level(
-        3,
-        indoc! {"
-        from typing import Callable
-
-        def apply(f: Callable[[float], float]) -> float:
-            return f(1)
-    "},
-    );
-    assert!(!success);
-    assert_eq!(
-        err.matches("error[int-as-float]").count(),
-        1,
-        "stderr: {err}"
     );
 }
 
@@ -2730,27 +2128,6 @@ fn level4_allows_an_int_where_a_float_goes() {
 }
 
 #[test]
-fn level3_rejects_a_bool_where_a_number_goes() {
-    let (_, err, success) = run_level(
-        3,
-        indoc! {"
-        def positive(x: int) -> int:
-            return x > 0
-
-        def f(c: bool) -> float:
-            n: int = c
-            return positive(True if c else 2)
-    "},
-    );
-    assert!(!success);
-    assert_eq!(
-        err.matches("error[bool-as-number]").count(),
-        3,
-        "stderr: {err}"
-    );
-}
-
-#[test]
 fn level5_allows_a_bool_where_the_annotation_says_int() {
     let (out, err, success) = run_level(
         5,
@@ -2763,81 +2140,6 @@ fn level5_allows_a_bool_where_the_annotation_says_int() {
     );
     assert!(success, "stderr: {err}");
     assert_eq!(out, "2\n");
-}
-
-#[test]
-fn level0_rejects_a_power_of_ints_where_the_annotation_says_int() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(n: int) -> int:
-            return 2 ** n
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("expected `int`, found `float`"),
-        "stderr: {err}"
-    );
-    assert!(
-        err.contains("The exponent can be negative"),
-        "stderr: {err}"
-    );
-}
-
-#[test]
-fn level5_does_not_blame_the_exponent_of_a_float_base() {
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        def f(x: int | float, n: int) -> int:
-            y: int = 2
-            y **= x
-            return x ** 2 + pow(x, n)
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("found `float`"), "stderr: {err}");
-    assert!(
-        !err.contains("The exponent can be negative"),
-        "stderr: {err}"
-    );
-}
-
-#[test]
-fn level5_does_not_explain_a_power_where_the_int_does_not_fit() {
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        def f(a: int, b: int) -> str:
-            return a ** b
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("found `float`"), "stderr: {err}");
-    assert!(
-        !err.contains("The exponent can be negative"),
-        "stderr: {err}"
-    );
-}
-
-#[test]
-fn level3_explains_why_a_power_assignment_is_not_an_int() {
-    let (_, err, success) = run_level(
-        3,
-        indoc! {"
-        def f(n: int, xs: list[int]) -> None:
-            k: int = 3
-            k **= n
-            xs.append(pow(2, n))
-    "},
-    );
-    assert!(!success);
-    assert_eq!(
-        err.matches("The exponent can be negative").count(),
-        2,
-        "stderr: {err}"
-    );
 }
 
 #[test]
@@ -2869,88 +2171,6 @@ fn level0_allows_int_of_a_power_of_ints() {
 }
 
 #[test]
-fn level0_rejects_a_float_exponent_and_suggests_math_sqrt() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(a: float) -> float:
-            return a ** 0.5
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("float-exponent"), "stderr: {err}");
-    assert!(err.contains("`math.sqrt`"), "stderr: {err}");
-}
-
-#[test]
-fn level5_rejects_a_float_exponent_with_a_base_that_can_be_negative() {
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        import math
-        def f(x: float, y: float, n: int, k: int) -> None:
-            p = pow
-            xs = [x, 0.5]
-            print(x ** y)
-            k **= y
-            print(pow(x, 0.5))
-            print(pow(exp=0.5, base=x))
-            print(p(x, 0.5))
-            print(pow(*xs))
-            print(0 ** x)
-            print(0.0 ** x)
-            print(x ** -0.0)
-            print(n ** x)
-            print(math.e ** x)
-            print((-8) ** (1 / 3))
-            print(x ** (2 ** n))
-            x **= y
-    "},
-    );
-    assert!(!success);
-    for line in 5..=18 {
-        assert!(
-            err.contains(&format!("main.py:{line}:")),
-            "line {line}, stderr: {err}"
-        );
-    }
-    assert_eq!(
-        err.matches("error[float-exponent]").count(),
-        14,
-        "stderr: {err}"
-    );
-    assert!(err.contains("`math.exp(x)`"), "stderr: {err}");
-    assert!(err.contains("without `*` or `**`"), "stderr: {err}");
-}
-
-#[test]
-fn level5_rejects_a_float_exponent_of_a_zero_base_for_the_exponent_minus_zero() {
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        def f(x: float, b: bool) -> None:
-            print(0 ** x)
-            print(0.0 ** x)
-            print(b ** x)
-            print(pow(False, x))
-            print((-0.0) ** x)
-    "},
-    );
-    assert!(!success);
-    assert_eq!(
-        err.matches("of `-0.0` with the base `0` raises `ZeroDivisionError`")
-            .count(),
-        4,
-        "stderr: {err}"
-    );
-    assert_eq!(
-        err.matches("when the base is negative").count(),
-        1,
-        "stderr: {err}"
-    );
-}
-
-#[test]
 fn level5_allows_a_float_exponent_with_a_positive_base_or_a_whole_exponent() {
     assert_level_takes(
         5,
@@ -2964,89 +2184,6 @@ fn level5_allows_a_float_exponent_with_a_positive_base_or_a_whole_exponent() {
     "},
         "4.0 4.0 0.25\n4.0 0.25 -8.0\n(2+0j) 2 -8.0\n",
     );
-}
-
-#[test]
-fn level0_rejects_is_with_an_int_and_suggests_eq() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def is_zero(n: int) -> bool:
-            return n is 0
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains(
-            "error[is-comparison]: Whether two values of type `int` are the same object \
-             depends on the implementation; use `==`"
-        ),
-        "stderr: {err}"
-    );
-}
-
-#[test]
-fn level5_rejects_is_with_a_value_whose_identity_depends_on_the_implementation() {
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        from typing import Any
-        def f[T](n: int, x: float, z: complex, s: str, by: bytes,
-                 t: tuple[int, int], m: int | None, a: Any, o: object,
-                 v: T, w: T) -> None:
-            print(n is 1000)
-            print(x is x)
-            print(z is z)
-            print(s is 'a')
-            print(by is b'a')
-            print(t is (1, 2))
-            print(m is n)
-            print(a is a)
-            print(o is o)
-            print(v is w)
-            print(n is not 1000)
-            print(0 < n is n)
-    "},
-    );
-    assert!(!success);
-    for line in 5..=16 {
-        assert!(
-            err.contains(&format!(":{line}:")),
-            "line {line}, stderr: {err}"
-        );
-    }
-    assert_eq!(
-        err.matches("error[is-comparison]").count(),
-        12,
-        "stderr: {err}"
-    );
-    assert!(err.contains("use `!=`"), "stderr: {err}");
-}
-
-#[test]
-fn level4_rejects_is_with_a_bool_literal_and_suggests_the_value() {
-    let (_, err, success) = run_level(
-        4,
-        indoc! {"
-            def f(b: bool) -> None:
-                print(b is True)
-                print(b is not False)
-                print(False is b)
-                print(b is not True)
-    "},
-    );
-    assert!(!success);
-    assert_eq!(
-        err.matches("use the value directly").count(),
-        2,
-        "stderr: {err}"
-    );
-    assert_eq!(
-        err.matches("use `not` and the value").count(),
-        2,
-        "stderr: {err}"
-    );
-    assert!(!err.contains("true-false-comparison"), "stderr: {err}");
 }
 
 #[test]
@@ -3104,35 +2241,6 @@ fn level4_allows_non_bool_if() {
 // --- Chained comparison tests ---
 
 #[test]
-fn level0_forbids_chained_comparison() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(a: int, b: int, c: int) -> bool:
-            return a < b < c
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("chained-comparison"),
-        "expected chained-comparison in stderr: {err}"
-    );
-}
-
-#[test]
-fn level1_forbids_mixed_chained_comparison() {
-    let (_, err, success) = run_level(
-        1,
-        indoc! {"
-        def f(a: int, b: int, c: int) -> bool:
-            return a == b != c
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("chained-comparison"), "stderr: {err}");
-}
-
-#[test]
 fn level0_allows_single_comparison() {
     let (out, err, success) = run_level(
         0,
@@ -3161,51 +2269,6 @@ fn level4_allows_chained_comparison() {
 }
 
 // --- Bare expression statement tests ---
-
-#[test]
-fn level0_forbids_bare_binop_statement() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int) -> int:
-            x + 1
-            return x
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("bare-expression"),
-        "expected bare-expression in stderr: {err}"
-    );
-}
-
-#[test]
-fn level0_forbids_bare_name_statement() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int) -> int:
-            x
-            return x
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("bare-expression"), "stderr: {err}");
-}
-
-#[test]
-fn level0_forbids_bare_compare_statement() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int) -> int:
-            x == 0
-            return x
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("bare-expression"), "stderr: {err}");
-}
 
 #[test]
 fn level0_allows_call_statement() {
@@ -3254,35 +2317,6 @@ fn level4_allows_bare_expression_statement() {
 // --- Default argument tests ---
 
 #[test]
-fn level0_forbids_default_arg() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int = 0) -> int:
-            return x
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("forbidden-default-arg"),
-        "expected forbidden-default-arg in stderr: {err}"
-    );
-}
-
-#[test]
-fn level3_forbids_default_arg_kwonly() {
-    let (_, err, success) = run_level(
-        3,
-        indoc! {"
-        def f(*, x: int = 0) -> int:
-            return x
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("forbidden-default-arg"), "stderr: {err}");
-}
-
-#[test]
 fn level0_allows_function_without_default() {
     let (out, err, success) = run_level(
         0,
@@ -3313,22 +2347,6 @@ fn level4_allows_default_arg() {
 // --- Naming convention tests ---
 
 #[test]
-fn level0_flags_camelcase_function_name() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def myFunction(x: int) -> int:
-            return x
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("invalid-function-name"),
-        "expected invalid-function-name in stderr: {err}"
-    );
-}
-
-#[test]
 fn level0_allows_lowercase_function_name() {
     let (out, err, success) = run_level(
         0,
@@ -3357,72 +2375,6 @@ fn level0_allows_dunder_function_name() {
 }
 
 #[test]
-fn level2_flags_lowercase_class_name() {
-    let (_, err, success) = run_level(
-        2,
-        indoc! {"
-        from dataclasses import dataclass
-        @dataclass
-        class my_class:
-            x: int
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("invalid-class-name"),
-        "expected invalid-class-name in stderr: {err}"
-    );
-}
-
-#[test]
-fn level2_flags_underscore_class_name() {
-    let (_, err, success) = run_level(
-        2,
-        indoc! {"
-        from dataclasses import dataclass
-        @dataclass
-        class My_Class:
-            x: int
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("invalid-class-name"),
-        "expected invalid-class-name in stderr: {err}"
-    );
-}
-
-#[test]
-fn level2_allows_capwords_class_name() {
-    let (_, err, success) = run_level(
-        2,
-        indoc! {"
-        from dataclasses import dataclass
-        @dataclass
-        class MyClass:
-            x: int
-    "},
-    );
-    assert!(success, "stderr: {err}");
-}
-
-#[test]
-fn level0_flags_uppercase_argument_name() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(X: int) -> int:
-            return X
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("invalid-argument-name"),
-        "expected invalid-argument-name in stderr: {err}"
-    );
-}
-
-#[test]
 fn level0_allows_self_in_methods() {
     // 'self' is lowercase, so it's not flagged.
     let (out, err, success) = run_level(
@@ -3437,23 +2389,6 @@ fn level0_allows_self_in_methods() {
     );
     assert!(success, "stderr: {err}");
     assert_eq!(out, "7\n");
-}
-
-#[test]
-fn level0_flags_uppercase_variable_in_function() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int) -> int:
-            Y: int = x + 1
-            return Y
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("non-lowercase-variable-in-function"),
-        "expected non-lowercase-variable-in-function in stderr: {err}"
-    );
 }
 
 #[test]
@@ -3472,104 +2407,7 @@ fn level0_allows_uppercase_module_constant() {
     assert_eq!(out, "100\n");
 }
 
-#[test]
-fn level3_flags_uppercase_for_loop_variable() {
-    let (_, err, success) = run_level(
-        3,
-        indoc! {"
-        def f() -> None:
-            for I in range(3):
-                print(I)
-        f()
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("non-lowercase-variable-in-function"),
-        "expected non-lowercase-variable-in-function in stderr: {err}"
-    );
-}
-
-#[test]
-fn level2_flags_lowercase_enum_member() {
-    let (_, err, success) = run_level(
-        2,
-        indoc! {"
-        from enum import IntEnum
-        class Color(IntEnum):
-            red = 1
-            blue = 2
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("non-uppercase-enum-member"),
-        "expected non-uppercase-enum-member in stderr: {err}"
-    );
-}
-
-#[test]
-fn level2_flags_mixedcase_enum_member() {
-    let (_, err, success) = run_level(
-        2,
-        indoc! {"
-        from enum import StrEnum
-        class Dir(StrEnum):
-            Up = 'u'
-            Down = 'd'
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("non-uppercase-enum-member"),
-        "expected non-uppercase-enum-member in stderr: {err}"
-    );
-}
-
-#[test]
-fn level2_allows_uppercase_enum_member() {
-    let (_, err, success) = run_level(
-        2,
-        indoc! {"
-        from enum import IntEnum
-        class Color(IntEnum):
-            RED = 1
-            DARK_BLUE = 2
-    "},
-    );
-    assert!(success, "stderr: {err}");
-}
-
 // --- Comparison style tests ---
-
-#[test]
-fn level0_flags_eq_none() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int) -> bool:
-            return x == None
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("none-comparison"),
-        "expected none-comparison in stderr: {err}"
-    );
-}
-
-#[test]
-fn level0_flags_neq_none() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int) -> bool:
-            return x != None
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("none-comparison"), "stderr: {err}");
-}
 
 #[test]
 fn level0_allows_is_none() {
@@ -3586,51 +2424,6 @@ fn level0_allows_is_none() {
 }
 
 #[test]
-fn level0_flags_eq_true() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: bool) -> bool:
-            return x == True
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("true-false-comparison"),
-        "expected true-false-comparison in stderr: {err}"
-    );
-}
-
-#[test]
-fn level0_flags_eq_false() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: bool) -> bool:
-            return x == False
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("true-false-comparison"), "stderr: {err}");
-}
-
-#[test]
-fn level4_flags_not_in_membership() {
-    let (_, err, success) = run_level(
-        4,
-        indoc! {"
-        def f(xs: list[int]) -> bool:
-            return not 1 in xs
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("not-in-test"),
-        "expected not-in-test in stderr: {err}"
-    );
-}
-
-#[test]
 fn level4_allows_not_in() {
     let (out, err, success) = run_level(
         4,
@@ -3644,41 +2437,7 @@ fn level4_allows_not_in() {
     assert_eq!(out, "True\n");
 }
 
-#[test]
-fn level4_flags_not_is_identity() {
-    let (_, err, success) = run_level(
-        4,
-        indoc! {"
-        def f(x: object) -> bool:
-            return not x is None
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("not-is-test"),
-        "expected not-is-test in stderr: {err}"
-    );
-}
-
 // --- N805: first method argument must be `self` ---
-
-#[test]
-fn level4_flags_method_first_arg_not_self() {
-    let (_, err, success) = run_level(
-        4,
-        indoc! {"
-        class Box:
-            x: int
-            def __init__(this, x: int) -> None:
-                this.x = x
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("invalid-first-argument-name-for-method"),
-        "expected invalid-first-argument-name-for-method in stderr: {err}"
-    );
-}
 
 #[test]
 fn level4_allows_method_with_self() {
@@ -3716,41 +2475,6 @@ fn level4_skips_self_check_for_staticmethod() {
 // --- SIM103: needless bool ---
 
 #[test]
-fn level1_flags_needless_bool_if_else() {
-    let (_, err, success) = run_level(
-        1,
-        indoc! {"
-        def f(x: bool) -> bool:
-            if x:
-                return True
-            else:
-                return False
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("needless-bool"),
-        "expected needless-bool in stderr: {err}"
-    );
-}
-
-#[test]
-fn level1_flags_needless_bool_negated() {
-    let (_, err, success) = run_level(
-        1,
-        indoc! {"
-        def f(x: bool) -> bool:
-            if x:
-                return False
-            else:
-                return True
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("needless-bool"), "stderr: {err}");
-}
-
-#[test]
 fn level1_allows_direct_return() {
     let (out, err, success) = run_level(
         1,
@@ -3767,22 +2491,6 @@ fn level1_allows_direct_return() {
 // --- F541: f-string without placeholders ---
 
 #[test]
-fn level0_flags_f_string_without_placeholders() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {r#"
-        def f() -> str:
-            return f"hello"
-    "#},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("f-string-missing-placeholders"),
-        "expected f-string-missing-placeholders in stderr: {err}"
-    );
-}
-
-#[test]
 fn level0_allows_f_string_with_placeholder() {
     let (out, err, success) = run_level(
         0,
@@ -3797,23 +2505,6 @@ fn level0_allows_f_string_with_placeholder() {
 }
 
 // --- F841: unused variable (levels 0-3 only) ---
-
-#[test]
-fn level0_flags_unused_local() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(x: int) -> int:
-            y: int = x + 1
-            return x
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("unused-variable"),
-        "expected unused-variable in stderr: {err}"
-    );
-}
 
 #[test]
 fn level0_unused_variable_message_names_variable() {
@@ -3862,36 +2553,6 @@ fn level0_skips_underscore_prefixed() {
 }
 
 #[test]
-fn level3_flags_unused_for_target() {
-    let (_, err, success) = run_level(
-        3,
-        indoc! {"
-        def f() -> None:
-            for i in range(3):
-                print('hi')
-        f()
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("unused-variable"), "stderr: {err}");
-}
-
-#[test]
-fn level3_flags_unused_in_tuple_unpacking() {
-    let (_, err, success) = run_level(
-        3,
-        indoc! {"
-        def f() -> int:
-            a, b = (1, 2)
-            return a
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("unused-variable"), "stderr: {err}");
-    assert!(err.contains("`b`"), "stderr: {err}");
-}
-
-#[test]
 fn level3_allows_aug_assign_as_use() {
     // `x += 1` reads x; that counts as a use, so the original binding is
     // not flagged.
@@ -3907,39 +2568,6 @@ fn level3_allows_aug_assign_as_use() {
     );
     assert!(success, "stderr: {err}");
     assert_eq!(out, "1\n");
-}
-
-#[test]
-fn level3_aug_assign_alone_counts_as_use() {
-    // `x: int = 0; x += 1` — the AugAssign reads x, so we must NOT flag
-    // the original binding as unused, even when x isn't read elsewhere.
-    let (_, err, success) = run_level(
-        3,
-        indoc! {"
-        def f(out: list[int]) -> None:
-            count: int = 0
-            count += 1
-            out.append(count)
-        f([])
-    "},
-    );
-    assert!(success, "stderr: {err}");
-}
-
-#[test]
-fn level3_chained_eq_none_no_double_emit() {
-    let (_, err, success) = run_level(
-        4,
-        indoc! {"
-        def f(x: int, y: int) -> bool:
-            return x == None == y
-    "},
-    );
-    assert!(!success);
-    let count = err.matches("none-comparison").count();
-    // Two None literals → expect at most one diagnostic per literal.
-    // (Two None literals at distinct ranges → two emits is acceptable.)
-    assert!((1..=2).contains(&count), "unexpected count {count}: {err}");
 }
 
 #[test]
@@ -3971,84 +2599,6 @@ fn level0_does_not_flag_function_parameter() {
     );
     assert!(success, "stderr: {err}");
     assert_eq!(out, "1\n");
-}
-
-// --- PIE790: unnecessary `pass` ---
-
-#[test]
-fn level0_flags_unnecessary_pass_after_docstring() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {r#"
-        def f() -> None:
-            """Docstring."""
-            pass
-    "#},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("unnecessary-pass"),
-        "expected unnecessary-pass in stderr: {err}"
-    );
-}
-
-#[test]
-fn level0_allows_pass_as_only_body_stmt() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f() -> None:
-            pass
-        f()
-    "},
-    );
-    assert!(success, "stderr: {err}");
-}
-
-#[test]
-fn level5_still_flags_invalid_names() {
-    // Naming conventions apply at every level — they're a style rule, not a
-    // language-complexity gate.
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        def MyFunction(x: int) -> int:
-            return x
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("invalid-function-name"),
-        "expected invalid-function-name in stderr: {err}"
-    );
-}
-
-#[test]
-fn level5_allows_intenum_without_annotations() {
-    let (_, _err, success) = run_level(
-        5,
-        indoc! {"
-        from enum import IntEnum
-        class Color(IntEnum):
-            RED = 1
-            BLUE = 2
-    "},
-    );
-    assert!(success);
-}
-
-#[test]
-fn level5_allows_strenum_without_annotations() {
-    let (_, _err, success) = run_level(
-        5,
-        indoc! {"
-        from enum import StrEnum
-        class Dir(StrEnum):
-            UP = 'up'
-            DOWN = 'down'
-    "},
-    );
-    assert!(success);
 }
 
 // --- Format tests ---
@@ -4322,110 +2872,6 @@ fn a_reader_that_went_away_is_not_a_crash() {
             .expect("failed to wait for spython");
         assert_eq!(String::from_utf8_lossy(&out.stderr), "", "args: {args:?}");
     }
-}
-
-#[test]
-fn level0_rejects_a_dynamic_type_where_it_appears_first() {
-    let (_, err, success) = run_level(
-        0,
-        indoc! {"
-        def f(s: str) -> int:
-            return eval(s) + 1
-    "},
-    );
-    assert!(!success);
-    assert_eq!(err.matches("dynamic-type").count(), 1, "stderr: {err}");
-    assert!(
-        err.contains("Expression has type `Any`; spython needs to know the type of every value"),
-        "stderr: {err}"
-    );
-}
-
-#[test]
-fn level5_rejects_any_in_an_annotation() {
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        from typing import Any
-
-        def f(b: Any, xs: list[Any]) -> Any:
-            y: Any = b + 1
-            return y
-    "},
-    );
-    assert!(!success);
-    assert_eq!(err.matches("dynamic-type").count(), 4, "stderr: {err}");
-    assert_eq!(
-        err.matches("Type `Any` does not say what the value is")
-            .count(),
-        4,
-        "stderr: {err}"
-    );
-}
-
-#[test]
-fn level5_rejects_an_empty_list_or_dict_without_a_type() {
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        def f(lst: list[int], d: dict[str, int]) -> None:
-            print(lst == [], d == {})
-            xs = []
-            for x in xs:
-                print(x + 1)
-    "},
-    );
-    assert!(!success);
-    assert_eq!(err.matches("dynamic-type").count(), 3, "stderr: {err}");
-    assert_eq!(
-        err.matches("The list `[]` has type `list[Unknown]` here")
-            .count(),
-        2,
-        "stderr: {err}"
-    );
-    assert_eq!(
-        err.matches("The dict `{}` has type `dict[Unknown, Unknown]` here")
-            .count(),
-        1,
-        "stderr: {err}"
-    );
-}
-
-#[test]
-fn level5_rejects_a_lambda_parameter_without_a_type() {
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        from typing import Callable
-
-        def main() -> None:
-            h = lambda b: b
-            k: Callable[[int], int] = lambda n: n + 1
-            print(h, k, sorted([3, 1], key=lambda v: -v))
-    "},
-    );
-    assert!(!success);
-    assert_eq!(err.matches("dynamic-type").count(), 1, "stderr: {err}");
-    assert!(
-        err.contains("Parameter `b` has type `Unknown`"),
-        "stderr: {err}"
-    );
-}
-
-#[test]
-fn level5_rejects_a_name_imported_from_a_library_with_a_dynamic_type() {
-    // The stub of `enum` declares `_auto_null: Any`.
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        from enum import _auto_null
-
-        print(_auto_null)
-    "},
-    );
-    assert!(!success);
-    assert_eq!(err.matches("dynamic-type").count(), 1, "stderr: {err}");
-    assert!(err.contains("`_auto_null` has type `Any`"), "stderr: {err}");
 }
 
 #[test]

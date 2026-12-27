@@ -662,13 +662,24 @@ fn visit_module(
         }
     }
 }
+
 /// Print type errors to stderr. Pass `use_color = true` in WASM (ansi.ts renders
 /// the ANSI codes), or `stderr().is_terminal()` from the CLI binary.
 pub fn print_type_errors(db: &ProjectDatabase, diagnostics: &[Diagnostic], use_color: bool) {
+    eprint!("{}", type_errors_text(db, diagnostics, use_color));
+}
+
+/// The text of `diagnostics`, with the count of the errors at the end, and
+/// an empty one when there is none.
+pub fn type_errors_text(
+    db: &ProjectDatabase,
+    diagnostics: &[Diagnostic],
+    use_color: bool,
+) -> String {
     use ruff_db::diagnostic::render::{FullRenderer, Renderer};
     use std::fmt::Write;
     if diagnostics.is_empty() {
-        return;
+        return String::new();
     }
     let config = DisplayDiagnosticConfig::new("spython").color(use_color);
     let n = diagnostics
@@ -680,8 +691,9 @@ pub fn print_type_errors(db: &ProjectDatabase, diagnostics: &[Diagnostic], use_c
         let s = if n == 1 { "" } else { "s" };
         let _ = writeln!(buf, "Found {n} error{s}.");
     }
-    eprint!("{buf}");
+    buf
 }
+
 #[cfg(test)]
 mod reserved_name_tests {
     use super::*;

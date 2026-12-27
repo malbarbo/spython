@@ -363,6 +363,11 @@ In each step the renames come last.
     - R265 comes before R266, and both before the moves of R268.
     - R269: a test moves only if the engine alone gives its diagnostic. The
       tests of `cli.rs` that the comparison with wasm needs stay.
+      What was done: 93 tests are in `engine/tests/levels.rs`, over
+      `check_source`, and look at the text that the binary writes, which has
+      the id, the message and the notes. One refusal of each level stays in
+      `cli.rs` for that comparison, and so do the tests that look at the
+      output of a program.
 
 Each wave ends with `make check`, `make test`, `make coverage`, `/code-review
 medium` and `/simplify`, with the size of the corpus before and after. Wave C

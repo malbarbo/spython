@@ -157,19 +157,6 @@ is the rest.
   use only if one fits its subject. Otherwise leave the two maps, since the
   compiler turns a forgotten field into an error.
 
-## Tests
-
-- **R269**, low, `cli/tests/cli.rs:1495`: The tests of the lints of the engine
-  are split between checker.rs and 157 tests that start the binary.
-  Also: `cli/tests/cli.rs:1501`, `cli/tests/cli.rs:3945`,
-  `cli/tests/cli.rs:4224`, `engine/src/checker.rs:3006`.
-  Proposal: Move the levelN tests that expect a diagnostic to the engine, with
-  a helper that gives the id and the message. Those that ty itself reports have
-  to go through check_file, not only check_file_annotations. Keep in cli.rs the
-  tests of commands, options, colours and exit, and a few levels for the
-  comparison with wasm. Tests that a level allows a program and check its
-  output can become checks without a run.
-
 ## Against a recorded decision
 
 Only the user reopens the decision.
