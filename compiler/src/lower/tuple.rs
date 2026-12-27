@@ -111,7 +111,11 @@ impl Lowering<'_, '_> {
         (classes.ids.get(class))
             .map(|id| classes.get(*id))
             .filter(|declared| declared.kind == Kind::NamedTuple)
-            .map(|declared| Shape::Tuple(declared.shapes.clone()))
+            .map(|declared| {
+                let shapes = (declared.fields.iter())
+                    .map(|field| field.shape.clone().expect("a field of the program"));
+                Shape::Tuple(shapes.collect())
+            })
             .unwrap_or(shape)
     }
 

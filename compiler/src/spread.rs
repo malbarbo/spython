@@ -106,8 +106,8 @@ fn widest_in(classes: &[UserClass], class: ClassId, around: &mut Vec<ClassId>) -
     let fields = &classes.get(class.index()).expect("a class").fields;
     around.push(class);
     let fields = (fields.iter())
-        .map(|rep| {
-            let class = tuple_class(classes, *rep).filter(|class| !around.contains(class))?;
+        .map(|field| {
+            let class = tuple_class(classes, field.rep).filter(|class| !around.contains(class))?;
             Some(widest_in(classes, class, around))
         })
         .collect();
@@ -362,8 +362,8 @@ impl Reads {
         Spread {
             class,
             fields: (fields.iter().enumerate())
-                .map(|(i, rep)| {
-                    let class = tuple_class(classes, *rep)?;
+                .map(|(i, field)| {
+                    let class = tuple_class(classes, field.rep)?;
                     match self.field(u32::try_from(i).expect("fewer than 2^32 fields")) {
                         Some(reads) => (!reads.whole).then(|| reads.form(classes, class)),
                         None => Some(widest(classes, class)),
@@ -441,11 +441,11 @@ fn split(
 
 /// The slots of a tuple of `form`, whose variables come from `ids`.
 fn slots(classes: &[UserClass], form: &Spread, ids: &mut impl Iterator<Item = VarId>) -> Vec<Slot> {
-    let reps = &classes.get(form.class.index()).expect("a class").fields;
-    (reps.iter().zip(&form.fields))
-        .map(|(rep, sub)| match sub {
+    let fields = &classes.get(form.class.index()).expect("a class").fields;
+    (fields.iter().zip(&form.fields))
+        .map(|(field, sub)| match sub {
             Some(sub) => Slot::Fields(slots(classes, sub, ids)),
-            None if *rep == Rep::None => Slot::Var(None),
+            None if field.rep == Rep::None => Slot::Var(None),
             None => Slot::Var(Some(ids.next().expect("a variable for each field"))),
         })
         .collect()

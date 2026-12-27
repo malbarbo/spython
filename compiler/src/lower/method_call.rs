@@ -363,7 +363,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (index, shape) = {
             let classes = self.classes.borrow();
             let index = classes.field_index(class, name).expect("a field") as usize;
-            (index, classes.get(class).shapes.get(index).cloned())
+            let field = classes.get(class).fields.get(index).expect("a field");
+            (index, field.shape.clone())
         };
         if !shape.is_some_and(|shape| self.is_never_callable(shape)) {
             let text = "a call of a field of a NamedTuple with the name of a method of tuple";

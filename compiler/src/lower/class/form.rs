@@ -10,7 +10,7 @@ use super::dataclass::{Options, dataclass_fields};
 use super::declare::{COMPILED_SPECIAL, Implicit, is_special};
 use super::init::InitCalls;
 use super::text::is_conversion;
-use super::{Checked, Kind, Method, MethodKind};
+use super::{Checked, Field, Kind, Method, MethodKind};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{Binding, ClassId, Expr, Hinted, Rep, Site, Stmt, Undefined};
@@ -31,8 +31,7 @@ pub(super) struct CopyForm<'a> {
     pub(super) base: Option<ClassId>,
     pub(super) checked: Checked,
     pub(super) methods: Vec<Method<'a>>,
-    pub(super) shapes: Vec<Shape>,
-    pub(super) fields: Vec<(String, Rep)>,
+    pub(super) fields: Vec<Field>,
 }
 
 /// What [`Lowering::plain_form`] finds in a class without a decorator.
@@ -112,26 +111,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "a class of the prelude without attributes of the class"
         );
         // The fields of the base come first.
-        let (mut fields, mut shapes) = base.map_or_else(Default::default, |base| {
-            let classes = self.classes.borrow();
-            let base = classes.get(base);
-            (base.fields.clone(), base.shapes.clone())
+        let mut fields = base.map_or_else(Vec::new, |base| {
+            self.classes.borrow().get(base).fields.clone()
         });
         for (name, shape) in &checked {
-            if fields.iter().any(|(field, _)| field == name) {
+            if fields.iter().any(|field| field.name == *name) {
                 continue;
             }
             let rep = self
                 .rep_of(Some(shape.clone()))
                 .expect("a field of a class of the prelude with a rep");
-            fields.push((name.clone(), rep));
-            shapes.push(shape.clone());
+            fields.push(Field::new(name.clone(), rep, Some(shape.clone())));
         }
         CopyForm {
             base,
             checked,
             methods,
-            shapes,
             fields,
         }
     }

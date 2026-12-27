@@ -111,10 +111,10 @@ impl Layout {
                         next - 1
                     })
                 };
-                let (slots, flags) = (class.fields.iter().zip(&class.optional))
-                    .map(|(rep, optional)| {
-                        let slot = take(*rep != Rep::None);
-                        (slot, take(*optional && needs_flag(*rep)))
+                let (slots, flags) = (class.fields.iter())
+                    .map(|field| {
+                        let slot = take(field.rep != Rep::None);
+                        (slot, take(field.optional && needs_flag(field.rep)))
                     })
                     .unzip();
                 Shape {

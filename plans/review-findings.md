@@ -277,31 +277,6 @@ is the rest.
   or a variant for the fma of C.
   Joined: R221, `Site::NONE` is a sentinel with two meanings, beside an
   `Option<Site>`.
-- **R218**, medium, `compiler/src/lower/class.rs:716`: A field of a class is
-  spread over five parallel vectors that may have different lengths.
-  Also: `compiler/src/lower/class.rs:720`, `compiler/src/lower/class.rs:723`,
-  `compiler/src/lower/class.rs:776`, `compiler/src/lower/class.rs:778` and 14
-  more.
-  Seen: class.rs:716-778 has shapes, optional, fields, defaults and
-  field_options as parallel vectors. declare_class_fields clones the five,
-  resizes four (1859-1862), pushes in two branches, and extends optional later.
-  into_ir resizes optional again (618). prelude_class_of fills fields and
-  shapes only, and an Enum or a tuple only fields. Readers use zip (357, 5707,
-  layout.rs:114, repr/mod.rs:477) or get(i).is_some_and (416, 2442,
-  class_value.rs:653), which hide a short vector. UserClass in ir.rs repeats
-  the pair fields and optional.
-  Proposal: struct Field { name, rep, shape: Option<Shape>, optional: bool,
-  default: Option<VarId>, options: FieldOptions } and fields: Vec<Field> in
-  Declared, built whole at each push, with a constructor Field::new(name, rep)
-  for tuples, enums and copies of the prelude. shape is None where the lowering
-  knows none, in place of the padding with Shape::Any. The variable of a
-  factory, which no code reads, can become an enum FieldDefault { None,
-  Value(VarId), Factory } in a second commit. In the IR, fields: Vec<Field {
-  rep, optional }>. init_vars gets a struct of its own.
-  Joined: R030, The fields of a class are five parallel vectors that may have
-  different lengths; R003, A field of a class is split over five parallel
-  vectors in Declared, joined by index at each use; R148, UserClass keeps
-  whether a field may have no value in a vector parallel to its fields.
 - **R222**, medium, `compiler/src/lower/mod.rs:3551`: The classes of the
   prelude are named by pairs of strings, though an enum of them exists.
   Also: `compiler/src/lower/protocol.rs:1075`,

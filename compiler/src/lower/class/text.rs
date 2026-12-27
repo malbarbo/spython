@@ -271,20 +271,11 @@ impl<'a> Lowering<'a, '_> {
         }
         // The class of a tuple of a function of the builtins is the one of a
         // tuple of another function, which stops the program at its `repr`.
-        let fields: Vec<Rep> = if kind == Kind::Tuple {
-            let mut reps = self.field_reps(class);
+        let mut reps = self.field_reps(class);
+        if kind == Kind::Tuple {
             reps.retain(|rep| rep.func().is_none());
-            reps
-        } else {
-            let classes = self.classes.borrow();
-            classes
-                .get(class)
-                .fields
-                .iter()
-                .map(|(_, rep)| *rep)
-                .collect()
-        };
-        fields.into_iter().all(|rep| self.rep_has_repr(rep, seen))
+        }
+        reps.into_iter().all(|rep| self.rep_has_repr(rep, seen))
     }
 
     /// Returns `true` if the `repr` of a value of `rep` needs no `repr` of
@@ -435,9 +426,9 @@ impl<'a> Lowering<'a, '_> {
             ),
         );
         let mut parts = vec![Expr::Str(format!("{}(", def.name))];
-        for (i, (name, _)) in fields.iter().enumerate() {
+        for (i, field) in fields.iter().enumerate() {
             let separator = if i > 0 { ", " } else { "" };
-            parts.push(Expr::Str(format!("{separator}{name}=")));
+            parts.push(Expr::Str(format!("{separator}{}=", field.name)));
             parts.push(self.repr_at(self.own_field(class, i), site)?);
         }
         parts.push(Expr::Str(")".to_owned()));

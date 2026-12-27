@@ -105,7 +105,7 @@ impl<'a> Lowering<'a, '_> {
         }
         let next = self.method(class, "next")?.func();
         let step = self.funcs.borrow().get(next).ret.class()?;
-        Some(self.classes.borrow().get(step).fields.get(1)?.1)
+        Some(self.classes.borrow().get(step).fields.get(1)?.rep)
     }
 
     /// A new iterator over the value of `node`, an argument of a call, which

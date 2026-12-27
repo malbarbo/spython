@@ -260,14 +260,23 @@ pub(crate) struct Import {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ClassId(u32);
 
+/// A field of an object of a class.
+#[derive(Clone, Copy)]
+pub(crate) struct Field {
+    pub rep: Rep,
+    /// Whether the field may have no value, which only a class with `unset`
+    /// allows. A read of such a field tests for a value first.
+    pub optional: bool,
+}
+
 pub(crate) struct UserClass {
     /// As [`Var::ordered`].
     pub ordered: Option<ModuleId>,
     /// The class that the class extends, whose id may be greater. The
     /// fields of the base are the first fields of the class.
     pub base: Option<ClassId>,
-    /// The rep of each field of an object of the class, in order.
-    pub fields: Vec<Rep>,
+    /// The fields of an object of the class, in order.
+    pub fields: Vec<Field>,
     /// `true` for the class of a tuple of a fixed length or of a
     /// `NamedTuple`.
     pub tuple: bool,
@@ -277,10 +286,6 @@ pub(crate) struct UserClass {
     /// `__init__` of the class assigns. A field of a reference is then
     /// nullable, and a read gives the value as one of its rep.
     pub unset: bool,
-    /// Whether each field may have no value, in the order of `fields`,
-    /// which only a class with `unset` allows. A read of such a field tests
-    /// for a value first.
-    pub optional: Vec<bool>,
     /// The objects that the class has from the start, as the members of an
     /// `Enum` are, with a literal for each field.
     pub members: Vec<Vec<Literal>>,
@@ -406,11 +411,11 @@ impl Spread {
 
     fn add_leaves(&self, classes: &[UserClass], reps: &mut Vec<Rep>) {
         let fields = &classes.get(self.class.index()).expect("a class").fields;
-        for (rep, sub) in fields.iter().zip(&self.fields) {
+        for (field, sub) in fields.iter().zip(&self.fields) {
             match sub {
                 Some(sub) => sub.add_leaves(classes, reps),
-                None if *rep == Rep::None => {}
-                None => reps.push(*rep),
+                None if field.rep == Rep::None => {}
+                None => reps.push(field.rep),
             }
         }
     }

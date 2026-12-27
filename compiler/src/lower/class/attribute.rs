@@ -57,17 +57,12 @@ impl<'a> Lowering<'a, '_> {
         };
         runs && descendants.iter().any(|class| {
             let declared = classes.get(*class);
-            let field = classes.field_index(*class, &name.id);
+            let field = (declared.fields.iter()).find(|field| field.name == name.id.as_str());
             field.is_some_and(|field| {
-                let at = field as usize;
                 // The `__init__` of a dataclass gives a field its value
                 // before it calls `__post_init__`, except for this one.
-                let late = declared.defaults.get(at).is_some_and(Option::is_none)
-                    && declared
-                        .field_options
-                        .get(at)
-                        .is_some_and(|options| !options.init);
-                !classes.is_optional(*class, field) && (!post_init || late)
+                let late = field.default.is_none() && !field.options.init;
+                !field.optional && (!post_init || late)
             })
         })
     }
@@ -817,11 +812,11 @@ impl<'a> Lowering<'a, '_> {
         }
         let field = (classes.field_index(class, attr.attr.as_str()))
             .ok_or_else(|| unsupported(attr, "this attribute of an object"))?;
-        let (_, rep) = (declared
-            .fields
-            .get(usize::try_from(field).expect("a field")))
-        .expect("a field of the class");
-        Ok((field, *rep))
+        let rep = (declared.fields)
+            .get(usize::try_from(field).expect("a field"))
+            .expect("a field of the class")
+            .rep;
+        Ok((field, rep))
     }
 
     /// The field at `field` of the object of `class` that the first
@@ -839,7 +834,7 @@ impl<'a> Lowering<'a, '_> {
             .fields
             .get(field)
             .expect("a field of the class")
-            .1;
+            .rep;
         Expr::Field {
             object: Box::new(object),
             class,

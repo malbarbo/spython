@@ -33,7 +33,8 @@ use super::{HashSet, Lowering, Unit, private, unsupported};
 use crate::Error;
 use crate::cpython::names;
 use crate::ir::{
-    Binding, ClassId, CmpOp, Expr, FuncId, Literal, ModuleId, Rep, Site, Stmt, UserClass, VarId,
+    self, Binding, ClassId, CmpOp, Expr, FuncId, Literal, ModuleId, Rep, Site, Stmt, UserClass,
+    VarId,
 };
 use dataclass::{FieldOptions, Options};
 use declare::Implicit;
@@ -249,7 +250,7 @@ impl<'a, 'db> Classes<'a, 'db> {
                 && names::DATACLASS_ATTRIBUTES.binary_search(&name).is_ok())
             // The default of an `InitVar` is an attribute of the class.
             || (declared.init_vars.iter())
-                .any(|(init_var, _, default)| init_var == name && default.is_some())
+                .any(|init_var| init_var.name == name && init_var.default.is_some())
             || (declared.kind == Kind::NamedTuple
                 && names::NAMED_TUPLE_ATTRIBUTES.binary_search(&name).is_ok())
             // The members of an `Enum` are attributes of each member.
@@ -339,12 +340,11 @@ impl<'a, 'db> Classes<'a, 'db> {
                 .map(|method| method.def.name.as_str());
             // A default is an attribute of the class.
             let defaults = (declared.fields.iter())
-                .zip(declared.defaults.iter().zip(&declared.field_options))
-                .filter(|(_, (default, options))| default.is_some() && !options.factory)
-                .map(|((name, _), _)| name.as_str());
+                .filter(|field| field.default.is_some() && !field.options.factory)
+                .map(|field| field.name.as_str());
             let init_vars = (declared.init_vars.iter())
-                .filter(|(_, _, default)| default.is_some())
-                .map(|(name, _, _)| name.as_str());
+                .filter(|init_var| init_var.default.is_some())
+                .map(|init_var| init_var.name.as_str());
             let written = names::DATACLASS_ATTRIBUTES.iter().copied();
             let annotations = (declared.statement)
                 .is_some_and(|def| def.body.iter().any(ast::Stmt::is_ann_assign_stmt))
@@ -374,14 +374,14 @@ impl<'a, 'db> Classes<'a, 'db> {
         let copied = (self.chain(class).map(|class| self.get(class)))
             .find(|declared| declared.copy.is_some())
             .map_or(0, |declared| declared.fields.len());
-        for (i, (field, _)) in self.get(class).fields.iter().enumerate().skip(copied) {
-            let name = private::in_cpython(defs(), field);
+        for (i, field) in self.get(class).fields.iter().enumerate().skip(copied) {
+            let name = private::in_cpython(defs(), &field.name);
             let at = u32::try_from(i).expect("fewer than 2^32 fields");
             if !self.is_optional(class, at) {
                 listed.insert(name, None);
             } else if let Some(holder) = listed.entry(name).or_insert_with(Holder::some) {
                 let owner = (self.chain(class))
-                    .take_while(|class| self.field_index(*class, field).is_some())
+                    .take_while(|class| self.field_index(*class, &field.name).is_some())
                     .last();
                 holder.field = Some((owner.expect("the class itself"), at));
             }
@@ -391,17 +391,16 @@ impl<'a, 'db> Classes<'a, 'db> {
 
     /// The index of the field `name` of `class`.
     pub fn field_index(&self, class: ClassId, name: &str) -> Option<u32> {
-        let field = (self.get(class).fields.iter()).position(|(field, _)| field == name)?;
+        let field = (self.get(class).fields.iter()).position(|field| field.name == name)?;
         Some(u32::try_from(field).expect("fewer than 2^32 fields"))
     }
 
     /// Returns `true` if the field at `field` of `class` may have no
     /// value, `false` otherwise.
     pub fn is_optional(&self, class: ClassId, field: u32) -> bool {
-        let optional = &self.get(class).optional;
-        optional
+        (self.get(class).fields)
             .get(usize::try_from(field).expect("a field"))
-            .is_some_and(|optional| *optional)
+            .is_some_and(|field| field.optional)
     }
 
     /// The index of the field `name` of `class`, when the field may have
@@ -599,12 +598,12 @@ impl<'a, 'db> Classes<'a, 'db> {
                 mutable: class.kind.is_assignable() || class.has_init_fields(),
                 ordered: class.ordered,
                 base: class.base,
-                optional: {
-                    let mut optional = class.optional;
-                    optional.resize(class.fields.len(), false);
-                    optional
-                },
-                fields: class.fields.iter().map(|(_, rep)| *rep).collect(),
+                fields: (class.fields.iter())
+                    .map(|field| ir::Field {
+                        rep: field.rep,
+                        optional: field.optional,
+                    })
+                    .collect(),
                 tuple: class.kind.is_tuple(),
                 unset: *unset.get(id).expect("a class"),
                 members: {
@@ -623,7 +622,7 @@ impl<'a, 'db> Classes<'a, 'db> {
                             // The `__init__` of the class assigns the other
                             // fields.
                             let assigned = class.fields.iter().skip(literals.len());
-                            literals.extend(assigned.map(|(_, rep)| Literal::Unset(*rep)));
+                            literals.extend(assigned.map(|field| Literal::Unset(field.rep)));
                             literals
                         })
                         .collect()
@@ -683,10 +682,8 @@ pub(super) struct Declared<'a, 'db> {
     /// of the body.
     pub own_init_vars: Checked,
     /// Each `InitVar` of a dataclass and of the classes that it descends
-    /// from, in order, with its rep and the variable of the module that
-    /// holds its default when it has one. The `__init__` takes it and
-    /// passes it to `__post_init__`.
-    pub init_vars: Vec<(String, Rep, Option<VarId>)>,
+    /// from, in order.
+    pub init_vars: Vec<InitVar>,
     /// The fields of a class of [`Kind::Plain`] that a method assigns on
     /// `self` without an annotation in the body of the class or of a base,
     /// and the fields that an assignment through an object gives to an
@@ -697,15 +694,9 @@ pub(super) struct Declared<'a, 'db> {
     /// see them, that a `del` deletes on an object of the class, or that an
     /// assignment through an object gives to an attribute of the class.
     pub unset: Vec<String>,
-    /// The type of each field, in the order of `fields`.
-    pub shapes: Vec<Shape>,
-    /// Whether each field may have no value, in the order of `fields`. The
-    /// class whose body declares the field first decides, for each class
-    /// that descends from it.
-    pub optional: Vec<bool>,
-    /// The name and the rep of each field of an object of the class. A
+    /// The fields of an object of the class, the ones of the base first. A
     /// member of an `Enum` has `name` and `value`.
-    pub fields: Vec<(String, Rep)>,
+    pub fields: Vec<Field>,
     pub members: Vec<Member>,
     /// How a `Flag` or an `IntFlag` takes a value with a bit of no member,
     /// and `None` for another class.
@@ -756,11 +747,6 @@ pub(super) struct Declared<'a, 'db> {
     /// The function that gives the `repr` of an object of the class or
     /// `None`, once a conversion needs it.
     pub repr_or_none: Option<FuncId>,
-    /// The variable of the module that holds the default of each field of
-    /// a dataclass that has one. The `class` statement gives it its value.
-    pub defaults: Vec<Option<VarId>>,
-    /// The options of each field, which `field()` gives in a dataclass.
-    pub field_options: Vec<FieldOptions>,
     /// The name of each field and of each `InitVar` of a dataclass, those
     /// of its bases first, as the `__init__` takes them, and whether the
     /// `__init__` may leave it out.
@@ -774,7 +760,7 @@ pub(super) struct Declared<'a, 'db> {
 impl Declared<'_, '_> {
     /// A class of `kind` with `fields`, without a statement, a base, a
     /// method or a function of the compiler yet.
-    fn new(kind: Kind, fields: Vec<(String, Rep)>) -> Self {
+    fn new(kind: Kind, fields: Vec<Field>) -> Self {
         Declared {
             statement: None,
             unit: None,
@@ -788,8 +774,6 @@ impl Declared<'_, '_> {
             init_vars: Vec::new(),
             implicit: Vec::new(),
             unset: Vec::new(),
-            shapes: Vec::new(),
-            optional: Vec::new(),
             fields,
             members: Vec::new(),
             flag: None,
@@ -808,13 +792,54 @@ impl Declared<'_, '_> {
             eq_or_none: None,
             str_or_none: None,
             repr_or_none: None,
-            defaults: Vec::new(),
-            field_options: Vec::new(),
             init_order: Vec::new(),
             attributes: Vec::new(),
             copy: None,
         }
     }
+}
+
+/// A field of an object of a class.
+#[derive(Clone)]
+pub(super) struct Field {
+    pub name: String,
+    pub rep: Rep,
+    /// The type that the checker gives the field, and `None` for a field
+    /// that the compiler makes, as an item of a tuple or the `name` of a
+    /// member of an `Enum`.
+    pub shape: Option<Shape>,
+    /// Whether the field may have no value. The class whose body declares
+    /// the field first decides, for each class that descends from it.
+    pub optional: bool,
+    /// The variable of the module that holds the default of a field of a
+    /// dataclass. The `class` statement gives it its value.
+    pub default: Option<VarId>,
+    /// What `field()` gives in a dataclass.
+    pub options: FieldOptions,
+}
+
+impl Field {
+    /// A field `name` that always has a value, without a default.
+    pub fn new(name: String, rep: Rep, shape: Option<Shape>) -> Self {
+        Field {
+            name,
+            rep,
+            shape,
+            optional: false,
+            default: None,
+            options: FieldOptions::default(),
+        }
+    }
+}
+
+/// An `InitVar` of a dataclass, which the `__init__` takes and passes to
+/// `__post_init__`.
+#[derive(Clone)]
+pub(super) struct InitVar {
+    pub name: String,
+    pub rep: Rep,
+    /// The variable of the module that holds the default.
+    pub default: Option<VarId>,
 }
 
 /// An attribute that the body of a class assigns. The `class` statement
@@ -1120,7 +1145,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             base,
             checked,
             methods,
-            shapes,
             fields,
         } = form;
         let mut classes = self.classes.borrow_mut();
@@ -1128,7 +1152,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let declared = classes.get_mut(id);
         declared.base = base;
         declared.checked = checked;
-        declared.shapes = shapes;
         declared.methods = methods;
         declared.fields = fields;
         Some(id)
@@ -1145,7 +1168,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let fields = items
             .iter()
             .enumerate()
-            .map(|(i, rep)| (i.to_string(), *rep))
+            .map(|(i, rep)| Field::new(i.to_string(), *rep, None))
             .collect();
         classes.list.push(Declared::new(Kind::Tuple, fields));
         classes.tuples.insert(items, id);
@@ -1375,14 +1398,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// class has.
     pub(super) fn named_field(&self, class: ClassId, name: &str) -> (u32, Rep) {
         let classes = self.classes.borrow();
-        let (field, (_, rep)) = classes
-            .get(class)
-            .fields
-            .iter()
-            .enumerate()
-            .find(|(_, (field, _))| *field == name)
+        let (i, field) = (classes.get(class).fields.iter().enumerate())
+            .find(|(_, field)| field.name == name)
             .expect("a field of the class");
-        (u32::try_from(field).expect("few fields"), *rep)
+        (u32::try_from(i).expect("few fields"), field.rep)
     }
 
     /// The function of [`Self::method`], once the lowering declares it.
@@ -1612,7 +1631,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .get(class)
             .fields
             .iter()
-            .map(|(_, rep)| *rep)
+            .map(|field| field.rep)
             .collect()
     }
 

@@ -1563,14 +1563,14 @@ impl<'a> Emitter<'a> {
         locals: &mut impl Iterator<Item = (Rep, LocalIdx)>,
     ) {
         let program = self.program;
-        let reps = &program
+        let declared = &program
             .classes
             .get(from.class.index())
             .expect("a class")
             .fields;
         let mut fields = |this: &mut Self, f: &mut FuncState| {
-            for (i, (rep, sub)) in reps.iter().zip(&from.fields).enumerate() {
-                if *rep == Rep::None {
+            for (i, (field, sub)) in declared.iter().zip(&from.fields).enumerate() {
+                if field.rep == Rep::None {
                     continue;
                 }
                 let wanted = to.and_then(|to| to.fields.get(i).expect("a field").as_ref());

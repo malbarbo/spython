@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
-use super::{Attribute, Kind, MethodKind};
+use super::{Attribute, Field, InitVar, Kind, MethodKind};
 use crate::Error;
 use crate::cpython::dataclasses::{CLASS_NAMESPACE, mutable_default, mutable_default_frames};
 use crate::cpython::{Class, traceback};
@@ -36,13 +36,12 @@ impl<'a> Lowering<'a, '_> {
         def: &'a ast::StmtClassDef,
     ) -> Result<Vec<Stmt>, Error> {
         let class = self.class_of(def)?;
-        let (kind, fields, defaults, attributes) = {
+        let (kind, fields, attributes) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
             (
                 declared.kind,
                 declared.fields.clone(),
-                declared.defaults.clone(),
                 declared.attributes.clone(),
             )
         };
@@ -87,7 +86,7 @@ impl<'a> Lowering<'a, '_> {
             items: None,
             yields: None,
         });
-        let body = self.class_statements(def, class, &fields, &defaults, &attributes);
+        let body = self.class_statements(def, class, &fields, &attributes);
         let scope = self.context.scope.take().expect("the scope of the class");
         let (body, mutable) = body?;
         let mut stmts = Vec::new();
@@ -179,8 +178,7 @@ impl<'a> Lowering<'a, '_> {
         &self,
         def: &'a ast::StmtClassDef,
         class: ClassId,
-        fields: &[(String, Rep)],
-        defaults: &[Option<VarId>],
+        fields: &[Field],
         attributes: &[Attribute],
     ) -> Result<(Vec<Stmt>, Option<Stmt>), Error> {
         let mut body = Vec::new();
@@ -236,44 +234,41 @@ impl<'a> Lowering<'a, '_> {
                 ast::Stmt::AnnAssign(node)
                     if node.value.is_none()
                         && (self.is_class_var(node) || self.is_kw_only(node))
-                        && !(fields.iter()).any(|(name, _)| {
+                        && !(fields.iter()).any(|field| {
                             node.target
                                 .as_name_expr()
-                                .is_some_and(|target| target.id == name.as_str())
+                                .is_some_and(|target| target.id == field.name.as_str())
                         }) => {}
                 ast::Stmt::AnnAssign(node)
                     if self.is_dataclass(class) && self.is_init_var(node) =>
                 {
                     let target = node.target.as_name_expr().expect("a name").id.as_str();
                     let init_var = (self.classes.borrow().get(class).init_vars.iter())
-                        .find(|(name, _, _)| name == target)
+                        .find(|init_var| init_var.name == target)
                         .cloned();
-                    let (name, rep, var) = init_var.expect("an InitVar of the class");
-                    if let (Some(value), Some(var)) = (node.value.as_deref(), var) {
+                    let InitVar { name, rep, default } = init_var.expect("an InitVar of the class");
+                    if let (Some(value), Some(var)) = (node.value.as_deref(), default) {
                         // The decorator takes any default of an `InitVar`.
                         body.push(self.class_default(class, value, &name, rep, var, None)?);
                     }
                 }
                 ast::Stmt::AnnAssign(node) => {
                     let target = node.target.as_name_expr().expect("a name").id.as_str();
-                    let i = fields
-                        .iter()
-                        .position(|(name, _)| name == target)
+                    let field = (fields.iter())
+                        .find(|field| field.name == target)
                         .expect("a field of the class");
-                    let (name, rep) = fields.get(i).expect("a field of the class");
-                    let var = defaults.get(i).expect("a field of the class");
                     let value = if self.is_dataclass(class) {
                         self.field_spec(node)?.0
                     } else {
                         node.value.as_deref()
                     };
-                    if let (Some(value), Some(var)) = (value, var) {
+                    if let (Some(value), Some(var)) = (value, field.default) {
                         body.push(self.class_default(
                             class,
                             value,
-                            name,
-                            *rep,
-                            *var,
+                            &field.name,
+                            field.rep,
+                            var,
                             Some(&mut mutable),
                         )?);
                     }

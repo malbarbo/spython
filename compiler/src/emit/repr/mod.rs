@@ -19,7 +19,7 @@ use super::runtime::exc::{Exceptions, Raisable, STRUCT, SystemExit, Try, close_g
 use super::runtime::host::{Capture, Host};
 use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_OUT_OF_RANGE};
 use crate::ir::{
-    ArithOp, ArrayId, ArrayType, BitOp, Capture as CaptureOf, Case, Choice, ClassId, CmpOp,
+    self, ArithOp, ArrayId, ArrayType, BitOp, Capture as CaptureOf, Case, Choice, ClassId, CmpOp,
     CodePointSet, DivOp, FUNCTION_REPR, FloatFunc2, FloatOp, FuncId, FuncType, FuncTypeId,
     Identity, Literal, MEMBER_VALUE, MathFunc, MathFunc2, Raising, Rep, SiteFrame, UserClass,
     ValueKind,
@@ -281,8 +281,9 @@ impl Reprs {
             .map(|(class, i)| {
                 let id = ClassId::new(i);
                 (class.fields.iter().zip(0..))
-                    .flat_map(|(&rep, field)| {
-                        let value = reprs.layout.slot(id, field).map(|_| field_type(class, rep));
+                    .flat_map(|(declared, field)| {
+                        let value =
+                            (reprs.layout.slot(id, field)).map(|_| field_type(class, declared.rep));
                         let flag = reprs.layout.flag(id, field).map(|_| ValType::I32);
                         value.into_iter().chain(flag).map(|ty| (ty, None))
                     })
@@ -472,9 +473,8 @@ impl Reprs {
         let mut sentinels = HashMap::new();
         for (class, i) in classes.iter().zip(0..) {
             let id = ClassId::new(i);
-            let optional = (class.fields.iter().zip(&class.optional).zip(0..))
-                .filter(|((_, optional), _)| **optional);
-            for ((&rep, _), field) in optional {
+            let optional = (class.fields.iter().zip(0..)).filter(|(field, _)| field.optional);
+            for (&ir::Field { rep, .. }, field) in optional {
                 if self.layout.flag(id, field).is_some() {
                     continue;
                 }

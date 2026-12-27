@@ -8,7 +8,7 @@ use ty_module_resolver::KnownModule;
 use super::declare::{COMPILED_SPECIAL, annotation_of, find_annotation, is_special};
 use super::form::{PICKLE_SPECIAL, is_filler};
 use super::text::is_conversion;
-use super::{Checked, Kind, Method};
+use super::{Checked, Field, InitVar, Kind, Method};
 use crate::Error;
 use crate::cpython::dataclasses::{DATACLASSES, REPLACE_FRAMES};
 use crate::ir::{ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
@@ -222,7 +222,7 @@ impl<'a> Lowering<'a, '_> {
             if n > 0 {
                 parts.push(Expr::Str(", ".to_owned()));
             }
-            let name = &fields.get(i).expect("a field").0;
+            let name = &fields.get(i).expect("a field").name;
             parts.push(Expr::Str(format!("{name}=")));
             parts.push(self.repr_at(self.own_field(class, i), repr_site)?);
         }
@@ -373,35 +373,29 @@ impl<'a> Lowering<'a, '_> {
         let classes = self.classes.borrow();
         let declared = classes.get(class);
         let field = |i: usize| {
-            let (name, rep) = declared.fields.get(i).expect("a field");
-            let options = declared.field_options.get(i);
-            options
-                .is_none_or(|options| options.init)
-                .then(|| InitParam {
-                    name: name.clone(),
-                    rep: *rep,
-                    default: InitDefault::new(
-                        declared.defaults.get(i).copied().flatten(),
-                        options.is_some_and(|options| options.factory),
-                    ),
-                    source: InitSource::Field(i),
-                })
+            let field = declared.fields.get(i).expect("a field");
+            (field.options.init).then(|| InitParam {
+                name: field.name.clone(),
+                rep: field.rep,
+                default: InitDefault::new(field.default, field.options.factory),
+                source: InitSource::Field(i),
+            })
         };
         if !declared.kind.is_dataclass() {
             return (0..declared.fields.len()).filter_map(field).collect();
         }
         (declared.init_order.iter())
             .filter_map(|(name, _)| {
-                if let Some(i) = declared.fields.iter().position(|(field, _)| field == name) {
+                if let Some(i) = declared.fields.iter().position(|field| field.name == *name) {
                     return field(i);
                 }
-                let (name, rep, default) = (declared.init_vars.iter())
-                    .find(|(init_var, _, _)| init_var == name)
+                let init_var = (declared.init_vars.iter())
+                    .find(|init_var| init_var.name == *name)
                     .expect("a field or an InitVar of the class");
                 Some(InitParam {
-                    name: name.clone(),
-                    rep: *rep,
-                    default: InitDefault::new(*default, false),
+                    name: init_var.name.clone(),
+                    rep: init_var.rep,
+                    default: InitDefault::new(init_var.default, false),
                     source: InitSource::InitVar,
                 })
             })
@@ -415,9 +409,9 @@ impl<'a> Lowering<'a, '_> {
         class: ClassId,
         keep: impl Fn(FieldOptions) -> bool,
     ) -> Vec<usize> {
-        (self.classes.borrow().get(class).field_options.iter())
+        (self.classes.borrow().get(class).fields.iter())
             .enumerate()
-            .filter(|(_, options)| keep(**options))
+            .filter(|(_, field)| keep(field.options))
             .map(|(i, _)| i)
             .collect()
     }
@@ -428,9 +422,9 @@ impl<'a> Lowering<'a, '_> {
     fn left_alone(&self, class: ClassId, default: bool) -> Vec<usize> {
         let fields = self.fields_where(class, |options| !options.init && !options.factory);
         let classes = self.classes.borrow();
-        let defaults = &classes.get(class).defaults;
+        let declared = &classes.get(class).fields;
         (fields.into_iter())
-            .filter(|i| defaults.get(*i).expect("a field").is_some() == default)
+            .filter(|i| declared.get(*i).expect("a field").default.is_some() == default)
             .collect()
     }
 
@@ -448,8 +442,8 @@ impl<'a> Lowering<'a, '_> {
         let fields: Vec<(Rep, FieldOptions)> = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
-            (declared.fields.iter().zip(&declared.field_options))
-                .map(|((_, rep), options)| (*rep, *options))
+            (declared.fields.iter())
+                .map(|field| (field.rep, field.options))
                 .collect()
         };
         let layout = self.init_layout(class);
@@ -721,9 +715,8 @@ impl<'a> Lowering<'a, '_> {
     fn class_value(&self, class: ClassId, field: usize) -> Expr {
         let (var, rep) = {
             let classes = self.classes.borrow();
-            let declared = classes.get(class);
-            let var = declared.defaults.get(field).copied().flatten();
-            (var, declared.fields.get(field).expect("a field").1)
+            let field = classes.get(class).fields.get(field).expect("a field");
+            (field.default, field.rep)
         };
         match var {
             Some(var) => load_global(var, rep),
@@ -767,8 +760,8 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn declare_init_vars(
         &self,
         class: ClassId,
-        fields: &[(String, Rep)],
-    ) -> Result<Vec<(String, Rep, Option<VarId>)>, Error> {
+        fields: &[Field],
+    ) -> Result<Vec<InitVar>, Error> {
         let (def, base, own) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
@@ -780,8 +773,8 @@ impl<'a> Lowering<'a, '_> {
         let mut init_vars = base.unwrap_or_default();
         // CPython keeps the place of a name that the base declares, with
         // the kind of the subclass.
-        for (name, _) in fields {
-            if init_vars.iter().any(|(init_var, _, _)| init_var == name) {
+        for Field { name, .. } in fields {
+            if init_vars.iter().any(|init_var| init_var.name == *name) {
                 let message = "a field of the name of an InitVar of the base";
                 return Err(match find_annotation(def, name) {
                     Some(node) => unsupported(node, message),
@@ -791,8 +784,8 @@ impl<'a> Lowering<'a, '_> {
         }
         for (name, shape) in own {
             let node = annotation_of(def, &name);
-            if fields.iter().any(|(field, _)| *field == name)
-                || init_vars.iter().any(|(init_var, _, _)| *init_var == name)
+            if fields.iter().any(|field| field.name == name)
+                || init_vars.iter().any(|init_var| init_var.name == name)
             {
                 return Err(unsupported(node, "an InitVar of a name of the base"));
             }
@@ -804,7 +797,7 @@ impl<'a> Lowering<'a, '_> {
                 .value
                 .is_some()
                 .then(|| self.vars.borrow_mut().add_unnamed(rep));
-            init_vars.push((name, rep, default));
+            init_vars.push(InitVar { name, rep, default });
         }
         Ok(init_vars)
     }
@@ -819,7 +812,7 @@ impl<'a> Lowering<'a, '_> {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
             (self.left_alone(class, false).into_iter())
-                .map(|i| declared.fields.get(i).expect("a field").0.clone())
+                .map(|i| declared.fields.get(i).expect("a field").name.clone())
                 .collect()
         };
         let Some(first) = names.first() else {
@@ -844,7 +837,7 @@ impl<'a> Lowering<'a, '_> {
         let fields: Vec<String> = {
             let classes = self.classes.borrow();
             (classes.get(class).fields.iter())
-                .map(|(name, _)| name.clone())
+                .map(|field| field.name.clone())
                 .collect()
         };
         let fields: Vec<&str> = fields.iter().map(String::as_str).collect();

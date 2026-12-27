@@ -11,7 +11,7 @@ use ty_python_semantic::types::KnownClass;
 use super::dataclass::{FieldOptions, dataclass_fields, field_declaration};
 use super::enum_members::{Boundary, member_fields};
 use super::init::InitCalls;
-use super::{Attribute, Declared, Kind, Method, MethodKind, SHARED};
+use super::{Attribute, Declared, Field, Kind, Method, MethodKind, SHARED};
 use crate::Error;
 use crate::ir::{ClassId, FuncId, Rep, Site};
 use crate::lower::build::param;
@@ -361,16 +361,7 @@ impl<'a> Lowering<'a, '_> {
             if declared.kind == Kind::Enum {
                 return Ok(());
             }
-            let base = declared.base.map(|base| {
-                let base = classes.get(base);
-                (
-                    base.fields.clone(),
-                    base.defaults.clone(),
-                    base.field_options.clone(),
-                    base.shapes.clone(),
-                    base.optional.clone(),
-                )
-            });
+            let base = (declared.base).map(|base| classes.get(base).fields.clone());
             (
                 declared.def(),
                 declared.kind,
@@ -381,15 +372,8 @@ impl<'a> Lowering<'a, '_> {
         };
         // The fields of the base come first, and a field that the class
         // declares again keeps its place, with the default of the class.
-        let (mut fields, mut defaults, mut field_options, mut shapes, mut optional) =
-            base.unwrap_or_default();
-        let inherited = fields.len();
-        // A copy of the prelude, as a class of `exceptions.py`, has
-        // fields without defaults or options.
-        defaults.resize(inherited, None);
-        field_options.resize_with(inherited, FieldOptions::default);
-        shapes.resize(inherited, Shape::Any);
-        optional.resize(inherited, false);
+        let mut fields = base.unwrap_or_default();
+        let optional = |name: &str| unset.iter().any(|(c, n)| *c == class && n == name);
         for (name, shape) in checked {
             let node = annotation_of(def, &name);
             let rep = self
@@ -421,26 +405,27 @@ impl<'a> Lowering<'a, '_> {
             // reads.
             let default = ((value.is_some() || options.factory) && kind != Kind::Plain)
                 .then(|| self.vars.borrow_mut().add_unnamed(rep));
-            match fields.iter().position(|(field, _)| *field == name) {
-                Some(i) => {
-                    let inherited = fields.get(i).expect("a field of the base").1;
+            match fields.iter_mut().find(|field| field.name == name) {
+                Some(inherited) => {
                     // The checker rejects a field of another type, which
                     // the struct of a subclass cannot have.
-                    if inherited != rep {
+                    if inherited.rep != rep {
                         return Err(unsupported(
                             node,
                             "a field of another type than in the base",
                         ));
                     }
-                    *defaults.get_mut(i).expect("a field of the base") = default;
-                    *field_options.get_mut(i).expect("a field of the base") = options;
-                    *shapes.get_mut(i).expect("a field of the base") = shape;
+                    inherited.default = default;
+                    inherited.options = options;
+                    inherited.shape = Some(shape);
                 }
                 None => {
-                    fields.push((name, rep));
-                    defaults.push(default);
-                    field_options.push(options);
-                    shapes.push(shape);
+                    fields.push(Field {
+                        optional: optional(&name),
+                        default,
+                        options,
+                        ..Field::new(name, rep, Some(shape))
+                    });
                 }
             }
         }
@@ -453,21 +438,21 @@ impl<'a> Lowering<'a, '_> {
             } = field;
             // A base may hold the field for an assignment through an
             // object of the base.
-            if fields.iter().any(|(field, _)| *field == name) {
+            if fields.iter().any(|field| field.name == name) {
                 continue;
             }
             let rep = self
                 .rep_of(Some(shape.clone()))
                 .filter(|rep| *rep != Rep::None)
                 .ok_or_else(|| unsupported(&range, "a field of this type").in_file(path))?;
-            fields.push((name, rep));
-            defaults.push(None);
-            field_options.push(FieldOptions::default());
-            shapes.push(shape);
+            fields.push(Field {
+                optional: optional(&name),
+                ..Field::new(name, rep, Some(shape))
+            });
         }
         // An attribute of an object hides a method of its class, and
         // the compiler would call the method in its place.
-        for (name, _) in &fields {
+        for Field { name, .. } in &fields {
             let Some((owner, method)) = self.classes.borrow().find_method(class, name) else {
                 continue;
             };
@@ -480,13 +465,9 @@ impl<'a> Lowering<'a, '_> {
                 }
             });
         }
-        optional.extend(
-            (fields.get(inherited..).unwrap_or_default().iter())
-                .map(|(name, _)| unset.iter().any(|(c, n)| *c == class && n == name)),
-        );
         // A `NamedTuple` goes where the tuple of its reps goes.
         let named = self.is_named_tuple_class(class);
-        let tuple = named.then(|| self.tuple_class(fields.iter().map(|(_, rep)| *rep).collect()));
+        let tuple = named.then(|| self.tuple_class(fields.iter().map(|field| field.rep).collect()));
         let init_vars = self.declare_init_vars(class, &fields)?;
         let has_attributes = matches!(kind, Kind::Plain | Kind::Dataclass(_));
         let mut attributes = if has_attributes {
@@ -531,11 +512,7 @@ impl<'a> Lowering<'a, '_> {
         let mut classes = self.classes.borrow_mut();
         let declared = classes.get_mut(class);
         declared.fields = fields;
-        declared.defaults = defaults;
-        declared.field_options = field_options;
         declared.init_vars = init_vars;
-        declared.shapes = shapes;
-        declared.optional = optional;
         declared.attributes = attributes;
         if tuple.is_some() {
             declared.base = tuple;

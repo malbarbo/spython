@@ -7,7 +7,7 @@ use ty_python_semantic::types::KnownClass;
 use super::declare::is_special;
 use super::form::is_filler;
 use super::text::is_conversion;
-use super::{Classes, Declared, Kind, Method};
+use super::{Classes, Declared, Field, Kind, Method};
 use crate::Error;
 use crate::ir::{ClassId, Expr, Literal, Rep};
 use crate::lower::expr::{int_literal, is_literal};
@@ -58,11 +58,11 @@ const OWN_NAME: &str = "$own";
 /// The first fields of a member, whose name is a value of `name` and whose
 /// value one of `value`. The member of a `StrEnum` has its `str` too, which
 /// `own` tells. The fields of the `__init__` of the class come after them.
-pub(super) fn member_fields(name: Rep, value: Rep, own: bool) -> Vec<(String, Rep)> {
+pub(super) fn member_fields(name: Rep, value: Rep, own: bool) -> Vec<Field> {
     let own = own.then_some((OWN_NAME, Rep::Str));
     (["name", "value"].into_iter().zip([name, value]))
         .chain(own)
-        .map(|(name, rep)| (name.to_owned(), rep))
+        .map(|(name, rep)| Field::new(name.to_owned(), rep, None))
         .collect()
 }
 
@@ -76,7 +76,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         info: &ClassInfo,
         members: &[Member],
         methods: &[Method<'a>],
-    ) -> Result<Vec<(String, Rep)>, Error> {
+    ) -> Result<Vec<Field>, Error> {
         let Some(init) = (methods.iter()).find(|method| method.def.name.as_str() == "__init__")
         else {
             return Ok(Vec::new());
@@ -102,11 +102,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             else {
                 return Err(unsupported(init.def, "a field of this type in an Enum"));
             };
-            fields.push((attribute.name.clone(), rep));
+            let shape = Some(attribute.shape.clone());
+            fields.push(Field::new(attribute.name.clone(), rep, shape));
         }
         let names: Vec<&str> = ["name", "value"]
             .into_iter()
-            .chain(fields.iter().map(|(name, _)| name.as_str()))
+            .chain(fields.iter().map(|field| field.name.as_str()))
             .collect();
         if !check_enum_init(init.def, &names)?.is_empty() {
             return Err(unsupported(
@@ -137,7 +138,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn member_base(
         &self,
         slot: for<'c> fn(&'c mut Classes<'a, 'db>) -> &'c mut Option<ClassId>,
-        fields: Vec<(String, Rep)>,
+        fields: Vec<Field>,
     ) -> ClassId {
         let mut classes = self.classes.borrow_mut();
         if let Some(class) = *slot(&mut classes) {
@@ -285,9 +286,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     else {
                         return Err(unsupported(&**value, "a member of an Enum with this value"));
                     };
-                    let reps: Vec<Rep> = (self.classes.borrow().get(class).fields.iter())
-                        .map(|(_, rep)| *rep)
-                        .collect();
+                    let reps = self.field_reps(class);
                     let fields = (tuple.elts.iter().zip(reps))
                         .map(|(item, rep)| {
                             let item = self.expr(item)?;

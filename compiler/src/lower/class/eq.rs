@@ -265,9 +265,10 @@ impl Lowering<'_, '_> {
         let compared: Vec<(usize, Shape)> = {
             let fields = self.fields_where(owner, |options| options.compare);
             let classes = self.classes.borrow();
-            let shapes = &classes.get(owner).shapes;
+            let declared = &classes.get(owner).fields;
             (fields.into_iter())
-                .map(|i| (i, shapes.get(i).expect("a field").clone()))
+                .map(|i| (i, declared.get(i).expect("a field").shape.clone()))
+                .map(|(i, shape)| (i, shape.expect("a field of the program")))
                 .collect()
         };
         let equal = compared
