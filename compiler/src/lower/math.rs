@@ -7,6 +7,7 @@ use super::build::read;
 use super::consumer::start_keyword;
 use super::imported::KnownRead;
 use super::number::float_value;
+use super::prelude_class::PreludeClass;
 use super::shapes::expr_shape;
 use super::{Lowering, unsupported};
 use crate::Error;
@@ -302,9 +303,7 @@ impl<'a> Lowering<'a, '_> {
     /// `math.hypot(*args)` of `call`, which `hypot` of the prelude computes
     /// from a list of the coordinates.
     fn hypot(&self, call: &ast::ExprCall, args: &[ast::Expr]) -> Result<Expr, Error> {
-        let list = self
-            .list_copy()
-            .ok_or_else(|| unsupported(call, "this call of a function of math"))?;
+        let list = self.prelude_class(PreludeClass::List);
         let item = self.list_item_of(Rep::Object(list)).expect("a list");
         let items = args
             .iter()

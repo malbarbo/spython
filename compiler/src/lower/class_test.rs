@@ -490,7 +490,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 name if let Some(generic) = PreludeClass::collection(name) => {
                     let unit = self
                         .prelude_unit(generic.module())
-                        .ok_or_else(|| unsupported(class, "isinstance with this class"))?;
+                        .expect("a module of the prelude");
                     self.copy_instance_rep(from, unit, generic.name())
                 }
                 _ if let Some(copy) = self.exception_copy(&id) => self.instance_rep(from, copy),

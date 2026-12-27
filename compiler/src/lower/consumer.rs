@@ -6,6 +6,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
 use super::build::{read, read_held};
+use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape};
 use super::{Lowering, unsupported};
 use crate::Error;
@@ -295,9 +296,7 @@ impl Lowering<'_, '_> {
             .into_iter()
             .map(|item| self.coerce(item, rep).expect("the join holds each value"))
             .collect();
-        let Some(list) = self.list_copy() else {
-            return Err(self.unsupported_type(call, "min or max of values of this type"));
-        };
+        let list = self.prelude_class(PreludeClass::List);
         Ok(self.list_from(list, items, self.site(ruff_text_size::Ranged::range(call))))
     }
 

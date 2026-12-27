@@ -442,12 +442,6 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// The copy of the class `List` of the prelude.
-    pub(super) fn list_copy(&self) -> Option<ClassId> {
-        let unit = self.prelude_unit(PreludeClass::List.module())?;
-        self.prelude_class_of(unit, PreludeClass::List.name())
-    }
-
     /// The rep of each item of a list of `rep`, which may hold `None` too,
     /// and `None` for a rep of another type.
     pub(super) fn list_item_of(&self, rep: Rep) -> Option<Rep> {
