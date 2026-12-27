@@ -233,7 +233,7 @@ impl<'a> Lowering<'a, '_> {
             value: Some(ty),
             captures,
             generator,
-            ..Func::new(true, params, vars, ret, body)
+            ..Func::new(!self.in_prelude(), params, vars, ret, body)
         };
         self.lowered.borrow_mut().insert(code.index(), func);
         code
