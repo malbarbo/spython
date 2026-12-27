@@ -3,7 +3,8 @@
 Status: reviewed, on 2026-12-27, by a subagent, which ran more than 100 programs
 without the lints against CPython, and checked the table, the places that report
 or show a diagnostic, and the tests and docs that change. It found the two bugs
-below, the warning that shows twice, and decisions 2 and 3.
+below, the warning that shows twice, and decisions 2 and 3. The user took the three
+decisions, and has not approved the start.
 
 ## Goal
 
@@ -170,7 +171,7 @@ its first parameter when the name is `self`.
    nothing. Decided on 2026-12-27: no lint there, at every level (step 6).
 3. A way to turn a warning off. There is none: `ignore-comment` refuses the
    comments, and the CLI has no option. A program shows its warnings at each
-   run. Suggestion: none in this plan.
+   run. Decided on 2026-12-27: none in this plan.
 4. The REPL drops the warnings of an input without errors
    (`type_check_repl_input`), so at level 5 these lints would say nothing there.
    Suggestion: leave it so while the interpreter is off, with a line in
