@@ -1481,9 +1481,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .collect::<Vec<_>>()
         };
         let (found, any) = self.reading_classes(|| classes(self));
-        let none = || (self.coerce(Expr::None, Rep::Uniform)).expect("a uniform value holds None");
         if found.is_empty() && !any {
-            return Ok(Expr::after(value, none()));
+            return Ok(Expr::after(value, self.uniform(Expr::None)));
         }
         let site = self.site(call.range());
         let body = move |this: &Self, classes: Vec<(ClassId, &'static str)>| {
@@ -1493,13 +1492,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let ret = this.funcs.borrow().get(func).ret;
                 let receiver = super::class::widen(exact, this.self_rep(func));
                 let number = generated_call(func, vec![receiver], ret, Site::NONE);
-                let number = this.coerce(number, Rep::Uniform).expect("a number");
-                vec![Stmt::Return(Some(number))]
+                vec![Stmt::Return(Some(this.uniform(number)))]
             };
-            let none = this.coerce(Expr::None, Rep::Uniform);
             Ok(vec![
                 switch(|| param(0, rep), classes, arm),
-                Stmt::Return(none),
+                Stmt::Return(Some(this.uniform(Expr::None))),
             ])
         };
         self.late_call(
