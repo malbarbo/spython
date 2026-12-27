@@ -1171,7 +1171,7 @@ pub(super) fn inplace_method(op: ast::Operator) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lower::class::COMPILED_SPECIAL;
+    use crate::lower::class::declare::COMPILED_SPECIAL;
     use crate::lower::special::order_methods;
 
     /// `Op::of_code` gives back each operator from its code.

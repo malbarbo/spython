@@ -7,10 +7,8 @@ use ty_module_resolver::KnownModule;
 use ty_python_semantic::types::KnownClass;
 
 use super::dataclass::{Options, dataclass_fields};
-use super::{
-    COMPILED_SPECIAL, Checked, Implicit, InitCalls, Kind, Method, MethodKind, is_conversion,
-    is_special,
-};
+use super::declare::{COMPILED_SPECIAL, Implicit, is_special};
+use super::{Checked, InitCalls, Kind, Method, MethodKind, is_conversion};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{Binding, ClassId, Expr, Hinted, Rep, Site, Stmt, Undefined};

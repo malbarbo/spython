@@ -4,8 +4,9 @@
 use ruff_python_ast as ast;
 use ty_python_semantic::types::KnownClass;
 
+use super::declare::is_special;
 use super::form::is_filler;
-use super::{Classes, Declared, Kind, Method, OWN, is_conversion, is_special};
+use super::{Classes, Declared, Kind, Method, OWN, is_conversion};
 use crate::Error;
 use crate::ir::{ClassId, Expr, Literal, Rep};
 use crate::lower::expr::{int_literal, is_literal};

@@ -10,7 +10,8 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
 use super::build::{if_rep, param, read_held, try_switch};
-use super::class::{Method, MethodKind, is_special};
+use super::class::declare::is_special;
+use super::class::{Method, MethodKind};
 use super::class_test::PRIMITIVES;
 use super::expr::is_literal;
 use super::operators::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};

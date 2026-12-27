@@ -5,11 +5,9 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::KnownModule;
 
+use super::declare::{COMPILED_SPECIAL, annotation_of, find_annotation, is_special};
 use super::form::{PICKLE_SPECIAL, is_filler};
-use super::{
-    COMPILED_SPECIAL, Checked, Kind, Method, annotation_of, find_annotation, is_conversion,
-    is_special,
-};
+use super::{Checked, Kind, Method, is_conversion};
 use crate::Error;
 use crate::cpython::dataclasses::{DATACLASSES, REPLACE_FRAMES};
 use crate::ir::{ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
