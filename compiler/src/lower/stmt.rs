@@ -3,6 +3,7 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
+use super::build::read;
 use super::flow::{Declared, is_added_import, is_pattern, live_body, live_clauses};
 use super::params::{check_type_params, func_params};
 use super::prelude_class::PreludeClass;
@@ -583,67 +584,22 @@ impl<'a> Lowering<'a, '_> {
             seq = self.as_any_tuple(iter, seq)?.1;
         }
         let rep = seq.rep();
-        let list = self.list_only(rep);
-        let copy = self.any_tuple_or_none(rep);
-        if rep != Rep::Str && list.is_none() && copy.is_none() {
+        let Some(sequence) = self.sequence(rep) else {
             return Err(self.unsupported_type(iter, "a for over this type"));
-        }
-        let (seq_var, index) = (self.hidden_var(rep), self.hidden_var(Rep::Int));
-        let read = |place, rep| {
-            Box::new(Expr::Load {
-                place,
-                rep,
-                check: None,
-            })
         };
+        let (seq_var, index) = (self.hidden_var(rep), self.hidden_var(Rep::Int));
         // A list reads its length and its array at each turn, as the
         // iterator of a list of CPython does.
-        let (item, len) = match (list, copy) {
-            (Some(class), _) => {
-                let field = |name| {
-                    let (field, field_rep) = self.named_field(class, name);
-                    Box::new(Expr::Field {
-                        object: read(seq_var, rep),
-                        class,
-                        field,
-                        rep: field_rep,
-                    })
-                };
-                let item = Expr::Item {
-                    array: field("items"),
-                    index: read(index, Rep::Int),
-                    rep: self.list_item_rep(rep).expect("a list"),
-                };
-                (item, *field("length"))
-            }
-            (None, Some(class)) => {
-                let items = || self.any_tuple_items(*read(seq_var, rep), class);
-                let item = Expr::Item {
-                    array: Box::new(items()),
-                    index: read(index, Rep::Int),
-                    rep: self.any_tuple_item_rep(class),
-                };
-                (item, Expr::ArrayLen(Box::new(items())))
-            }
-            (None, None) => {
-                let item = Expr::Index {
-                    value: read(seq_var, rep),
-                    index: read(index, Rep::Int),
-                    site,
-                };
-                let len = Expr::Len {
-                    operand: read(seq_var, rep),
-                    site,
-                };
-                (item, len)
-            }
-        };
+        let seq_read = || read((seq_var, rep));
+        let index_read = || read((index, Rep::Int));
+        let item = self.sequence_item(sequence, seq_read(), index_read(), site);
+        let len = self.sequence_len(sequence, seq_read(), site);
         let mut lowered = self.assign_to(target, self.loop_value(target, iter, item)?)?;
         lowered.push(Stmt::Assign {
             targets: vec![index],
             value: Expr::Arith {
                 op: ArithOp::Add,
-                left: read(index, Rep::Int),
+                left: Box::new(index_read()),
                 right: Box::new(Expr::Int(1)),
                 site,
             },
@@ -659,7 +615,7 @@ impl<'a> Lowering<'a, '_> {
                 value: Expr::Int(0),
             },
             Stmt::While {
-                cond: Expr::Compare(read(index, Rep::Int), vec![(CmpOp::Lt, len)]),
+                cond: Expr::Compare(Box::new(index_read()), vec![(CmpOp::Lt, len)]),
                 body: lowered,
                 else_: self.body(else_)?,
             },

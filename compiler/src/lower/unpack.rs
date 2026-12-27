@@ -6,20 +6,11 @@ use ruff_text_size::Ranged;
 
 use super::build::{read, read_held};
 use super::flow::{is_pattern, pattern_elts};
+use super::sequence::Sequence;
 use super::shapes::{Shape, expr_shape};
 use super::{Held, Lowering, unsupported};
 use crate::Error;
 use crate::ir::{ArithOp, ClassId, Expr, FieldId, Place, Rep, Stmt};
-
-/// The type of a value of a length that an unpacking checks when it runs.
-#[derive(Clone, Copy)]
-enum Sequence {
-    /// A tuple of the class, a copy of `Tuple`.
-    Tuple(ClassId),
-    /// A list of the class, a copy of `List`.
-    List(ClassId),
-    Str,
-}
 
 impl Lowering<'_, '_> {
     /// `a`, an assignment with several targets or with a tuple or a list
@@ -223,19 +214,6 @@ impl Lowering<'_, '_> {
         Ok(stmts)
     }
 
-    /// How the items of a value of `rep` are read, for a `str`, a tuple of
-    /// any length and a list.
-    fn sequence(&self, rep: Rep) -> Option<Sequence> {
-        match rep {
-            Rep::Str => Some(Sequence::Str),
-            Rep::Object(class) if self.any_tuple_or_none(rep).is_some() => {
-                Some(Sequence::Tuple(class))
-            }
-            Rep::Object(class) if self.list_only(rep).is_some() => Some(Sequence::List(class)),
-            _ => None,
-        }
-    }
-
     /// Returns `true` if the unpacking of `value` reads its items through
     /// an iterator, `false` for a tuple, a list or a `str`, whose items it
     /// reads in place.
@@ -402,16 +380,7 @@ impl Lowering<'_, '_> {
         let (before, after) = counts(elts);
         let star = elts.iter().any(ast::Expr::is_starred_expr);
         let site = self.site(target.range());
-        let len = match sequence {
-            Sequence::Tuple(class) => {
-                Expr::ArrayLen(Box::new(self.any_tuple_items(held.read(), class)))
-            }
-            Sequence::List(class) => self.list_field(held.read(), class, "length"),
-            Sequence::Str => Expr::Len {
-                operand: Box::new(held.read()),
-                site,
-            },
-        };
+        let len = self.sequence_len(sequence, held.read(), site);
         let len = self.hold(stmts, len);
         let (check, expected) = match star {
             true => ("check_unpack_star", before + after),
@@ -432,23 +401,7 @@ impl Lowering<'_, '_> {
             right: Box::new(int(n)),
             site,
         };
-        let item = |index: Expr| match sequence {
-            Sequence::Tuple(class) => Expr::Item {
-                array: Box::new(self.any_tuple_items(held.read(), class)),
-                index: Box::new(index),
-                rep: self.any_tuple_item_rep(class),
-            },
-            Sequence::List(class) => Expr::Item {
-                array: Box::new(self.list_field(held.read(), class, "items")),
-                index: Box::new(index),
-                rep: self.list_item_rep(Rep::Object(class)).expect("a list"),
-            },
-            Sequence::Str => Expr::Index {
-                value: Box::new(held.read()),
-                index: Box::new(index),
-                site,
-            },
-        };
+        let item = |index: Expr| self.sequence_item(sequence, held.read(), index, site);
         let mut items: Vec<Expr> = (0..before).map(|i| item(int(i))).collect();
         if star {
             let (module, name) = match sequence {
@@ -472,17 +425,6 @@ impl Lowering<'_, '_> {
             Some(self.find_var(name.id.as_str())?.1)
         })?;
         self.list_only(rep)
-    }
-
-    /// The field `name` of `list`, a list of the copy `class` of `List`.
-    fn list_field(&self, list: Expr, class: ClassId, name: &str) -> Expr {
-        let (field, rep) = self.named_field(class, name);
-        Expr::Field {
-            object: Box::new(list),
-            class,
-            field,
-            rep,
-        }
     }
 }
 

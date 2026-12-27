@@ -52,6 +52,7 @@ mod protocol;
 mod reps;
 mod resolve;
 mod scope;
+mod sequence;
 mod set;
 mod shapes;
 mod sites;

@@ -507,18 +507,6 @@ is the rest.
   value of an int member are written in lower and again in emit, not in ir.rs;
   R163, The largest `int` and the message of a format past it are written by
   hand in each reader.
-- **R081**, low, `compiler/src/lower/unpack.rs:15`: How to read the length and
-  an item of a list, a tuple or a str in place is written in unpack.rs and
-  again in the for loop.
-  Also: `compiler/src/lower/unpack.rs:224`, `compiler/src/lower/unpack.rs:399`,
-  `compiler/src/lower/unpack.rs:428`, `compiler/src/lower/unpack.rs:471` and 1
-  more.
-  Proposal: Move Sequence out of unpack.rs beside list_object and tuple_copy,
-  with sequence(rep), sequence_len(sequence, value, site) and
-  sequence_item(sequence, value, index, site), and call them in items_of and in
-  the for. list_field stays as the one helper that both use, and the closure
-  `field` goes away. The for keeps its conversion of a tuple of a fixed length
-  before the call.
 - **R088**, low, `compiler/src/lower/stmt.rs:1034`: The message of an `assert`
   has its own rule for its argument, narrower than the one of `raise`.
   Also: `compiler/src/lower/stmt.rs:380`, `compiler/src/lower/stmt.rs:1162`,
