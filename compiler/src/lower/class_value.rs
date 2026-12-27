@@ -21,6 +21,24 @@ use crate::ir::{Binding, ClassId, Expr, FuncId, Literal, Place, Rep, Site, Stmt,
 /// The attributes of a class that its object of `Type` holds.
 pub(super) const TYPE_FIELDS: [&str; 3] = ["__name__", "__qualname__", "__module__"];
 
+/// The class that a class value holds, as its type tells it.
+#[derive(Clone, Copy)]
+pub(super) enum HeldClass {
+    /// The class itself, as the value of the name of a class.
+    Exactly(ClassId),
+    /// The class or a class that descends from it, as a value of `type[A]`.
+    OrSubclass(ClassId),
+}
+
+impl HeldClass {
+    /// The class of the type.
+    pub(super) fn class(self) -> ClassId {
+        match self {
+            HeldClass::Exactly(class) | HeldClass::OrSubclass(class) => class,
+        }
+    }
+}
+
 impl<'a, 'db> Lowering<'a, 'db> {
     /// The copy of `Type` of the prelude, the class of a class as a value.
     pub(super) fn type_class(&self) -> ClassId {
@@ -88,29 +106,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// `call`, a call of a value of `class`, a class of the program, or of
-    /// a class that descends from it unless `exact`. The value runs, then
-    /// the arguments, and the class that the value holds takes the
-    /// arguments in its `__init__`, as in CPython.
+    /// `call`, a call of a class value of `found`. The value runs, then the
+    /// arguments, and the class that the value holds takes the arguments in
+    /// its `__init__`, as in CPython.
     pub(super) fn class_value_call(
         &self,
         call: &ast::ExprCall,
-        class: ClassId,
-        exact: bool,
+        found: HeldClass,
     ) -> Result<Expr, Error> {
-        let copy = self.is_exception_copy(class);
+        let copy = self.is_exception_copy(found.class());
         if copy && unpacks(call) {
-            return self.exception_value_call(call, class, exact);
+            return self.exception_value_call(call, found);
         }
         if unpacks(call) {
-            return self.run_time_class_value_call(call, class, exact);
+            return self.run_time_class_value_call(call, found);
         }
         let positional = call.arguments.args.len();
         let keywords: Vec<&str> = (call.arguments.keywords.iter())
             .filter_map(|keyword| Some(keyword.arg.as_ref()?.as_str()))
             .collect();
         let site = self.site(call.range());
-        let found = (class, exact);
         let copies = |value: Expr, held: &[HeldNode]| self.copies_call(call, value, held, found);
         let copies = copy.then_some(&copies as Copies<'_>);
         self.switch_on_class(
@@ -148,8 +163,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn run_time_class_value_call(
         &self,
         call: &ast::ExprCall,
-        class: ClassId,
-        exact: bool,
+        found: HeldClass,
     ) -> Result<Expr, Error> {
         let site = self.site(call.range());
         let mut stmts = Vec::new();
@@ -162,8 +176,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let func = (self.method_func(type_class, "full_name")).expect("a method of Type");
             self.call_own(func, read(value), Vec::new(), site)
         };
-        let value = (!exact).then_some(value);
-        self.run_time_construct(call, class, stmts, (&name, value))
+        let value = matches!(found, HeldClass::OrSubclass(_)).then_some(value);
+        self.run_time_construct(call, found.class(), stmts, (&name, value))
     }
 
     /// The object of `class` that `call` makes, with the arguments in a
@@ -191,13 +205,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// `call`, a call of the `classmethod` or the `staticmethod` `attr` of
-    /// a value of `class`, or of a class that descends from it unless
-    /// `exact`. Each class calls its own method.
+    /// a class value of `found`. Each class calls its own method.
     pub(super) fn class_value_method_call(
         &self,
         call: &ast::ExprCall,
         attr: &ast::ExprAttribute,
-        found: (ClassId, bool),
+        found: HeldClass,
     ) -> Result<Expr, Error> {
         self.switch_on_class(
             (&attr.value, Some(call)),
@@ -213,31 +226,29 @@ impl<'a, 'db> Lowering<'a, 'db> {
         )
     }
 
-    /// `attr`, an attribute of a value of `class`, or of a class that
-    /// descends from it unless `exact`, which the body of the class or of
-    /// a base assigns. Each class reads its own.
+    /// `attr`, an attribute of a class value of `found`, which the body of
+    /// the class or of a base assigns. Each class reads its own.
     pub(super) fn class_value_read(
         &self,
         expr: &ast::Expr,
         attr: &ast::ExprAttribute,
-        found: (ClassId, bool),
+        found: HeldClass,
     ) -> Result<Expr, Error> {
         self.switch_on_class((&attr.value, None), found, (expr, None), |arm, _| {
             self.class_attribute_value(attr, arm).map(Ok)
         })
     }
 
-    /// The class of the program or the copy of a class of `exceptions.py`
-    /// that the value of `node` says together with `exact`, when the value
-    /// is a class value of one, and `None` otherwise. A value of `type[A]`
-    /// may hold a class that descends from `A`.
-    pub(super) fn class_value_of(&self, node: &ast::Expr) -> Option<(ClassId, bool)> {
+    /// The class that the value of `node` holds, when the value is a class
+    /// value of a class of the program or of a copy of a class of
+    /// `exceptions.py`, and `None` otherwise.
+    pub(super) fn class_value_of(&self, node: &ast::Expr) -> Option<HeldClass> {
         if self.in_prelude() {
             return None;
         }
-        let (class, exact) = match expr_shape(self.model(), node)? {
-            Shape::Class(class) => (class, true),
-            Shape::SubclassOf(class) => (class, false),
+        let (class, held): (_, fn(ClassId) -> HeldClass) = match expr_shape(self.model(), node)? {
+            Shape::Class(class) => (class, HeldClass::Exactly),
+            Shape::SubclassOf(class) => (class, HeldClass::OrSubclass),
             _ => return None,
         };
         let id = self.classes.borrow().ids.get(&class).copied();
@@ -245,7 +256,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(id) => id,
             None => self.exception_copy(&class)?,
         };
-        self.has_object(class).then_some((class, exact))
+        self.has_object(class).then_some(held(class))
+    }
+
+    /// The classes that a class value of `found` may hold.
+    pub(super) fn held_classes(&self, found: HeldClass) -> Vec<ClassId> {
+        match found {
+            HeldClass::Exactly(class) => vec![class],
+            HeldClass::OrSubclass(class) => self.classes.borrow().descendants(class),
+        }
     }
 
     /// Runs each argument of `call` into a place of `stmts`, in the order
@@ -273,9 +292,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(held)
     }
 
-    /// The arm of the class that `value`, a class value of `class` or of a
-    /// class that descends from it unless `exact`, holds, as the value of
-    /// `node`. The value runs, then the arguments of `call`, and each arm
+    /// The arm of the class that `value`, a class value of `found`, holds, as
+    /// the value of `node`. The value runs, then the arguments of `call`, and each arm
     /// takes the places that hold the arguments. An arm gives the value,
     /// or a statement that raises. With `copies`, the classes of
     /// `exceptions.py` share the last arm, which `copies` gives from the
@@ -284,7 +302,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn switch_on_class<N: HasType + Ranged>(
         &self,
         (value, call): (&ast::Expr, Option<&ast::ExprCall>),
-        found: (ClassId, bool),
+        found: HeldClass,
         (node, copies): (&N, Option<Copies<'_>>),
         arm: impl FnMut(ClassId, &[HeldNode]) -> Result<Result<Expr, Stmt>, Error>,
     ) -> Result<Expr, Error> {
@@ -301,7 +319,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn switch_on_class_as(
         &self,
         (value, call): (Expr, Option<&ast::ExprCall>),
-        (class, exact): (ClassId, bool),
+        found: HeldClass,
         (node, rep, copies): (&impl Ranged, Rep, Option<Copies<'_>>),
         mut arm: impl FnMut(ClassId, &[HeldNode]) -> Result<Result<Expr, Stmt>, Error>,
     ) -> Result<Expr, Error> {
@@ -313,10 +331,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let unknown = || unsupported(node, "a value of this type");
         let result = self.hidden_var(rep);
-        let classes = match exact {
-            true => vec![class],
-            false => self.classes.borrow().descendants(class),
-        };
+        let classes = self.held_classes(found);
         let assign = |value: Expr| {
             Ok(Stmt::Assign {
                 targets: vec![result],
@@ -333,9 +348,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             arms.push((class, vec![stmt]));
         }
         if let Some(copies) = copies
-            && self.is_exception_copy(class)
+            && self.is_exception_copy(found.class())
         {
-            arms.push((class, vec![assign(copies(read(value), &held)?)?]));
+            arms.push((found.class(), vec![assign(copies(read(value), &held)?)?]));
         }
         stmts.push(Stmt::Switch {
             value: self.class_id_of(read(value)),

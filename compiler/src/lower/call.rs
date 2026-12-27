@@ -306,8 +306,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `call` of a value of a type of function, with an argument for each
     /// parameter, in order, or of an object whose class has `__call__`.
     pub(super) fn call_value(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
-        if let Some((class, exact)) = self.class_value_of(&call.func) {
-            return self.class_value_call(call, class, exact);
+        if let Some(found) = self.class_value_of(&call.func) {
+            return self.class_value_call(call, found);
         }
         let callee = self.expr(&call.func)?;
         self.call_callee(call, callee)

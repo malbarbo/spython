@@ -47,8 +47,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.super_call(call, attr, sup);
         }
         // An attribute that holds a class, as a `ClassVar[type[A]]`.
-        if let Some((class, exact)) = self.class_value_of(&call.func) {
-            return self.class_value_call(call, class, exact);
+        if let Some(found) = self.class_value_of(&call.func) {
+            return self.class_value_call(call, found);
         }
         let name = attr.attr.as_str();
         // Only a literal template of `str.format` names its fields where

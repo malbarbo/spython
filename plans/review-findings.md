@@ -381,19 +381,6 @@ is the rest.
   Error::Stub keeps only the text of a statement. Put file.path in the panic of
   modules(). The test what_the_join_does_not_take_is_an_error changes with
   them, and gets the case of the decorator, which it does not have.
-- **R114**, low, `compiler/src/lower/class_value.rs:226`: The class that a
-  class value holds travels as a `(ClassId, bool)` whose `bool` each doc
-  comment has to explain.
-  Also: `compiler/src/lower/class_value.rs:87`,
-  `compiler/src/lower/class_value.rs:144`,
-  `compiler/src/lower/class_value.rs:192`,
-  `compiler/src/lower/class_value.rs:215` and 5 more.
-  Proposal: enum HeldClass { Exactly(ClassId), Descendant(ClassId) } in
-  class_value.rs, with class() and a method of Lowering that gives the
-  candidate classes. class_value_of returns it, and the functions of
-  class_value.rs, exceptions.rs and Raised::Value take it.
-  Joined: R091, A class value is a `(ClassId, bool)` whose flag only the docs
-  name.
 - **R118**, low, `compiler/src/emit/repr/float.rs:20`: The check that the
   digits of a float fit in the scratch area tests a copied number, not the
   constant of the builtins.
@@ -617,7 +604,7 @@ is the rest.
   Proposal: A struct for the method of an operator, { func, negated }, used by
   eq_method, operator_method, operator_arm and Found of special.rs. In
   capture.rs, a struct { name, unbound } in Captures.funcs. Leave late_seen and
-  the pair in the normalizers as they are. The class value is R114.
+  the pair in the normalizers as they are.
 - **R225**, low, in part, `compiler/src/ir.rs:1321`: The IR allows empty and
   impossible nodes that the emitter meets with `expect` and `unreachable!`.
   Also: `compiler/src/ir.rs:1326`, `compiler/src/ir.rs:1784`,

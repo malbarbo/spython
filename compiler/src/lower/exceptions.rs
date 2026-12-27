@@ -9,7 +9,7 @@ use ruff_text_size::Ranged;
 use super::binding::unpacks;
 use super::build::{generated_call, param, quiet_call, read, read_held, widen};
 use super::class::Method;
-use super::class_value::Copies;
+use super::class_value::{Copies, HeldClass};
 use super::prelude_class::PreludeClass;
 use super::shapes::{ClassId as CheckerClass, Shape, expr_shape, is_builtins};
 use super::split::HeldNode;
@@ -27,9 +27,8 @@ enum Raised {
     /// A class of the program that the `raise` names, with the statements
     /// that check the name.
     Class(Vec<Stmt>, ClassId),
-    /// A class value of a class, or of a class that descends from it unless
-    /// the flag is `true`.
-    Value(Expr, (ClassId, bool)),
+    /// A class value.
+    Value(Expr, HeldClass),
 }
 
 impl<'a> Lowering<'a, '_> {
@@ -105,21 +104,18 @@ impl<'a> Lowering<'a, '_> {
         class != root && self.is_exceptions_class(class) && self.descends(class, root)
     }
 
-    /// `call`, a call of a value of `class`, a copy of a class of
-    /// `exceptions.py`, or of a class that descends from it unless `exact`,
-    /// with an argument `*xs`. The value runs, then the arguments, and the
+    /// `call`, a call of a class value of `found`, a copy of a class of
+    /// `exceptions.py`, with an argument `*xs`. The value runs, then the arguments, and the
     /// object of the class that the value holds keeps them in `args`.
     pub(super) fn exception_value_call(
         &self,
         call: &ast::ExprCall,
-        class: ClassId,
-        exact: bool,
+        found: HeldClass,
     ) -> Result<Expr, Error> {
         refuse_keywords(call)?;
         // A class of the program binds the arguments in its `__init__`.
-        let program = !exact
-            && (self.classes.borrow().descendants(class).into_iter())
-                .any(|arm| self.is_program_exception(arm) && self.has_object(arm));
+        let program = (self.held_classes(found).into_iter())
+            .any(|arm| self.is_program_exception(arm) && self.has_object(arm));
         if program {
             return Err(unsupported(
                 call,
@@ -128,18 +124,17 @@ impl<'a> Lowering<'a, '_> {
         }
         let value = self.expr(&call.func)?;
         let args = self.args_tuple(call, false)?;
-        self.new_of_value(call, value, (args, true), (class, exact))
+        self.new_of_value(call, value, (args, true), found)
     }
 
-    /// `call`, a call of `value`, a class value of `class` or of a class
-    /// that descends from it unless `exact`, for the classes of
-    /// `exceptions.py` that the value may hold. `held` holds the arguments.
+    /// `call`, a call of `value`, a class value of `found`, for the classes
+    /// of `exceptions.py` that the value may hold. `held` holds the arguments.
     pub(super) fn copies_call(
         &self,
         call: &ast::ExprCall,
         value: Expr,
         held: &[HeldNode],
-        found: (ClassId, bool),
+        found: HeldClass,
     ) -> Result<Expr, Error> {
         refuse_keywords(call)?;
         let args = &call.arguments.args;
@@ -150,9 +145,8 @@ impl<'a> Lowering<'a, '_> {
         self.new_of_value(call, value, args, found)
     }
 
-    /// A new object of the class that `value` holds, a class value of
-    /// `class` or of a class that descends from it unless `exact`, for
-    /// `node`, when the class is a class of `exceptions.py`. The object
+    /// A new object of the class that `value`, a class value of `found`,
+    /// holds, for `node`, when the class is a class of `exceptions.py`. The object
     /// keeps `args` as its `args`, where `many` tells whether `args` may
     /// hold more than one argument, which an `OSError` reads otherwise.
     fn new_of_value(
@@ -160,11 +154,12 @@ impl<'a> Lowering<'a, '_> {
         node: &impl Ranged,
         value: Expr,
         (args, many): (Expr, bool),
-        (class, exact): (ClassId, bool),
+        found: HeldClass,
     ) -> Result<Expr, Error> {
+        let class = found.class();
         let rep = Rep::Object(class);
         self.check_os_error(node, class, many)?;
-        if exact {
+        if let HeldClass::Exactly(class) = found {
             return Ok(Expr::after(value, self.new_with_args(class, args)));
         }
         // The value holds a class whose class object the program makes,
@@ -1041,7 +1036,7 @@ impl<'a> Lowering<'a, '_> {
             }
             // A class value, which a call may give too.
             _ if let Some(found) = self.class_value_of(exc)
-                && self.descends(found.0, self.raisable()) =>
+                && self.descends(found.class(), self.raisable()) =>
             {
                 Raised::Value(self.expr(exc)?, found)
             }
@@ -1080,12 +1075,12 @@ impl<'a> Lowering<'a, '_> {
             }
             // A raise of a class value raises an object made without
             // arguments.
-            Raised::Value(value, (class, exact)) => {
+            Raised::Value(value, found) => {
                 let copies = |value: Expr, _: &[HeldNode]| {
-                    self.new_of_value(exc, value, (self.empty_args(), false), (class, exact))
+                    self.new_of_value(exc, value, (self.empty_args(), false), found)
                 };
-                let rep = (exc, Rep::Object(class), Some(&copies as Copies<'_>));
-                self.switch_on_class_as((value, None), (class, exact), rep, |arm, _| {
+                let rep = (exc, Rep::Object(found.class()), Some(&copies as Copies<'_>));
+                self.switch_on_class_as((value, None), found, rep, |arm, _| {
                     self.exception_without_args(exc, arm).map(Ok)
                 })?
             }
