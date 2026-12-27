@@ -424,18 +424,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let first = self.expr(first)?;
         let rep = first.rep();
-        let mut args = vec![first];
-        for arg in rest {
-            args.push(self.expr(arg)?);
-        }
+        let mut rest = (rest.iter().map(|arg| self.expr(arg))).collect::<Result<Vec<_>, _>>()?;
         // The prelude compares the values that are not numbers or `str`s,
         // and values of two types.
         if !matches!(rep, Rep::Int | Rep::Bool | Rep::Float | Rep::Str)
-            || args.iter().any(|arg| arg.rep() != rep)
+            || rest.iter().any(|arg| arg.rep() != rep)
         {
-            return self.min_max_values(call, op, args);
+            rest.insert(0, first);
+            return self.min_max_values(call, op, rest);
         }
-        Ok(Expr::MinMax { op, args })
+        Ok(Expr::MinMax {
+            op,
+            first: Box::new(first),
+            rest,
+        })
     }
 
     /// `pow(a, b)`, which is `a ** b`, and `pow(a, b, m)` of three `int`s,

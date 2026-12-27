@@ -1353,7 +1353,8 @@ pub(crate) enum Expr {
     /// is `-0.0`.
     MinMax {
         op: MinMaxOp,
-        args: Vec<Expr>,
+        first: Box<Expr>,
+        rest: Vec<Expr>,
     },
     /// The object of the [`Stmt::UpdateField`] that encloses the expression.
     Target(ClassId),
@@ -1808,8 +1809,8 @@ pub(crate) enum Literal {
     Own(String),
     /// A tuple of `class` with these items.
     Tuple(ClassId, Vec<Literal>),
-    /// An `int`, a `float` or a `bool` as a uniform value.
-    Boxed(Box<Literal>),
+    /// A number as a uniform value.
+    Boxed(Number),
     /// A value of the rep that no read sees, as a field that the
     /// `__init__` of an `Enum` assigns has before the call.
     Unset(Rep),
@@ -1819,6 +1820,33 @@ pub(crate) enum Literal {
         class: ClassId,
         last: bool,
     },
+}
+
+/// A number that a literal gives.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Number {
+    Int(i32),
+    Float(f64),
+    Bool(bool),
+}
+
+impl Number {
+    pub(crate) fn rep(self) -> Rep {
+        match self {
+            Number::Int(_) => Rep::Int,
+            Number::Float(_) => Rep::Float,
+            Number::Bool(_) => Rep::Bool,
+        }
+    }
+
+    /// The number as a value of its own rep.
+    pub(crate) fn literal(self) -> Literal {
+        match self {
+            Number::Int(n) => Literal::Int(n),
+            Number::Float(x) => Literal::Float(x),
+            Number::Bool(b) => Literal::Bool(b),
+        }
+    }
 }
 
 impl Literal {
@@ -2069,7 +2097,7 @@ impl Expr {
             Expr::After { value, .. }
             | Expr::DuringRepr { value, .. }
             | Expr::NotNone { value, .. } => value.rep(),
-            Expr::MinMax { args, .. } => args.first().expect("min or max has values").rep(),
+            Expr::MinMax { first, .. } => first.rep(),
             Expr::WriteErr(_)
             | Expr::Write { .. }
             | Expr::Flush(_)
@@ -2450,9 +2478,14 @@ impl Expr {
             | Expr::Array { items: values, .. }
             | Expr::IntGcd { args: values, .. }
             | Expr::IntLcm { args: values, .. }
-            | Expr::Join { parts: values, .. }
-            | Expr::MinMax { args: values, .. } => {
+            | Expr::Join { parts: values, .. } => {
                 for value in values {
+                    v.expr(value);
+                }
+            }
+            Expr::MinMax { first, rest, .. } => {
+                v.expr(first);
+                for value in rest {
                     v.expr(value);
                 }
             }

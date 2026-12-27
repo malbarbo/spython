@@ -2533,7 +2533,7 @@ impl<'a> Emitter<'a> {
                 let (_, right) = self.code.chain.expect("a test of a chain");
                 f.ins().local_get(right);
             }
-            Expr::MinMax { op, args } => self.min_max(f, *op, args),
+            Expr::MinMax { op, first, rest } => self.min_max(f, *op, first, rest),
             Expr::Write { value, site } => self.write(f, value, *site),
             Expr::Flush(site) => self.at(f, *site, |e, f| {
                 let error = f.temp(ValType::I32);
@@ -2547,10 +2547,7 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn min_max(&mut self, f: &mut FuncState, op: MinMaxOp, args: &[Expr]) {
-        let Some((first, rest)) = args.split_first() else {
-            unreachable!("min or max without values");
-        };
+    fn min_max(&mut self, f: &mut FuncState, op: MinMaxOp, first: &Expr, rest: &[Expr]) {
         let rep = first.rep();
         let ty = self.reprs.local_type(rep).expect("a value of min or max");
         let result = f.temp(ty);

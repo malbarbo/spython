@@ -21,8 +21,8 @@ use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_
 use crate::ir::{
     self, ArithOp, ArrayId, ArrayType, BitOp, Capture as CaptureOf, Case, Choice, ClassId, CmpOp,
     CodePointSet, DivOp, FUNCTION_REPR, FieldId, FloatFunc2, FloatOp, FuncId, FuncType, FuncTypeId,
-    Identity, Literal, MEMBER_VALUE, MathFunc, MathFunc2, Raising, Rep, SiteFrame, UserClass,
-    ValueKind,
+    Identity, Literal, MEMBER_VALUE, MathFunc, MathFunc2, Number, Raising, Rep, SiteFrame,
+    UserClass, ValueKind,
 };
 use array::ArrayRepr;
 use float::FloatRepr;
@@ -552,7 +552,7 @@ impl Reprs {
                     self.literal_texts(m, item, texts);
                 }
             }
-            Literal::Boxed(literal) => self.uniform.prepare_box(m, literal.rep()),
+            Literal::Boxed(number) => self.uniform.prepare_box(m, number.rep()),
             Literal::Unset(Rep::Str) => texts.push(self.str.literal_text(m, "")),
             Literal::Int(_)
             | Literal::Float(_)
@@ -598,19 +598,18 @@ impl Reprs {
                 self.str.push_text(ins, text);
             }
             Literal::Tuple(tuple, items) => self.object_literal(ins, *tuple, items, texts),
-            Literal::Boxed(literal) => match **literal {
-                Literal::Int(value) => {
+            Literal::Boxed(number) => match *number {
+                Number::Int(value) => {
                     self.int.init_literal(ins, value);
                     self.uniform.box_int(ins);
                 }
-                Literal::Float(value) => {
+                Number::Float(value) => {
                     ins.f64_const(value.into());
                     self.uniform.box_prepared_float(ins);
                 }
-                Literal::Bool(value) => {
+                Number::Bool(value) => {
                     ins.global_get(self.uniform.bool_global(value));
                 }
-                _ => unreachable!("a boxed literal of an int, a float or a bool"),
             },
             Literal::Unset(rep) => match rep {
                 Rep::Int => self.int.init_literal(ins, 0),

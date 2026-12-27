@@ -854,8 +854,8 @@ fn literal(value: &Literal) -> Expr {
             class: *class,
             fields: items.iter().map(literal).collect(),
         },
-        Literal::Boxed(value) => Expr::Widen {
-            value: Box::new(literal(value)),
+        Literal::Boxed(number) => Expr::Widen {
+            value: Box::new(literal(&number.literal())),
             rep: Rep::Uniform,
         },
     }

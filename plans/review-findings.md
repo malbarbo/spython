@@ -390,21 +390,6 @@ is the rest.
   cannot panic, so a pair that is no mode gives the length 0, and the emitted
   code or format.py has to stop on it with a message, since today the loop that
   looks for the `e` in format.py would run off the start of an empty text.
-- **R225**, low, in part, `compiler/src/ir.rs:1321`: The IR allows empty and
-  impossible nodes that the emitter meets with `expect` and `unreachable!`.
-  Also: `compiler/src/ir.rs:1326`, `compiler/src/ir.rs:1784`,
-  `compiler/src/ir.rs:2040`, `compiler/src/emit/mod.rs:2543` and 2 more.
-  Seen: Expr::MinMax has an expect in Expr::rep and an unreachable in emit.
-  Only call.rs:1107 builds it, and the first value is apart there already.
-  Literal::Boxed(Box<Literal>) accepts any literal and ends in unreachable at
-  emit/repr/mod.rs:625. For Compare, the unreachable is real, but about 30
-  sites build it with vec![(op, x)] of one item, so one more field at each site
-  makes them longer for no known mistake.
-  Proposal: MinMax { op, first: Box<Expr>, rest: Vec<Expr> }, and Boxed(Number)
-  with enum Number { Int, Float, Bool }. For Compare, first add a constructor
-  Expr::compare(left, op, right) that the sites of one comparison use, and then
-  split the first link in the variant, so only the constructor and the chain of
-  expr.rs change.
 
 ## Repeated decisions and long functions
 

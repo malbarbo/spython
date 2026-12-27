@@ -7,7 +7,7 @@ use ty_python_semantic::types::KnownClass;
 use super::form::is_filler;
 use super::{Classes, Declared, Field, Kind, Method};
 use crate::Error;
-use crate::ir::{ClassId, Expr, Literal, Rep};
+use crate::ir::{ClassId, Expr, Literal, Number, Rep};
 pub(in crate::lower) use crate::ir::{
     MEMBER_NAME as NAME, MEMBER_OWN as OWN, MEMBER_VALUE as VALUE,
 };
@@ -394,8 +394,10 @@ fn literal_of(value: Expr) -> Literal {
         Expr::Str(text) => Literal::Str(text),
         // A `str` is a uniform value as it is.
         Expr::Widen { value, .. } => match literal_of(*value) {
-            Literal::Str(text) => Literal::Str(text),
-            literal => Literal::Boxed(Box::new(literal)),
+            Literal::Int(n) => Literal::Boxed(Number::Int(n)),
+            Literal::Float(x) => Literal::Boxed(Number::Float(x)),
+            Literal::Bool(b) => Literal::Boxed(Number::Bool(b)),
+            literal => literal,
         },
         Expr::New { class, fields } => {
             Literal::Tuple(class, fields.into_iter().map(literal_of).collect())
@@ -408,7 +410,7 @@ fn literal_of(value: Expr) -> Literal {
 /// a member, is the type of `value`, `false` otherwise.
 fn agrees(shape: &Shape, value: &Literal) -> bool {
     match (shape, value) {
-        (shape, Literal::Boxed(value)) => agrees(shape, value),
+        (shape, Literal::Boxed(number)) => agrees(shape, &number.literal()),
         (Shape::IntLit(a), Literal::Int(b)) => *a == i64::from(*b),
         (Shape::StrLit(a), Literal::Str(b)) => a == b,
         (Shape::BoolLit(a), Literal::Bool(b)) => a == b,
