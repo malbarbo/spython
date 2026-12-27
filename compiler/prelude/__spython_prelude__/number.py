@@ -1,5 +1,5 @@
-"""The operators on a value of `int | float`, which test the type of each
-operand when the program runs."""
+"""The functions on a value of `int | float`, which test its type when the
+program runs."""
 
 from __spython_prelude__.intrinsics import Number
 
@@ -8,55 +8,6 @@ def as_float(x: Number) -> float:
     if isinstance(x, int):
         return float(x)
     return x
-
-
-def add(a: Number, b: Number) -> Number:
-    if isinstance(a, int) and isinstance(b, int):
-        return a + b
-    return as_float(a) + as_float(b)
-
-
-def sub(a: Number, b: Number) -> Number:
-    if isinstance(a, int) and isinstance(b, int):
-        return a - b
-    return as_float(a) - as_float(b)
-
-
-def mul(a: Number, b: Number) -> Number:
-    if isinstance(a, int) and isinstance(b, int):
-        return a * b
-    return as_float(a) * as_float(b)
-
-
-def truediv(a: Number, b: Number) -> float:
-    if isinstance(a, int) and isinstance(b, int):
-        return a / b
-    return as_float(a) / as_float(b)
-
-
-def floordiv(a: Number, b: Number) -> Number:
-    if isinstance(a, int) and isinstance(b, int):
-        return a // b
-    return as_float(a) // as_float(b)
-
-
-def mod(a: Number, b: Number) -> Number:
-    if isinstance(a, int) and isinstance(b, int):
-        return a % b
-    return as_float(a) % as_float(b)
-
-
-def power(a: Number, b: int) -> Number:
-    """`a ** b`. The checker rejects an exponent that may be a `float`."""
-    if isinstance(a, int):
-        return a**b
-    return a ** float(b)
-
-
-def neg(x: Number) -> Number:
-    if isinstance(x, int):
-        return -x
-    return -x
 
 
 def absolute(x: Number) -> Number:

@@ -613,20 +613,6 @@ is the rest.
   iterable gives before falling to `rep_of(shape)`. Rename the method of
   stmt.rs to `dict_iterable`, and add the `for k, *v in d.items()` program as a
   test.
-- **R045**, low, `compiler/src/lower/call.rs:1126`: pow() skips the split by
-  type of **, and number_arith with six functions of number.py remains only for
-  it.
-  Also: `compiler/src/lower/expr.rs:2810`, `compiler/src/lower/expr.rs:2916`,
-  `compiler/src/lower/expr.rs:3120`, `compiler/src/lower/expr.rs:3143` and 2
-  more.
-  Proposal: Move the split and the protocol step of the BinOp arm to a function
-  that takes the node, the operator and the two operands with their nodes, and
-  call it from lower_expr and pow. Then delete the prelude calls of
-  number_arith with add, sub, mul, truediv, floordiv, mod and power, and neg
-  with the uniform branches of unary_on. Keep as_float, as_int, absolute,
-  rounded and rounded_to, which other code calls. Keep the refusal for a
-  uniform operand that is no number, as a value of `object`. Put an unreachable
-  in place of the deleted code first and run the tests.
 - **R068**, low, `compiler/src/lower/special.rs:478`: special_of and
   special_code each gather the arms of a special method, and special_of repeats
   which arms exist.

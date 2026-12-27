@@ -150,6 +150,42 @@ fn pow_of_two_values_is_the_power_operator() {
     );
 }
 
+/// `pow` takes the types of a union apart, and the method of a Protocol, as
+/// `**` does.
+#[test]
+fn pow_of_a_union_follows_python() {
+    same_as_cpython(
+        "pow_of_a_union_follows_python",
+        indoc! {"
+            from typing import Protocol
+
+            class HasPow(Protocol):
+                def __pow__(self, other: int, /) -> float: ...
+
+            class C:
+                def __pow__(self, other: int) -> float:
+                    return 1.5 * other
+
+            def union(x: bool | float) -> None:
+                print(pow(2, x), 2**x, pow(x, 2), x**2)
+
+            def protocol(x: HasPow) -> None:
+                print(pow(x, 3), x**3)
+
+            def objects(x: int | C) -> None:
+                print(pow(x, 2))
+
+            union(True)
+            union(0.5)
+            protocol(2)
+            protocol(2.5)
+            protocol(C())
+            objects(3)
+            objects(C())
+        "},
+    );
+}
+
 #[test]
 fn pow_outside_what_the_compiler_covers_has_its_own_message() {
     assert_eq!(

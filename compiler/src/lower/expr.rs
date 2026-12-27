@@ -6,7 +6,7 @@ use ty_python_semantic::HasType;
 
 use super::class_value::TYPE_FIELDS;
 use super::flow::{constant_truth, live_operands};
-use super::operators::{INT_MAX, INT_MIN, bit_op};
+use super::operators::{INT_MAX, INT_MIN};
 use super::set::SetUse;
 use super::shapes::{Shape, expr_shape};
 use super::structural::{Kind, Method};
@@ -346,24 +346,7 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::BinOp(b) => {
                 let left = self.expr(&b.left)?;
                 let right = self.expr(&b.right)?;
-                // The `%` of a `str` takes a union of arguments itself.
-                if b.op == ast::Operator::Mod && left.rep() == Rep::Str {
-                    return self.bin_op(expr, b, left, right);
-                }
-                let plain = |left, right| {
-                    let operands = [(left, &*b.left), (right, &*b.right)];
-                    self.split_operands(expr, operands, &|[left, right]| {
-                        self.bin_op(expr, b, left, right)
-                    })
-                };
-                if let Some(op) = bit_op(b.op)
-                    && (self.may_be_int_flag(&left, &b.left)
-                        || self.may_be_int_flag(&right, &b.right))
-                {
-                    let operands = ((left, &*b.left), (right, &*b.right));
-                    return self.int_flag_binary(expr, op, operands.0, operands.1, &plain);
-                }
-                plain(left, right)
+                self.binary_op(b, b.op, (left, &b.left), (right, &b.right))
             }
             ast::Expr::BoolOp(b) => self.bool_value(expr, b),
             ast::Expr::If(i) => {

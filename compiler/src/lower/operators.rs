@@ -3,6 +3,7 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
+use ty_python_semantic::HasType;
 
 use super::build::{read, read_held, widen};
 use super::expr::int_literal;
@@ -152,11 +153,16 @@ pub(super) const INT_MIN: i64 = -(1 << 30);
 
 pub(super) const INT_MAX: i64 = (1 << 30) - 1;
 
-impl Lowering<'_, '_> {
+impl<'a> Lowering<'a, '_> {
     /// `left + right` of `expr`, two lists of two types, as a new list of
     /// the type that the checker gives `expr`, as `list[int | bool]` for a
     /// `list[int]` and a `list[bool]`.
-    fn mixed_concat(&self, expr: &ast::Expr, left: Expr, right: Expr) -> Result<Expr, Error> {
+    fn mixed_concat(
+        &self,
+        expr: &(impl HasType + Ranged),
+        left: Expr,
+        right: Expr,
+    ) -> Result<Expr, Error> {
         let rep = self.rep_of(expr_shape(self.model(), expr));
         let Some(class) = rep.and_then(|rep| self.list_or_none(rep)) else {
             return Err(self.unsupported_type(expr, "a list of this type"));
@@ -172,38 +178,63 @@ impl Lowering<'_, '_> {
         })
     }
 
-    /// `expr`, the binary operator `b` on its lowered operands.
-    pub(super) fn bin_op(
+    /// `left op right` of `node`, a binary operator or a call of `pow`, each
+    /// operand lowered beside its node. An operand of a union takes each type
+    /// apart.
+    pub(super) fn binary_op<N: HasType + Ranged + Clone + 'a>(
         &self,
-        expr: &ast::Expr,
-        b: &ast::ExprBinOp,
-        left: Expr,
-        right: Expr,
+        node: &N,
+        op: ast::Operator,
+        (left, left_node): (Expr, &ast::Expr),
+        (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
-        if self.has_protocol_operand([(&left, &b.left), (&right, &b.right)]) {
-            let ret = self.result_rep(expr)?;
-            let operands = [(left, &*b.left), (right, &*b.right)];
-            let owned = expr.clone();
-            return self.protocol_arith(expr, (b.op, false), operands, ret, move |this, l, r| {
-                let ast::Expr::BinOp(b) = &owned else {
-                    unreachable!("the node of a binary operator");
-                };
-                this.bin_op(&owned, b, l, r)
+        // The `%` of a `str` takes a union of arguments itself.
+        if op == ast::Operator::Mod && left.rep() == Rep::Str {
+            return self.binary_pair(node, op, (left, left_node), (right, right_node));
+        }
+        let plain = |left, right| {
+            let operands = [(left, left_node), (right, right_node)];
+            self.split_operands(node, operands, &|[left, right]| {
+                self.binary_pair(node, op, (left, left_node), (right, right_node))
+            })
+        };
+        if let Some(op) = bit_op(op)
+            && (self.may_be_int_flag(&left, left_node) || self.may_be_int_flag(&right, right_node))
+        {
+            return self.int_flag_binary(node, op, (left, left_node), (right, right_node), &plain);
+        }
+        plain(left, right)
+    }
+
+    /// [`Self::binary_op`] for operands that are no values of a union.
+    fn binary_pair<N: HasType + Ranged + Clone + 'a>(
+        &self,
+        node: &N,
+        op: ast::Operator,
+        (left, left_node): (Expr, &ast::Expr),
+        (right, right_node): (Expr, &ast::Expr),
+    ) -> Result<Expr, Error> {
+        if self.has_protocol_operand([(&left, left_node), (&right, right_node)]) {
+            let ret = self.result_rep(node)?;
+            let operands = [(left, left_node), (right, right_node)];
+            let (owned, nodes) = (node.clone(), (left_node.clone(), right_node.clone()));
+            return self.protocol_arith(node, (op, false), operands, ret, move |this, l, r| {
+                this.binary_pair(&owned, op, (l, &nodes.0), (r, &nodes.1))
             });
         }
         if let (ast::Operator::Add, Some(xs), Some(ys)) = (
-            b.op,
+            op,
             self.list_or_none(left.rep()),
             self.list_or_none(right.rep()),
         ) && xs != ys
         {
-            return self.mixed_concat(expr, left, right);
+            return self.mixed_concat(node, left, right);
         }
-        if self.is_view_operator(b.op, [left.rep(), right.rep()]) {
-            let class = self.prelude_class_of_node(b);
-            return self.view_operator(b, b.op, class, (left, &*b.left), (right, &*b.right));
+        if self.is_view_operator(op, [left.rep(), right.rep()]) {
+            let class = self.prelude_class_of_node(node);
+            return self.view_operator(node, op, class, (left, left_node), (right, right_node));
         }
-        self.binary(b, (b.op, false), (left, &*b.left), (right, &*b.right))
+        self.binary(node, (op, false), (left, left_node), (right, right_node))
     }
 
     /// `is`, `in`, or a chain of comparisons, where every operand is a `str`, or every
@@ -651,7 +682,7 @@ impl Lowering<'_, '_> {
             return self.special_arith(node, (op, augmented), left, right);
         }
         if left.rep() == Rep::Uniform || right.rep() == Rep::Uniform {
-            return self.number_arith(node, op, (left, left_node), (right, right_node));
+            return Err(unsupported(node, "this operator on a union"));
         }
         match (op, left.rep(), right.rep()) {
             (ast::Operator::Add, Rep::Str, Rep::Str) => {
@@ -751,53 +782,6 @@ impl Lowering<'_, '_> {
             right: Box::new(self.int_value(right, right_node)?),
             site: self.site(node.range()),
         })
-    }
-
-    /// The operator `op` of `node` with an operand of `int | float`, which
-    /// the module `number` of the prelude gives. A `float` on the other
-    /// side makes the operator one of `float`.
-    fn number_arith(
-        &self,
-        node: &impl Ranged,
-        op: ast::Operator,
-        (left, left_node): (Expr, &ast::Expr),
-        (right, right_node): (Expr, &ast::Expr),
-    ) -> Result<Expr, Error> {
-        for (value, operand) in [(&left, left_node), (&right, right_node)] {
-            if value.rep() == Rep::Uniform && !self.is_number_union(operand) {
-                return Err(unsupported(node, "this operator on a union"));
-            }
-        }
-        if left.rep() == Rep::Float || right.rep() == Rep::Float {
-            let float = |value: Expr| match value.rep() {
-                Rep::Uniform => self.prelude_call(node, "number", "as_float", vec![value]),
-                _ => Ok(value),
-            };
-            let (left, right) = (float(left)?, float(right)?);
-            return self.binary(node, (op, false), (left, left_node), (right, right_node));
-        }
-        let name = match op {
-            ast::Operator::Add => "add",
-            ast::Operator::Sub => "sub",
-            ast::Operator::Mult => "mul",
-            ast::Operator::Div => "truediv",
-            ast::Operator::FloorDiv => "floordiv",
-            ast::Operator::Mod => "mod",
-            ast::Operator::Pow => "power",
-            _ => return Err(unsupported(node, "this operator on a union")),
-        };
-        let uniform = |value: Expr, operand: &ast::Expr| match value.rep() {
-            Rep::Uniform => Ok(value),
-            _ => Ok(self
-                .coerce(self.int_value(value, operand)?, Rep::Uniform)
-                .expect("an int in a union")),
-        };
-        let right = if op == ast::Operator::Pow {
-            self.int_value(right, right_node)?
-        } else {
-            uniform(right, right_node)?
-        };
-        self.prelude_call(node, "number", name, vec![uniform(left, left_node)?, right])
     }
 
     /// `value`, a uniform value, when a test of one of `numbers` finds it,
@@ -923,10 +907,7 @@ impl Lowering<'_, '_> {
                     return self.special_unary(u, "__neg__", lowered);
                 }
                 if lowered.rep() == Rep::Uniform {
-                    if !self.is_number_union(operand) {
-                        return Err(unsupported(u, "this operator on a union"));
-                    }
-                    return self.prelude_call(u, "number", "neg", vec![lowered]);
+                    return Err(unsupported(u, "this operator on a union"));
                 }
                 if lowered.rep() == Rep::Float {
                     return Ok(Expr::FloatNeg(Box::new(lowered)));
@@ -946,10 +927,7 @@ impl Lowering<'_, '_> {
                     return Ok(lowered);
                 }
                 if lowered.rep() == Rep::Uniform {
-                    if !self.is_number_union(operand) {
-                        return Err(unsupported(u, "this operator on a union"));
-                    }
-                    return Ok(lowered);
+                    return Err(unsupported(u, "this operator on a union"));
                 }
                 self.int_value(lowered, operand)
             }

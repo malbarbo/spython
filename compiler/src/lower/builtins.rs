@@ -449,12 +449,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let left = self.expr(base)?;
         let right = self.expr(exp)?;
-        self.binary(
-            call,
-            (ast::Operator::Pow, false),
-            (left, base),
-            (right, exp),
-        )
+        self.binary_op(call, ast::Operator::Pow, (left, base), (right, exp))
     }
 
     /// `divmod(a, b)` of two numbers, two `int`s, where a `bool` counts as
