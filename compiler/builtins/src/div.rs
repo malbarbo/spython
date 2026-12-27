@@ -117,8 +117,9 @@ pub fn fmod(x: f64, y: f64) -> f64 {
     f64::from_bits(ux | sx << 63)
 }
 
-/// The `floor` of the C library, which `core` lacks. A float of 2^52 or
-/// more has no fraction, and a smaller one fits in an `i64`.
+/// The `floor` of the C library, which `core` lacks and which makes a larger
+/// module when it comes from the `libm` crate. A float of 2^52 or more has
+/// no fraction, and a smaller one fits in an `i64`.
 fn floor(x: f64) -> f64 {
     if x.is_nan() || x.abs() >= 4503599627370496.0 || x == 0.0 {
         return x;

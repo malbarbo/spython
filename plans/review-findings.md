@@ -318,11 +318,6 @@ is the rest.
   over Command that gives the name of each variant, or at least a comment on
   Command that the cut reads the list, with a unit test that the parser knows
   each name of COMMANDS.
-- **R196**, low, `compiler/builtins/src/div.rs:122`: `div.rs` has its own
-  `floor`, though the crate already calls the one of `libm`.
-  Also: `compiler/builtins/src/gamma.rs:16`.
-  Proposal: Delete floor from div.rs and use libm::floor. The tests of //
-  against CPython and the test that rejects `unreachable` cover the change.
 - **R197**, low, `compiler/builtins/build.rs:99`: `build.rs` parses the lines
   of the Unicode files again in each function.
   Also: `compiler/builtins/build.rs:122`, `compiler/builtins/build.rs:82`,

@@ -424,6 +424,8 @@ three findings that wait for the user; without them the file is deleted.
   lines, and the compiler reports a forgotten field.
 - R193: the one caller, in `format.py`, gives a fixed mode of the three. The
   check would add code to each program that formats a `float`.
+- R196: the `floor` of the `libm` crate adds 108 bytes to a program with `//`,
+  since it works on the bits of the float. The comment of the one here says it.
 - R214: it only moves four constants and `needs_flag`. `exc.rs` still imports
   `StrRepr`, so the cycle stays, and R127 and R134 change what it would move.
 
