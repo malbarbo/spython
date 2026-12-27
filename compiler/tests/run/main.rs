@@ -54,6 +54,7 @@ mod modules;
 mod name_error;
 mod named_tuple;
 mod numeric;
+mod packages;
 mod percent;
 mod print;
 mod private;
