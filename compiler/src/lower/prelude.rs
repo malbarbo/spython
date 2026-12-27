@@ -1144,6 +1144,77 @@ mod stubs {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
+    /// A class of the prelude, with the name of its base and of each of its
+    /// methods.
+    struct Class {
+        name: String,
+        base: Option<String>,
+        methods: Vec<String>,
+    }
+
+    /// The classes of the prelude.
+    fn prelude_classes() -> Vec<Class> {
+        let files = ::prelude::FILES.iter().map(|(file, _)| *file);
+        let files = files.filter(|file| {
+            std::path::Path::new(file)
+                .extension()
+                .is_some_and(|e| e == "py")
+        });
+        let body = files.flat_map(crate::prelude_body);
+        body.filter_map(|stmt| {
+            let def = stmt.class_def_stmt()?;
+            let base = def.bases().first().map(|base| match base {
+                ast::Expr::Subscript(base) => &*base.value,
+                base => base,
+            });
+            Some(Class {
+                name: def.name.to_string(),
+                base: (base.and_then(ast::Expr::as_name_expr)).map(|base| base.id.to_string()),
+                methods: (def.body.iter())
+                    .filter_map(|stmt| Some(stmt.as_function_def_stmt()?.name.to_string()))
+                    .collect(),
+            })
+        })
+        .collect()
+    }
+
+    /// `next` of `Iter` gives the end and its `type_name` is empty, so a class
+    /// that lacks one of them is wrong in silence.
+    #[test]
+    fn each_iterator_of_the_prelude_has_a_next_and_a_name() {
+        let classes = prelude_classes();
+        let mut checked = 0;
+        let mut wrong = Vec::new();
+        for class in &classes {
+            let extended = |other: &Class| other.base.as_ref() == Some(&class.name);
+            if classes.iter().any(extended) {
+                continue;
+            }
+            // From the class up to the one that extends `Iter`.
+            let mut chain = vec![class];
+            while let Some(base) = &chain.last().expect("a class").base
+                && base != "Iter"
+                && let Some(base) = classes.iter().find(|class| class.name == *base)
+            {
+                chain.push(base);
+            }
+            if chain.last().expect("a class").base.as_deref() != Some("Iter") {
+                continue;
+            }
+            checked += 1;
+            for method in ["next", "type_name"] {
+                // A program never sees a `NextIter`.
+                let unnamed = class.name == "NextIter" && method == "type_name";
+                let has = |class: &&Class| class.methods.iter().any(|name| name == method);
+                if !unnamed && !chain.iter().any(has) {
+                    wrong.push(format!("{} has no {method}", class.name));
+                }
+            }
+        }
+        assert!(checked > 20, "{checked} iterators");
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     #[test]
     fn a_builtin_function_has_the_parameters_of_the_stub() {
         let wrong = mismatches(None, "builtins.py", names::BUILTINS);

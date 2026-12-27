@@ -21,17 +21,6 @@ is the rest.
 
 ## Interfaces
 
-- **R019**, low, `compiler/prelude/__spython_prelude__/iterators.py:18`: The
-  base `Iter.next` gives an ended iterator, so a subclass that lacks `next` is
-  an empty iterator in silence.
-  Also: `compiler/prelude/__spython_prelude__/iterators.py:39`,
-  `compiler/prelude/__spython_prelude__/iterators.py:395`,
-  `compiler/prelude/__spython_prelude__/iterators.py:602`,
-  `compiler/prelude/__spython_prelude__/dict.py:511` and 1 more.
-  Proposal: The body of `Iter.next` and of `Iter.type_name` becomes `raise
-  NotImplementedError`. Each copy of Iter then has a body that raises, so check
-  the size gate of the small programs; if it grows too much, `stop` with a
-  message serves too.
 - **R145**, low, `compiler/src/trap.rs:31`: Module gives one method per kind of
   trap, and every caller has to chain the two.
   Also: `compiler/src/trap.rs:43`, `cli/src/wasmgc.rs:177`,
