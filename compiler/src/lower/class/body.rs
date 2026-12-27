@@ -440,7 +440,7 @@ impl<'a> Lowering<'a, '_> {
             let frames = mutable_default_frames(decorator.is_call_expr());
             let site = self.site_with(decorator.range(), &frames);
             // CPython names a class of the program with its module.
-            let class_name = match self.copy_file(class) {
+            let class_name = match self.prelude_file(class) {
                 Some(_) => {
                     let load = load_global(var, rep);
                     self.type_name(load, value, site)?

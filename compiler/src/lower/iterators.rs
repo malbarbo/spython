@@ -64,7 +64,7 @@ impl<'a> Lowering<'a, '_> {
         self.classes
             .borrow()
             .chain(class)
-            .find(|class| self.is_copy(*class, PreludeClass::Iter))
+            .find(|class| self.is_prelude_class(*class, PreludeClass::Iter))
     }
 
     /// The type of the items of a builtin iterator of `class` with the
@@ -401,7 +401,7 @@ impl<'a> Lowering<'a, '_> {
         let Rep::Object(class) = value.rep() else {
             return Err(self.unsupported_type(node, "an iterable of this type"));
         };
-        let func = match self.copy_file(class) {
+        let func = match self.prelude_file(class) {
             Some(_) => self.method_func(class, method),
             None => None,
         };
@@ -661,7 +661,7 @@ impl<'a> Lowering<'a, '_> {
     /// The method `iter` of `class`, a class of the prelude that is no
     /// iterator and gives one, and `None` for another class.
     pub(super) fn own_iter(&self, class: ClassId) -> Option<FuncId> {
-        if self.copy_file(class).is_none() || self.is_iterator(class) {
+        if self.prelude_file(class).is_none() || self.is_iterator(class) {
             return None;
         }
         self.method_func(class, "iter")
@@ -671,7 +671,8 @@ impl<'a> Lowering<'a, '_> {
     /// `dict`, `false` otherwise. CPython compares such a view as a `set`,
     /// which the compiler does not do yet.
     pub(super) fn is_set_view(&self, class: ClassId) -> bool {
-        self.is_copy(class, PreludeClass::DictKeys) || self.is_copy(class, PreludeClass::DictItems)
+        self.is_prelude_class(class, PreludeClass::DictKeys)
+            || self.is_prelude_class(class, PreludeClass::DictItems)
     }
 
     /// The call of `method` on `object`, with `args` after it.
@@ -940,7 +941,7 @@ impl<'a> Lowering<'a, '_> {
             _ => return Err(unsupported(call, "this call of enumerate")),
         };
         let class = self
-            .copy_of(call)
+            .prelude_class_of_node(call)
             .ok_or_else(|| unsupported(call, "this call of enumerate"))?;
         let mut args = vec![IteratorArg::Iterable(iterable)];
         if let Some(start) = start {
@@ -970,7 +971,7 @@ impl<'a> Lowering<'a, '_> {
             _ => return Err(unsupported(call, "this call of zip")),
         };
         let class = self
-            .copy_of(call)
+            .prelude_class_of_node(call)
             .ok_or_else(|| unsupported(call, "this call of zip"))?;
         let mut args: Vec<IteratorArg> = call
             .arguments
@@ -1000,7 +1001,7 @@ impl<'a> Lowering<'a, '_> {
         };
         let class = PreludeClass::map(iterables.len())
             .ok_or_else(|| unsupported(call, "this call of map"))?;
-        self.copy_of(call)
+        self.prelude_class_of_node(call)
             .ok_or_else(|| unsupported(call, "this call of map"))?;
         // The compiler takes a builtin as the function of map with one
         // iterable alone.
@@ -1025,7 +1026,7 @@ impl<'a> Lowering<'a, '_> {
         let ([func, iterable], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "this call of filter"));
         };
-        self.copy_of(call)
+        self.prelude_class_of_node(call)
             .ok_or_else(|| unsupported(call, "this call of filter"))?;
         if func.is_none_literal_expr() {
             let it = self.iter_of(iterable)?;

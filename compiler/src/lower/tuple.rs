@@ -42,7 +42,7 @@ impl Lowering<'_, '_> {
     /// and `None` for a rep of another type.
     pub(super) fn tuple_copy(&self, rep: Rep) -> Option<ClassId> {
         rep.class()
-            .filter(|class| self.is_copy(*class, PreludeClass::Tuple))
+            .filter(|class| self.is_prelude_class(*class, PreludeClass::Tuple))
     }
 
     /// Returns `true` if `class` is the class of a tuple of a fixed length
@@ -135,7 +135,7 @@ impl Lowering<'_, '_> {
             return Err(unsupported(call, "a call of this method"));
         }
         let (copy, value) = self.as_copy(&attr.value, value)?;
-        let file = self.copy_file(copy).expect("a copy of Tuple");
+        let file = self.prelude_file(copy).expect("a copy of Tuple");
         self.copy_method_call(call, (attr, &call.arguments.args), value, (copy, file))
     }
 

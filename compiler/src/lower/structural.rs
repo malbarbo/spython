@@ -510,7 +510,7 @@ impl Lowering<'_, '_> {
     fn takes(&self, kind: Kind, class: ClassId) -> bool {
         // The program never sees a `NextIter`, which holds the `__next__`
         // of an object of the program for a loop.
-        if self.is_copy(class, PreludeClass::NextIter) {
+        if self.is_prelude_class(class, PreludeClass::NextIter) {
             return false;
         }
         match kind {
@@ -521,11 +521,11 @@ impl Lowering<'_, '_> {
             Kind::Sequence => {
                 self.is_tuple_like(class)
                     || self.list_object(Rep::Object(class)).is_some()
-                    || self.is_copy(class, PreludeClass::Range)
+                    || self.is_prelude_class(class, PreludeClass::Range)
             }
             _ => kind
                 .dict_class()
-                .is_some_and(|copied| self.is_copy(class, copied)),
+                .is_some_and(|copied| self.is_prelude_class(class, copied)),
         }
     }
 
@@ -672,7 +672,7 @@ impl Lowering<'_, '_> {
         }
         // Only the second `iter` of a comprehension gets an iterator without
         // `__iter__`.
-        if call.kind == Kind::Iterator && self.copy_file(class).is_none() {
+        if call.kind == Kind::Iterator && self.prelude_file(class).is_none() {
             return Some(self.sequence_prelude("iterators", "no_iter", vec![uniform(object)]));
         }
         let (copy, object) = self.as_tuple_of(object)?;
@@ -733,7 +733,7 @@ impl Lowering<'_, '_> {
             return Some(self.sequence_prelude("str", "slice_step", args));
         }
         let (class, object) = self.as_tuple_of(object)?;
-        let module = self.prelude_unit_of(self.copy_file(class)?).prelude()?;
+        let module = self.prelude_unit_of(self.prelude_file(class)?).prelude()?;
         let args = std::iter::once(object).chain(bounds).collect();
         self.module_call_at(module, &node, "slice_step", args, Site::Caller)
             .ok()
@@ -766,7 +766,7 @@ impl Lowering<'_, '_> {
         // CPython calls the `__contains__` of the class and never iterates
         // over it, so a copy without a method for `x` refuses the program.
         if self.is_tuple(class)
-            || (self.copy_file(class).is_some() && self.method_func(class, names.0).is_some())
+            || (self.prelude_file(class).is_some() && self.method_func(class, names.0).is_some())
         {
             return Ok(self.object_method(object, call, names, Vec::new));
         }
@@ -851,7 +851,7 @@ impl Lowering<'_, '_> {
         }
         let class = object().rep().class()?;
         let names = ("index", "index_object");
-        if !self.is_copy(class, PreludeClass::Range) {
+        if !self.is_prelude_class(class, PreludeClass::Range) {
             return self.object_method(object, call, names, || vec![bound(1), bound(2)]);
         }
         // The method of `range` takes neither a start nor a stop.
@@ -926,7 +926,7 @@ impl Lowering<'_, '_> {
         object: Expr,
         args: Vec<Expr>,
     ) -> Option<Expr> {
-        self.copy_file(class)?;
+        self.prelude_file(class)?;
         self.arm_call(self.method_func(class, name)?, object, args)
     }
 
@@ -1025,7 +1025,7 @@ impl Lowering<'_, '_> {
                 .iter()
                 .all(|from| to_items.iter().all(|to| self.may_widen(*to, *from)));
         }
-        if self.is_iterator(from) && self.is_copy(to, PreludeClass::Iter) {
+        if self.is_iterator(from) && self.is_prelude_class(to, PreludeClass::Iter) {
             let item = self.copy_args(to).map(|mut args| args.remove(0).rep);
             let from = self.iterator_item(Rep::Object(from));
             return item

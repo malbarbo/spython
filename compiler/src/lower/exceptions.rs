@@ -62,7 +62,7 @@ impl<'a> Lowering<'a, '_> {
     /// `SystemExit`, and `None` before.
     pub(super) fn system_exit(&self) -> Result<Option<(ClassId, FuncId)>, Error> {
         let unit = self.prelude_unit("exceptions").expect("exceptions.py");
-        let Some(class) = self.existing_copy(unit, "SystemExit") else {
+        let Some(class) = self.known_prelude_class(unit, "SystemExit") else {
             return Ok(None);
         };
         let created =
@@ -79,11 +79,11 @@ impl<'a> Lowering<'a, '_> {
         self.cached_exception(class.name())
     }
 
-    /// The copy of the class of `exceptions.py` that stands for `class`, a
+    /// The class of `exceptions.py` that stands for `class`, a
     /// class of the builtins or a class that a module of the prelude imports
     /// from `exceptions.py`, and `None` when `exceptions.py` has no class of
     /// its name.
-    pub(super) fn exception_copy(&self, class: &CheckerClass) -> Option<ClassId> {
+    pub(super) fn builtin_exception(&self, class: &CheckerClass) -> Option<ClassId> {
         if !is_builtins(self.model().db(), class.file) && !self.is_exceptions_file(class.file) {
             return None;
         }
@@ -97,9 +97,8 @@ impl<'a> Lowering<'a, '_> {
         self.prelude_class_of(unit, name)
     }
 
-    /// Returns `true` if `class` is the copy of a class of `exceptions.py`
-    /// other than `Raisable`, a builtin class of CPython, `false` otherwise.
-    pub(super) fn is_exception_copy(&self, class: ClassId) -> bool {
+    /// Returns `true` if `class` is a class of `exceptions.py` other than `Raisable`, a builtin class of CPython, `false` otherwise.
+    pub(super) fn is_builtin_exception(&self, class: ClassId) -> bool {
         let root = self.raisable();
         class != root && self.is_exceptions_class(class) && self.descends(class, root)
     }
@@ -168,7 +167,7 @@ impl<'a> Lowering<'a, '_> {
             let classes = this.classes.borrow();
             let objects = classes.objects.as_ref();
             (classes.descendants(class).into_iter())
-                .filter(|arm| this.copy_file(*arm).is_some())
+                .filter(|arm| this.prelude_file(*arm).is_some())
                 .filter(|arm| objects.is_some_and(|objects| objects.index.contains_key(arm)))
                 .collect::<Vec<_>>()
         };
@@ -345,14 +344,14 @@ impl<'a> Lowering<'a, '_> {
             let Some(Shape::Class(id)) = expr_shape(self.model(), class) else {
                 return Err(refused());
             };
-            let target = match self.exception_copy(&id) {
+            let target = match self.builtin_exception(&id) {
                 Some(copy) => {
                     reads.extend(self.alias_check(class)?);
                     copy
                 }
                 None => {
                     let target = (self.class_named(class))
-                        .or_else(|| self.prelude_copy_of(&id))
+                        .or_else(|| self.prelude_class_of_type(&id))
                         .filter(|target| self.is_program_exception(*target))
                         .ok_or_else(refused)?;
                     match self.known_member(class) {
@@ -418,7 +417,7 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if `class` is the copy of a class of `exceptions.py`,
     /// `false` otherwise.
     fn is_exceptions_class(&self, class: ClassId) -> bool {
-        self.copy_file(class)
+        self.prelude_file(class)
             .is_some_and(|file| self.is_exceptions_file(file))
     }
 
@@ -621,7 +620,7 @@ impl<'a> Lowering<'a, '_> {
     /// which keeps `args` alone, or one of the program.
     fn copy_init(&self, class: ClassId) -> Option<FuncId> {
         let (owner, _) = self.classes.borrow().find_method(class, "__init__")?;
-        if owner == self.raisable() || self.copy_file(owner).is_none() {
+        if owner == self.raisable() || self.prelude_file(owner).is_none() {
             return None;
         }
         Some(self.method(owner, "__init__")?.func())
@@ -1005,7 +1004,7 @@ impl<'a> Lowering<'a, '_> {
         Ok(match (expr_shape(self.model(), class), call) {
             (Some(Shape::Class(id)), _)
                 if !self.is_alias(class)
-                    && let Some(class) = self.exception_copy(&id) =>
+                    && let Some(class) = self.builtin_exception(&id) =>
             {
                 let args = call.map_or(&[][..], |call| &call.arguments.args);
                 let keywords = call.is_some_and(|call| !call.arguments.keywords.is_empty());
@@ -1043,7 +1042,7 @@ impl<'a> Lowering<'a, '_> {
             // A builtin class that `exceptions.py` does not define.
             (Some(Shape::Class(id) | Shape::SubclassOf(id)), _)
                 if is_builtins(self.model().db(), id.file)
-                    && self.exception_copy(&id).is_none() =>
+                    && self.builtin_exception(&id).is_none() =>
             {
                 return Err(refused());
             }

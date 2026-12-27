@@ -662,8 +662,8 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn factory_class(&self, rep: Rep) -> Option<ClassId> {
         let class = rep.class()?;
         (self.list_class(Rep::Object(class)).is_some()
-            || self.is_copy(class, PreludeClass::Dict)
-            || self.is_copy(class, PreludeClass::Set))
+            || self.is_prelude_class(class, PreludeClass::Dict)
+            || self.is_prelude_class(class, PreludeClass::Set))
         .then_some(class)
     }
 

@@ -337,7 +337,7 @@ impl Lowering<'_, '_> {
     ) -> Result<(), Error> {
         match rep {
             Rep::Object(class)
-                if self.copy_file(class).is_none()
+                if self.prelude_file(class).is_none()
                     && !self.is_enum(class)
                     && !self.is_tuple(class) =>
             {

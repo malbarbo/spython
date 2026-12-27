@@ -1192,9 +1192,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .expect("a class of the prelude")
     }
 
-    /// The copy of the generic class `name` of the module of `unit`, and
+    /// The class `name` of the module of `unit`, a module of the prelude, and
     /// `None` when no call of [`Self::prelude_class_of`] has created it.
-    pub(super) fn existing_copy(&self, unit: &Unit, name: &str) -> Option<ClassId> {
+    pub(super) fn known_prelude_class(&self, unit: &Unit, name: &str) -> Option<ClassId> {
         let key = (unit.file, name.to_owned());
         self.classes.borrow().copies.get(&key).copied()
     }
@@ -1204,7 +1204,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// stands for a uniform value.
     pub(super) fn prelude_class_of(&self, unit: &'a Unit<'a, 'db>, name: &str) -> Option<ClassId> {
         let def = *unit.classes.get(name)?;
-        if let Some(class) = self.existing_copy(unit, name) {
+        if let Some(class) = self.known_prelude_class(unit, name) {
             return Some(class);
         }
         let types: Vec<(String, TypeArg)> = def
@@ -1458,15 +1458,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// class of the program, and `None` for a copy of a class of the
     /// prelude.
     pub(super) fn program_method(&self, class: ClassId, name: &str) -> Option<Method<'a>> {
-        if self.copy_file(class).is_some() {
+        if self.prelude_file(class).is_some() {
             return None;
         }
         self.method(class, name)
     }
 
-    /// The file of the generic class of the prelude that `class` copies,
-    /// and `None` for a class of the program.
-    pub(super) fn copy_file(&self, class: ClassId) -> Option<File> {
+    /// The file of `class`, a class of the prelude, and `None` for a class
+    /// of the program or for the class of a tuple of a fixed length.
+    pub(super) fn prelude_file(&self, class: ClassId) -> Option<File> {
         Some(self.classes.borrow().get(class).copy.as_ref()?.file)
     }
 
@@ -1669,7 +1669,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(Shape::Callable(..)) => {
                 self.reads_classes.set(true);
                 let made = self.made_classes().into_iter();
-                found.extend(made.filter(|class| self.is_type_copy(*class)));
+                found.extend(made.filter(|class| self.is_type_class(*class)));
             }
             // A value of a class may be an object of a subclass. A `list`,
             // a `dict` and a `set` are objects of a copy of the prelude.

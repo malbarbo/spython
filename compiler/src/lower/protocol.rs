@@ -726,7 +726,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (params, item) = if let Rep::Func(ty) = object {
             (self.func_type_of(ty).params, None)
         } else {
-            let class = (object.class()).filter(|&class| self.copy_file(class).is_none())?;
+            let class = (object.class()).filter(|&class| self.prelude_file(class).is_none())?;
             let method = self.method(class, name)?;
             let funcs = self.funcs.borrow();
             let sig = funcs.get(method.func());
@@ -980,9 +980,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// prelude, and `None` for a class of the program or another class of
     /// the prelude, whose objects the program does not see.
     fn copy_kind(&self, class: ClassId) -> Option<CopyKind> {
-        let file = self.copy_file(class);
+        let file = self.prelude_file(class);
         let program = (self.classes.borrow().get(class).program_source()).is_some();
-        if program || self.is_copy(class, PreludeClass::NextIter) {
+        if program || self.is_prelude_class(class, PreludeClass::NextIter) {
             return None;
         }
         if self.is_tuple_like(class) {
@@ -990,13 +990,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         if let Some(&(_, kind)) = COPY_KINDS
             .iter()
-            .find(|(copied, _)| self.is_copy(class, *copied))
+            .find(|(copied, _)| self.is_prelude_class(class, *copied))
         {
             return Some(kind);
         }
         if self.is_iterator(class) {
             Some(CopyKind::Iterator)
-        } else if self.is_type_copy(class) {
+        } else if self.is_type_class(class) {
             Some(CopyKind::Type)
         } else if file.is_some_and(|file| self.is_exceptions_file(file)) {
             Some(CopyKind::Exception)

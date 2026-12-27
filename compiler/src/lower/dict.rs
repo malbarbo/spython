@@ -27,7 +27,7 @@ impl Lowering<'_, '_> {
     /// the prelude.
     pub(super) fn dict(&self, expr: &ast::Expr, dict: &ast::ExprDict) -> Result<Expr, Error> {
         let class = self
-            .copy_of(expr)
+            .prelude_class_of_node(expr)
             .ok_or_else(|| self.unsupported_type(dict, "a dict of this type"))?;
         let site = self.site(expr.range());
         let seen = match expr_shape(self.model(), expr) {
@@ -114,7 +114,7 @@ impl Lowering<'_, '_> {
             let other = value
                 .rep()
                 .class()
-                .filter(|&other| self.is_copy(other, PreludeClass::Dict));
+                .filter(|&other| self.is_prelude_class(other, PreludeClass::Dict));
             let (Some(other), Some(keys)) = (other, keys) else {
                 return Err(self.unsupported_type(node, "a ** item of this type"));
             };
@@ -225,8 +225,8 @@ impl Lowering<'_, '_> {
     /// `dict_vectorcall` does.
     pub(super) fn dict_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let class = self
-            .copy_of(call)
-            .filter(|&class| self.is_copy(class, PreludeClass::Dict))
+            .prelude_class_of_node(call)
+            .filter(|&class| self.is_prelude_class(class, PreludeClass::Dict))
             .ok_or_else(|| self.unsupported_type(call, "a dict of this type"))?;
         let site = self.site(call.range());
         let (stmts, arg, keywords) = self.dict_args((call, "dict"), class, &call.arguments.args)?;
@@ -282,8 +282,8 @@ impl Lowering<'_, '_> {
     /// and another iterable gives each key to `hash` as it comes.
     pub(super) fn dict_fromkeys(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let class = self
-            .copy_of(call)
-            .filter(|&class| self.is_copy(class, PreludeClass::Dict))
+            .prelude_class_of_node(call)
+            .filter(|&class| self.is_prelude_class(class, PreludeClass::Dict))
             .ok_or_else(|| self.unsupported_type(call, "a dict of this type"))?;
         let (arg, value) = match (&call.arguments.args[..], &call.arguments.keywords[..]) {
             ([arg], []) if !arg.is_starred_expr() => (arg, None),
@@ -430,7 +430,7 @@ impl Lowering<'_, '_> {
         if (self.structure(arg)).is_some_and(|structure| structure.kind == Kind::Iterator) {
             classes.retain(|class| self.program_method(*class, "__next__").is_some());
         }
-        let dict = |class: &ClassId| self.is_copy(*class, PreludeClass::Dict);
+        let dict = |class: &ClassId| self.is_prelude_class(*class, PreludeClass::Dict);
         if classes.iter().any(dict) {
             return Err(self.unsupported_type(arg, "a dict of a mapping of this type"));
         }

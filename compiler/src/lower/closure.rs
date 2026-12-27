@@ -737,7 +737,7 @@ impl<'a> Lowering<'a, '_> {
         method: Method<'a>,
     ) -> Result<Expr, Error> {
         let builtin = match expr_shape(self.model(), attr) {
-            Some(Shape::BoundMethod(_, def)) if self.copy_file(class).is_some() => {
+            Some(Shape::BoundMethod(_, def)) if self.prelude_file(class).is_some() => {
                 self.bound_builtin(class, &def)
             }
             _ => None,
@@ -788,7 +788,7 @@ impl<'a> Lowering<'a, '_> {
         let defaults = sig.trailing_optional();
         let (params, ret) = (sig.params.get(1..)?.to_vec(), sig.ret);
         drop(funcs);
-        if self.copy_file(class) != Some(def.file) && !self.takes_as_stub(def, &params, ret) {
+        if self.prelude_file(class) != Some(def.file) && !self.takes_as_stub(def, &params, ret) {
             return None;
         }
         // In the program, an `int` may be a `bool`, so it is a uniform value.

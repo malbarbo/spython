@@ -277,7 +277,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // The last line of CPython writes the `tp_name` of a class of C,
             // which is `re.PatternError` for the error of `re`.
             Leaf::Name => self.type_name_of(class, object),
-            Leaf::Traceback if self.copy_file(class).is_some() => self.type_name_of(class, object),
+            Leaf::Traceback if self.prelude_file(class).is_some() => {
+                self.type_name_of(class, object)
+            }
             Leaf::Traceback => {
                 let name = {
                     let classes = self.classes.borrow();
@@ -365,7 +367,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let Rep::Object(b_class) = b_value.rep() else {
             return Err(unsupported(b, "issubclass of this class"));
         };
-        if !self.is_type_copy(b_class) {
+        if !self.is_type_class(b_class) {
             return self.issubclass_of_object(call, b_value, a);
         }
         if let Some(Shape::Class(id)) = expr_shape(self.model(), a)
@@ -493,7 +495,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         .expect("a module of the prelude");
                     self.copy_instance_rep(from, unit, generic.name())
                 }
-                _ if let Some(copy) = self.exception_copy(&id) => self.instance_rep(from, copy),
+                _ if let Some(copy) = self.builtin_exception(&id) => self.instance_rep(from, copy),
                 _ => return Err(unsupported(class, "isinstance with this class")),
             };
             (rep, None)
@@ -585,7 +587,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let copy = if from == Rep::Uniform {
             self.prelude_class_of(unit, name)
         } else {
-            from.class().and_then(|_| self.existing_copy(unit, name))
+            from.class()
+                .and_then(|_| self.known_prelude_class(unit, name))
         };
         self.instance_rep(from, copy?)
     }

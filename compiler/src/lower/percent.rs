@@ -202,9 +202,9 @@ impl<'a> Lowering<'a, '_> {
             Some("percent_tuple")
         } else if self.list_class(rep).is_some() {
             Some("percent_list")
-        } else if self.is_copy(class, PreludeClass::Dict) {
+        } else if self.is_prelude_class(class, PreludeClass::Dict) {
             Some("percent_dict")
-        } else if self.is_copy(class, PreludeClass::Range) {
+        } else if self.is_prelude_class(class, PreludeClass::Range) {
             Some("percent_range")
         } else {
             None

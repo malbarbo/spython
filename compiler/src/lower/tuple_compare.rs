@@ -75,7 +75,7 @@ impl Lowering<'_, '_> {
         // A class of the program other than a tuple has the only `__eq__`
         // that takes a tuple of a fixed length.
         let method = |class| {
-            (self.copy_file(class).is_none() && !self.is_tuple(class))
+            (self.prelude_file(class).is_none() && !self.is_tuple(class))
                 .then(|| self.eq_method(class, op))
                 .flatten()
         };

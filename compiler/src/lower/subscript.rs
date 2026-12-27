@@ -46,7 +46,7 @@ impl<'a> Lowering<'a, '_> {
         slice: &ast::ExprSlice,
     ) -> Result<Expr, Error> {
         let class = value.rep().class().expect("a copy");
-        let unit = self.prelude_unit_of(self.copy_file(class).expect("a copy"));
+        let unit = self.prelude_unit_of(self.prelude_file(class).expect("a copy"));
         let name = match slice.step {
             Some(_) => "slice_step",
             None => "slice_of",
@@ -144,7 +144,7 @@ impl<'a> Lowering<'a, '_> {
             return self.tuple_item(sub, value, class);
         }
         if let Some(class) = value.rep().class()
-            && self.copy_file(class).is_some()
+            && self.prelude_file(class).is_some()
             && let ast::Expr::Slice(slice) = &*sub.slice
         {
             let sliced = self.copy_slice(sub, value, slice)?;

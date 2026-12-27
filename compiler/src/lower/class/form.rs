@@ -62,7 +62,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // A class of the prelude extends another class of the prelude, or
         // `object`.
         let base = match self.rep_of(info.base.clone()) {
-            Some(Rep::Object(base)) if self.copy_file(base).is_some() => Some(base),
+            Some(Rep::Object(base)) if self.prelude_file(base).is_some() => Some(base),
             _ => None,
         };
         // A subclass takes the fields of its base, so a field of the base
@@ -534,7 +534,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         // A class of `exceptions.py` is a base through its copy. The
         // `__init__` of a dataclass would not fill `args` as CPython does.
-        if let Some(copy) = info.mro.get(1).and_then(|class| self.exception_copy(class)) {
+        if let Some(copy) = info
+            .mro
+            .get(1)
+            .and_then(|class| self.builtin_exception(class))
+        {
             return match options {
                 None => Ok(Some(copy)),
                 Some(_) => Err(unsupported(name, "an exception as the base of a dataclass")),

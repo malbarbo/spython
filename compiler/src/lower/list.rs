@@ -272,7 +272,7 @@ impl Lowering<'_, '_> {
         let Rep::Object(class) = value.rep() else {
             return self.extend_list(stmts, list, (node, value), site);
         };
-        if self.copy_file(class).is_some() || self.is_tuple(class) || has(class, "__iter__") {
+        if self.prelude_file(class).is_some() || self.is_tuple(class) || has(class, "__iter__") {
             return self.extend_list(stmts, list, (node, value), site);
         }
         let mut classes = self.descendants(class).into_iter();
@@ -421,14 +421,15 @@ impl Lowering<'_, '_> {
     /// type.
     pub(super) fn list_class(&self, rep: Rep) -> Option<ClassId> {
         rep.class()
-            .filter(|class| self.is_copy(*class, PreludeClass::List))
+            .filter(|class| self.is_prelude_class(*class, PreludeClass::List))
     }
 
-    /// Returns `true` if `class` is the copy of `copied`, `false` otherwise.
-    pub(super) fn is_copy(&self, class: ClassId, copied: PreludeClass) -> bool {
-        self.prelude_unit(copied.module())
-            .is_some_and(|unit| self.copy_file(class) == Some(unit.file))
-            && self.classes.borrow().get(class).name() == copied.name()
+    /// Returns `true` if `class` is `prelude`, a class of the prelude, `false`
+    /// otherwise.
+    pub(super) fn is_prelude_class(&self, class: ClassId, prelude: PreludeClass) -> bool {
+        self.prelude_unit(prelude.module())
+            .is_some_and(|unit| self.prelude_file(class) == Some(unit.file))
+            && self.classes.borrow().get(class).name() == prelude.name()
     }
 
     /// The copy of the class `List` of the prelude whose objects `rep`

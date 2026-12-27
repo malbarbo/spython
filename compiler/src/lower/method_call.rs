@@ -84,7 +84,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if let [first, rest @ ..] = &*call.arguments.args
                 && let Some(rep) = self.rep_of(expr_shape(self.model(), first))
                 && let Some(copy) = rep.class()
-                && let Some(file) = self.copy_file(copy)
+                && let Some(file) = self.prelude_file(copy)
             {
                 let receiver = self.expr(first)?;
                 if let Some(special) = self.special_method(copy, name) {
@@ -162,9 +162,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The method `name` of `class` when the compiler lowers its calls
     /// itself, and `None` otherwise.
     fn special_method(&self, class: ClassId, name: &str) -> Option<Special> {
-        let dict = self.is_copy(class, PreludeClass::Dict);
+        let dict = self.is_prelude_class(class, PreludeClass::Dict);
         match name {
-            "extend" if self.is_copy(class, PreludeClass::List) => Some(Special::ListExtend),
+            "extend" if self.is_prelude_class(class, PreludeClass::List) => {
+                Some(Special::ListExtend)
+            }
             "update" if dict => Some(Special::DictUpdate),
             "fromkeys" if dict => Some(Special::FromKeys),
             "isdisjoint" if self.is_set_view(class) => Some(Special::ViewIsDisjoint),
@@ -441,8 +443,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // An exception has no generic method, and its `__init__` takes
         // `*args`, as a method of the program does.
         if let Some(class) = receiver.rep().class()
-            && let Some(file) = self.copy_file(class)
-            && !self.is_exception_copy(class)
+            && let Some(file) = self.prelude_file(class)
+            && !self.is_builtin_exception(class)
         {
             return self.copy_method_call(
                 call,

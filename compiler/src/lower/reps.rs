@@ -122,7 +122,7 @@ impl Lowering<'_, '_> {
             }
             Shape::Dict(key, value) => self.prelude_object(PreludeClass::Dict, vec![*key, *value]),
             Shape::Set(item) => self.prelude_object(PreludeClass::Set, vec![*item]),
-            Shape::Instance(class, _) if let Some(copy) = self.exception_copy(&class) => {
+            Shape::Instance(class, _) if let Some(copy) = self.builtin_exception(&class) => {
                 Some(Rep::Object(copy))
             }
             Shape::Instance(class, _) if self.is_object(&class) => Some(Rep::Uniform),
@@ -197,7 +197,7 @@ impl Lowering<'_, '_> {
             }
             Shape::BoundMethod(receiver, def)
                 if let Some(Rep::Object(class)) = self.rep_of(Some((*receiver).clone()))
-                    && self.copy_file(class).is_some() =>
+                    && self.prelude_file(class).is_some() =>
             {
                 self.bound_builtin(class, &def).map(Rep::Func)
             }

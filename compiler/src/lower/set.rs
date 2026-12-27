@@ -93,7 +93,7 @@ impl Lowering<'_, '_> {
     /// of `FrozenSet`, that takes iterables, `false` otherwise.
     pub(super) fn is_set_iterable_method(&self, class: ClassId, name: &str) -> bool {
         match SetMethod::of(name) {
-            Some(method) if method.updates() => self.is_copy(class, PreludeClass::Set),
+            Some(method) if method.updates() => self.is_prelude_class(class, PreludeClass::Set),
             Some(_) => self.is_any_set(class),
             None => false,
         }
@@ -117,7 +117,7 @@ impl Lowering<'_, '_> {
             .rep()
             .class()
             .expect("the receiver of a method of Set");
-        let frozen = self.is_copy(class, PreludeClass::FrozenSet);
+        let frozen = self.is_prelude_class(class, PreludeClass::FrozenSet);
         let mut stmts = Vec::new();
         let mut so = self.hold(&mut stmts, receiver);
         if frozen {
@@ -362,9 +362,9 @@ impl Lowering<'_, '_> {
     pub(super) fn mixed_sets(&self, reps: [Rep; 2]) -> Option<ClassId> {
         let body = |rep: Rep| {
             let class = object_class(rep)?;
-            if self.is_copy(class, PreludeClass::Set) {
+            if self.is_prelude_class(class, PreludeClass::Set) {
                 Some((class, false))
-            } else if self.is_copy(class, PreludeClass::FrozenSet) {
+            } else if self.is_prelude_class(class, PreludeClass::FrozenSet) {
                 let body = self.method_func(class, "body")?;
                 Some((object_class(self.funcs.borrow().get(body).ret)?, true))
             } else {
@@ -427,7 +427,7 @@ impl Lowering<'_, '_> {
     /// `value`, or the `set` that `value` holds when it is a `frozenset`.
     pub(super) fn frozen_body(&self, value: Expr, site: Site) -> Expr {
         match value.rep().class() {
-            Some(class) if self.is_copy(class, PreludeClass::FrozenSet) => {
+            Some(class) if self.is_prelude_class(class, PreludeClass::FrozenSet) => {
                 let body = self.method_func(class, "body").expect("FrozenSet has body");
                 self.call_own(body, value, Vec::new(), site)
             }
@@ -465,14 +465,15 @@ impl Lowering<'_, '_> {
     ) -> Result<Expr, Error> {
         let site = self.site(node.range());
         if object_class(left.rep())
-            .is_some_and(|class| self.is_copy(class, PreludeClass::FrozenSet))
+            .is_some_and(|class| self.is_prelude_class(class, PreludeClass::FrozenSet))
         {
             return Err(unsupported(
                 node,
                 "an operator on a frozenset and a view of a dict",
             ));
         }
-        let Some(set) = class.filter(|class| self.is_copy(*class, PreludeClass::Set)) else {
+        let Some(set) = class.filter(|class| self.is_prelude_class(*class, PreludeClass::Set))
+        else {
             return Err(self.unsupported_type_of(
                 node,
                 "an operator on a view of a dict of this type",
@@ -483,7 +484,8 @@ impl Lowering<'_, '_> {
             return self.view_intersection(node, set, (left, left_node), (right, right_node));
         }
         let items = |rep| {
-            object_class(rep).is_some_and(|class| self.is_copy(class, PreludeClass::DictItems))
+            object_class(rep)
+                .is_some_and(|class| self.is_prelude_class(class, PreludeClass::DictItems))
         };
         if op == ast::Operator::BitXor && items(left.rep()) && items(right.rep()) {
             return self.items_xor(node, set, (left, left_node), (right, right_node));
@@ -680,8 +682,8 @@ impl Lowering<'_, '_> {
     /// as `dictviews_to_set` takes it. A view of the keys of a `dict` gives
     /// the `dict` itself, whose keys keep their hashes.
     fn view_source(&self, set: ClassId, (arg, value): (&ast::Expr, Expr)) -> Result<Other, Error> {
-        let keys =
-            object_class(value.rep()).filter(|class| self.is_copy(*class, PreludeClass::DictKeys));
+        let keys = object_class(value.rep())
+            .filter(|class| self.is_prelude_class(*class, PreludeClass::DictKeys));
         match keys {
             Some(class)
                 if self.iterator_item(value.rep()) == self.iterator_item(Rep::Object(set)) =>
@@ -699,7 +701,8 @@ impl Lowering<'_, '_> {
     /// Returns `true` if `class` is a copy of `Set` or of `FrozenSet`,
     /// `false` otherwise.
     pub(super) fn is_any_set(&self, class: ClassId) -> bool {
-        self.is_copy(class, PreludeClass::Set) || self.is_copy(class, PreludeClass::FrozenSet)
+        self.is_prelude_class(class, PreludeClass::Set)
+            || self.is_prelude_class(class, PreludeClass::FrozenSet)
     }
 
     /// Returns `true` if `rep` is a `set`, a `frozenset` or a view of the
@@ -777,13 +780,15 @@ impl Lowering<'_, '_> {
         let items = self.iterator_item(Rep::Object(set));
         let same_items = || self.iterator_item(value.rep()) == items;
         Ok(match value.rep().class() {
-            Some(other) if self.is_copy(other, PreludeClass::Set) && same_items() => {
+            Some(other) if self.is_prelude_class(other, PreludeClass::Set) && same_items() => {
                 Other::Set(value)
             }
-            Some(other) if self.is_copy(other, PreludeClass::FrozenSet) && same_items() => {
+            Some(other)
+                if self.is_prelude_class(other, PreludeClass::FrozenSet) && same_items() =>
+            {
                 Other::Set(self.frozen_body(value, site))
             }
-            Some(other) if self.is_copy(other, PreludeClass::Dict) && same_items() => {
+            Some(other) if self.is_prelude_class(other, PreludeClass::Dict) && same_items() => {
                 Other::Dict(value)
             }
             _ => Other::Iter(self.iter_from(arg, value, site)?),
@@ -853,7 +858,7 @@ impl Lowering<'_, '_> {
         used: Option<SetUse>,
     ) -> Result<Expr, Error> {
         let class = self
-            .copy_of(expr)
+            .prelude_class_of_node(expr)
             .ok_or_else(|| self.unsupported_type(set, "a set of this type"))?;
         let site = self.site(expr.range());
         let done = self.method_func(class, "done").expect("Set has done");
@@ -930,7 +935,7 @@ impl Lowering<'_, '_> {
     /// gives, as [`Self::new_set`] fills it.
     pub(super) fn set_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let class = self
-            .copy_of(call)
+            .prelude_class_of_node(call)
             .ok_or_else(|| self.unsupported_type(call, "a set of this type"))?;
         let arg = match (&call.arguments.args[..], &call.arguments.keywords[..]) {
             ([], []) => None,
@@ -945,7 +950,7 @@ impl Lowering<'_, '_> {
     /// CPython.
     pub(super) fn frozenset_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let class = self
-            .copy_of(call)
+            .prelude_class_of_node(call)
             .ok_or_else(|| self.unsupported_type(call, "a frozenset of this type"))?;
         let arg = match (&call.arguments.args[..], &call.arguments.keywords[..]) {
             ([], []) => None,
@@ -960,7 +965,7 @@ impl Lowering<'_, '_> {
         let site = self.site(call.range());
         let set = self.prelude_class(PreludeClass::Set);
         let set = match arg {
-            Some(arg) if self.copy_of(arg) == Some(class) => return self.expr(arg),
+            Some(arg) if self.prelude_class_of_node(arg) == Some(class) => return self.expr(arg),
             arg => self.new_set(call, set, arg)?,
         };
         Ok(self.new_copy(class, vec![set], site))

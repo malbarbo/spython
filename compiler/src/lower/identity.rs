@@ -104,7 +104,7 @@ impl Lowering<'_, '_> {
         let may_be_func = |rep: Rep| rep.func().is_some() || rep == Rep::Uniform;
         // The class `str` as a function is an adapter too.
         let may_be_class = |rep: Rep| {
-            may_be_func(rep) || rep.class().is_some_and(|class| self.is_type_copy(class))
+            may_be_func(rep) || rep.class().is_some_and(|class| self.is_type_class(class))
         };
         let (l, r) = (left.rep(), right.rep());
         Ok(if needs_test {
@@ -179,8 +179,8 @@ impl Lowering<'_, '_> {
     /// of exactly `class`, which are immutable, `false` otherwise.
     fn is_shared_class(&self, class: ClassId) -> bool {
         self.is_tuple_like(class)
-            || self.is_copy(class, PreludeClass::FrozenSet)
-            || self.is_copy(class, PreludeClass::Range)
+            || self.is_prelude_class(class, PreludeClass::FrozenSet)
+            || self.is_prelude_class(class, PreludeClass::Range)
     }
 
     /// Returns `true` if no value of `rep` is one that CPython may share, so

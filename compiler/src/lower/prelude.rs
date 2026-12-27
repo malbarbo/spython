@@ -259,9 +259,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .expect("a module of the prelude")
     }
 
-    /// The copy of `class` when it is a class of the prelude, and `None`
-    /// otherwise.
-    pub(super) fn prelude_copy_of(&self, class: &CheckerClass) -> Option<ClassId> {
+    /// The class of the prelude that `class` is, and `None` for another
+    /// class.
+    pub(super) fn prelude_class_of_type(&self, class: &CheckerClass) -> Option<ClassId> {
         let unit = self.prelude.iter().find(|unit| unit.file == class.file)?;
         self.prelude_class_of(unit, &class.name)
     }
@@ -622,7 +622,7 @@ impl Lowering<'_, '_> {
         classes
             .chain(class)
             .find(|base| {
-                self.copy_file(*base) == Some(of.file) && classes.get(*base).name() == of.name
+                self.prelude_file(*base) == Some(of.file) && classes.get(*base).name() == of.name
             })
             .unwrap_or(class)
     }

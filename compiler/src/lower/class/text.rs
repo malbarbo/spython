@@ -202,7 +202,7 @@ impl<'a> Lowering<'a, '_> {
     /// name of its class in lowercase, as `List` is `list`. A class of
     /// `exceptions.py` has the name of its builtin already.
     pub(in crate::lower) fn type_name_of(&self, class: ClassId, object: Expr) -> Expr {
-        let file = self.copy_file(class);
+        let file = self.prelude_file(class);
         if let Some(method) = self.method(class, "type_name").filter(|_| file.is_some()) {
             let func = method.func.expect("a method without type variables");
             return self.call_own(func, object, Vec::new(), Site::Never);
@@ -260,7 +260,7 @@ impl<'a> Lowering<'a, '_> {
         }
         // The items of a copy of the prelude are uniform values, which
         // have a `repr`.
-        if self.copy_file(class).is_some() {
+        if self.prelude_file(class).is_some() {
             return true;
         }
         let (kind, own_repr) = {

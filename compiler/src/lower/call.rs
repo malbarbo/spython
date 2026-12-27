@@ -128,7 +128,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), call)) else {
             return None;
         };
-        self.copy_file(class).is_some().then_some(class)
+        self.prelude_file(class).is_some().then_some(class)
     }
 
     /// The class of the object that `call` makes, when it is an exception
@@ -151,7 +151,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if let Some(class) = class {
                 return self.construct(call, class);
             }
-            if let Some(copy) = self.exception_copy(checker) {
+            if let Some(copy) = self.builtin_exception(checker) {
                 return self.new_exception(call, copy);
             }
             if let Some(class) = self.prelude_copy_call(call) {
@@ -789,7 +789,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         sig.params
             .get(keywords)
             .and_then(|rep| rep.class())
-            .filter(|class| self.is_copy(*class, PreludeClass::Dict))
+            .filter(|class| self.is_prelude_class(*class, PreludeClass::Dict))
             .expect("**kwargs holds a dict")
     }
 

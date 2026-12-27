@@ -388,7 +388,7 @@ impl Lowering<'_, '_> {
             return Err(catches());
         }
         let alias = (except_reads(type_).iter().zip(&classes))
-            .any(|(read, class)| self.is_exception_copy(*class) && self.is_alias(read));
+            .any(|(read, class)| self.is_builtin_exception(*class) && self.is_alias(read));
         if alias {
             let what = "a yield in a try with a variable as the class of an except";
             return Err(unsupported(node, what));

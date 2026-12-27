@@ -105,7 +105,7 @@ impl<'a> Lowering<'a, '_> {
         rep == value
             || self.holds(rep, value)
             || matches!((rep, value), (Rep::Func(_), Rep::Func(_)))
-            || matches!((rep, value), (Rep::Func(_), Rep::Object(class)) if self.is_type_copy(class))
+            || matches!((rep, value), (Rep::Func(_), Rep::Object(class)) if self.is_type_class(class))
             || self.converts(rep, value)
             || (value == Rep::Uniform && self.narrows_to(rep))
     }

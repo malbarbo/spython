@@ -245,7 +245,7 @@ impl Lowering<'_, '_> {
             // A method of an operand gets the other operand, so the program
             // may see the tuple.
             let seen = (done.iter()).any(|(_, rep)| match rep.class() {
-                Some(class) => self.copy_file(class).is_none() && !self.is_tuple(class),
+                Some(class) => self.prelude_file(class).is_none() && !self.is_tuple(class),
                 None => *rep == Rep::Uniform,
             });
             let used = match seen {

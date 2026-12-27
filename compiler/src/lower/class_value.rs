@@ -53,7 +53,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return false;
         }
         let program = (self.classes.borrow().get(class).program_source()).is_some();
-        program && !self.is_enum(class) || self.is_exception_copy(class)
+        program && !self.is_enum(class) || self.is_builtin_exception(class)
     }
 
     /// Returns `true` if `class`, a class of the program, has a value,
@@ -66,12 +66,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// otherwise.
     pub(super) fn existing_type_class(&self) -> Option<ClassId> {
         let unit = self.prelude_unit("type").expect("a module of the prelude");
-        self.existing_copy(unit, "Type")
+        self.known_prelude_class(unit, "Type")
     }
 
     /// Returns `true` if `class` is `Type` or a class that descends from
     /// it, whose objects are classes, `false` otherwise.
-    pub(super) fn is_type_copy(&self, class: ClassId) -> bool {
+    pub(super) fn is_type_class(&self, class: ClassId) -> bool {
         self.existing_type_class()
             .is_some_and(|type_class| self.classes.borrow().chain(class).any(|c| c == type_class))
     }
@@ -80,7 +80,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// assignment changes, `false` otherwise. The code of
     /// the prelude sets them when it makes the object.
     pub(super) fn is_class_object(&self, class: ClassId) -> bool {
-        !self.in_prelude() && self.is_type_copy(class)
+        !self.in_prelude() && self.is_type_class(class)
     }
 
     /// Returns `true` if `class` is a builtin class, whose object comes from
@@ -114,7 +114,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         call: &ast::ExprCall,
         found: HeldClass,
     ) -> Result<Expr, Error> {
-        let copy = self.is_exception_copy(found.class());
+        let copy = self.is_builtin_exception(found.class());
         if copy && unpacks(call) {
             return self.exception_value_call(call, found);
         }
@@ -254,7 +254,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let id = self.classes.borrow().ids.get(&class).copied();
         let class = match id {
             Some(id) => id,
-            None => self.exception_copy(&class)?,
+            None => self.builtin_exception(&class)?,
         };
         self.has_type_object(class).then_some(held(class))
     }
@@ -339,7 +339,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             })
         };
         let mut arms = Vec::new();
-        let program = |arm: &ClassId| copies.is_none() || !self.is_exception_copy(*arm);
+        let program = |arm: &ClassId| copies.is_none() || !self.is_builtin_exception(*arm);
         for class in (classes.into_iter()).filter(|arm| self.has_type_object(*arm) && program(arm))
         {
             let stmt = match arm(class, &held)? {
@@ -349,7 +349,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             arms.push((class, vec![stmt]));
         }
         if let Some(copies) = copies
-            && self.is_exception_copy(found.class())
+            && self.is_builtin_exception(found.class())
         {
             arms.push((found.class(), vec![assign(copies(read(value), &held)?)?]));
         }
@@ -586,7 +586,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// of `Builtins` of the prelude makes on the first read of the name. A
     /// global keeps it, so a later read skips the table.
     pub(super) fn builtin_object(&self, name: &str) -> Expr {
-        let exception = (self.exception_named(name)).filter(|class| self.is_exception_copy(*class));
+        let exception =
+            (self.exception_named(name)).filter(|class| self.is_builtin_exception(*class));
         if let Some(class) = exception {
             return self.type_object(class);
         }

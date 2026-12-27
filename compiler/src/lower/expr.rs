@@ -448,11 +448,11 @@ impl<'a> Lowering<'a, '_> {
         self.display_in(node, SetUse::Tested)
     }
 
-    /// The copy of a generic class of the prelude whose object `expr` gives,
+    /// The class of the prelude whose object `expr` gives,
     /// and `None` for an `expr` of another type.
-    pub(super) fn copy_of<N: HasType>(&self, expr: &N) -> Option<ClassId> {
+    pub(super) fn prelude_class_of_node<N: HasType>(&self, expr: &N) -> Option<ClassId> {
         let class = self.rep_of(expr_shape(self.model(), expr))?.class()?;
-        self.copy_file(class).map(|_| class)
+        self.prelude_file(class).map(|_| class)
     }
 
     /// `field`, the read `expr` of the field `attr`, as a value of the type

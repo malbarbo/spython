@@ -451,7 +451,7 @@ impl Lowering<'_, '_> {
     /// an `int` or a list, `false` otherwise.
     fn is_builtin(&self, rep: Rep) -> bool {
         match rep {
-            Rep::Object(class) => self.copy_file(class).is_some() || self.is_tuple(class),
+            Rep::Object(class) => self.prelude_file(class).is_some() || self.is_tuple(class),
             Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::None => true,
             _ => false,
         }
@@ -926,7 +926,7 @@ impl Lowering<'_, '_> {
                 // and the `__eq__` of a `set` to a view of a `dict`.
                 Op::Compare(CmpOp::Eq | CmpOp::Ne) => {
                     self.descends(right, left)
-                        || (self.copy_file(left).is_some() && self.copy_file(right).is_none())
+                        || (self.prelude_file(left).is_some() && self.prelude_file(right).is_none())
                         || (self.is_set_view(right) && self.is_any_set(left))
                 }
                 Op::Compare(_) => self.descends(right, left),
@@ -1020,7 +1020,7 @@ impl Lowering<'_, '_> {
         // A `set` takes no view of a `dict` in `|=` and its siblings, and
         // the target gets the new `set` of `left op right`.
         if self.is_view_operator(op, [left.rep(), right.rep()]) {
-            let class = self.copy_of(left_node);
+            let class = self.prelude_class_of_node(left_node);
             return self.view_operator(&node, op, class, (left, left_node), (right, right_node));
         }
         self.binary(&node, (op, true), (left, left_node), (right, right_node))

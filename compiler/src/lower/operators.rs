@@ -200,7 +200,7 @@ impl Lowering<'_, '_> {
             return self.mixed_concat(expr, left, right);
         }
         if self.is_view_operator(b.op, [left.rep(), right.rep()]) {
-            let class = self.copy_of(b);
+            let class = self.prelude_class_of_node(b);
             return self.view_operator(b, b.op, class, (left, &*b.left), (right, &*b.right));
         }
         self.binary(b, (b.op, false), (left, &*b.left), (right, &*b.right))

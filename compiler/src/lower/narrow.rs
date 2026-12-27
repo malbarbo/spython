@@ -57,7 +57,7 @@ impl Lowering<'_, '_> {
             }
             // The class `str` as a function is an adapter that holds the
             // class.
-            Some(class) if value.rep() == Rep::Uniform && self.is_type_copy(class) => {
+            Some(class) if value.rep() == Rep::Uniform && self.is_type_class(class) => {
                 Expr::Unwrap(Box::new(value))
             }
             _ => match rep {

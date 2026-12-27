@@ -60,7 +60,7 @@ impl<'a> Lowering<'a, '_> {
         comp: &ast::ExprSetComp,
     ) -> Result<Expr, Error> {
         let class = self
-            .copy_of(expr)
+            .prelude_class_of_node(expr)
             .ok_or_else(|| self.unsupported_type(expr, "a set of this type"))?;
         let add = self.method_func(class, "add").expect("Set has add");
         let params = self.funcs.borrow().get(add).params.clone();
@@ -88,7 +88,7 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(&*comp.value, "a starred item"));
         };
         let class = self
-            .copy_of(expr)
+            .prelude_class_of_node(expr)
             .ok_or_else(|| self.unsupported_type(expr, "a dict of this type"))?;
         let (set, key_rep, value_rep) = self.dict_setitem(class);
         let site = self.site(TextRange::new(key.start(), comp.value.end()));
