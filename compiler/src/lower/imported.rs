@@ -86,7 +86,7 @@ impl Lowering<'_, '_> {
     /// The name of the import in `expr`, the module of the import, and the
     /// name in the module that `expr` reads. `None` when `expr` reads no
     /// name of a module.
-    pub(super) fn directly_imported_name<'e>(
+    fn directly_imported_name<'e>(
         &self,
         expr: &'e ast::Expr,
     ) -> Option<(&'e ast::ExprName, Known, String)> {
@@ -152,12 +152,7 @@ impl Lowering<'_, '_> {
     /// The value of the global `member` of the module `re` of the prelude,
     /// of one of its classes or of one of its functions, which `expr` reads
     /// after `read`.
-    pub(super) fn re_global(
-        &self,
-        expr: &ast::Expr,
-        read: KnownRead,
-        member: &str,
-    ) -> Result<Expr, Error> {
+    fn re_global(&self, expr: &ast::Expr, read: KnownRead, member: &str) -> Result<Expr, Error> {
         // A class of `re` other than `RegexFlag` is a class of C in CPython,
         // and `type(x)` gives its object by the name that `type_name` of the
         // class says. `error` is `PatternError`.

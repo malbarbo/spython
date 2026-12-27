@@ -165,7 +165,7 @@ impl Lowering<'_, '_> {
     /// The slice `sub` of `value`, a tuple of `class` of a fixed length. A
     /// slice whose bounds the checker knows is a tuple of a fixed length,
     /// and another one is a slice of the copy of `Tuple` for its items.
-    pub(super) fn fixed_slice(
+    fn fixed_slice(
         &self,
         sub: &ast::ExprSubscript,
         value: Expr,
@@ -714,7 +714,7 @@ impl Lowering<'_, '_> {
 
     /// Returns `true` if a tuple of `class` is a tuple and never a
     /// `NamedTuple`, `false` otherwise.
-    pub(super) fn is_plain_tuple(&self, class: ClassId) -> bool {
+    fn is_plain_tuple(&self, class: ClassId) -> bool {
         self.is_tuple_like(class) && !self.may_be_named(class)
     }
 

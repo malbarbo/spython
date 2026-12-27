@@ -63,7 +63,7 @@ pub(super) struct Namespace {
 
 impl Namespace {
     /// The name of each variable, in the order of the ids.
-    pub(super) fn var_names(&self) -> Vec<(VarId, &str)> {
+    fn var_names(&self) -> Vec<(VarId, &str)> {
         let mut names: Vec<_> = self
             .vars
             .iter()

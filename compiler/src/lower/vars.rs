@@ -466,7 +466,7 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if the checker may give a narrower type to a value
     /// of `rep` after a test, as it does for a union and for a class with
     /// subclasses, `false` otherwise.
-    pub(super) fn may_narrow(&self, rep: Rep) -> bool {
+    fn may_narrow(&self, rep: Rep) -> bool {
         is_union(rep) || rep.class().is_some_and(|class| self.has_subclass(class))
     }
 

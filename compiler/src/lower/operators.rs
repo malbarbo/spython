@@ -130,7 +130,7 @@ impl Op {
     }
 
     /// The operator whose code is `code`, and `None` for no operator.
-    pub(super) fn of_code(code: i32) -> Option<Op> {
+    fn of_code(code: i32) -> Option<Op> {
         let at = usize::try_from(code).ok()?;
         match at.checked_sub(ARITH.len()) {
             None => ARITH.get(at).copied().map(Op::Arith),

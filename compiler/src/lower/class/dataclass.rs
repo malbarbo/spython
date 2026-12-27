@@ -111,7 +111,7 @@ impl InitDefault {
         }
     }
 
-    pub fn is_factory(self) -> bool {
+    fn is_factory(self) -> bool {
         matches!(self, InitDefault::Factory(_))
     }
 }
@@ -379,7 +379,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The parameters of the `__init__` of `class`, a dataclass or a
     /// `NamedTuple`, in the order of CPython, without `self`.
-    pub(in crate::lower) fn init_layout(&self, class: ClassId) -> Vec<InitParam> {
+    fn init_layout(&self, class: ClassId) -> Vec<InitParam> {
         let classes = self.classes.borrow();
         let declared = classes.get(class);
         let param = |id: FieldId, kind: ParamKind| {
@@ -685,7 +685,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// A new value of a field of `rep` from its factory, an empty `list`,
     /// `dict` or `set`, at `site`.
-    pub(in crate::lower) fn factory_value(&self, rep: Rep, site: Site) -> Expr {
+    fn factory_value(&self, rep: Rep, site: Site) -> Expr {
         let class = self.factory_class(rep).expect("a field of a factory");
         let value = if self.is_prelude_class(class, PreludeClass::List) {
             self.new_done(class, [Vec::new()], site)
@@ -1190,10 +1190,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The call of `field` of `dataclasses` that `value` is, through a name
     /// that an import binds before it, and `None` for another value.
-    pub(in crate::lower) fn field_call<'v>(
-        &self,
-        value: &'v ast::Expr,
-    ) -> Option<&'v ast::ExprCall> {
+    fn field_call<'v>(&self, value: &'v ast::Expr) -> Option<&'v ast::ExprCall> {
         let call = value.as_call_expr()?;
         (self
             .member_before(Known::Dataclasses, &call.func, value.start())

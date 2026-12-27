@@ -512,7 +512,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `isinstance(x, class)`, where `lowered` is the value of `x` and
     /// `class` is a `StrEnum`, whose members are `str`s that the function of
     /// [`Self::str_member_of`] finds.
-    pub(super) fn str_member_test(
+    fn str_member_test(
         &self,
         lowered: Expr,
         class: ClassId,

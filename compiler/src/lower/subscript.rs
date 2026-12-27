@@ -99,7 +99,7 @@ impl<'a> Lowering<'a, '_> {
     /// The bounds of `slice`, a slice of a list, with the step when the
     /// slice has one. A bound that the slice leaves out, or that is `None`,
     /// goes to the prelude as `None`.
-    pub(super) fn list_slice_bounds(&self, slice: &ast::ExprSlice) -> Result<Vec<Expr>, Error> {
+    fn list_slice_bounds(&self, slice: &ast::ExprSlice) -> Result<Vec<Expr>, Error> {
         let parts = match &slice.step {
             Some(_) => vec![&slice.lower, &slice.upper, &slice.step],
             None => vec![&slice.lower, &slice.upper],
@@ -488,7 +488,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// `object[index]` of `sub`, which calls `__getitem__` of the class of
     /// the object.
-    pub(super) fn special_getitem(
+    fn special_getitem(
         &self,
         sub: &ast::ExprSubscript,
         object: Expr,
@@ -500,7 +500,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// `del object[index]` of `target`, which calls `__delitem__` of the
     /// class of the object.
-    pub(super) fn special_delitem(
+    fn special_delitem(
         &self,
         target: &ast::ExprSubscript,
         object: Expr,
@@ -513,7 +513,7 @@ impl<'a> Lowering<'a, '_> {
     /// `object[index] = value` of `target`, which calls `__setitem__` of the
     /// class of the object. The value runs first, then the object and then
     /// the index, as in CPython.
-    pub(super) fn special_setitem(
+    fn special_setitem(
         &self,
         target: &ast::ExprSubscript,
         value: Expr,

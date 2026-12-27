@@ -50,17 +50,6 @@ is the rest.
   the code that remap_diagnostics uses (the whole docstring when the snippet is
   not `exact`). `test` passes that to compile_error, which prints
   path:line:column. A read that fails becomes an error of its own.
-- **R217**, low, `compiler/src/emit/mod.rs:6`: Some 35 functions of lower are
-  visible to other files without a user there, and all of emit::module is open
-  to the crate for CodeMap alone.
-  Also: `compiler/src/emit/module.rs:27`, `compiler/src/emit/repr/mod.rs:65`,
-  `compiler/src/emit/repr/mod.rs:172`, `compiler/src/emit/runtime/host.rs:34`
-  and 40 more.
-  Proposal: Make the listed functions private to their files. Make `mod module`
-  private to emit, re-export only CodeMap from emit, and give CodeMap a method
-  for the site of an offset and one that tells whether an offset is in the
-  frame of the module, which trap.rs calls. Narrow the rest of emit from
-  pub(crate) only where a line is touched anyway.
 - **R255**, low, `compiler/runner/wasi.ts:222`: The compiler's own bugs end in
   three ways, and a trap of wasm looks like the failure of the program.
   Also: `cli/src/wasmgc.rs:124`, `cli/src/wasmgc.rs:176`,

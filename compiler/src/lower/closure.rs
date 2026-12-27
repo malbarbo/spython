@@ -213,7 +213,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The code of a value of the type of function `ty`, whose body is
     /// `body`, in `scope`, with a frame in a traceback.
-    pub(super) fn define_code(&self, ty: FuncTypeId, scope: Scope, body: Vec<Stmt>) -> FuncId {
+    fn define_code(&self, ty: FuncTypeId, scope: Scope, body: Vec<Stmt>) -> FuncId {
         let vars = (scope.vars.vars.list, scope.params);
         self.define_code_with(ty, vars, &scope.captures, body)
     }

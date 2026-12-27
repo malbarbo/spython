@@ -109,7 +109,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// A new iterator over the value of `node`, an argument of a call, which
     /// runs.
-    pub(super) fn iter_of(&self, node: &ast::Expr) -> Result<Expr, Error> {
+    fn iter_of(&self, node: &ast::Expr) -> Result<Expr, Error> {
         let value = self.items_expr(node)?;
         self.iter_from(node, value, self.site(node.range()))
     }
@@ -552,7 +552,7 @@ impl<'a> Lowering<'a, '_> {
     /// object of a class of the program goes in a `NextIter`, which calls
     /// its `__next__`, an iterator of the prelude stays, and a uniform value
     /// of `Iterator` goes to the function that does one or the other.
-    pub(super) fn program_iter(
+    fn program_iter(
         &self,
         node: &impl Ranged,
         class: ClassId,

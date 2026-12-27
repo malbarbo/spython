@@ -172,7 +172,7 @@ impl<'a> Lowering<'a, '_> {
     /// the checker gives `expr`. A generic of the prelude gives a uniform
     /// value for each value of a type variable, and an overload of the
     /// prelude gives a value of the type of its implementation.
-    pub(super) fn read_as_checked(&self, expr: &ast::Expr, value: Expr) -> Expr {
+    fn read_as_checked(&self, expr: &ast::Expr, value: Expr) -> Expr {
         // A member of an `IntEnum` or of a `StrEnum` and `self` in one of
         // its methods are objects of the class, and the program reads them
         // as `int`s and `str`s.

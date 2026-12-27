@@ -64,7 +64,7 @@ impl Lowering<'_, '_> {
     /// constraint of the type variable of every value, when the values are
     /// of one with constraints. The values have the type of the same
     /// constraint, so only the reps of one constraint get an arm together.
-    pub(super) fn by_constraints<const N: usize>(
+    fn by_constraints<const N: usize>(
         &self,
         site: Site,
         values: [(Expr, Vec<Rep>); N],
@@ -110,7 +110,7 @@ impl Lowering<'_, '_> {
 
     /// [`Self::by_constraints`] where each arm gives a value of the type of
     /// `node`, in the rep of that type.
-    pub(super) fn by_constraints_as<const N: usize>(
+    fn by_constraints_as<const N: usize>(
         &self,
         node: &(impl HasType + Ranged),
         values: [(Expr, Vec<Rep>); N],
@@ -178,11 +178,7 @@ impl Lowering<'_, '_> {
 
     /// The reps of each constraint of the type variable of both `left` and
     /// `right`, and `None` when the two are not of one with constraints.
-    pub(super) fn constraint_reps(
-        &self,
-        left: &ast::Expr,
-        right: &ast::Expr,
-    ) -> Option<Vec<Vec<Rep>>> {
+    fn constraint_reps(&self, left: &ast::Expr, right: &ast::Expr) -> Option<Vec<Vec<Rep>>> {
         let constraints = shared_constraints(self.model(), left, right)?.into_iter();
         constraints
             .map(|shape| {
@@ -296,7 +292,7 @@ impl Lowering<'_, '_> {
 
     /// The code of [`Self::by_constraints`] for the values of `held` after
     /// the ones of `done`, each with the rep that its arm narrows it to.
-    pub(super) fn split_reps(
+    fn split_reps(
         &self,
         site: Site,
         held: &[(Held, Vec<Rep>)],

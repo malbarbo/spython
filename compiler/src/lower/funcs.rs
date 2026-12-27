@@ -64,7 +64,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (sig.unit.name_file(func), context.raises.get())
     }
 
-    pub(super) fn func_of(&self, sig: &Sig<'a, 'db>) -> Result<FuncCode, Error> {
+    fn func_of(&self, sig: &Sig<'a, 'db>) -> Result<FuncCode, Error> {
         let def = sig.def.expect("a function with a def");
         let (mut scope, bindings) = self.def_scope(
             def,

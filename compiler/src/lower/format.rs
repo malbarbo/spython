@@ -33,7 +33,7 @@ impl Lowering<'_, '_> {
 
     /// The `format` of `lowered`, the value of `node`, with `spec`, a
     /// `str`. The call covers `range`.
-    pub(super) fn format_lowered(
+    fn format_lowered(
         &self,
         lowered: Expr,
         node: &ast::Expr,
@@ -607,7 +607,7 @@ fn primitive_format(rep: Rep) -> Option<&'static str> {
 
 /// Adds `text` to `parts`, joined to the literal at the end of `parts`, as
 /// Python joins the literals that come one after the other.
-pub(super) fn push_literal(parts: &mut Vec<Expr>, text: &str) {
+fn push_literal(parts: &mut Vec<Expr>, text: &str) {
     match parts.last_mut() {
         Some(Expr::Str(last)) => last.push_str(text),
         _ => parts.push(Expr::Str(text.to_owned())),

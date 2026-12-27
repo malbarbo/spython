@@ -217,7 +217,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The value that the program sees for the member at `member` of
     /// `class`. A member of an `IntEnum` is a uniform value, and a member of
     /// a `StrEnum` is the `str` of its field `$own`.
-    pub(super) fn member_value(&self, class: ClassId, member: usize) -> Expr {
+    fn member_value(&self, class: ClassId, member: usize) -> Expr {
         self.member_view(Expr::member(class, member), class)
     }
 

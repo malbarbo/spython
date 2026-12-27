@@ -153,7 +153,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The assignment of `value` to `attr`, an attribute that the body of
     /// `class` assigns. The class has to have a value once `value` runs.
-    pub(in crate::lower) fn assign_class_attribute(
+    fn assign_class_attribute(
         &self,
         attr: &ast::ExprAttribute,
         class: ClassId,
@@ -713,7 +713,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The rep of each class of `types`, the types of a union, whose field
     /// `attr` a statement assigns.
-    pub(in crate::lower) fn assigned_reps(
+    fn assigned_reps(
         &self,
         attr: &ast::ExprAttribute,
         types: Vec<Shape>,
@@ -734,7 +734,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The assignment of the value of `held` to the field `attr` of
     /// `object`, a uniform value whose class has one of `reps`.
-    pub(in crate::lower) fn set_union_field(
+    fn set_union_field(
         &self,
         attr: &ast::ExprAttribute,
         object: Expr,

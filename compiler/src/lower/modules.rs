@@ -454,7 +454,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The module of the program named `name`, which an import loads.
-    pub(super) fn program_module(&self, name: &str) -> Option<ModuleId> {
+    fn program_module(&self, name: &str) -> Option<ModuleId> {
         let (id, _) = (self.imported_units()).find(|(_, unit)| unit.name() == name)?;
         Some(id)
     }
@@ -570,7 +570,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Records that the import of `name`, which takes no value, ran in the
     /// function or in the module that the lowering is in.
-    pub(super) fn bind_import(&self, name: &str) -> Stmt {
+    fn bind_import(&self, name: &str) -> Stmt {
         match self.local_import(name) {
             Some((Binding::Local(var), _)) => Stmt::Assign {
                 targets: vec![Place::Local(var)],

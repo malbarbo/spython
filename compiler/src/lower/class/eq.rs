@@ -154,7 +154,7 @@ impl Lowering<'_, '_> {
 
     /// The dataclasses with an `__eq__` of the decorator that a uniform
     /// value of `shape` may be, in the order of their ids.
-    pub(in crate::lower) fn uniform_dataclasses(&self, shape: Option<Shape>) -> Vec<ClassId> {
+    fn uniform_dataclasses(&self, shape: Option<Shape>) -> Vec<ClassId> {
         self.uniform_classes(shape, |class| self.eq_owner(class).is_some())
     }
 

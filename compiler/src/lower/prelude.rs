@@ -339,7 +339,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The function `name` of the module of the prelude in `file`, which
     /// the lowering lowers at the first call. `None` when `file` is not a
     /// module of the prelude, or has no such function.
-    pub(super) fn prelude_func(&self, file: File, name: &str) -> Result<Option<FuncId>, Error> {
+    fn prelude_func(&self, file: File, name: &str) -> Result<Option<FuncId>, Error> {
         self.prelude_copy(file, name, (Vec::new(), Vec::new()))
     }
 
@@ -603,7 +603,7 @@ impl Lowering<'_, '_> {
     /// Any other parameter keeps the `bool`. A parameter of a number does
     /// not take a value of a protocol, which the compiler does not convert
     /// there. `node` is the call.
-    pub(super) fn prelude_arg(
+    fn prelude_arg(
         &self,
         value: Expr,
         (rep, shape): (Rep, &Shape),

@@ -298,7 +298,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The copy of `func`, the function of a `classmethod`, with `cls` for
     /// `class`.
-    pub(in crate::lower) fn class_method(&self, class: ClassId, func: FuncId) -> FuncId {
+    fn class_method(&self, class: ClassId, func: FuncId) -> FuncId {
         if self.funcs.borrow().get(func).cls == Some(class) {
             return func;
         }

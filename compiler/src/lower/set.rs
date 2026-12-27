@@ -457,7 +457,7 @@ impl Lowering<'_, '_> {
     }
 
     /// `value`, or the `set` that `value` holds when it is a `frozenset`.
-    pub(super) fn frozen_body(&self, value: Expr, site: Site) -> Expr {
+    fn frozen_body(&self, value: Expr, site: Site) -> Expr {
         match value.rep().class() {
             Some(class) if self.is_prelude_class(class, PreludeClass::FrozenSet) => {
                 let body = self.method_func(class, "body").expect("FrozenSet has body");
@@ -813,7 +813,7 @@ impl Lowering<'_, '_> {
 
     /// The call that puts the items of `value`, the value of `arg`, in
     /// `target`, a `set` of `class`.
-    pub(super) fn set_update_with(
+    fn set_update_with(
         &self,
         class: ClassId,
         target: Expr,
@@ -829,7 +829,7 @@ impl Lowering<'_, '_> {
     /// gives its slots and a `dict` gives its keys with the hashes that
     /// each one keeps, and another iterable gives each item to `hash` as it
     /// comes.
-    pub(super) fn set_update_from(
+    fn set_update_from(
         &self,
         class: ClassId,
         target: Expr,

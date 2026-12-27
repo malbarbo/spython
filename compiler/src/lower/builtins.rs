@@ -393,7 +393,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// `type(x)`, the class of `x` as a value.
-    pub(super) fn type_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+    fn type_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let arg = one_arg(call, "this call of type")?;
         let value = self.expr(arg)?;
         let result = expr_shape(self.model(), call);
@@ -401,7 +401,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// `object()`, a new object that is equal to itself alone.
-    pub(super) fn object_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+    fn object_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         if !call.arguments.is_empty() {
             return Err(unsupported(call, "this call of object"));
         }

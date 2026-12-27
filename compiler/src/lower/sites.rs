@@ -71,7 +71,7 @@ impl Lowering<'_, '_> {
     /// The file, the function and the range that CPython shows for the
     /// instructions at `range`, in the code that the lowering is in, with the
     /// number of the line.
-    pub(super) fn site_key(&self, range: TextRange) -> (SiteKey, usize) {
+    fn site_key(&self, range: TextRange) -> (SiteKey, usize) {
         let unit = self.context.unit.get();
         let range = unit.attr_ranges.get(&range).copied().unwrap_or(range);
         let number = traceback::line(&unit.lines, range);
@@ -98,7 +98,7 @@ impl Lowering<'_, '_> {
 
     /// A new site for `key`, which [`Self::site_key`] gives with `number`,
     /// whose frame comes with the frames `after`.
-    pub(super) fn new_site(&self, key: &SiteKey, number: usize, after: &str) -> Site {
+    fn new_site(&self, key: &SiteKey, number: usize, after: &str) -> Site {
         let SiteKey { path, name, range } = key;
         let text = traceback::frame(path, name, number, &self.context.unit.get().lines, *range);
         self.add_site(format!("{path}\n{name}"), number, text + after)

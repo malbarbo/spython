@@ -425,11 +425,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// call of the class, binds them to the parameters of its `__init__`,
     /// as `bind` of the prelude does, and gives the new object. `call` is
     /// a call that needs it.
-    pub(super) fn constructor(
-        &self,
-        call: &ast::ExprCall,
-        class: ClassId,
-    ) -> Result<FuncId, Error> {
+    fn constructor(&self, call: &ast::ExprCall, class: ClassId) -> Result<FuncId, Error> {
         if let Some(func) = self.constructors.borrow().get(&class) {
             return Ok(*func);
         }
@@ -646,7 +642,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// of a class of `exceptions.py`. The object is a global that the
     /// module makes when it starts. The call of a value of `type[E]` has an
     /// arm for each class that the program makes.
-    pub(super) fn type_object(&self, class: ClassId) -> Expr {
+    fn type_object(&self, class: ClassId) -> Expr {
         let type_class = self.type_class();
         let mut classes = self.classes.borrow_mut();
         classes.instantiated.insert(type_class);

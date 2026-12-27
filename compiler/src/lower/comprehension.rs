@@ -242,7 +242,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// `f` of the comprehensions around the code of the function, or of the
     /// module.
-    pub(super) fn with_comprehension<R>(&self, f: impl FnOnce(&mut Comprehension) -> R) -> R {
+    fn with_comprehension<R>(&self, f: impl FnOnce(&mut Comprehension) -> R) -> R {
         match self.context.scope.borrow_mut().as_mut() {
             Some(scope) => f(&mut scope.comprehension),
             None => f(&mut self.context.comprehension.borrow_mut()),

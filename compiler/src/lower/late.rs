@@ -197,7 +197,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Writes again the code of each late function whose classes changed.
     /// Returns `true` if it writes one, `false` otherwise.
-    pub(super) fn define_late(&self) -> Result<bool, Error> {
+    fn define_late(&self) -> Result<bool, Error> {
         let mut wrote = false;
         for i in 0.. {
             let Some(late) = self.late.borrow().get(i).cloned() else {

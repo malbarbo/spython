@@ -398,7 +398,7 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// Whether the exception of the handler is an object of `class`.
-    pub(super) fn instance_of_class(&self, class: ClassId) -> Expr {
+    fn instance_of_class(&self, class: ClassId) -> Expr {
         Expr::IsInstance {
             value: Box::new(Expr::Caught(self.raisable())),
             rep: Some(Rep::Object(class)),
@@ -600,13 +600,13 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// Returns `true` if `class` descends from `OSError`, `false` otherwise.
-    pub(super) fn is_os_error(&self, class: ClassId) -> bool {
+    fn is_os_error(&self, class: ClassId) -> bool {
         self.descends(class, self.cached_exception("OSError"))
     }
 
     /// Returns `true` if `class`, or a class of the program between it and
     /// `exceptions.py`, defines `__init__`, `false` otherwise.
-    pub(super) fn has_own_init(&self, class: ClassId) -> bool {
+    fn has_own_init(&self, class: ClassId) -> bool {
         (self.classes.borrow().find_method(class, "__init__"))
             .is_some_and(|(owner, _)| !self.is_exceptions_class(owner))
     }
@@ -643,7 +643,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// A new object of `class`, a class of `exceptions.py`, with `args` as
     /// its `args`.
-    pub(super) fn exception_from_args(&self, class: ClassId, args: Expr) -> Expr {
+    fn exception_from_args(&self, class: ClassId, args: Expr) -> Expr {
         self.classes.borrow_mut().instantiated.insert(class);
         match self.copy_init(class) {
             Some(init) => quiet_call(
@@ -705,7 +705,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// Returns `true` if `class` is `KeyError` or descends from it, `false`
     /// otherwise.
-    pub(super) fn is_key_error(&self, class: ClassId) -> bool {
+    fn is_key_error(&self, class: ClassId) -> bool {
         self.descends(class, self.cached_exception("KeyError"))
     }
 
@@ -729,11 +729,7 @@ impl<'a> Lowering<'a, '_> {
     /// The tuple of `values`, the values of the arguments by place of the
     /// creation of an exception, each with its node, as [`Self::args_tuple`]
     /// gives it.
-    pub(super) fn tuple_of_args(
-        &self,
-        values: Vec<(&ast::Expr, Expr)>,
-        key: bool,
-    ) -> Result<Expr, Error> {
+    fn tuple_of_args(&self, values: Vec<(&ast::Expr, Expr)>, key: bool) -> Result<Expr, Error> {
         let tuple = self.object_tuple_class();
         let many = values.len() > 1;
         let items = (values.into_iter())
@@ -749,7 +745,7 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The `args` of an exception made without arguments.
-    pub(super) fn empty_args(&self) -> Expr {
+    fn empty_args(&self) -> Expr {
         self.any_tuple_of(self.object_tuple_class(), Vec::new())
     }
 
@@ -820,7 +816,7 @@ impl<'a> Lowering<'a, '_> {
     /// first call for the class creates the function. The function has no
     /// frame and no test of the depth of the calls, so the emitter may call
     /// it to raise a `RecursionError` at the limit.
-    pub(super) fn new_from_text_func(&self, class: ClassId) -> FuncId {
+    fn new_from_text_func(&self, class: ClassId) -> FuncId {
         if let Some(func) = self.exception_funcs.news.borrow().get(&class) {
             return *func;
         }
@@ -942,7 +938,7 @@ impl<'a> Lowering<'a, '_> {
     /// The `raise` of an exception of `class`, a class of `exceptions.py`,
     /// with `arg` as the text of its argument or without an argument, at
     /// `site`.
-    pub(super) fn raise_class(&self, class: ClassId, arg: Option<Expr>, site: Site) -> Stmt {
+    fn raise_class(&self, class: ClassId, arg: Option<Expr>, site: Site) -> Stmt {
         let value = self.exception_from_text(class, arg, site);
         Stmt::Raise { value, site }
     }

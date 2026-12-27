@@ -118,10 +118,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Declares the classes of `modules`, each one after the classes that it
     /// descends from, which may be in a module that comes later.
-    pub(super) fn declare_classes(
-        &self,
-        modules: &[(&'a Unit<'a, 'db>, Bindings<'a>)],
-    ) -> Result<(), Error> {
+    fn declare_classes(&self, modules: &[(&'a Unit<'a, 'db>, Bindings<'a>)]) -> Result<(), Error> {
         let mut order = Vec::new();
         let mut pending = HashMap::new();
         for (unit, bindings) in modules {
@@ -156,7 +153,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares each `Enum` of the modules of the prelude as the `Enum` of a
     /// module of the program. The copy of a class of the prelude has no
     /// members.
-    pub(super) fn declare_prelude_enums(&self) -> Result<(), Error> {
+    fn declare_prelude_enums(&self) -> Result<(), Error> {
         for unit in self.prelude {
             for stmt in unit.suite.iter() {
                 if let ast::Stmt::ClassDef(def) = stmt
@@ -216,7 +213,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares each name of the target of each item of a `with` of
     /// `targets` that `keep` accepts, with the rep of the value of its
     /// `__enter__`.
-    pub(super) fn declare_withs(
+    fn declare_withs(
         &self,
         targets: &[&'a ast::Expr],
         keep: impl Fn(&str) -> bool,
@@ -239,7 +236,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Declares the name of each `except` of `handlers` that `keep`
     /// accepts, with the rep of the classes of the `except`.
-    pub(super) fn declare_handlers(
+    fn declare_handlers(
         &self,
         handlers: &[(&'a ast::Identifier, &'a ast::ExceptHandlerExceptHandler)],
         keep: impl Fn(&str) -> bool,
@@ -258,7 +255,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Declares that each name of `deletes` that `keep` accepts loses its
     /// value at a `del`.
-    pub(super) fn declare_deletes(&self, deletes: &[&str], keep: impl Fn(&str) -> bool) {
+    fn declare_deletes(&self, deletes: &[&str], keep: impl Fn(&str) -> bool) {
         for name in deletes.iter().filter(|name| keep(name)) {
             self.declare_unbound(name);
         }
@@ -266,7 +263,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Declares that the variable `name` of the scope of the code may lose
     /// its value after the checker sees that it has one.
-    pub(super) fn declare_unbound(&self, name: &str) {
+    fn declare_unbound(&self, name: &str) {
         match self.context.scope.borrow_mut().as_mut() {
             Some(scope) => scope.unbound.insert(name.to_string()),
             None => (self.namespace().borrow_mut().unbound).insert(name.to_string()),
@@ -276,7 +273,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares the target of each `for` of `loops` whose name `keep`
     /// accepts. The annotation of the name gives its rep, and the items of
     /// the iterable give it otherwise, which are `int`s for a `range`.
-    pub(super) fn declare_loops(
+    fn declare_loops(
         &self,
         loops: &[(&'a ast::Expr, &'a ast::Expr)],
         keep: impl Fn(&str) -> bool,
@@ -370,7 +367,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The program never sees a tuple that a pattern unpacks, so a
     /// `NamedTuple` may become a tuple of another type there, at each level
     /// of the pattern.
-    pub(super) fn pattern_value(
+    fn pattern_value(
         &self,
         target: &ast::Expr,
         (shape, rep): (Shape, Rep),
@@ -457,7 +454,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// the type that the checker gives the name there. Gives the names
     /// whose value is `None`, which wait for the other values of their
     /// variable. `node` is where the value comes from.
-    pub(super) fn declare_pattern(
+    fn declare_pattern(
         &self,
         target: &'a ast::Expr,
         value: Option<Shape>,
@@ -505,7 +502,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares each variable of `assigned` whose name `keep` accepts, in
     /// the scope that the lowering is in, and gives the assignments of
     /// `None`, which wait for the other values of their variable.
-    pub(super) fn declare_assigned(
+    fn declare_assigned(
         &self,
         assigned: &[Assigned<'a>],
         keep: impl Fn(&str) -> bool,
@@ -607,7 +604,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Declares the variable `name`, which takes a value of `shape`, with
     /// `rep`, the rep of the value. `node` is where the value comes from.
-    pub(super) fn declare_typed(
+    fn declare_typed(
         &self,
         name: &str,
         shape: Option<&Shape>,
@@ -716,7 +713,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Declares the variable of `def`, a `def` inside a function, which
     /// holds a value of the function.
-    pub(super) fn declare_inner(&self, def: &'a ast::StmtFunctionDef) -> Result<(), Error> {
+    fn declare_inner(&self, def: &'a ast::StmtFunctionDef) -> Result<(), Error> {
         // The type of a function value has no `*args` and no `**kwargs`.
         if let Some(param) = params_of(def).find(|param| param.kind.gathers()) {
             let what = match param.kind {
@@ -775,7 +772,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// statement `from` for a `from` import. The first import of a name
     /// tells what it stands for. The suggestion of a `NameError` would need
     /// the attributes of a `self` that an import binds.
-    pub(super) fn declare_import(
+    fn declare_import(
         &self,
         name: &str,
         alias: &ast::Alias,
@@ -795,7 +792,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Gives `name`, which `alias` imports, what it stands for in the module
     /// that defines it, once each module has its imports. Every import of
     /// the name has to give the same.
-    pub(super) fn follow_import(
+    fn follow_import(
         &self,
         name: &str,
         alias: &ast::Alias,

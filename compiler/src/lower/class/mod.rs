@@ -288,7 +288,7 @@ impl<'a, 'db> Classes<'a, 'db> {
     /// the attribute `name`, `false` otherwise. An attribute that only an
     /// assignment through the class gives may have no value, and does not
     /// count.
-    pub fn has_class_attribute(&self, class: ClassId, name: &str) -> bool {
+    fn has_class_attribute(&self, class: ClassId, name: &str) -> bool {
         self.chain(class).any(|class| {
             (self.get(class).attributes.iter())
                 .find(|attribute| attribute.name == name)

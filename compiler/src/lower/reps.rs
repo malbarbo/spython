@@ -49,7 +49,7 @@ impl Lowering<'_, '_> {
     /// CPython raises `TypeError` for a key or an item without a `hash` when
     /// it runs, and the compiler refuses the type of such a `dict`, `set` or
     /// `frozenset`.
-    pub(super) fn prelude_object(&self, class: PreludeClass, args: Vec<Shape>) -> Option<Rep> {
+    fn prelude_object(&self, class: PreludeClass, args: Vec<Shape>) -> Option<Rep> {
         let hashed = matches!(
             class,
             PreludeClass::Dict | PreludeClass::Set | PreludeClass::FrozenSet
@@ -276,7 +276,7 @@ impl Lowering<'_, '_> {
 
     /// The type of an array whose items have the type `arg`, which the
     /// first call for it creates.
-    pub(super) fn array_of(&self, arg: TypeArg) -> ArrayId {
+    fn array_of(&self, arg: TypeArg) -> ArrayId {
         let mut arrays = self.arrays.borrow_mut();
         if let Some(array) = arrays.ids.get(&arg) {
             return *array;
@@ -350,7 +350,7 @@ impl Lowering<'_, '_> {
     /// Returns `true` if a uniform value may hold a value of `rep`, `false`
     /// otherwise. An array and an integer of the machine are values of the
     /// prelude alone.
-    pub(super) fn in_uniform(&self, rep: Rep) -> bool {
+    fn in_uniform(&self, rep: Rep) -> bool {
         !matches!(rep, Rep::Array(_) | Rep::I64 | Rep::I32)
     }
 
@@ -469,7 +469,7 @@ impl Lowering<'_, '_> {
     /// The nearest class that the objects of `a` and of `b` descend from,
     /// where `None` may stand in either, and `None` when they have no such
     /// class.
-    pub(super) fn common_class(&self, a: Rep, b: Rep) -> Option<ClassId> {
+    fn common_class(&self, a: Rep, b: Rep) -> Option<ClassId> {
         match (a.class(), b.class()) {
             (Some(class), None) if b == Rep::None => Some(class),
             (None, Some(class)) if a == Rep::None => Some(class),

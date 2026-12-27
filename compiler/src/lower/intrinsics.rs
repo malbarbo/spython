@@ -558,7 +558,7 @@ impl Lowering<'_, '_> {
 /// integer of `bits` bits, or `None` when `arg` is not such a literal. The
 /// literal goes from -2^(bits-1) to 2^bits - 1, and one above 2^(bits-1) - 1
 /// wraps to a negative value. A literal outside the range gives `Some(None)`.
-pub(super) fn machine_literal(arg: &ast::Expr, bits: u32) -> Option<Option<i64>> {
+fn machine_literal(arg: &ast::Expr, bits: u32) -> Option<Option<i64>> {
     let (negative, literal) = match arg {
         ast::Expr::UnaryOp(ast::ExprUnaryOp {
             op: ast::UnaryOp::USub,
@@ -635,12 +635,7 @@ pub(super) fn machine_compare(
 /// integers of the same type. A constant count of a shift or a rotation
 /// has to be below the width of the type, because WASM takes only the low
 /// bits of the count and Python would shift by all of them.
-pub(super) fn machine(
-    node: &impl Ranged,
-    op: MachineOp,
-    left: Expr,
-    right: Expr,
-) -> Result<Expr, Error> {
+fn machine(node: &impl Ranged, op: MachineOp, left: Expr, right: Expr) -> Result<Expr, Error> {
     if left.rep() != right.rep() {
         return Err(unsupported(
             node,
