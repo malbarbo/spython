@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 
 use super::around::Around;
 use super::build::param;
-use super::capture::{Captured, Captures, free_names_of_generator, inner_reads};
+use super::capture::{Captured, CapturedName, Captures, free_names_of_generator, inner_reads};
 use super::flow::names_in;
 use super::scope::{Locals, Scope};
 use super::shapes::{Shape, expr_shape};
@@ -47,7 +47,10 @@ impl Lowering<'_, '_> {
             vars.put_in_cell(generator, read.name)?;
             inner.cells.insert(read.name.to_owned());
             let names = inner.funcs.entry(read.function).or_default();
-            names.push((read.name.to_owned(), read.unbound));
+            names.push(CapturedName {
+                name: read.name.to_owned(),
+                unbound: read.unbound,
+            });
         }
         Ok((vars, order, Captures::Generator(inner)))
     }

@@ -21,18 +21,18 @@ pub(super) type Operand = (Expr, Option<Shape>);
 
 impl Lowering<'_, '_> {
     /// The method of `class` that `left op right` calls with an object of
-    /// the class on the left, for `op` `==` or `!=`, and `true` when the
-    /// comparison is the `not` of its result. `!=` calls `__ne__`, and the
+    /// the class on the left, for `op` `==` or `!=`. `!=` calls `__ne__`, and the
     /// `__ne__` of `object` gives the `not` of `__eq__`. `None` when the
     /// method is the one of `object`, which compares the identity of the
     /// objects.
-    pub(super) fn eq_method(&self, class: ClassId, op: CmpOp) -> Option<(FuncId, bool)> {
-        let method = |name| self.method_func(class, name);
+    pub(super) fn eq_method(&self, class: ClassId, op: CmpOp) -> Option<OperatorMethod> {
+        let method = |name, negated| {
+            let func = self.method_func(class, name)?;
+            Some(OperatorMethod { func, negated })
+        };
         match op {
-            CmpOp::Ne => method("__ne__")
-                .map(|func| (func, false))
-                .or_else(|| method("__eq__").map(|func| (func, true))),
-            _ => method("__eq__").map(|func| (func, false)),
+            CmpOp::Ne => method("__ne__", false).or_else(|| method("__eq__", true)),
+            _ => method("__eq__", false),
         }
     }
 
@@ -458,11 +458,10 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// The method of `class` that `side` of `op` calls, with whether the
-    /// value is the `not` of its result. `!=` takes the `not` of `__eq__`
+    /// The method of `class` that `side` of `op` calls. `!=` takes the `not` of `__eq__`
     /// in a class without `__ne__`, and the decorator of a dataclass may
     /// write the methods of an order.
-    fn operator_method(&self, class: ClassId, (op, side): (Op, Side)) -> Option<(FuncId, bool)> {
+    fn operator_method(&self, class: ClassId, (op, side): (Op, Side)) -> Option<OperatorMethod> {
         let (direct, reflected) = op.methods();
         let name = match (op, side) {
             (Op::Compare(cmp @ (CmpOp::Eq | CmpOp::Ne)), Side::Direct | Side::Reflected) => {
@@ -474,7 +473,10 @@ impl Lowering<'_, '_> {
         };
         self.method_func(class, name)
             .or_else(|| self.order_method(class, name))
-            .map(|func| (func, false))
+            .map(|func| OperatorMethod {
+                func,
+                negated: false,
+            })
     }
 
     /// `x.method(y)`, with the method of `side` of `op` of the class of the
@@ -500,7 +502,7 @@ impl Lowering<'_, '_> {
             && matches!(x.rep(), Rep::Object(_))
             && arms.with.len() == classes.len()
             && arms.with.iter().all(|(_, other)| *other == found)
-            && !self.tests_operand(found.0, y.rep())
+            && !self.tests_operand(found.func, y.rep())
         {
             let y = std::cell::Cell::new(Some(y));
             let other = || y.take().expect("the operand, read once");
@@ -748,7 +750,7 @@ impl Lowering<'_, '_> {
             || lefts.iter().any(|left| {
                 self.first(op, *left, right)
                     || (self.operator_method(*left, (op, Side::Direct)))
-                        .is_none_or(|(func, _)| self.gives_not_implemented(func))
+                        .is_none_or(|method| self.gives_not_implemented(method.func))
                     || self.is_builtin(Rep::Object(*left))
             })
     }
@@ -764,18 +766,18 @@ impl Lowering<'_, '_> {
             && self.is_builtin(Rep::Object(self.receiver(func)))
     }
 
-    /// The call of `func`, the method of an operator, with `object` as
-    /// `self` and the value of `other` as the other operand, as a uniform
-    /// value, or its `not` when `not` holds. The method of a builtin type
+    /// The value of `method` with `object` as `self` and the value of
+    /// `other` as the other operand, as a uniform value. The method of a builtin type
     /// gives `NotImplemented` for an operand of another type.
     fn operator_arm(
         &self,
         node: &impl Ranged,
-        ((func, not), fixed): ((FuncId, bool), bool),
+        (method, fixed): (OperatorMethod, bool),
         object: Expr,
         other: &dyn Fn() -> Expr,
         site: Site,
     ) -> Result<Expr, Error> {
+        let func = method.func;
         let param = *self
             .funcs
             .borrow()
@@ -786,7 +788,7 @@ impl Lowering<'_, '_> {
         // The `__ne__` of `object` gives `NotImplemented` when `__eq__`
         // gives it, and the `not` of the result otherwise.
         let finish = |call: Expr| {
-            if !not {
+            if !method.negated {
                 return Ok(self.uniform(call));
             }
             if !self.gives_not_implemented(func) {
@@ -1449,6 +1451,15 @@ impl Lowering<'_, '_> {
     }
 }
 
+/// The method of a class that gives the value of an operator.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct OperatorMethod {
+    pub func: FuncId,
+    /// `true` if the value of the operator is the `not` of the result of
+    /// the method, as `!=` takes it from `__eq__`.
+    pub negated: bool,
+}
+
 /// The ways in which the method of an operator gives a value for two
 /// operands, in the order in which the code tries them.
 struct SpecialArms {
@@ -1456,7 +1467,7 @@ struct SpecialArms {
     /// `sequence_order` give them.
     builtins: Vec<Stmt>,
     /// The method of each class that has one, as `operator_method` finds it.
-    with: Vec<(ClassId, (FuncId, bool))>,
+    with: Vec<(ClassId, OperatorMethod)>,
     /// `true` if a tuple of a fixed length takes the place of a `Tuple` in
     /// the methods of `with`.
     fixed: bool,

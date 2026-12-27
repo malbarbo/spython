@@ -57,7 +57,7 @@ impl Captures {
             Captures::Def(captured) | Captures::Generator(captured) => captured,
         };
         (captured.funcs.values().flatten())
-            .map(|(name, _)| name.as_str())
+            .map(|captured| captured.name.as_str())
             .collect()
     }
 }
@@ -68,18 +68,23 @@ pub(super) struct Captured {
     /// The variables of the body that live in a cell.
     pub cells: HashSet<String>,
     /// The variables of the body that each function inside it captures, by
-    /// the range of the function, in the order of their first read. Each
-    /// comes with `true` when the function may read it before it has a
-    /// value.
-    pub funcs: HashMap<TextRange, Vec<(String, bool)>>,
+    /// the range of the function, in the order of their first read.
+    pub funcs: HashMap<TextRange, Vec<CapturedName>>,
+}
+
+/// A variable that a function captures.
+pub(super) struct CapturedName {
+    pub name: String,
+    /// `true` if the function may read the variable before it has a value.
+    pub unbound: bool,
 }
 
 impl Captured {
     /// Whether the function at `function` may read `name` before it has a
     /// value, and `None` when the capture is not recorded.
     fn unbound(&self, function: TextRange, name: &str) -> Option<bool> {
-        let (_, unbound) = (self.funcs.get(&function)?.iter()).find(|(found, _)| found == name)?;
-        Some(*unbound)
+        let found = (self.funcs.get(&function)?.iter()).find(|found| found.name == name)?;
+        Some(found.unbound)
     }
 }
 
@@ -125,8 +130,10 @@ pub(super) fn captures<'a>(
                 .map(|capture| {
                     // The `def` of a function that reads its own name binds
                     // the name before the function can run.
-                    let unbound = !capture.before && !capture.own;
-                    (capture.name.to_owned(), unbound)
+                    CapturedName {
+                        name: capture.name.to_owned(),
+                        unbound: !capture.before && !capture.own,
+                    }
                 })
                 .collect();
             (range, names)

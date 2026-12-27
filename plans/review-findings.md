@@ -445,21 +445,6 @@ is the rest.
   cannot panic, so a pair that is no mode gives the length 0, and the emitted
   code or format.py has to stop on it with a message, since today the loop that
   looks for the `e` in format.py would run off the start of an empty text.
-- **R223**, low, in part, `compiler/src/lower/special.rs:776`: Pairs and tuples
-  with a `bool` that has no name.
-  Also: `compiler/src/lower/special.rs:25`,
-  `compiler/src/lower/special.rs:451`, `compiler/src/lower/special.rs:1509`,
-  `compiler/src/lower/class_value.rs:192` and 10 more.
-  Seen: Beyond the class value of 114, the pairs are of few places. (FuncId,
-  bool) for the method of == and its negation is in special.rs (25, 451, 776,
-  1509), where ((func, not), fixed): ((FuncId, bool), bool) is hard to read.
-  Captures.funcs has true for a read that may come before the value, while
-  Found.before in the same file is the opposite. late_seen is a tuple that the
-  code only compares as a whole, so names add little there.
-  Proposal: A struct for the method of an operator, { func, negated }, used by
-  eq_method, operator_method, operator_arm and Found of special.rs. In
-  capture.rs, a struct { name, unbound } in Captures.funcs. Leave late_seen and
-  the pair in the normalizers as they are.
 - **R225**, low, in part, `compiler/src/ir.rs:1321`: The IR allows empty and
   impossible nodes that the emitter meets with `expect` and `unreachable!`.
   Also: `compiler/src/ir.rs:1326`, `compiler/src/ir.rs:1784`,
