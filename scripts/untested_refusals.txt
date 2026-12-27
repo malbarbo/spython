@@ -1,0 +1,233 @@
++= of a list and an object whose __radd__ has another type
+a ** item of a dict of objects
+a ** item of this type
+a ** of this type
+a NamedTuple with a decorator
+a TypedDict before its `class` statement
+a __len__ that gives a value of this type
+a __next__ that gives a value of this type
+a __reversed__ that gives a value of this type
+a bound of a slice of a tuple
+a builtin that the prelude lacks
+a call of a NewType with these arguments
+a call of a dataclass with keyword-only fields and these arguments
+a call of a field of a NamedTuple with the name of a method of tuple
+a call of a generic function with these types
+a call of a method on this union
+a call of a property
+a call of a type alias
+a call of a value of a Protocol that a builtin type satisfies
+a call of a value of a Protocol with these arguments
+a call of an __init__ with 1000 parameters after self
+a call of dict.fromkeys with these arguments
+a call of frozenset with these arguments
+a call of isdisjoint with items of another type
+a call of iter with these arguments
+a call of list with these arguments
+a call of next with these arguments
+a call of replace on a value of this type
+a call of set with these arguments
+a call of sort with these arguments
+a call of sorted with these arguments
+a call of this class
+a call of this method of a Protocol on a value of a builtin type
+a call of this method with * arguments
+a call of this method with these arguments
+a call of this method with this argument
+a call of this name of typing
+a call of tuple with these arguments
+a call with these arguments of a method that a type of the value lacks
+a capture of a variable of None
+a capture of a variable of this type
+a cause of this type
+a chain of comparisons of machine integers
+a chain of comparisons of this type
+a class in a type before its `class` statement
+a class with type parameters and a base that may have no value
+a classmethod without cls
+a dataclass whose fields the checker computes otherwise
+a dataclass with a base
+a dataclass with a base that is frozen otherwise
+a def in a doctest
+a def of a global in a function
+a default of this type
+a dict of a mapping of this type
+a dict of this type
+a field of another type than in the base
+a field of this type in an Enum
+a field with values of two types
+a format that is not a str
+a function of math
+a function of math of this type
+a generator expression in a doctest
+a generator of this type
+a lambda in a doctest
+a lambda in the body of a class
+a lambda of this type
+a literal outside the range of this type
+a machine integer of a value of this type
+a machine integer with a value of another type
+a method index or count with these parameters
+a method of a subclass with this result
+a method without self
+a module in a type
+a name in a type before its import
+a name near a name of the class
+a name of a class and of a function
+a name of a class and of a variable
+a name of a function and of a variable
+a name that the module does not assign
+a name whose functions have two types
+a property of super()
+a range with these arguments
+a read of this form
+a result of this type
+a return of None
+a return of this type
+a reverse of this type
+a set of this type
+a setter without its getter
+a shift outside the width of the type
+a slice of this type
+a starred item
+a starred item of this type
+a starred target of this type
+a subscript of this type
+a tuple of this type
+a type in a type before its assignment
+a type in a variable of a function
+a value of two types
+a variable in a type before its assignment
+a variable self of a function
+a variable self of this type
+a with of this value
+a yield here
+a yield of this type
+a {decorator} with the name of an attribute
+abs of this type
+an Enum whose values the checker computes otherwise
+an InitVar of a name of the base
+an InitVar of this type
+an InitVar with field()
+an __init__ of an Enum with these parameters
+an __init__ that assigns the name or the value
+an array without an annotation
+an assignment of this type
+an assignment of this value to this attribute
+an assignment to a property without a setter
+an assignment to an attribute of a base of the class
+an assignment to an item of this type
+an async comprehension
+an attribute of a class of this type
+an attribute of a value of this union
+an attribute with values of two types
+an index out of range
+an item of this type
+an iterable whose items do not convert
+an iterator of this type
+an operation on an object of a union
+an operator on a value that is not a number
+an operator on a view of a dict of this type
+an operator on an object of a union
+an operator on tuples
+an operator that is not known
+an operator with a result of this type
+an operator with an operand of this type
+an operator with assignment on a slice of this type
+an order of a tuple and a value of a union
+an order of a union with an object
+an order of lists of two types
+an order of objects
+an order of objects of a union
+an order of tuples of two types
+an order of tuples with items of this type
+an unpacking of a tuple of another length
+async with
+branches of two types
+divmod of these types
+float of this type
+fsum of an iterable of this type
+in between values that are not strs
+int of this type
+int with a base of this type
+is between values that are not objects
+isinstance of this type
+isinstance with this class
+issubclass of this class
+items of two types
+methods of an operator with results of two types
+min or max of an iterable
+min or max of an iterable of this type
+min or max of this iterable
+min or max of values of this type
+min or max of values of two types
+min or max with these keyword arguments
+next over a value of this type
+next with a default of this type
+operands of two types
+ord of this type
+print with **
+prod of an iterable of this type
+prod with a start of this type
+results of two types
+round of this type
+sorted of a list of this type
+str of this type
+sum of this iterable
+sum with a start of bool
+super() in a function in a classmethod
+super() outside a method
+the ^ of views of the items of dicts of two types
+the hash of this type
+the truth of this type
+this attribute of a module in a type
+this call of a function of math
+this call of abs
+this call of an intrinsic
+this call of any or all
+this call of assert_never
+this call of bool
+this call of chr
+this call of divmod
+this call of enumerate
+this call of filter
+this call of float
+this call of format
+this call of hash
+this call of id
+this call of int
+this call of isinstance
+this call of issubclass
+this call of len
+this call of map
+this call of object
+this call of ord
+this call of prod
+this call of repr
+this call of reversed
+this call of str
+this call of str.format
+this call of sum
+this call of type
+this call of zip
+this code on a value of a union
+this comparison
+this comparison of functions
+this comparison of machine integers
+this decorator of an overload
+this generator expression
+this keyword argument
+this keyword of a TypedDict
+this keyword of a class
+this method of sys
+this name of sys
+this name of typing
+this operation of a Protocol on a value of a builtin type
+this operator
+this operator on a machine integer
+this operator on a set and a frozenset
+this operator on a union
+this operator on an object
+this statement in a NamedTuple
+this statement in a TypedDict
+this target in an Enum

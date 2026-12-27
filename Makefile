@@ -80,6 +80,7 @@ check:
 	ruff check $(PYTHON_DIRS)
 	ty check
 	$${PYTHON:-python3} scripts/check_library.py
+	$${PYTHON:-python3} scripts/check_refusals.py
 	deno fmt --check wasm/tests/ wasm/spython.ts compiler/runner/
 	deno lint --config wasm/tests/deno.json $(TS_FILES)
 	deno check --config wasm/tests/deno.json $(TS_FILES)

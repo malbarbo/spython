@@ -331,6 +331,12 @@ turns the feature on for the others.
 modules that the tests write with the ones of an earlier run, for a
 refactor of the compiler that must not change them.
 
+`scripts/check_refusals.py`, in `make check`, looks for a test of each
+message with which the compiler refuses a program. The messages without one
+are in `scripts/untested_refusals.txt`, which only gets shorter: a new refusal
+comes with its test. After a change of a text, `--write` writes the list
+again.
+
 `make coverage` runs the tests of `make test-rs` with the code
 instrumented, in `target/coverage`, and fails when they cover less than
 80% of the lines of the code; `scripts/coverage.sh` sets the minimum.

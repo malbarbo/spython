@@ -398,6 +398,10 @@ standard library meets it, or after plan 014.
   calls, and the copies drift. An accessor `exc()` can take their place,
   and the methods that also use `self.str` stay (the /simplify of step
   28, finding 2).
+- The messages of refusal without a test, in `scripts/untested_refusals.txt`.
+  Write the ones of a file of `compiler/src/lower/` when a change touches it.
+  A message that no program reaches becomes an `unreachable!`, once it is shown
+  that the checker refuses the program.
 
 ## The image library, left for later
 

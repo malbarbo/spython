@@ -924,17 +924,6 @@ is the rest.
   NEED_INTERPRETER that is no file of tests/inputs, and have the message of
   assert_covered (or the doc of LEFT_OUT) say to take the name out of
   NEED_INTERPRETER in cli/build.rs too.
-- **R262**, low, `compiler/src/lower/mod.rs:2273`: About half of the messages
-  with which the lowering refuses a program are in no test.
-  Also: `compiler/src/lower/class.rs:5482`, `compiler/src/lower/class.rs:7675`,
-  `compiler/src/lower/tuple.rs:269`, `compiler/src/lower/call.rs:1429` and 5
-  more.
-  Proposal: Add a script in `scripts/`, run by `make check`, that lists the
-  messages without a test and compares them with a committed list that may only
-  shrink. Write the `unsupported()` cases as each file of lower/ is touched.
-  Turn a guard into an `expect` or `unreachable!` only when it is shown that
-  the checker excludes the program, since a wrong guess turns a refusal into an
-  internal error.
 - **R265**, low, `compiler/tests/run/main.rs:81`: The tests have two ways to
   check, compile and run a program, kept apart by a difference in the checker
   that no longer exists.
