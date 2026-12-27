@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use super::Lowering;
-use super::yields::qualified_name;
+use super::around::qualified_name;
 use crate::cpython::codecs::{self, CODECS};
 use crate::cpython::enums::{self, ENUM};
 use crate::cpython::re::{self, CALLS, INIT, PARSER};

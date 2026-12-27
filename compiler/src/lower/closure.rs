@@ -5,6 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
+use super::around::qualified_name;
 use super::build::{
     if_rep, load_global, param, quiet_call, read, return_body, unwrap_first, when, when_is, widen,
 };
@@ -17,7 +18,6 @@ use super::resolve::Named;
 use super::scope::{Locals, Scope, ScopeCapture};
 use super::shapes::{Builtin, DefId, Param as CheckerParam, Shape, expr_shape, function_info};
 use super::special_form::is_special;
-use super::yields::qualified_name;
 use super::{Loaded, Lowering, ValueGetter, unsupported};
 use crate::Error;
 use crate::cpython::Class;

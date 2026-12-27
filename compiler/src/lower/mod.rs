@@ -1,5 +1,6 @@
 //! From the syntax tree and the types of the checker to the IR.
 
+mod around;
 mod binding;
 mod build;
 mod builtin_value;

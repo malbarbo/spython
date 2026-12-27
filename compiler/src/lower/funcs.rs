@@ -6,13 +6,13 @@ use std::collections::HashMap;
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
+use super::around::qualified_name;
 use super::doctest::DoctestScope;
 use super::flow::{Bindings, always_returns};
 use super::modules::Known;
 use super::params::{Fill, Sig, params_of};
 use super::scope::{Locals, Scope};
 use super::shapes::{DefId, Shape, expr_shape, function_info};
-use super::yields::qualified_name;
 use super::{Lowering, unsupported};
 use crate::cpython::Class;
 use crate::ir::{
