@@ -705,23 +705,6 @@ is the rest.
   `compiler/prelude/__spython_prelude__/str.py:314`,
   `compiler/prelude/__spython_prelude__/str.py:895`.
   Proposal: Delete found_at_most and call `starts_at(s, old, i, n)` in replace.
-- **R251**, low, in part, `compiler/src/emit/repr/mod.rs:65`: The emitter calls
-  a representation Repr, the rest of the compiler calls it Rep, and repr is
-  also the function of Python in the same type.
-  Also: `compiler/src/emit/repr/mod.rs:69`, `compiler/src/emit/repr/mod.rs:84`,
-  `compiler/src/emit/repr/mod.rs:657`, `compiler/src/emit/repr/mod.rs:681` and
-  8 more.
-  Seen: The clash is real inside Reprs: the field repr_uniform caches the
-  function of the method uniform_repr, beside `uniform: UniformRepr`, and
-  set_reprs, class_reprs, str_repr and func_repr are about the function repr of
-  Python. But Reprs, IntRepr and emit/repr/ are the names of the design in
-  plans/003 (section Valores), used in several plans and in clippy.toml's rule
-  for the directory. Reps and IntRep beside ir::Rep and Rep::Int would be as
-  easy to confuse. The gain is in the few names of the Python function.
-  Proposal: Keep Reprs, the XRepr types and the directory. Rename the cached
-  functions after their methods, as uniform_repr and uniform_str. Rename the
-  tables and setters of the Python function so they say so, such as
-  class_repr_funcs, str_repr_func and set_repr_funcs.
 
 ## Tests
 

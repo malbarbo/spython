@@ -44,7 +44,7 @@ enum Helper {
     /// `(func (param (ref null eq)))`, which writes a value of a union.
     Write,
     /// `(func (param (ref null eq) (ref null eq)) (result i32))`, which
-    /// compares two values of a union, as [`Reprs::add_compare_uniform`]
+    /// compares two values of a union, as [`Reprs::add_uniform_compare`]
     /// says.
     Compare,
     /// `(func (param (ref null eq)) (result (ref $Str)))`, which gives the
@@ -446,12 +446,12 @@ impl Reprs {
             return *func;
         }
         let func = match which {
-            Helper::Write => self.add_write_uniform(m),
-            Helper::Compare => self.add_compare_uniform(m),
-            Helper::Repr => self.add_repr_uniform(m),
-            Helper::Str => self.add_str_uniform(m),
-            Helper::Truth => self.add_truth_uniform(m),
-            Helper::Hash => self.add_hash_uniform(m),
+            Helper::Write => self.add_uniform_write(m),
+            Helper::Compare => self.add_uniform_compare(m),
+            Helper::Repr => self.add_uniform_repr(m),
+            Helper::Str => self.add_uniform_str(m),
+            Helper::Truth => self.add_uniform_truth(m),
+            Helper::Hash => self.add_uniform_hash(m),
             Helper::InRepr => self.add_in_repr(m),
             Helper::IsBound => add_is_one_of(m, self.bound.iter().map(|(ty, _)| *ty)),
             Helper::IsBuiltinMethod => {

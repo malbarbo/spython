@@ -24,7 +24,7 @@ impl Reprs {
 
     /// Defines the function that gives the `str` of a value of a union,
     /// after the test of its type.
-    pub(super) fn add_str_uniform(&mut self, m: &mut ModuleState) -> FuncIdx {
+    pub(super) fn add_uniform_str(&mut self, m: &mut ModuleState) -> FuncIdx {
         let results = [self.str.val_type(false)];
         let classes = self.str_classes();
         self.add_uniform_dispatch(m, &results, classes, |reprs, m, f, rep| match rep {
@@ -40,7 +40,7 @@ impl Reprs {
 
     /// Defines the function that gives the `repr` of a value of a union,
     /// after the test of its type.
-    pub(super) fn add_repr_uniform(&mut self, m: &mut ModuleState) -> FuncIdx {
+    pub(super) fn add_uniform_repr(&mut self, m: &mut ModuleState) -> FuncIdx {
         let results = [self.str.val_type(false)];
         let classes = (0..self.layout.classes()).map(ClassId::new).collect();
         self.add_uniform_dispatch(m, &results, classes, |reprs, m, f, rep| match rep {
@@ -269,7 +269,7 @@ impl Reprs {
 
     /// Defines the function that gives the truth of a value of a union,
     /// after the test of its type.
-    pub(super) fn add_truth_uniform(&mut self, m: &mut ModuleState) -> FuncIdx {
+    pub(super) fn add_uniform_truth(&mut self, m: &mut ModuleState) -> FuncIdx {
         let ty = m.func_type(&[UNIFORM], &[ValType::I32]);
         let mut f = FuncState::new(1);
         let value = f.param(0);
@@ -311,7 +311,7 @@ impl Reprs {
     /// Defines the function that gives the `hash` of a value of a union
     /// that is `None`, a number, a `str` or a function. The lowering tests
     /// the classes of an object before it.
-    pub(super) fn add_hash_uniform(&mut self, m: &mut ModuleState) -> FuncIdx {
+    pub(super) fn add_uniform_hash(&mut self, m: &mut ModuleState) -> FuncIdx {
         let ty = m.func_type(&[UNIFORM], &[ValType::I64]);
         let mut f = FuncState::new(1);
         let value = f.param(0);
@@ -411,7 +411,7 @@ impl Reprs {
     /// object is equal to itself alone. The checker rejects an order
     /// between values without one, so only `==` and `!=` see a 2 that is
     /// not a NaN.
-    pub(super) fn add_compare_uniform(&mut self, m: &mut ModuleState) -> FuncIdx {
+    pub(super) fn add_uniform_compare(&mut self, m: &mut ModuleState) -> FuncIdx {
         let uniform = UNIFORM;
         let ty = m.func_type(&[uniform, uniform], &[ValType::I32]);
         let mut f = FuncState::new(2);
@@ -563,7 +563,7 @@ impl Reprs {
 
     /// Defines the function that writes a value of a union, after the
     /// test of its type.
-    pub(super) fn add_write_uniform(&mut self, m: &mut ModuleState) -> FuncIdx {
+    pub(super) fn add_uniform_write(&mut self, m: &mut ModuleState) -> FuncIdx {
         let classes = self.str_classes();
         self.add_uniform_dispatch(m, &[], classes, |reprs, m, f, rep| reprs.write(m, f, rep))
     }
