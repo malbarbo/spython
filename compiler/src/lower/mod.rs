@@ -207,7 +207,6 @@ fn lower_program(
         copy_news: RefCell::new(HashMap::new()),
         arg_str: Cell::new(None),
         cached_exceptions: RefCell::default(),
-        set_use: Cell::new(None),
         uniform_repr: Cell::new(false),
         chained: Cell::new(false),
         context_written: Cell::new(false),
@@ -802,9 +801,6 @@ struct Lowering<'a, 'db> {
     /// The classes of `exceptions.py` that [`Self::cached_exception`] has
     /// found, by name.
     cached_exceptions: RefCell<HashMap<&'static str, ClassId>>,
-    /// The range of the display of a `set` that a `for`, a comprehension
-    /// or an `in` takes, with what takes it.
-    set_use: Cell<Option<(TextRange, expr::SetUse)>>,
     /// Whether the program gives the `repr` of a uniform value.
     uniform_repr: Cell<bool>,
     /// Whether the program sets the cause of an exception, which
@@ -2489,11 +2485,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let comprehension = self.comprehension.take();
         let handlers = self.module_handlers.take();
         let substitutes = self.substitutes.take();
-        let set_use = self.set_use.take();
         let converting = self.converting.take();
         let value = f();
         self.converting.set(converting);
-        self.set_use.set(set_use);
         self.substitutes.replace(substitutes);
         self.module_handlers.set(handlers);
         self.comprehension.replace(comprehension);

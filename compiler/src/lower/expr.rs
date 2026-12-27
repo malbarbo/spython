@@ -194,11 +194,20 @@ impl<'a> Lowering<'a, '_> {
     }
 
     pub(super) fn expr(&self, expr: &ast::Expr) -> Result<Expr, Error> {
+        self.expr_by(expr, || self.lower_expr(expr))
+    }
+
+    /// The value of `expr`, which `lower` gives, as [`Self::expr`] gives it.
+    fn expr_by(
+        &self,
+        expr: &ast::Expr,
+        lower: impl FnOnce() -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
         let outer = (!self.in_prelude()).then(|| {
             let node = (self.unit.get(), expr.range());
             self.program_node.replace(Some(node))
         });
-        let lowered = self.lower_expr(expr);
+        let lowered = lower();
         if let Some(outer) = outer {
             self.program_node.set(outer);
         }
@@ -410,7 +419,7 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::SetComp(comp) => self.set_comp(expr, comp),
             ast::Expr::DictComp(comp) => self.dict_comp(expr, comp),
             ast::Expr::Dict(dict) => self.dict(expr, dict),
-            ast::Expr::Set(set) => self.set(expr, set),
+            ast::Expr::Set(set) => self.set(expr, set, None),
             ast::Expr::Tuple(tuple) => self.tuple(expr, tuple),
             ast::Expr::Subscript(sub) if self.subscripted_class(sub).is_some() => {
                 Err(unsupported(expr, "a class with type arguments as a value"))
@@ -1336,12 +1345,14 @@ impl<'a> Lowering<'a, '_> {
 
     /// `node`, which `used` takes when it is a display of a `set`.
     fn display_in(&self, node: &ast::Expr, used: SetUse) -> Result<Expr, Error> {
-        if node.is_set_expr() {
-            self.set_use.set(Some((node.range(), used)));
-        }
-        let value = self.expr(node);
-        self.set_use.set(None);
-        Ok(self.items_only(value?))
+        let value = match node {
+            ast::Expr::Set(set) => self.expr_by(node, || match self.substitute(node) {
+                Some(value) => Ok(value),
+                None => self.set(node, set, Some(used)),
+            })?,
+            _ => self.expr(node)?,
+        };
+        Ok(self.items_only(value))
     }
 
     /// A display of a `set`. The items go in in order, as `BUILD_SET` puts
@@ -1351,13 +1362,14 @@ impl<'a> Lowering<'a, '_> {
     /// `frozenset`, and a display of more than two items puts its items in
     /// an empty `set`, as `set_merge` does. A display of more than
     /// `BIG_SET` items whose `hash` may call a method starts from an empty
-    /// `set`, and each item goes in right after it runs.
-    fn set(&self, expr: &ast::Expr, set: &ast::ExprSet) -> Result<Expr, Error> {
-        let used = self
-            .set_use
-            .take()
-            .filter(|(range, _)| *range == expr.range())
-            .map(|(_, used)| used);
+    /// `set`, and each item goes in right after it runs. `used` is what takes
+    /// the display, when it is a `for`, a comprehension or an `in`.
+    fn set(
+        &self,
+        expr: &ast::Expr,
+        set: &ast::ExprSet,
+        used: Option<SetUse>,
+    ) -> Result<Expr, Error> {
         let class = self
             .copy_of(expr)
             .ok_or_else(|| unsupported(set, "a set of this type"))?;
@@ -3465,7 +3477,7 @@ pub(super) fn int_literal(node: &impl Ranged, value: Option<i64>) -> Result<Expr
 /// What takes a display of a `set`, which CPython makes a `frozenset` of
 /// when its items are constants.
 #[derive(Clone, Copy)]
-pub(super) enum SetUse {
+enum SetUse {
     /// A `for` or a comprehension, which iterates the `frozenset`.
     Iterated,
     /// The right operand of `in`, which tests the `frozenset`.
