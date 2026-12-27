@@ -1562,16 +1562,6 @@ is the rest.
   functions after their methods, as uniform_repr and uniform_str. Rename the
   tables and setters of the Python function so they say so, such as
   class_repr_funcs, str_repr_func and set_repr_funcs.
-- **R252**, low, `compiler/src/lower/class.rs:3998`: assign_field and
-  delete_field are the write and the del of any attribute, while the read is
-  object_attribute.
-  Also: `compiler/src/lower/class.rs:3948`, `compiler/src/lower/class.rs:4120`,
-  `compiler/src/lower/class.rs:4234`, `compiler/src/lower/class.rs:3669` and 4
-  more.
-  Proposal: Rename assign_field to assign_attribute and correct its doc, rename
-  assigned_field to note_args_assignment, and optionally updated_field to
-  field_target. Keep set_field and delete_field, since the latter deletes only
-  fields.
 
 ## Tests
 

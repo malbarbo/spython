@@ -712,7 +712,7 @@ impl<'a> Lowering<'a, '_> {
     /// which [`Self::arg_str`] then has to convert. The assignment of the
     /// `__init__` of `Raisable` keeps the arguments of a call, which
     /// [`Self::check_raisable_init`] notes.
-    pub(super) fn assigned_field(&self, class: ClassId, name: &str) {
+    pub(super) fn note_args_assignment(&self, class: ClassId, name: &str) {
         if name == "args" && !self.in_prelude() && self.descends(class, self.raisable()) {
             self.any_args.set(true);
         }

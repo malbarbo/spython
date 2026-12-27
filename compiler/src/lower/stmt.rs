@@ -204,7 +204,7 @@ impl<'a> Lowering<'a, '_> {
                     unreachable!("an assignment to one target");
                 };
                 if let ast::Expr::Attribute(attr) = target {
-                    return self.assign_field(attr, value).map(Some);
+                    return self.assign_attribute(attr, value).map(Some);
                 }
                 let (place, value) = self.target(target, value)?;
                 Ok(Some(Stmt::Assign {
@@ -231,7 +231,7 @@ impl<'a> Lowering<'a, '_> {
                 let lowered = self.expr(value);
                 self.context.annotation.set(outer);
                 if let ast::Expr::Attribute(attr) = &**target {
-                    return self.assign_field(attr, lowered?).map(Some);
+                    return self.assign_attribute(attr, lowered?).map(Some);
                 }
                 let (target, value) = self.target(target, lowered?)?;
                 Ok(Some(Stmt::Assign {
@@ -268,8 +268,8 @@ impl<'a> Lowering<'a, '_> {
             ast::Stmt::AugAssign(ast::StmtAugAssign {
                 target, op, value, ..
             }) if let ast::Expr::Attribute(attr) = &**target => {
-                let (object, class, field, rep) = self.updated_field(attr)?;
-                self.assigned_field(class, &attr.attr);
+                let (object, class, field, rep) = self.field_target(attr)?;
+                self.note_args_assignment(class, &attr.attr);
                 let left = self.object_attribute(target, attr, Expr::Target(class), class)?;
                 let right = self.expr(value)?;
                 let value = self.augmented(stmt, *op, (left, &**target), (right, &**value))?;

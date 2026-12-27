@@ -532,9 +532,9 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
-    /// The assignment of `value` to `attr`, a field of an object of a
-    /// dataclass.
-    pub(in crate::lower) fn assign_field(
+    /// The assignment of `value` to `attr`, an attribute of a class or of an
+    /// object, which may be a field or a `property`.
+    pub(in crate::lower) fn assign_attribute(
         &self,
         attr: &ast::ExprAttribute,
         value: Expr,
@@ -561,7 +561,7 @@ impl<'a> Lowering<'a, '_> {
             )?));
             return Ok(Stmt::Expr(Expr::block(stmts, Expr::None)));
         }
-        let target = self.updated_field(attr)?;
+        let target = self.field_target(attr)?;
         self.set_field(attr, target, value)
     }
 
@@ -658,7 +658,7 @@ impl<'a> Lowering<'a, '_> {
         (object, class, field, rep): (Expr, ClassId, FieldId, Rep),
         value: Expr,
     ) -> Result<Stmt, Error> {
-        self.assigned_field(class, &attr.attr);
+        self.note_args_assignment(class, &attr.attr);
         let value = self
             .coerce(value, rep)
             .ok_or_else(|| unsupported(attr, "a field with values of two types"))?;
@@ -762,7 +762,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The object of `attr`, a field that a statement assigns, together
     /// with the class of the object, the index of the field and its rep.
-    pub(in crate::lower) fn updated_field(
+    pub(in crate::lower) fn field_target(
         &self,
         attr: &ast::ExprAttribute,
     ) -> Result<(Expr, ClassId, FieldId, Rep), Error> {
