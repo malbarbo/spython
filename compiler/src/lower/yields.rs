@@ -91,7 +91,7 @@ impl Lowering<'_, '_> {
         let saved = self.hidden_var(rep);
         let save = Stmt::Assign {
             targets: vec![saved],
-            value: self.field_at(Expr::Generator(class), class, field as usize),
+            value: self.field_at(Expr::Generator(class), class, field),
         };
         let restore = Stmt::SetField {
             object: Expr::Generator(class),

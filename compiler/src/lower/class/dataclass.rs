@@ -10,7 +10,7 @@ use super::form::is_filler;
 use super::{Checked, Field, InitVar, Kind, Method};
 use crate::Error;
 use crate::cpython::dataclasses::{DATACLASSES, REPLACE_FRAMES};
-use crate::ir::{ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{ClassId, Expr, FieldId, FuncId, Place, Rep, Site, Stmt, VarId};
 use crate::lower::binding::Bound;
 use crate::lower::build::{generated_call, load_global, own, param, read, try_switch, widen};
 use crate::lower::call_args::CallArgs;
@@ -117,7 +117,7 @@ impl InitDefault {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::lower) enum InitSource {
     /// The field at the index in [`Declared::fields`].
-    Field(usize),
+    Field(FieldId),
     InitVar,
 }
 
@@ -225,7 +225,7 @@ impl<'a> Lowering<'a, '_> {
             if n > 0 {
                 parts.push(Expr::Str(", ".to_owned()));
             }
-            let name = &fields.get(i).expect("a field").name;
+            let name = &fields.get(i.index()).expect("a field").name;
             parts.push(Expr::Str(format!("{name}=")));
             parts.push(self.repr_at(self.own_field(class, i), repr_site)?);
         }
@@ -333,7 +333,7 @@ impl<'a> Lowering<'a, '_> {
                 Some(Stmt::SetField {
                     object: param(0, Rep::Object(class)),
                     class,
-                    field: u32::try_from(i).expect("a field of a struct"),
+                    field: FieldId::new(i),
                     value: value?,
                 })
             })
@@ -375,22 +375,22 @@ impl<'a> Lowering<'a, '_> {
     pub(in crate::lower) fn init_layout(&self, class: ClassId) -> Vec<InitParam> {
         let classes = self.classes.borrow();
         let declared = classes.get(class);
-        let field = |i: usize| {
-            let field = declared.fields.get(i).expect("a field");
+        let param = |id: FieldId| {
+            let field = declared.field(id);
             (field.options.init).then(|| InitParam {
                 name: field.name.clone(),
                 rep: field.rep,
                 default: InitDefault::new(field.default, field.options.factory),
-                source: InitSource::Field(i),
+                source: InitSource::Field(id),
             })
         };
         let Some(data) = declared.dataclass_data() else {
-            return (0..declared.fields.len()).filter_map(field).collect();
+            return (self.field_ids(class)).filter_map(param).collect();
         };
         (data.init_order.iter())
             .filter_map(|(name, _)| {
-                if let Some(i) = declared.fields.iter().position(|field| field.name == *name) {
-                    return field(i);
+                if let Some(field) = classes.field_index(class, name) {
+                    return param(field);
                 }
                 let init_var = (declared.init_vars.iter())
                     .find(|init_var| init_var.name == *name)
@@ -411,23 +411,23 @@ impl<'a> Lowering<'a, '_> {
         &self,
         class: ClassId,
         keep: impl Fn(FieldOptions) -> bool,
-    ) -> Vec<usize> {
+    ) -> Vec<FieldId> {
         (self.classes.borrow().get(class).fields.iter())
             .enumerate()
             .filter(|(_, field)| keep(field.options))
-            .map(|(i, _)| i)
+            .map(|(i, _)| FieldId::new(i))
             .collect()
     }
 
     /// The index of each field of `class`, a dataclass, that its `__init__`
     /// leaves alone, which has a default in the class when `default` is
     /// `true` and has none when `default` is `false`.
-    fn left_alone(&self, class: ClassId, default: bool) -> Vec<usize> {
+    fn left_alone(&self, class: ClassId, default: bool) -> Vec<FieldId> {
         let fields = self.fields_where(class, |options| !options.init && !options.factory);
         let classes = self.classes.borrow();
-        let declared = &classes.get(class).fields;
+        let declared = classes.get(class);
         (fields.into_iter())
-            .filter(|i| declared.get(*i).expect("a field").default.is_some() == default)
+            .filter(|field| declared.field(*field).default.is_some() == default)
             .collect()
     }
 
@@ -460,7 +460,7 @@ impl<'a> Lowering<'a, '_> {
         let mut line = 0;
         for (i, (rep, options)) in fields.into_iter().enumerate() {
             let site = || self.dataclass_site(class, "__init__", line);
-            let given = || param(place(i), rep);
+            let given = || param(place(FieldId::new(i)), rep);
             let value = match (options.init, options.factory) {
                 (true, false) => Some(given()),
                 (true, true) => {
@@ -700,10 +700,10 @@ impl<'a> Lowering<'a, '_> {
     /// the class holds. A field without a default gets its value from the
     /// `__post_init__`, as [`Self::check_post_init_of`] proves, and no read
     /// sees the first one.
-    fn class_value(&self, class: ClassId, field: usize) -> Expr {
+    fn class_value(&self, class: ClassId, field: FieldId) -> Expr {
         let (var, rep) = {
             let classes = self.classes.borrow();
-            let field = classes.get(class).fields.get(field).expect("a field");
+            let field = classes.get(class).field(field);
             (field.default, field.rep)
         };
         match var {
@@ -805,7 +805,7 @@ impl<'a> Lowering<'a, '_> {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
             (self.left_alone(class, false).into_iter())
-                .map(|i| declared.fields.get(i).expect("a field").name.clone())
+                .map(|field| declared.field(field).name.clone())
                 .collect()
         };
         let Some(first) = names.first() else {
@@ -879,7 +879,7 @@ impl<'a> Lowering<'a, '_> {
             .map(|i| Stmt::SetField {
                 object: object(),
                 class,
-                field: u32::try_from(i).expect("a field of a struct"),
+                field: i,
                 value: self.class_value(class, i),
             })
             .collect()
@@ -900,7 +900,7 @@ impl<'a> Lowering<'a, '_> {
             .map(|(rep, default)| (rep, Fill::from(default)))
             .unzip();
         let fields = (values.into_iter().enumerate())
-            .map(|(i, value)| value.unwrap_or_else(|| self.class_value(class, i)))
+            .map(|(i, value)| value.unwrap_or_else(|| self.class_value(class, FieldId::new(i))))
             .collect();
         let new = Expr::New { class, fields };
         let object = || param(reps.len(), Rep::Object(class));

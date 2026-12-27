@@ -3,7 +3,7 @@
 use std::convert::Infallible;
 
 use super::Held;
-use crate::ir::{ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{ClassId, Expr, FieldId, FuncId, Place, Rep, Site, Stmt, VarId};
 
 /// The object in the first parameter of a function of the compiler for an
 /// object of `class`.
@@ -83,7 +83,7 @@ pub(super) fn switch<T>(
 /// an object of `class`, has a value, and `else_` otherwise.
 pub(super) fn if_has_value(
     object: Expr,
-    (class, field): (ClassId, u32),
+    (class, field): (ClassId, FieldId),
     then: Vec<Stmt>,
     else_: Vec<Stmt>,
 ) -> Stmt {

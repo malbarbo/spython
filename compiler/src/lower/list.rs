@@ -99,7 +99,7 @@ impl Lowering<'_, '_> {
             stmts.push(put("extend", value));
         } else if let Some(tuple) = self.tuple_object(value.rep()) {
             let held = self.hold(stmts, value);
-            for i in 0..self.field_count(tuple) {
+            for i in self.field_ids(tuple) {
                 let field = self.field_at(read(held), tuple, i);
                 let field = self
                     .coerce_item(field, item)

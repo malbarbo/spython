@@ -17,8 +17,8 @@ use super::{Lowering, Unit, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names, suggest};
 use crate::ir::{
-    ArithOp, Binding, Capture, Captured, CellStart, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId,
-    Hinted, LogicOp, ModuleId, Place, Rep, Site, Stmt, VarId,
+    ArithOp, Binding, Capture, Captured, CellStart, ClassId, CmpOp, Expr, FieldId, Func, FuncId,
+    FuncTypeId, Hinted, LogicOp, ModuleId, Place, Rep, Site, Stmt, VarId,
 };
 
 impl<'a> Lowering<'a, '_> {
@@ -150,7 +150,8 @@ impl<'a> Lowering<'a, '_> {
             Some((binding, Rep::Object(class))) => {
                 let descendants = descendants.expect("the classes of self");
                 let count = descendants.len();
-                let objects: Vec<(ClassId, Option<u32>, Vec<VarId>)> = (descendants.into_iter())
+                let objects: Vec<(ClassId, Option<FieldId>, Vec<VarId>)> = descendants
+                    .into_iter()
                     .filter_map(|object| {
                         if classes.has_attribute(object, name) {
                             return Some((object, None, Vec::new()));
@@ -707,7 +708,7 @@ enum Test {
     Attribute {
         index: u32,
         class: ClassId,
-        objects: Vec<(ClassId, Option<u32>, Vec<VarId>)>,
+        objects: Vec<(ClassId, Option<FieldId>, Vec<VarId>)>,
     },
     /// The object of the first capture, of `class`, or its class holds an
     /// attribute.

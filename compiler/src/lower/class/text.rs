@@ -4,7 +4,7 @@ use super::enum_members::{NAME, VALUE};
 use super::{Key, Kind};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{ClassId, Expr, FUNCTION_REPR, FuncId, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{ClassId, Expr, FUNCTION_REPR, FieldId, FuncId, Place, Rep, Site, Stmt, VarId};
 use crate::lower::build::{generated_call, own, param, read};
 use crate::lower::{HashSet, Lowering, unsupported};
 
@@ -437,7 +437,7 @@ impl<'a> Lowering<'a, '_> {
         for (i, field) in fields.iter().enumerate() {
             let separator = if i > 0 { ", " } else { "" };
             parts.push(Expr::Str(format!("{separator}{}=", field.name)));
-            parts.push(self.repr_at(self.own_field(class, i), site)?);
+            parts.push(self.repr_at(self.own_field(class, FieldId::new(i)), site)?);
         }
         parts.push(Expr::Str(")".to_owned()));
         self.define(
@@ -458,8 +458,8 @@ impl<'a> Lowering<'a, '_> {
             Expr::Str("()".to_owned())
         } else {
             let mut parts = vec![Expr::Str("(".to_owned())];
-            for field in 0..count {
-                if field > 0 {
+            for field in self.field_ids(class) {
+                if field.index() > 0 {
                     parts.push(Expr::Str(", ".to_owned()));
                 }
                 parts.push(self.repr_at(self.own_field(class, field), Site::Caller)?);

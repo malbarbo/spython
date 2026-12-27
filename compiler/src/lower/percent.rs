@@ -10,7 +10,7 @@ use super::prelude_class::PreludeClass;
 use super::shapes::expr_shape;
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{ClassId, Expr, FieldId, FuncId, Place, Rep, Site, Stmt, VarId};
 
 impl<'a> Lowering<'a, '_> {
     /// `template % right` at `node`, for a `template` of `str`. A tuple
@@ -252,7 +252,7 @@ impl<'a> Lowering<'a, '_> {
             value: start,
         }];
         for (field, rep) in reps.into_iter().enumerate() {
-            let item = self.field_at(param(1, Rep::Object(class)), class, field);
+            let item = self.field_at(param(1, Rep::Object(class)), class, FieldId::new(field));
             // A type variable of the prelude takes no `None`, and an item of
             // a union may be an object of any class, as the type of the
             // item is `object` to the tuple.

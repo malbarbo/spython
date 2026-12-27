@@ -7,7 +7,7 @@ use ty_python_semantic::types::KnownClass;
 use super::form::is_filler;
 use super::{Classes, Declared, Field, Kind, Method};
 use crate::Error;
-use crate::ir::{ClassId, Expr, Literal, Rep};
+use crate::ir::{ClassId, Expr, FieldId, Literal, Rep};
 use crate::lower::expr::{int_literal, is_literal};
 use crate::lower::init::check_enum_init;
 use crate::lower::shapes::{ClassId as CheckerClass, ClassInfo, Shape, expr_shape};
@@ -43,13 +43,13 @@ impl Member {
 
 /// The field of a member that holds its name, by the order of
 /// [`member_fields`].
-pub(in crate::lower) const NAME: usize = 0;
+pub(in crate::lower) const NAME: FieldId = crate::ir::MEMBER_NAME;
 
 /// The field of a member that holds its value.
-pub(in crate::lower) const VALUE: usize = crate::ir::MEMBER_VALUE as usize;
+pub(in crate::lower) const VALUE: FieldId = crate::ir::MEMBER_VALUE;
 
 /// The field of a member of a `StrEnum` that holds the `str` of the member.
-pub(in crate::lower) const OWN: usize = 2;
+pub(in crate::lower) const OWN: FieldId = crate::ir::MEMBER_OWN;
 
 /// The name of the field [`OWN`], which no attribute of the program has.
 const OWN_NAME: &str = "$own";

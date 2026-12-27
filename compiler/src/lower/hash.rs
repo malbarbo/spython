@@ -12,7 +12,7 @@ use super::class::enum_members::{NAME, VALUE};
 use super::shapes::Shape;
 use super::{Error, Lowering, unsupported};
 use crate::cpython::Class;
-use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
+use crate::ir::{ClassId, Expr, FieldId, FuncId, Rep, Site, Stmt};
 
 /// Where the `hash` of an object of a class comes from.
 enum Source {
@@ -156,9 +156,9 @@ impl Lowering<'_, '_> {
             Source::Fields(owner) => {
                 let shapes: Vec<Shape> = {
                     let classes = self.classes.borrow();
-                    let fields = &classes.get(owner).fields;
+                    let declared = classes.get(owner);
                     (self.hashed_fields(owner).into_iter())
-                        .map(|i| fields.get(i).expect("a field").shape.clone())
+                        .map(|field| declared.field(field).shape.clone())
                         .map(|shape| shape.expect("a field of the program"))
                         .collect()
                 };
@@ -400,11 +400,11 @@ impl Lowering<'_, '_> {
     /// The index of each field of `owner` whose value the `hash` of the
     /// fields of an object takes. A dataclass leaves out a field with
     /// `compare=False`.
-    fn hashed_fields(&self, owner: ClassId) -> Vec<usize> {
+    fn hashed_fields(&self, owner: ClassId) -> Vec<FieldId> {
         if self.is_dataclass(owner) {
             self.fields_where(owner, |options| options.compare)
         } else {
-            (0..self.field_count(owner)).collect()
+            self.field_ids(owner).collect()
         }
     }
 }

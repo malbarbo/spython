@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
 use crate::Error;
-use crate::ir::{ClassId, CmpOp, Expr, FuncId, LogicOp, Rep, Site, Stmt};
+use crate::ir::{ClassId, CmpOp, Expr, FieldId, FuncId, LogicOp, Rep, Site, Stmt};
 use crate::lower::Lowering;
 use crate::lower::build::{generated_call, if_exact, own, param, switch, widen};
 use crate::lower::operators::COMPARE;
@@ -113,7 +113,7 @@ impl Lowering<'_, '_> {
         };
         let reps = self.field_reps(class);
         let reps = (fields.iter())
-            .map(|i| item_rep(*reps.get(*i).expect("a field of the owner")))
+            .map(|i| item_rep(*reps.get(i.index()).expect("a field of the owner")))
             .collect();
         let tuple = self.tuple_class(reps);
         let other = || param(1, Rep::Uniform);
@@ -257,12 +257,12 @@ impl Lowering<'_, '_> {
             return Ok(func);
         };
         let site = self.dataclass_site(owner, "__eq__", 0);
-        let compared: Vec<(usize, Shape)> = {
+        let compared: Vec<(FieldId, Shape)> = {
             let fields = self.fields_where(owner, |options| options.compare);
             let classes = self.classes.borrow();
-            let declared = &classes.get(owner).fields;
+            let declared = classes.get(owner);
             (fields.into_iter())
-                .map(|i| (i, declared.get(i).expect("a field").shape.clone()))
+                .map(|i| (i, declared.field(i).shape.clone()))
                 .map(|(i, shape)| (i, shape.expect("a field of the program")))
                 .collect()
         };

@@ -6,7 +6,8 @@
 use std::collections::VecDeque;
 
 use crate::ir::{
-    ClassId, Expr, Func, FuncId, Place, Program, Rep, Spread, Stmt, UserClass, Var, VarId, Visit,
+    ClassId, Expr, FieldId, Func, FuncId, Place, Program, Rep, Spread, Stmt, UserClass, Var, VarId,
+    Visit,
 };
 
 /// Marks each function whose every `return` gives a new tuple, as
@@ -327,13 +328,13 @@ struct Reads {
     /// `true` when a read takes the whole tuple.
     whole: bool,
     /// The reads of each field, by its index.
-    fields: Vec<(u32, Reads)>,
+    fields: Vec<(FieldId, Reads)>,
 }
 
 impl Reads {
     /// Adds the read that goes through the fields of `path`, from the
     /// outer tuple.
-    fn add(&mut self, path: &[u32]) {
+    fn add(&mut self, path: &[FieldId]) {
         let Some((first, rest)) = path.split_first() else {
             self.whole = true;
             return;
@@ -349,7 +350,7 @@ impl Reads {
     }
 
     /// The reads of the field at `field`.
-    fn field(&self, field: u32) -> Option<&Reads> {
+    fn field(&self, field: FieldId) -> Option<&Reads> {
         let found = self.fields.iter().find(|(other, _)| *other == field);
         found.map(|(_, reads)| reads)
     }
@@ -364,7 +365,7 @@ impl Reads {
             fields: (fields.iter().enumerate())
                 .map(|(i, field)| {
                     let class = tuple_class(classes, field.rep)?;
-                    match self.field(u32::try_from(i).expect("fewer than 2^32 fields")) {
+                    match self.field(FieldId::new(i)) {
                         Some(reads) => (!reads.whole).then(|| reads.form(classes, class)),
                         None => Some(widest(classes, class)),
                     }
@@ -476,7 +477,7 @@ fn field_root(expr: &Expr) -> Option<Place> {
 
 /// Adds the fields that `expr`, a read of a field that [`field_root`]
 /// finds, goes through to `path`, from the outer tuple.
-fn field_path(expr: &Expr, path: &mut Vec<u32>) {
+fn field_path(expr: &Expr, path: &mut Vec<FieldId>) {
     if let Expr::Field { object, field, .. } = expr {
         field_path(object, path);
         path.push(*field);
@@ -579,7 +580,7 @@ impl Rewrite {
             };
         };
         let slots = self.read_field(object)?;
-        match slots.get(*field as usize).expect("a field of the tuple") {
+        match slots.get(field.index()).expect("a field of the tuple") {
             Slot::Fields(slots) => Some(slots),
             Slot::Var(var) => {
                 *expr = match var {

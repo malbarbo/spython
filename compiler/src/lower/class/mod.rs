@@ -35,8 +35,8 @@ use super::{HashSet, Lowering, Unit, private, unsupported};
 use crate::Error;
 use crate::cpython::names;
 use crate::ir::{
-    self, Binding, ClassId, CmpOp, Expr, FuncId, Literal, ModuleId, Rep, Site, Stmt, UserClass,
-    VarId,
+    self, Binding, ClassId, CmpOp, Expr, FieldId, FuncId, Literal, ModuleId, Rep, Site, Stmt,
+    UserClass, VarId,
 };
 use dataclass::{FieldOptions, Options};
 use declare::Implicit;
@@ -204,7 +204,7 @@ const SHARED: &str = "a value of the class for an attribute with a type variable
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
 pub(super) struct Holder {
     /// The field of the object, with the first class that has the field.
-    pub field: Option<(ClassId, u32)>,
+    pub field: Option<(ClassId, FieldId)>,
     /// The global of the attribute of each class.
     pub globals: Vec<VarId>,
 }
@@ -395,7 +395,7 @@ impl<'a, 'db> Classes<'a, 'db> {
             .map_or(0, |declared| declared.fields.len());
         for (i, field) in self.get(class).fields.iter().enumerate().skip(copied) {
             let name = private::in_cpython(defs(), &field.name);
-            let at = u32::try_from(i).expect("fewer than 2^32 fields");
+            let at = FieldId::new(i);
             if !self.is_optional(class, at) {
                 listed.insert(name, None);
             } else if let Some(holder) = listed.entry(name).or_insert_with(Holder::some) {
@@ -409,22 +409,20 @@ impl<'a, 'db> Classes<'a, 'db> {
     }
 
     /// The index of the field `name` of `class`.
-    pub fn field_index(&self, class: ClassId, name: &str) -> Option<u32> {
+    pub fn field_index(&self, class: ClassId, name: &str) -> Option<FieldId> {
         let field = (self.get(class).fields.iter()).position(|field| field.name == name)?;
-        Some(u32::try_from(field).expect("fewer than 2^32 fields"))
+        Some(FieldId::new(field))
     }
 
     /// Returns `true` if the field at `field` of `class` may have no
     /// value, `false` otherwise.
-    pub fn is_optional(&self, class: ClassId, field: u32) -> bool {
-        (self.get(class).fields)
-            .get(usize::try_from(field).expect("a field"))
-            .is_some_and(|field| field.optional)
+    pub fn is_optional(&self, class: ClassId, field: FieldId) -> bool {
+        self.get(class).field(field).optional
     }
 
     /// The index of the field `name` of `class`, when the field may have
     /// no value.
-    pub fn optional_named(&self, class: ClassId, name: &str) -> Option<u32> {
+    pub fn optional_named(&self, class: ClassId, name: &str) -> Option<FieldId> {
         self.field_index(class, name)
             .filter(|field| self.is_optional(class, *field))
     }
@@ -967,6 +965,11 @@ pub(super) struct ClassCopy {
 }
 
 impl<'a, 'db> Declared<'a, 'db> {
+    /// The field at `field` of an object of the class.
+    pub fn field(&self, field: FieldId) -> &Field {
+        (self.fields.get(field.index())).expect("a field of the class")
+    }
+
     /// Returns `true` if the class is an `Enum` with `__init__`, which may
     /// give each member fields after the name and the value, `false`
     /// otherwise.
@@ -1478,12 +1481,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The place and the rep of the field `name` of `class`, which the
     /// class has.
-    pub(super) fn named_field(&self, class: ClassId, name: &str) -> (u32, Rep) {
+    pub(super) fn named_field(&self, class: ClassId, name: &str) -> (FieldId, Rep) {
         let classes = self.classes.borrow();
         let (i, field) = (classes.get(class).fields.iter().enumerate())
             .find(|(_, field)| field.name == name)
             .expect("a field of the class");
-        (u32::try_from(i).expect("few fields"), field.rep)
+        (FieldId::new(i), field.rep)
     }
 
     /// The function of [`Self::method`], once the lowering declares it.
@@ -1712,6 +1715,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .iter()
             .map(|field| field.rep)
             .collect()
+    }
+
+    /// The fields of an object of `class`, in order.
+    pub(super) fn field_ids(
+        &self,
+        class: ClassId,
+    ) -> impl DoubleEndedIterator<Item = FieldId> + use<> {
+        (0..self.field_count(class)).map(FieldId::new)
     }
 
     /// The number of fields of an object of `class`.

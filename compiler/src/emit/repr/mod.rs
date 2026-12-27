@@ -20,7 +20,7 @@ use super::runtime::host::{Capture, Host};
 use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_OUT_OF_RANGE};
 use crate::ir::{
     self, ArithOp, ArrayId, ArrayType, BitOp, Capture as CaptureOf, Case, Choice, ClassId, CmpOp,
-    CodePointSet, DivOp, FUNCTION_REPR, FloatFunc2, FloatOp, FuncId, FuncType, FuncTypeId,
+    CodePointSet, DivOp, FUNCTION_REPR, FieldId, FloatFunc2, FloatOp, FuncId, FuncType, FuncTypeId,
     Identity, Literal, MEMBER_VALUE, MathFunc, MathFunc2, Raising, Rep, SiteFrame, UserClass,
     ValueKind,
 };
@@ -297,8 +297,9 @@ impl Reprs {
         let empty_fields: Vec<Vec<(ValType, Option<Absent>)>> = (classes.iter().zip(0..))
             .map(|(class, i)| {
                 let id = ClassId::new(i);
-                (class.fields.iter().zip(0..))
-                    .flat_map(|(declared, field)| {
+                (class.fields.iter().enumerate())
+                    .flat_map(|(field, declared)| {
+                        let field = FieldId::new(field);
                         let value =
                             (reprs.layout.slot(id, field)).map(|_| field_type(class, declared.rep));
                         let flag = reprs.layout.flag(id, field).map(|_| ValType::I32);
@@ -461,8 +462,9 @@ impl Reprs {
         let mut sentinels = HashMap::new();
         for (class, i) in classes.iter().zip(0..) {
             let id = ClassId::new(i);
-            let optional = (class.fields.iter().zip(0..)).filter(|(field, _)| field.optional);
-            for (&ir::Field { rep, .. }, field) in optional {
+            let optional = (class.fields.iter().enumerate()).filter(|(_, field)| field.optional);
+            for (field, &ir::Field { rep, .. }) in optional {
+                let field = FieldId::new(field);
                 if self.layout.flag(id, field).is_some() {
                     continue;
                 }
@@ -814,7 +816,7 @@ impl Reprs {
     /// Pops an object of `class` and pushes its field at `field`. A field
     /// has the type of a value of its rep, and a field of `None` pushes
     /// nothing.
-    pub fn field(&self, f: &mut FuncState, class: ClassId, field: u32, rep: Rep) {
+    pub fn field(&self, f: &mut FuncState, class: ClassId, field: FieldId, rep: Rep) {
         let Some(slot) = self.layout.slot(class, field) else {
             f.ins().drop();
             return;
@@ -956,7 +958,7 @@ impl Reprs {
 
     /// Pops an object of `class` and a value of the field at `field`, and
     /// sets the field to the value, and its flag when it has one.
-    pub fn set_field(&self, f: &mut FuncState, class: ClassId, field: u32) {
+    pub fn set_field(&self, f: &mut FuncState, class: ClassId, field: FieldId) {
         let slot = self
             .layout
             .slot(class, field)
@@ -984,7 +986,7 @@ impl Reprs {
     /// Pops an object of `class` and takes the value of its field at
     /// `field`, an optional field. A field with a flag drops its value too,
     /// so the object keeps no reference alive.
-    pub fn clear_field(&self, f: &mut FuncState, class: ClassId, field: u32) {
+    pub fn clear_field(&self, f: &mut FuncState, class: ClassId, field: FieldId) {
         let slot = self
             .layout
             .slot(class, field)
@@ -1009,7 +1011,7 @@ impl Reprs {
 
     /// Pops an object of `class` and pushes whether its field at `field`,
     /// an optional field, has a value.
-    pub fn has_value(&self, f: &mut FuncState, class: ClassId, field: u32) {
+    pub fn has_value(&self, f: &mut FuncState, class: ClassId, field: FieldId) {
         let ty = self.class(class);
         if let Some(flag) = self.layout.flag(class, field) {
             f.ins().struct_get(ty, flag);

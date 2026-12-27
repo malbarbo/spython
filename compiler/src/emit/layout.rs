@@ -6,7 +6,7 @@ use wasm_encoder::{StorageType, ValType};
 use super::module::{Composite, TypeIdx};
 use super::repr::{UNIFORM, needs_flag};
 use super::runtime::exc::CAUGHT;
-use crate::ir::{ClassId, Identity, Link, Rep, UserClass};
+use crate::ir::{ClassId, FieldId, Identity, Link, Rep, UserClass};
 
 /// A field that the struct of an object has before the fields of its class,
 /// which the prelude does not see. The struct has the fields in this order.
@@ -382,20 +382,20 @@ impl Layout {
 
     /// The place of the field at `field` of `class` in its struct, after
     /// the fields of the root, and `None` for a field of `None`.
-    pub fn slot(&self, class: ClassId, field: u32) -> Option<u32> {
+    pub fn slot(&self, class: ClassId, field: FieldId) -> Option<u32> {
         self.shape(class)
             .slots
-            .get(field as usize)
+            .get(field.index())
             .expect("a field of the class")
             .map(|slot| slot + self.header(class))
     }
 
     /// The place of the flag of the field at `field` of `class` in its
     /// struct, after the fields of the root, for a field with a flag.
-    pub fn flag(&self, class: ClassId, field: u32) -> Option<u32> {
+    pub fn flag(&self, class: ClassId, field: FieldId) -> Option<u32> {
         self.shape(class)
             .flags
-            .get(field as usize)
+            .get(field.index())
             .expect("a field of the class")
             .map(|slot| slot + self.header(class))
     }

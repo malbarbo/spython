@@ -19,7 +19,7 @@ use super::shapes::{Shape, class_info, declared_shape, expr_shape, named_shape, 
 use super::unpack::{dict_loop, unpacked_shape};
 use super::{Lowering, Unit, module_names, private, structural, unsupported};
 use crate::Error;
-use crate::ir::{Expr, FuncId, Import, ImportId, ModuleId, Rep, Site};
+use crate::ir::{Expr, FieldId, FuncId, Import, ImportId, ModuleId, Rep, Site};
 
 /// What an import binds.
 #[derive(Clone, PartialEq, Eq)]
@@ -443,7 +443,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let fields = (elts.iter().zip(shapes).enumerate())
             .map(|(i, (elt, shape))| {
                 let rep = self.rep_of(Some(shape.clone()))?;
-                self.pattern_value(elt, (shape, rep), self.field_at(read(held), class, i), site)
+                self.pattern_value(
+                    elt,
+                    (shape, rep),
+                    self.field_at(read(held), class, FieldId::new(i)),
+                    site,
+                )
             })
             .collect::<Option<Vec<_>>>()?;
         let tuple = self.tuple_class(fields.iter().map(Expr::rep).collect());

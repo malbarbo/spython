@@ -16,7 +16,7 @@ use super::structural::{Kind, Method, Structure, loop_item};
 use super::{Lowering, class, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
+use crate::ir::{ClassId, CmpOp, Expr, FieldId, FuncId, Place, Rep, Site, Stmt};
 
 impl<'a> Lowering<'a, '_> {
     /// The class of the prelude and its type arguments that stand for
@@ -723,7 +723,7 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn step_field(&self, step: (Place, Rep), i: usize) -> Expr {
         let object = read(step);
         let class = object.rep().class().expect("a tuple");
-        self.field_at(object, class, i)
+        self.field_at(object, class, FieldId::new(i))
     }
 
     /// The call of the method `name` of `it`, an iterator, `next` or

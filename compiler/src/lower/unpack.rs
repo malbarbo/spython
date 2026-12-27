@@ -10,7 +10,7 @@ use super::flow::{is_pattern, pattern_elts};
 use super::shapes::{Shape, expr_shape};
 use super::{Held, Lowering, unsupported};
 use crate::Error;
-use crate::ir::{ArithOp, ClassId, Expr, Place, Rep, Stmt};
+use crate::ir::{ArithOp, ClassId, Expr, FieldId, Place, Rep, Stmt};
 
 /// The type of a value of a length that an unpacking checks when it runs.
 #[derive(Clone, Copy)]
@@ -365,7 +365,7 @@ impl Lowering<'_, '_> {
                 "an unpacking of a tuple of another length",
             ));
         }
-        let field = |i: usize| self.field_at(held.read(), class, i);
+        let field = |i: usize| self.field_at(held.read(), class, FieldId::new(i));
         let mut items: Vec<Expr> = (0..before).map(field).collect();
         if let Some(star) = star {
             let list = self
@@ -495,7 +495,7 @@ fn counts(elts: &[ast::Expr]) -> (usize, usize) {
 /// `path` go from the variable to the value.
 struct Source {
     var: (Place, Rep),
-    path: Vec<(ClassId, u32, Rep)>,
+    path: Vec<(ClassId, FieldId, Rep)>,
 }
 
 impl Source {

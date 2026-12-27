@@ -184,16 +184,6 @@ is the rest.
   func_of when the function has no doctest. super_method reads it from the
   scope and enclosing_method goes away. It is worth doing with the next change
   to Sig or super(), not as a fix.
-- **R010**, low, `compiler/src/lower/class.rs:6353`: The index of a field is
-  u32 in some functions and usize in others, so each caller converts it.
-  Also: `compiler/src/lower/class.rs:6348`, `compiler/src/lower/class.rs:3774`,
-  `compiler/src/lower/class.rs:3793`, `compiler/src/lower/class.rs:4924` and 6
-  more.
-  Proposal: A newtype FieldId(u32) in ir.rs, with new(usize) and index(), in
-  Expr::Field, Expr::HasValue, Stmt::SetField, Stmt::ClearField, field_index,
-  field_of, fields_where, left_alone, own_field, field_at, and in NAME, VALUE
-  and OWN. The emitter takes it at its boundary. Do it with the constants of
-  R207.
 - **R018**, low, `compiler/prelude/__spython_prelude__/range.py:64`: range.py
   and sequence.py test an `object` with the numbers of `kind_of`, where
   `isinstance` narrows it.

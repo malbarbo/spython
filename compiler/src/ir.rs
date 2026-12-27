@@ -57,9 +57,14 @@ pub(crate) struct Program {
     pub wasi: Wasi,
 }
 
-/// The field of a member of an `Enum` that holds its value, after the one
-/// that holds its name.
-pub const MEMBER_VALUE: u32 = 1;
+/// The field of a member of an `Enum` that holds its name.
+pub const MEMBER_NAME: FieldId = FieldId(0);
+
+/// The field of a member of an `Enum` that holds its value.
+pub const MEMBER_VALUE: FieldId = FieldId(1);
+
+/// The field of a member of a `StrEnum` that holds the `str` of the member.
+pub const MEMBER_OWN: FieldId = FieldId(2);
 
 /// What a program asks of WASI besides its output, so that the module
 /// imports only the functions that it calls.
@@ -76,9 +81,9 @@ pub(crate) struct Wasi {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct GeneratorClass {
     pub class: ClassId,
-    pub state: u32,
-    pub item: u32,
-    pub frame: u32,
+    pub state: FieldId,
+    pub item: FieldId,
+    pub frame: FieldId,
 }
 
 /// What the emitter needs of `exceptions.py` to raise an exception and to
@@ -201,6 +206,7 @@ id! {
     ImportId, "imports";
     ModuleId, "modules";
     ClassId, "classes";
+    FieldId, "fields";
     ArrayId, "types of arrays";
     FuncTypeId, "types of functions";
 }
@@ -265,6 +271,11 @@ pub(crate) struct Import {
 /// A class of the module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ClassId(u32);
+
+/// A field of the objects of a class, by its place in
+/// [`UserClass::fields`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct FieldId(u32);
 
 /// A field of an object of a class.
 #[derive(Clone, Copy)]
@@ -571,7 +582,7 @@ pub(crate) enum Stmt {
     SetField {
         object: Expr,
         class: ClassId,
-        field: u32,
+        field: FieldId,
         value: Expr,
     },
     /// Takes the value of the field at `field` of an object of `class`, a
@@ -579,7 +590,7 @@ pub(crate) enum Stmt {
     ClearField {
         object: Expr,
         class: ClassId,
-        field: u32,
+        field: FieldId,
     },
     /// Sets the field at `field` of an object of `class` to the value, which
     /// reads the object again with [`Expr::Target`]. The object runs once,
@@ -587,7 +598,7 @@ pub(crate) enum Stmt {
     UpdateField {
         object: Expr,
         class: ClassId,
-        field: u32,
+        field: FieldId,
         value: Expr,
     },
     /// Sets the code point at the index of a `str` that the prelude still
@@ -859,7 +870,7 @@ pub(crate) enum Expr {
     Field {
         object: Box<Expr>,
         class: ClassId,
-        field: u32,
+        field: FieldId,
         rep: Rep,
     },
     /// Whether the field at `field` of an object of `class` has a value,
@@ -867,7 +878,7 @@ pub(crate) enum Expr {
     HasValue {
         object: Box<Expr>,
         class: ClassId,
-        field: u32,
+        field: FieldId,
     },
     /// A new object of `class`, with a value of the rep of each field.
     New {

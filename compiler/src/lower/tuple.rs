@@ -14,7 +14,9 @@ use super::special::order_methods;
 use super::{Lowering, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{ArithOp, ArrayId, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{
+    ArithOp, ArrayId, ClassId, CmpOp, Expr, FieldId, FuncId, Place, Rep, Site, Stmt, VarId,
+};
 
 /// The most items of a tuple of a fixed length that has a class of its
 /// own, with a field for each item. A longer tuple has the class of a
@@ -194,7 +196,7 @@ impl Lowering<'_, '_> {
         };
         let fields = fields
             .into_iter()
-            .map(|field| self.field_at(read(held), class, field))
+            .map(|field| self.field_at(read(held), class, FieldId::new(field)))
             .collect();
         let value = self
             .tuple_with(rep, fields)
@@ -254,7 +256,7 @@ impl Lowering<'_, '_> {
                         }
                     };
                     let class = self.tuple_object(side.1).expect("a tuple");
-                    for field in 0..self.field_count(class) {
+                    for field in self.field_ids(class) {
                         fields.push(self.field_at(read(side), class, field));
                     }
                 }
@@ -285,7 +287,7 @@ impl Lowering<'_, '_> {
                     .into_iter()
                     .enumerate()
                     .map(|(i, rep)| {
-                        let field = i % items.len().max(1);
+                        let field = FieldId::new(i % items.len().max(1));
                         let item = self.field_at(read(side), class, field);
                         self.coerce(item, rep)
                             .ok_or_else(|| unsupported(expr, "an operator on tuples"))
@@ -466,7 +468,7 @@ impl Lowering<'_, '_> {
                         .collect()
                 } else if let Some(spread) = self.tuple_object(value.rep()) {
                     let held = self.hold(&mut stmts, value);
-                    (0..self.field_count(spread))
+                    self.field_ids(spread)
                         .map(|i| self.field_at(read(held), spread, i))
                         .collect()
                 } else {
@@ -549,11 +551,11 @@ impl Lowering<'_, '_> {
             index
         };
         // The checker rejects an index out of range that it knows.
-        let field = u32::try_from(field)
+        let field = usize::try_from(field)
             .ok()
-            .filter(|field| (*field as usize) < count)
+            .filter(|field| *field < count)
             .ok_or_else(|| unsupported(&*sub.slice, "an index out of range"))?;
-        let item = self.field_at(object, class, field as usize);
+        let item = self.field_at(object, class, FieldId::new(field));
         Ok(Expr::block(stmts, item))
     }
 
@@ -594,7 +596,7 @@ impl Lowering<'_, '_> {
         }];
         for field in 0..reps.len() {
             let at = i32::try_from(field).expect("fewer than 2^31 items");
-            let item = self.field_at(param(0, Rep::Object(class)), class, field);
+            let item = self.field_at(param(0, Rep::Object(class)), class, FieldId::new(field));
             body.push(Stmt::If {
                 cond: compare(CmpOp::Eq, at),
                 then: vec![Stmt::Return(Some(
@@ -761,7 +763,7 @@ impl Lowering<'_, '_> {
         if from.len() != to.len() {
             return None;
         }
-        let fields = (0..from.len())
+        let fields = (self.field_ids(class))
             .zip(&to)
             .map(|(field, to)| self.convert(self.param_field(0, class, field), *to, Site::Caller))
             .collect::<Option<Vec<_>>>()?;
@@ -816,7 +818,7 @@ impl Lowering<'_, '_> {
     /// The items of the parameter 0, a tuple of `class` of a fixed length,
     /// each as a value of `rep`, and `None` when one has no conversion.
     fn items_of_fields(&self, class: ClassId, rep: Rep) -> Option<Vec<Expr>> {
-        (0..self.field_count(class))
+        (self.field_ids(class))
             .map(|field| self.coerce(self.param_field(0, class, field), rep))
             .collect()
     }

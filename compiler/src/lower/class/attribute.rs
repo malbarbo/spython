@@ -8,7 +8,7 @@ use super::init::InitCalls;
 use super::{Inherited, Key, Method, MethodKind};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{Binding, ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{Binding, ClassId, Expr, FieldId, FuncId, Place, Rep, Site, Stmt, VarId};
 use crate::lower::build::{if_has_value, own, quiet_call, read, read_held, switch_arms};
 use crate::lower::shapes::{Shape, expr_shape};
 use crate::lower::{Held, Lowering, unsupported};
@@ -28,7 +28,7 @@ pub(in crate::lower) enum Access {
 /// class has.
 pub(super) struct Found {
     pub(super) class: ClassId,
-    pub(super) field: Option<u32>,
+    pub(super) field: Option<FieldId>,
     pub(super) attribute: Option<Inherited>,
 }
 
@@ -306,7 +306,7 @@ impl<'a> Lowering<'a, '_> {
                     value: Box::new(read(held)),
                     class: object,
                 };
-                let value = self.field_at(exact(), object, field as usize);
+                let value = self.field_at(exact(), object, field);
                 if !self.classes.borrow().is_optional(object, field) {
                     return assign(value);
                 }
@@ -327,7 +327,7 @@ impl<'a> Lowering<'a, '_> {
             Some(field) => stmts.push(if_has_value(
                 read(held),
                 (class, field),
-                assign(self.field_at(read(held), class, field as usize))?,
+                assign(self.field_at(read(held), class, field))?,
                 vec![switch],
             )),
             None => stmts.push(switch),
@@ -426,7 +426,7 @@ impl<'a> Lowering<'a, '_> {
         attr: &ast::ExprAttribute,
         held: (Place, Rep),
         class: ClassId,
-        field: u32,
+        field: FieldId,
         then: Vec<Stmt>,
     ) -> Result<Stmt, Error> {
         Ok(if_has_value(
@@ -655,7 +655,7 @@ impl<'a> Lowering<'a, '_> {
     fn set_field(
         &self,
         attr: &ast::ExprAttribute,
-        (object, class, field, rep): (Expr, ClassId, u32, Rep),
+        (object, class, field, rep): (Expr, ClassId, FieldId, Rep),
         value: Expr,
     ) -> Result<Stmt, Error> {
         self.assigned_field(class, &attr.attr);
@@ -765,7 +765,7 @@ impl<'a> Lowering<'a, '_> {
     pub(in crate::lower) fn updated_field(
         &self,
         attr: &ast::ExprAttribute,
-    ) -> Result<(Expr, ClassId, u32, Rep), Error> {
+    ) -> Result<(Expr, ClassId, FieldId, Rep), Error> {
         // The checker rejects an assignment to a field of a frozen
         // dataclass, whose fields the struct keeps immutable. The object of
         // a class is a global that no assignment changes.
@@ -792,7 +792,7 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The index and the rep of the field of `class` that `attr` names.
-    fn field_of(&self, attr: &ast::ExprAttribute, class: ClassId) -> Result<(u32, Rep), Error> {
+    fn field_of(&self, attr: &ast::ExprAttribute, class: ClassId) -> Result<(FieldId, Rep), Error> {
         let classes = self.classes.borrow();
         let declared = classes.get(class);
         // The fields of a copy are the data of a builtin of CPython, which
@@ -809,33 +809,22 @@ impl<'a> Lowering<'a, '_> {
         }
         let field = (classes.field_index(class, attr.attr.as_str()))
             .ok_or_else(|| unsupported(attr, "this attribute of an object"))?;
-        let rep = (declared.fields)
-            .get(usize::try_from(field).expect("a field"))
-            .expect("a field of the class")
-            .rep;
-        Ok((field, rep))
+        Ok((field, declared.field(field).rep))
     }
 
     /// The field at `field` of the object of `class` that the first
     /// parameter of a function of the compiler holds.
-    pub(in crate::lower) fn own_field(&self, class: ClassId, field: usize) -> Expr {
+    pub(in crate::lower) fn own_field(&self, class: ClassId, field: FieldId) -> Expr {
         self.field_at(own(class), class, field)
     }
 
     /// The field at `field` of `object`, an object of `class`.
-    pub(in crate::lower) fn field_at(&self, object: Expr, class: ClassId, field: usize) -> Expr {
-        let rep = self
-            .classes
-            .borrow()
-            .get(class)
-            .fields
-            .get(field)
-            .expect("a field of the class")
-            .rep;
+    pub(in crate::lower) fn field_at(&self, object: Expr, class: ClassId, field: FieldId) -> Expr {
+        let rep = self.classes.borrow().get(class).field(field).rep;
         Expr::Field {
             object: Box::new(object),
             class,
-            field: u32::try_from(field).expect("fewer than 2^32 fields"),
+            field,
             rep,
         }
     }

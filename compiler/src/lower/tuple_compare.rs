@@ -11,7 +11,7 @@ use super::special::Operand;
 use super::tuple::Read;
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{ClassId, CmpOp, Expr, FuncId, LogicOp, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{ClassId, CmpOp, Expr, FieldId, FuncId, LogicOp, Place, Rep, Site, Stmt, VarId};
 
 impl Lowering<'_, '_> {
     /// `sub in s`, where `s` is a tuple of `class` of a fixed length. Each
@@ -28,7 +28,7 @@ impl Lowering<'_, '_> {
         let sub = self.hold(&mut stmts, sub);
         let s = self.hold(&mut stmts, s);
         let mut found = Expr::Bool(false);
-        for field in (0..self.field_count(class)).rev() {
+        for field in self.field_ids(class).rev() {
             let item = || self.field_at(read(s), class, field);
             let eq = self.item_eq(&item, &|| read(sub), site)?;
             found = match found {
@@ -145,7 +145,7 @@ impl Lowering<'_, '_> {
             .insert((class, other), func);
         let (ours, theirs) = (self.field_reps(class), self.field_reps(other));
         let mut same = Expr::Bool(true);
-        for field in (0..ours.len().min(theirs.len())).rev() {
+        for field in (0..ours.len().min(theirs.len())).rev().map(FieldId::new) {
             let eq = self.item_eq(
                 &|| self.param_field(0, class, field),
                 &|| self.param_field(1, other, field),
@@ -189,7 +189,7 @@ impl Lowering<'_, '_> {
         self.classes.borrow_mut().tuple_orders.insert(key, func);
         let (ours, theirs) = (self.field_reps(class), self.field_reps(other));
         let mut body = Vec::new();
-        for field in 0..ours.len().min(theirs.len()) {
+        for field in (0..ours.len().min(theirs.len())).map(FieldId::new) {
             let left = || self.param_field(0, class, field);
             let right = || self.param_field(1, other, field);
             let order = self.item_order(node, left(), right(), op)?;
@@ -209,7 +209,7 @@ impl Lowering<'_, '_> {
     }
 
     /// The field at `field` of the parameter `i`, a tuple of `class`.
-    pub(super) fn param_field(&self, i: usize, class: ClassId, field: usize) -> Expr {
+    pub(super) fn param_field(&self, i: usize, class: ClassId, field: FieldId) -> Expr {
         self.field_at(param(i, Rep::Object(class)), class, field)
     }
 
