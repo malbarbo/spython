@@ -34,6 +34,15 @@ from __spython_prelude__.range import Range
 from __spython_prelude__.str import chr_of, upper
 from __spython_prelude__.tuple import Tuple
 
+# What a place of the template wants, as `need` of `Percent` gives it: the end of the template wants
+# nothing, a `*` wants a width or a precision, a conversion wants its value, and `%(key)` wants the
+# value of the key, which `keyed` takes.
+_END = 0
+_WIDTH = 1
+_PRECISION = 2
+_VALUE = 3
+_KEY = 4
+
 
 class Percent:
     """A template that `%` reads, with what it wrote so far and the conversion that it reads."""
@@ -50,10 +59,7 @@ class Percent:
     # Returns `True` if the argument takes `%(key)s`, as a `dict` does, `False` otherwise.
     mapping: bool
     key: str
-    # Where `need` goes on: 0 in the text, 1 after the key, 2 after a width of `*` and 3 after a
-    # precision of `*`.
-    stage: int
-    # What the last `need` asked for, as `need` gives it.
+    # What the last `need` asked for, from where the next one goes on.
     wanted: int
     ch: int
     ljust: bool
@@ -82,8 +88,7 @@ class Percent:
             self.argidx = -2
         self.mapping = mapping
         self.key = ""
-        self.stage = 0
-        self.wanted = 0
+        self.wanted = _END
         self.ch = 0
         self.ljust = False
         self.sign = False
@@ -102,23 +107,25 @@ class Percent:
         return 0
 
     def need(self) -> int:
-        """Reads the template up to the next place that takes an argument, and takes the
-        argument. Gives 0 at the end of the template, 1 for a width of `*`, 2 for a precision of
-        `*`, 3 for the value of a conversion and 4 for the key of `%(key)`, which `keyed` takes."""
-        stage = self.stage
-        self.stage = 0
-        if stage == 1:
+        """Reads the template up to the next place that takes an argument, takes the argument and
+        gives what the place wants, one of `_END` to `_KEY`."""
+        self.wanted = self.next_place()
+        return self.wanted
+
+    def next_place(self) -> int:
+        """Reads the template from the place of `wanted` up to the next one, for `need`."""
+        if self.wanted == _KEY:
             return self.flags()
-        if stage == 2:
+        if self.wanted == _WIDTH:
             self.next_ch()
             return self.precision_part()
-        if stage == 3:
+        if self.wanted == _PRECISION:
             self.next_ch()
             return self.conversion()
         while True:
             self.count -= 1
             if self.count < 0:
-                return 0
+                return _END
             if self.read() != 37:  # %
                 start = self.pos
                 self.pos += 1
@@ -170,8 +177,7 @@ class Percent:
         if self.count < 0 or depth > 0:
             raise ValueError("incomplete format key")
         self.key = self.text[start : self.pos - 1]
-        self.stage = 1
-        return 4
+        return _KEY
 
     def keyed(self) -> None:
         """Takes the value of the key as the single argument of the conversions from here on."""
@@ -209,9 +215,7 @@ class Percent:
                 break
         if self.ch == 42:  # *
             self.next_arg()
-            self.stage = 2
-            self.wanted = 1
-            return 1
+            return _WIDTH
         if is_ascii_digit(self.ch):
             digits = self.digits()
             if above(digits, 0, len(digits), "9223372036854775807"):
@@ -247,9 +251,7 @@ class Percent:
             ch = self.next_ch()
             if ch == 42:  # *
                 self.next_arg()
-                self.stage = 3
-                self.wanted = 2
-                return 2
+                return _PRECISION
             if is_ascii_digit(ch):
                 digits = self.digits()
                 if above(digits, 0, len(digits), "2147483647"):
@@ -283,8 +285,7 @@ class Percent:
                 + ") at index "
                 + str(self.pos - 1)
             )
-        self.wanted = 3
-        return 3
+        return _VALUE
 
     def next_arg(self) -> None:
         """Takes the next argument, as `unicode_format_getnextarg` does."""
@@ -295,7 +296,7 @@ class Percent:
 
     def star(self, n: int) -> None:
         """Takes `n` as the width or the precision of `*`."""
-        if self.wanted == 1:
+        if self.wanted == _WIDTH:
             if n < 0:
                 self.ljust = True
                 if n < -1073741823:
@@ -408,7 +409,7 @@ def give[T](p: Percent, x: T) -> None:
     kind = kind_of(x)
     if kind == 1:  # bool
         give_bool(p, as_bool(x))
-    elif kind == 2 and p.wanted == 3 and (p.ch == 114 or p.ch == 97):  # r, a
+    elif kind == 2 and p.wanted == _VALUE and (p.ch == 114 or p.ch == 97):  # r, a
         # The `repr` of a member of an `IntEnum` is not the one of its `int`.
         give_repr(p, repr(x), p.ch)
     elif kind == 2:  # int
@@ -417,7 +418,7 @@ def give[T](p: Percent, x: T) -> None:
         give_float(p, as_float(x))
     elif kind == 4:  # str
         give_str(p, as_str(x))
-    elif p.wanted == 3 and not is_text(p.ch):
+    elif p.wanted == _VALUE and not is_text(p.ch):
         give_number(p, x)
     else:
         c = text_of_other(p, type_name(x))
@@ -461,7 +462,7 @@ def give_repr(p: Percent, text: str, c: int) -> None:
 
 
 def give_int(p: Percent, n: int) -> None:
-    if p.wanted != 3:
+    if p.wanted != _VALUE:
         p.star(n)
         return
     c = p.ch
@@ -481,14 +482,14 @@ def give_bool(p: Percent, b: bool) -> None:
     n = 0
     if b:
         n = 1
-    if p.wanted == 3 and is_text(p.ch):
+    if p.wanted == _VALUE and is_text(p.ch):
         p.write(str(b), False)
     else:
         give_int(p, n)
 
 
 def give_float(p: Percent, x: float) -> None:
-    if p.wanted != 3:
+    if p.wanted != _VALUE:
         raise TypeError("* wants int")
     c = p.ch
     if is_text(c):
@@ -502,7 +503,7 @@ def give_float(p: Percent, x: float) -> None:
 
 
 def give_str(p: Percent, s: str) -> None:
-    if p.wanted != 3:
+    if p.wanted != _VALUE:
         raise TypeError("* wants int")
     c = p.ch
     if c == 115:  # s
@@ -520,7 +521,7 @@ def give_str(p: Percent, s: str) -> None:
 def text_of_other(p: Percent, name: str) -> int:
     """The conversion of a value of the type `name`, which is not a number nor a `str`: `s`, `r`
     or `a`, the ones that take any value. Another one raises."""
-    if p.wanted != 3:
+    if p.wanted != _VALUE:
         raise TypeError("* wants int")
     if not is_text(p.ch):
         wrong_type(p.ch, name)
@@ -590,7 +591,7 @@ def percent_one[T](text: str, x: T, mapping: bool, refusal: str) -> str:
     """`text % x` for an `x` that is not a tuple. An `x` that takes a key, when `mapping` is
     `True`, raises the `TypeError` of `refusal` at a key, as a `list` does."""
     p = Percent(text, -1, mapping)
-    if feed(p, x) == 4:
+    if feed(p, x) == _KEY:
         raise TypeError(refusal)
     return p.end()
 
@@ -598,7 +599,7 @@ def percent_one[T](text: str, x: T, mapping: bool, refusal: str) -> str:
 def percent_tuple[T](text: str, xs: Tuple[T]) -> str:
     """`text % xs` for a tuple of variable length."""
     p = Percent(text, len(xs), False)
-    while p.need() != 0:
+    while p.need() != _END:
         give(p, array_get(xs.items, p.argidx - 1))
     return p.end()
 
@@ -616,7 +617,7 @@ def percent_keyed[T, V](text: str, x: T, get: Callable[[str], V]) -> str:
     each `%(key)`."""
     p = Percent(text, -1, True)
     need = feed(p, x)
-    while need == 4:
+    while need == _KEY:
         value = get(p.key)
         p.keyed()
         need = feed(p, value)
@@ -649,16 +650,16 @@ def start(text: str, arglen: int) -> Percent:
 
 def step[T](p: Percent, x: T) -> None:
     """Gives `x`, the next item of a tuple, to the template of `p`, which may not need it."""
-    if p.need() != 0:
+    if p.need() != _END:
         give(p, x)
 
 
 def feed[T](p: Percent, x: T) -> int:
     """Gives `x`, the single argument, to each place of the template up to its end or to the next
-    key, and gives 0 or 4, as `need` does."""
+    key, and gives `_END` or `_KEY`, as `need` does."""
     while True:
         need = p.need()
-        if need == 0 or need == 4:
+        if need == _END or need == _KEY:
             return need
         give(p, x)
 
@@ -670,7 +671,7 @@ def finish(p: Percent) -> str:
 
 def step_none(p: Percent) -> None:
     """`step` of `None`, which a type variable does not take."""
-    if p.need() != 0:
+    if p.need() != _END:
         text_of_other(p, "NoneType")
         p.write("None", False)
 
@@ -678,7 +679,7 @@ def step_none(p: Percent) -> None:
 def percent_none(text: str) -> str:
     """`text % None`."""
     p = Percent(text, -1, False)
-    while p.need() != 0:
+    while p.need() != _END:
         text_of_other(p, "NoneType")
         p.write("None", False)
     return p.end()

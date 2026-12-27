@@ -147,19 +147,6 @@ is the rest.
   Error::Stub keeps only the text of a statement. Put file.path in the panic of
   modules(). The test what_the_join_does_not_take_is_an_error changes with
   them, and gets the case of the decorator, which it does not have.
-- **R160**, low, `compiler/prelude/__spython_prelude__/percent.py:45`:
-  `Percent` keeps the same pause in three different numberings: the result of
-  `need`, `wanted` and `stage`.
-  Also: `compiler/prelude/__spython_prelude__/percent.py:96`,
-  `compiler/prelude/__spython_prelude__/percent.py:165`,
-  `compiler/prelude/__spython_prelude__/percent.py:204`,
-  `compiler/prelude/__spython_prelude__/percent.py:242` and 1 more.
-  Proposal: Delete `stage`. `need` picks the continuation from the old `wanted`
-  (KEY to `flags`, WIDTH to `next_ch` and `precision_part`, PRECISION to
-  `next_ch` and `conversion`, else the text), and stores in `wanted` the result
-  it returns, in one place, with the body in a method that only returns. Name
-  the values with module constants END, WIDTH, PRECISION, VALUE and KEY, as
-  re_constants.py does, and check the size of a program with `%`.
 - **R164**, low, `compiler/prelude/__spython_prelude__/enum.py:35`: `EnumType`
   holds the state of a flag for every enum, behind three `bool`s that depend on
   each other.
