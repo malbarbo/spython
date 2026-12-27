@@ -322,6 +322,12 @@ impl Lowering<'_, '_> {
         !matches!(rep, Rep::Array(_))
     }
 
+    /// `value`, which every rep with a class or a number has, as a uniform
+    /// value.
+    pub(super) fn uniform(&self, value: Expr) -> Expr {
+        self.coerce(value, Rep::Uniform).expect("a uniform value")
+    }
+
     /// `value` as an argument of a function of the compiler, for a
     /// parameter of the rep of [`arg_rep`].
     pub(super) fn as_arg(&self, value: Expr) -> Expr {

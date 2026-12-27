@@ -760,12 +760,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.hold(stmts, test)
     }
 
-    /// `value`, which every rep with a class or a number has, as a uniform
-    /// value.
-    pub(super) fn uniform(&self, value: Expr) -> Expr {
-        self.coerce(value, Rep::Uniform).expect("a uniform value")
-    }
-
     /// The call of the `__init__` of `class`, an `Enum`, for each member,
     /// with the items of its tuple or with its value as the arguments, as
     /// the `class` statement `def` makes them, in the order of the class.
