@@ -51,6 +51,7 @@ mod special;
 mod split;
 mod stmt;
 mod structural;
+mod subscript;
 mod tuple;
 mod typing;
 mod unpack;

@@ -1306,49 +1306,6 @@ impl Lowering<'_, '_> {
         self.call_special_at(node, "__contains__", args, (&[1, 0], &[]), site)
     }
 
-    /// `object[index]` of `sub`, which calls `__getitem__` of the class of
-    /// the object.
-    pub(super) fn special_getitem(
-        &self,
-        sub: &ast::ExprSubscript,
-        object: Expr,
-        index: Expr,
-    ) -> Result<Expr, Error> {
-        let ints = [false, self.is_int_only(&*sub.slice)];
-        self.call_special(sub, "__getitem__", vec![object, index], (&[0, 1], &ints))
-    }
-
-    /// `del object[index]` of `target`, which calls `__delitem__` of the
-    /// class of the object.
-    pub(super) fn special_delitem(
-        &self,
-        target: &ast::ExprSubscript,
-        object: Expr,
-        index: Expr,
-    ) -> Result<Expr, Error> {
-        let ints = [false, self.is_int_only(&*target.slice)];
-        self.call_special(target, "__delitem__", vec![object, index], (&[0, 1], &ints))
-    }
-
-    /// `object[index] = value` of `target`, which calls `__setitem__` of the
-    /// class of the object. The value runs first, then the object and then
-    /// the index, as in CPython.
-    pub(super) fn special_setitem(
-        &self,
-        target: &ast::ExprSubscript,
-        value: Expr,
-        object: Expr,
-        index: Expr,
-    ) -> Result<Expr, Error> {
-        let ints = [false, false, self.is_int_only(&*target.slice)];
-        self.call_special(
-            target,
-            "__setitem__",
-            vec![value, object, index],
-            (&[2, 0, 1], &ints),
-        )
-    }
-
     /// Returns `true` if the method `name` of `class` may give
     /// `NotImplemented`, `false` otherwise. That holds for a method of an
     /// operator or of a comparison when a class of the hierarchy of `class`
@@ -1823,7 +1780,6 @@ fn order_cmp(op: Op, side: Side) -> Option<CmpOp> {
 
 #[cfg(test)]
 mod tests {
-
     use super::{ARITH, COMPARE, OPERATORS, Op, arith_methods, inplace_method, order_methods};
     use crate::ir::CmpOp;
     use crate::lower::class::COMPILED_SPECIAL;

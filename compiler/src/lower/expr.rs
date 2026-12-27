@@ -13,7 +13,8 @@ use super::set::Other;
 use super::shapes::{Shape, expr_shape};
 use super::special::{Op, Side};
 use super::split::Substitute;
-use super::structural::{Kind, Method, Structure};
+use super::structural::{Kind, Method};
+use super::subscript::index_nodes;
 use super::{Lowering, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -659,30 +660,6 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
-    /// The slice `sub` of `value`, an object of a copy of a class of the
-    /// prelude, which the function `slice_of` or `slice_step` of the module
-    /// of the class gives, as for a `list`, a `tuple` or a `range`.
-    pub(super) fn copy_slice(
-        &self,
-        sub: &ast::ExprSubscript,
-        value: Expr,
-        slice: &ast::ExprSlice,
-    ) -> Result<Expr, Error> {
-        let class = value.rep().class().expect("a copy");
-        let unit = self.prelude_unit_of(self.copy_file(class).expect("a copy"));
-        let name = match slice.step {
-            Some(_) => "slice_step",
-            None => "slice_of",
-        };
-        let Some(module) = unit.prelude().filter(|_| unit.defs.contains_key(name)) else {
-            return Err(unsupported(&*sub.value, "a subscript of this type"));
-        };
-        let args = std::iter::once(value)
-            .chain(self.list_slice_bounds(slice)?)
-            .collect();
-        self.module_call_at(module, sub, name, args, self.site(sub.range()))
-    }
-
     /// `left + right` of `expr`, two lists of two types, as a new list of
     /// the type that the checker gives `expr`, as `list[int | bool]` for a
     /// `list[int]` and a `list[bool]`.
@@ -700,79 +677,6 @@ impl<'a> Lowering<'a, '_> {
             stmts,
             value: Box::new(read(zs)),
         })
-    }
-
-    /// `sub`, the subscript `expr` of `value`, a uniform value of the
-    /// `Sequence` of `structure`. A slice gives a value of the class of
-    /// `value`.
-    fn sequence_subscript(
-        &self,
-        expr: &ast::Expr,
-        sub: &ast::ExprSubscript,
-        value: Expr,
-        structure: Structure,
-    ) -> Result<Expr, Error> {
-        let site = self.site(sub.range());
-        if let ast::Expr::Slice(slice) = &*sub.slice {
-            let mut bounds = self.list_slice_bounds(slice)?;
-            bounds.resize_with(3, || Expr::None);
-            let bounds = bounds
-                .into_iter()
-                .map(|bound| widen(bound, Rep::Uniform))
-                .collect();
-            let call = (value, bounds);
-            let ret = (Rep::Uniform, None);
-            let structure = (&*sub.value, structure);
-            return Ok(self.structural_method(structure, Method::Slice, call, ret, site));
-        }
-        let index = self.int_operand(&sub.slice)?;
-        let call = (value, vec![index]);
-        let ret = (structure.item.rep, None);
-        let structure = (&*sub.value, structure);
-        let item = self.structural_method(structure, Method::Item, call, ret, site);
-        self.narrowed_place(expr, item, "the item", sub.range())
-    }
-
-    /// The bounds of `slice`, a slice of a list, with the step when the
-    /// slice has one. A bound that the slice leaves out, or that is `None`,
-    /// goes to the prelude as `None`.
-    pub(super) fn list_slice_bounds(&self, slice: &ast::ExprSlice) -> Result<Vec<Expr>, Error> {
-        let parts = match &slice.step {
-            Some(_) => vec![&slice.lower, &slice.upper, &slice.step],
-            None => vec![&slice.lower, &slice.upper],
-        };
-        let parts: Vec<Option<&ast::Expr>> = (parts.into_iter())
-            .map(|part| part.as_deref().filter(|part| !part.is_none_literal_expr()))
-            .collect();
-        if slice.step.is_none() || !parts.iter().flatten().any(|part| self.has_index(part)) {
-            return (parts.into_iter())
-                .map(|part| part.map_or(Ok(Expr::None), |part| self.int_operand(part)))
-                .collect();
-        }
-        // `PySlice_Unpack` takes the `int` of the step before the ones of
-        // the bounds. The parts run in order, and the code before the
-        // first bound gives each its `int`.
-        let mut stmts = Vec::new();
-        let mut held = Vec::new();
-        for part in &parts {
-            held.push(match part {
-                Some(part) => Some((*part, self.hold(&mut stmts, self.expr(part)?))),
-                None => None,
-            });
-        }
-        let mut ints: Vec<Expr> = parts.iter().map(|_| Expr::None).collect();
-        for i in [2, 0, 1] {
-            if let Some((part, held)) = held.get(i).copied().flatten() {
-                let int = self.int_value(read(held), part)?;
-                *ints.get_mut(i).expect("a part") = read(self.hold(&mut stmts, int));
-            }
-        }
-        let first = ints.first_mut().expect("a lower bound");
-        *first = Expr::Block {
-            stmts,
-            value: Box::new(std::mem::replace(first, Expr::None)),
-        };
-        Ok(ints)
     }
 
     /// The list of the literal `list`, whose type the checker gives, as the
@@ -1981,97 +1885,6 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         let what = format!("the {noun} '{}'", attr.attr);
         self.narrowed_place(expr, field, &what, attr.range())
-    }
-
-    /// `expr`, the subscript `sub` of `value`, the lowered `sub.value`.
-    fn subscript(
-        &self,
-        expr: &ast::Expr,
-        sub: &ast::ExprSubscript,
-        value: Expr,
-    ) -> Result<Expr, Error> {
-        if let Some(class) = self.tuple_object(value.rep()) {
-            return self.tuple_item(sub, value, class);
-        }
-        if let Some(class) = value.rep().class()
-            && self.copy_file(class).is_some()
-            && let ast::Expr::Slice(slice) = &*sub.slice
-        {
-            let sliced = self.copy_slice(sub, value, slice)?;
-            // The checker may know the length of a slice of a tuple.
-            let rep = (self.tuple_copy(sliced.rep()))
-                .and_then(|_| self.rep_of(expr_shape(self.model(), expr)))
-                .filter(|rep| self.tuple_object(*rep).is_some());
-            return match rep {
-                Some(rep) => (self.coerce(sliced, rep))
-                    .ok_or_else(|| unsupported(expr, "a slice of this type")),
-                None => Ok(sliced),
-            };
-        }
-        if self.tuple_copy(value.rep()).is_some() {
-            let index = self.int_operand(&sub.slice)?;
-            return self.special_getitem(sub, value, index);
-        }
-        if value.rep().class().is_some() {
-            let index = match self.list_object(value.rep()) {
-                Some(_) => self.int_operand(&sub.slice)?,
-                None => self.expr(&sub.slice)?,
-            };
-            let item = self.special_getitem(sub, value, index)?;
-            return self.narrowed_place(expr, item, "the item", sub.range());
-        }
-        let structure = match value.rep() {
-            Rep::Uniform => self.structure(&sub.value),
-            _ => None,
-        };
-        match structure {
-            Some(structure) if structure.kind == Kind::Sequence => {
-                return self.sequence_subscript(expr, sub, value, structure);
-            }
-            Some(structure) if structure.kind == Kind::Mapping => {
-                let ret = self
-                    .value_rep(expr_shape(self.model(), expr))
-                    .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
-                let call = (value, vec![self.expr(&sub.slice)?]);
-                let site = self.site(sub.range());
-                let structure = (&*sub.value, structure);
-                let ret = (ret, None);
-                return Ok(self.structural_method(structure, Method::Item, call, ret, site));
-            }
-            _ => {}
-        }
-        if value.rep() != Rep::Str {
-            return Err(unsupported(&*sub.value, "a subscript of this type"));
-        }
-        if let ast::Expr::Slice(slice) = &*sub.slice {
-            // `None` stands for a bound that the slice leaves out.
-            let bound = |bound: &Option<Box<ast::Expr>>| match bound.as_deref() {
-                None | Some(ast::Expr::NoneLiteral(_)) => Ok(None),
-                Some(bound) => self.int_operand(bound).map(Box::new).map(Some),
-            };
-            if slice.step.is_some() {
-                let args = (self.list_slice_bounds(slice)?.into_iter())
-                    .map(|part| {
-                        self.coerce(part, Rep::Uniform)
-                            .expect("a uniform value holds any value")
-                    })
-                    .collect::<Vec<_>>();
-                let args = std::iter::once(value).chain(args).collect();
-                return self.prelude_call(sub, "str", "slice_step", args);
-            }
-            return Ok(Expr::Slice {
-                value: Box::new(value),
-                start: bound(&slice.lower)?,
-                stop: bound(&slice.upper)?,
-                site: self.site(sub.range()),
-            });
-        }
-        let index = self.int_operand(&sub.slice)?;
-        Ok(Expr::Index {
-            value: Box::new(value),
-            index: Box::new(index),
-            site: self.site(sub.range()),
-        })
     }
 
     /// `expr`, the binary operator `b` on its lowered operands.
@@ -3294,17 +3107,6 @@ fn first_starred(elts: &[ast::Expr]) -> usize {
     elts.iter()
         .position(ast::Expr::is_starred_expr)
         .unwrap_or(elts.len())
-}
-
-/// The nodes of the index of `sub`, the bounds of a slice or the index.
-pub(super) fn index_nodes(sub: &ast::ExprSubscript) -> Vec<&ast::Expr> {
-    match &*sub.slice {
-        ast::Expr::Slice(slice) => [&slice.lower, &slice.upper, &slice.step]
-            .into_iter()
-            .filter_map(|bound| bound.as_deref())
-            .collect(),
-        index => vec![index],
-    }
 }
 
 /// Returns `true` if `source`, the code of a literal, has the escape of a
