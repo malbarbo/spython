@@ -2279,26 +2279,6 @@ is the rest.
 
 ## Tests
 
-- **R261**, medium, `compiler/tests/run/probes.rs:16`: The probes check that a
-  program is refused or differs, and not why, so a probe passes for another
-  reason than the one listed.
-  Also: `compiler/tests/run/probes.rs:98`, `compiler/tests/run/corpus.rs:195`,
-  `compiler/tests/run/corpus.rs:274`, `compiler/tests/run/corpus.rs:155`.
-  Seen: Outcome has no data, run_at drops the Unsupported error and the
-  diagnostics, and nothing checks the third column. I ran some of the listed
-  probes. o_except_star is refused with 'a raise of this exception', not for
-  except*. big_int and e_hash_str are listed as Differs and stop with a
-  `spython: the result ... does not fit in an int` line, which PastLimit
-  already names in the doctests of corpus.rs. maketrans, e_set_pop and
-  print_func name parts of slice 7 that ended. So a probe that becomes a wrong
-  result while it is Differs stays green.
-  Proposal: Give run_at the outcome PastLimit for a stop with a `spython: `
-  line, so that Differs is only a real difference, and let run_at return the
-  reason: the `what` of Unsupported, the ids of the lints of Rejected, the text
-  of the limit. EXPECTED holds the probe with the expected outcome and its
-  text, without the column of the plan, and LEFT_OUT uses the same form.
-  Outcome is Copy and is counted by ==, so either compare the kinds apart or
-  keep the reason beside the kind.
 - **R151**, low, `compiler/src/cpython/names.rs:1`: No test compares the lists
   of names.rs with CPython, though the other tables of cpython/ have one.
   Also: `compiler/src/cpython/exception.rs:172`,

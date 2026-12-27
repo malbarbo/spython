@@ -297,5 +297,5 @@ fn a_program_of_level_0_calls_exit() {
         stop(3)
     "};
     fs::write(&file, source).expect("the file of the test");
-    assert_eq!(run_at(&file, Level::Functions), Outcome::Same);
+    assert_eq!(run_at(&file, Level::Functions), Outcome::Same.into());
 }

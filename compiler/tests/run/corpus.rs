@@ -1,11 +1,15 @@
 //! The programs of the corpus, compared with CPython.
 
 use std::cell::OnceCell;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::process::Output;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use engine::Level;
+use engine::check::check_file_keeping_db;
+use engine::{Backend, Level, SpythonError};
+use ruff_db::diagnostic::Severity;
 
 use super::doctests::{docstrings, runner};
 use super::{
@@ -20,7 +24,12 @@ use super::{
 fn the_corpus_runs_as_in_cpython() {
     let files = corpus();
     let outcomes = each_file(&files, run_from_corpus);
-    let count = |wanted: Outcome| outcomes.iter().filter(|(_, o)| *o == wanted).count();
+    let count = |wanted: Outcome| {
+        outcomes
+            .iter()
+            .filter(|(_, ran)| ran.outcome == wanted)
+            .count()
+    };
     eprintln!(
         "corpus: {} files, {} rejected by the checker, {} unsupported, {} same as CPython",
         files.len(),
@@ -30,8 +39,7 @@ fn the_corpus_runs_as_in_cpython() {
     );
     let differ: Vec<_> = outcomes
         .iter()
-        .filter(|(_, outcome)| *outcome == Outcome::Differs)
-        .map(|(file, _)| file)
+        .filter(|(_, ran)| matches!(ran.outcome, Outcome::Differs | Outcome::PastLimit))
         .collect();
     assert!(differ.is_empty(), "differ from CPython: {differ:#?}");
     assert_covered(&outcomes);
@@ -128,7 +136,12 @@ pub(super) fn each_file<T: Send>(
 fn the_doctests_of_the_corpus_run_as_in_the_runner() {
     let files = corpus();
     let outcomes = each_file(&files, tests_from_corpus);
-    let count = |wanted: Outcome| outcomes.iter().filter(|(_, o)| *o == wanted).count();
+    let count = |wanted: Outcome| {
+        outcomes
+            .iter()
+            .filter(|(_, ran)| ran.outcome == wanted)
+            .count()
+    };
     eprintln!(
         "doctests of the corpus: {} files, {} rejected by the checker, {} unsupported, \
          {} past the limit of an int, {} same as the runner",
@@ -140,7 +153,7 @@ fn the_doctests_of_the_corpus_run_as_in_the_runner() {
     );
     let differ: Vec<_> = outcomes
         .iter()
-        .filter(|(_, outcome)| *outcome == Outcome::Differs)
+        .filter(|(_, ran)| ran.outcome == Outcome::Differs)
         .map(|(file, _)| file)
         .collect();
     assert!(differ.is_empty(), "differ from the runner: {differ:#?}");
@@ -151,11 +164,11 @@ fn the_doctests_of_the_corpus_run_as_in_the_runner() {
 const COVERED: Level = Level::Classes;
 
 /// The files of `cli/tests/inputs` at a covered level that the compiler
-/// refuses, each with the reason.
+/// refuses, each with what it refuses.
 const LEFT_OUT: &[(&str, &str)] = &[
-    ("ok_enum_bases.py", "an Enum as the base of another Enum"),
-    ("ok_point_float.py", "spython.image, in slice 7"),
-    ("ok_sequence_arguments.py", "spython.image, in slice 7"),
+    ("ok_enum_bases.py", "an Enum as a base"),
+    ("ok_point_float.py", "an import from this module"),
+    ("ok_sequence_arguments.py", "an import from this module"),
 ];
 
 /// Returns `true` if `file` raises `NameError` in CPython 3.13, which
@@ -164,34 +177,40 @@ fn needs_314(file: &Path) -> bool {
     file == inputs().join("ok_forward_reference.py")
 }
 
-/// Returns `true` if `file` is one of [`LEFT_OUT`], `false` otherwise.
-fn left_out(file: &Path) -> bool {
-    LEFT_OUT.iter().any(|(name, _)| file == inputs().join(name))
+/// What the compiler refuses in `file`, if it is one of [`LEFT_OUT`].
+fn left_out(file: &Path) -> Option<&'static str> {
+    LEFT_OUT
+        .iter()
+        .find(|(name, _)| file == inputs().join(name))
+        .map(|(_, what)| *what)
 }
 
 /// Asserts that the compiler covers each file of `outcomes` that the
 /// checker accepts at a level up to [`COVERED`], except the files of
-/// [`LEFT_OUT`], and that it still refuses those.
-fn assert_covered(outcomes: &[(&PathBuf, Outcome)]) {
+/// [`LEFT_OUT`], and that it still refuses those for what is there.
+fn assert_covered(outcomes: &[(&PathBuf, Ran)]) {
     let unsupported: Vec<_> = outcomes
         .iter()
-        .filter(|(file, outcome)| {
-            *outcome == Outcome::Unsupported && level(file) <= COVERED && !left_out(file)
+        .filter(|(file, ran)| {
+            ran.outcome == Outcome::Unsupported
+                && level(file) <= COVERED
+                && left_out(file).is_none()
         })
-        .map(|(file, _)| file)
         .collect();
     assert!(
         unsupported.is_empty(),
         "unsupported at a covered level: {unsupported:#?}"
     );
-    let covered: Vec<_> = outcomes
+    let changed: Vec<_> = outcomes
         .iter()
-        .filter(|(file, outcome)| *outcome != Outcome::Unsupported && left_out(file))
-        .map(|(file, _)| file)
+        .filter(|(file, ran)| {
+            left_out(file)
+                .is_some_and(|what| ran.outcome != Outcome::Unsupported || ran.reason != what)
+        })
         .collect();
     assert!(
-        covered.is_empty(),
-        "left out but no longer unsupported: {covered:#?}"
+        changed.is_empty(),
+        "left out, with another outcome now: {changed:#?}"
     );
 }
 
@@ -199,19 +218,73 @@ fn assert_covered(outcomes: &[(&PathBuf, Outcome)]) {
 pub(super) enum Outcome {
     Rejected,
     Unsupported,
-    /// The program stopped at the limit of an `int`.
+    /// The program stopped at a limit of the compiler, as the one of an `int`.
     PastLimit,
     Same,
     Differs,
 }
 
+/// The outcome of a program, with the reason of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Ran {
+    pub(super) outcome: Outcome,
+    /// The lints and the errors of the checker that reject the program, what
+    /// the compiler refuses, or the limit that stops it. It is empty for the
+    /// other outcomes.
+    pub(super) reason: String,
+}
+
+impl From<Outcome> for Ran {
+    fn from(outcome: Outcome) -> Self {
+        Self {
+            outcome,
+            reason: String::new(),
+        }
+    }
+}
+
+impl Ran {
+    fn rejected(error: &SpythonError) -> Self {
+        let SpythonError::TypeErrors(errors) = error else {
+            panic!("the checker cannot read the program")
+        };
+        let ids: BTreeSet<_> = errors
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.severity() == Severity::Error)
+            .map(|diagnostic| diagnostic.id().as_str().to_owned())
+            .collect();
+        Self {
+            outcome: Outcome::Rejected,
+            reason: ids.into_iter().collect::<Vec<_>>().join(", "),
+        }
+    }
+
+    fn unsupported(error: compiler::Unsupported) -> Self {
+        Self {
+            outcome: Outcome::Unsupported,
+            reason: error.what,
+        }
+    }
+
+    /// The outcome of a program whose standard error ends with a limit of the
+    /// compiler, and `None` for any other one.
+    fn past_limit(ours: &Output) -> Option<Self> {
+        let stderr = String::from_utf8_lossy(&ours.stderr);
+        let limit = stderr.lines().last()?.strip_prefix("spython: ")?;
+        Some(Self {
+            outcome: Outcome::PastLimit,
+            reason: limit.to_owned(),
+        })
+    }
+}
+
 /// Checks `file`, compiles its doctests and runs them, and runs them with
 /// the runner of spython too, in each mode of [`modes`].
-fn tests_from_corpus(file: &Path) -> Outcome {
-    let Ok(checked) =
-        engine::check::check_file_keeping_db(file, level(file), engine::Backend::WasmGc)
-    else {
-        return Outcome::Rejected;
+fn tests_from_corpus(file: &Path) -> Ran {
+    let checked = match check_file_keeping_db(file, level(file), Backend::WasmGc) {
+        Ok(checked) => checked,
+        Err(error) => return Ran::rejected(&error),
     };
     let path = file.to_str().expect("a path in utf-8");
     let program = checked.into_doctests();
@@ -233,13 +306,13 @@ fn tests_from_corpus(file: &Path) -> Outcome {
             options,
         ) {
             Ok(module) => module,
-            Err(compiler::Error::Unsupported(_)) => return Outcome::Unsupported,
+            Err(compiler::Error::Unsupported(error)) => return Ran::unsupported(error),
             Err(err) => panic!("{path}: {err:?}"),
         };
         let name = format!("{name}_{mode}");
         let ours = deno(&name, &module);
-        if String::from_utf8_lossy(&ours.stderr).contains("\nspython: the result ") {
-            return Outcome::PastLimit;
+        if let Some(ran) = Ran::past_limit(&ours) {
+            return ran;
         }
         let theirs = theirs.get_or_init(|| {
             let python = match needs_314(file) {
@@ -255,24 +328,24 @@ fn tests_from_corpus(file: &Path) -> Outcome {
                 theirs.status.code().map(|code| code.min(1)),
             )
         {
-            Outcome::Same
+            Outcome::Same.into()
         } else {
-            Outcome::Differs
+            Outcome::Differs.into()
         }
     })
 }
 
 /// Checks, compiles and runs `file`, and runs it in CPython too.
-fn run_from_corpus(file: &Path) -> Outcome {
+fn run_from_corpus(file: &Path) -> Ran {
     run_at(file, level(file))
 }
 
 /// Checks `file` at `level`, compiles and runs it, and runs it in CPython
 /// too, in each mode of [`modes`].
-pub(super) fn run_at(file: &Path, level: Level) -> Outcome {
-    let Ok(checked) = engine::check::check_file_keeping_db(file, level, engine::Backend::WasmGc)
-    else {
-        return Outcome::Rejected;
+pub(super) fn run_at(file: &Path, level: Level) -> Ran {
+    let checked = match check_file_keeping_db(file, level, Backend::WasmGc) {
+        Ok(checked) => checked,
+        Err(error) => return Ran::rejected(&error),
     };
     let path = file.to_str().expect("a path in utf-8");
     let dir = program_dir(file);
@@ -280,11 +353,14 @@ pub(super) fn run_at(file: &Path, level: Level) -> Outcome {
     each_mode(|options, mode| {
         let module = match compile_main(&checked.db, (checked.file, path, &dir), options) {
             Ok(module) => module,
-            Err(compiler::Error::Unsupported(_)) => return Outcome::Unsupported,
+            Err(compiler::Error::Unsupported(error)) => return Ran::unsupported(error),
             Err(err) => panic!("{path}: {err:?}"),
         };
         let name = format!("corpus_{}_{mode}", path.replace(['/', '.'], "_"));
         let ours = deno(&name, &module);
+        if let Some(ran) = Ran::past_limit(&ours) {
+            return ran;
+        }
         let theirs = theirs.get_or_init(|| match needs_314(file) {
             true => python_314(file),
             false => python(file),
@@ -298,9 +374,9 @@ pub(super) fn run_at(file: &Path, level: Level) -> Outcome {
             masked(&theirs.stderr),
             theirs.status.code(),
         ) {
-            Outcome::Same
+            Outcome::Same.into()
         } else {
-            Outcome::Differs
+            Outcome::Differs.into()
         }
     })
 }
@@ -321,8 +397,8 @@ fn modes() -> [(compiler::Options, &'static str); 2] {
 }
 
 /// The outcome of `run` in each mode of [`modes`], which is
-/// [`Outcome::Differs`] when two modes have two outcomes.
-fn each_mode(run: impl Fn(compiler::Options, &str) -> Outcome) -> Outcome {
+/// [`Outcome::Differs`] when two modes have two outcomes or two reasons.
+fn each_mode(run: impl Fn(compiler::Options, &str) -> Ran) -> Ran {
     let mut outcomes = modes()
         .into_iter()
         .map(|(options, mode)| run(options, mode));
@@ -330,7 +406,7 @@ fn each_mode(run: impl Fn(compiler::Options, &str) -> Outcome) -> Outcome {
     if outcomes.all(|outcome| outcome == first) {
         first
     } else {
-        Outcome::Differs
+        Outcome::Differs.into()
     }
 }
 
