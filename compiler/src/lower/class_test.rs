@@ -320,9 +320,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         quiet_call(func, vec![value], Rep::Int)
     }
 
-    /// `isinstance(x, t)` of a class of the program, or of `int`, `float`,
-    /// `bool`, `str`, `list`, `dict`, `set`, `tuple` or `object`, or of a
-    /// tuple of them in the text, as `isinstance(x, (int, float))`.
+    /// `isinstance(x, t)`, where `t` is a builtin class, a class of the
+    /// program, a class value, or a tuple of them in the text, as
+    /// `isinstance(x, (int, float))`.
     pub(super) fn isinstance(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let ([value, class], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "this call of isinstance"));

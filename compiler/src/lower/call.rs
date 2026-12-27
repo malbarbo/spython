@@ -24,7 +24,9 @@ use crate::cpython::ALIAS_CALL_FRAME;
 use crate::ir::{Binding, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
 
 impl<'a, 'db> Lowering<'a, 'db> {
-    /// A call of a function of the module, with positional arguments.
+    /// `call`, a call of anything but a builtin or a name of a module of the
+    /// library, by what `call.func` names: a method, a class, a type, a
+    /// function or a value.
     pub(super) fn call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         if let ast::Expr::Attribute(attr) = &*call.func {
             if let Some(module) = self.module_of(&attr.value) {

@@ -1632,26 +1632,6 @@ is the rest.
   prelude takes the rep of the argument; one in a Callable is uniform; one that
   nothing binds is uniform; `None` when a variable gets two reps. Leave on
   PRIMITIVES only its own two sentences.
-- **R078**, low, `compiler/src/lower/closure.rs:1213`: The docs of several
-  functions name fewer inputs than the code takes.
-  Also: `compiler/src/lower/call.rs:31`, `compiler/src/lower/call.rs:1280`,
-  `compiler/src/lower/call.rs:1558`, `compiler/src/lower/call.rs:1586` and 1
-  more.
-  Proposal: As proposed. `lambda_params` says that it refuses `*args`,
-  `**kwargs`, positional-only and keyword-only parameters, and that the caller
-  lowers the defaults. `call` says that it is a call of anything but a builtin
-  or a member of a library module, chosen by what `call.func` names.
-  `isinstance`, `float`, `int` and `str` state the rule in place of a partial
-  list.
-- **R101**, low, `compiler/src/lower/flow.rs:54`: The docs of Bindings use the
-  same words, out of its ifs, for the statements inside them and for the ones
-  outside.
-  Also: `compiler/src/lower/flow.rs:51`, `compiler/src/lower/flow.rs:40`,
-  `compiler/src/lower/flow.rs:79`.
-  Proposal: Bindings: 'What a body binds, with what its compound statements
-  bind.' defs: 'The `def` statements of the body, with the ones inside its
-  compound statements.' classes: 'The `class` statements at the top level of
-  the body. `class_of` refuses a class inside another statement.'
 - **R124**, low, `compiler/src/emit/repr/mod.rs:2572`: The doc of str_slice is
   on is_own_str, and the docs of the compare and the hash of a uniform value
   say what the code no longer does.

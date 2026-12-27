@@ -1095,8 +1095,9 @@ fn primitive_rep(shape: &Shape) -> Option<Rep> {
     })
 }
 
-/// The name of each parameter of `lambda`, which takes positional
-/// arguments alone, without defaults.
+/// The name of each parameter of `lambda`. Refuses `*args`, `**kwargs`, and
+/// positional-only and keyword-only parameters. The caller lowers the
+/// defaults.
 fn lambda_params(lambda: &ast::ExprLambda) -> Result<Vec<&ast::Identifier>, Error> {
     let Some(parameters) = lambda.parameters.as_deref() else {
         return Ok(Vec::new());

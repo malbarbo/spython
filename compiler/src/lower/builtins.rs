@@ -611,7 +611,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// `float()`, which is `0.0`, or `float(x)` of a number.
+    /// `float()`, which is `0.0`, or `float(x)` of a number, of a `str` or of
+    /// an object with `__float__` or `__index__`.
     pub(super) fn float(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         match (&*call.arguments.args, &*call.arguments.keywords) {
             ([], []) => Ok(Expr::Float(0.0)),
@@ -639,7 +640,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// `str()`, which is `''`, or `str(x)` of a number or of a `str`.
+    /// `str()`, which is `''`, or `str(x)`, as [`Self::str_of`] gives it.
     pub(super) fn str(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         match (&*call.arguments.args, &*call.arguments.keywords) {
             ([], []) => Ok(Expr::Str(String::new())),
@@ -776,7 +777,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
-    /// `int()`, which is `0`, or `int(x)` of a number.
+    /// `int()`, which is `0`, or `int(x)` of a number, of a `str`, with a base
+    /// or without it, or of an object with `__int__` or `__index__`.
     pub(super) fn int(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         match (&*call.arguments.args, &*call.arguments.keywords) {
             ([], []) => Ok(Expr::Int(0)),

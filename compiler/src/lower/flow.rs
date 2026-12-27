@@ -42,7 +42,7 @@ pub(super) enum Declared<'a> {
     Augmented(&'a ast::StmtAugAssign),
 }
 
-/// What a body binds, out of its `if`s and its loops too.
+/// What a body binds, with what its compound statements bind.
 #[derive(Default)]
 pub(super) struct Bindings<'a> {
     /// Each assignment of a value.
@@ -53,11 +53,11 @@ pub(super) struct Bindings<'a> {
     pub withs: Vec<&'a ast::Expr>,
     /// Each `except` with a name, and the name.
     pub handlers: Vec<(&'a ast::Identifier, &'a ast::ExceptHandlerExceptHandler)>,
-    /// The `def` statements of the body, out of its `if`s and its loops
-    /// too.
+    /// The `def` statements of the body, with the ones inside its compound
+    /// statements.
     pub defs: Vec<&'a ast::StmtFunctionDef>,
-    /// The `class` statements of the body, out of its `if`s and its
-    /// `while`s.
+    /// The `class` statements at the top level of the body.
+    /// [`super::Lowering::class_of`] refuses a class inside another statement.
     pub classes: Vec<&'a ast::StmtClassDef>,
     /// Each name that an import binds, with the alias that binds it and
     /// the statement of a `from` import.
