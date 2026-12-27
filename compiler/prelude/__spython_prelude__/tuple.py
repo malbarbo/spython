@@ -21,7 +21,7 @@ from __spython_prelude__.intrinsics import (
     same,
     unset,
 )
-from __spython_prelude__.iterators import Iter, has_next
+from __spython_prelude__.iterators import Iter, takes_one_more
 from __spython_prelude__.list import List, items_of, repeat_count, repeat_items
 from __spython_prelude__.slices import (
     slice_end,
@@ -345,7 +345,7 @@ def unpack_items[T](it: Iter[T], before: int, after: int, star: bool) -> list[T]
             check_unpack(len(items), before)
         items.append(x)
     if not star:
-        if has_next(it):
+        if takes_one_more(it):
             check_unpack(before + 1, before)
         return items
     found, x = it.next()

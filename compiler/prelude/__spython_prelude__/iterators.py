@@ -136,8 +136,9 @@ def no_iter(x: object) -> Iter[object]:
     raise TypeError(not_iterable(x))
 
 
-def has_next[T](it: Iter[T]) -> bool:
-    """Returns `True` if `it` gives one more item, `False` otherwise."""
+def takes_one_more[T](it: Iter[T]) -> bool:
+    """Takes one more item of `it` and drops it. Returns `True` if there was one, `False`
+    otherwise."""
     found, _ = it.next()
     return found
 
@@ -204,7 +205,7 @@ class Zip2[A, B](Iter[tuple[A, B]]):
     def next(self) -> tuple[bool, tuple[A, B]]:
         found, a = self.a.next()
         if not found:
-            if self.strict and has_next(self.b):
+            if self.strict and takes_one_more(self.b):
                 zip_error(1, "longer")
             return False, unset()
         found, b = self.b.next()
@@ -241,9 +242,9 @@ class Zip3[A, B, C](Iter[tuple[A, B, C]]):
         found, a = self.a.next()
         if not found:
             if self.strict:
-                if has_next(self.b):
+                if takes_one_more(self.b):
                     zip_error(1, "longer")
-                if has_next(self.c):
+                if takes_one_more(self.c):
                     zip_error(2, "longer")
             return False, unset()
         found, b = self.b.next()
@@ -290,11 +291,11 @@ class Zip4[A, B, C, D](Iter[tuple[A, B, C, D]]):
         found, a = self.a.next()
         if not found:
             if self.strict:
-                if has_next(self.b):
+                if takes_one_more(self.b):
                     zip_error(1, "longer")
-                if has_next(self.c):
+                if takes_one_more(self.c):
                     zip_error(2, "longer")
-                if has_next(self.d):
+                if takes_one_more(self.d):
                     zip_error(3, "longer")
             return False, unset()
         found, b = self.b.next()
@@ -349,13 +350,13 @@ class Zip5[A, B, C, D, E](Iter[tuple[A, B, C, D, E]]):
         found, a = self.a.next()
         if not found:
             if self.strict:
-                if has_next(self.b):
+                if takes_one_more(self.b):
                     zip_error(1, "longer")
-                if has_next(self.c):
+                if takes_one_more(self.c):
                     zip_error(2, "longer")
-                if has_next(self.d):
+                if takes_one_more(self.d):
                     zip_error(3, "longer")
-                if has_next(self.e):
+                if takes_one_more(self.e):
                     zip_error(4, "longer")
             return False, unset()
         found, b = self.b.next()

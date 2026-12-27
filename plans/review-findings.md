@@ -371,16 +371,6 @@ is the rest.
   after those pairs are joined, which must keep out of the decimal and case
   readers. A helper for a set from a Vec<bool>.
 
-## Names
-
-- **R020**, low, `compiler/prelude/__spython_prelude__/iterators.py:140`:
-  `has_next` consumes the item that it finds, which neither its name nor its
-  docstring says.
-  Also: `compiler/prelude/__spython_prelude__/tuple.py:361`.
-  Proposal: Rename it to `takes_one_more`, with the docstring 'Takes one more
-  item of `it` and drops it. Returns `True` if there was one, `False`
-  otherwise.', in iterators.py and tuple.py.
-
 ## Tests
 
 - **R190**, low, in part, `cli/build.rs:5`: The files that wait for the
