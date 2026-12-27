@@ -5,7 +5,7 @@ use super::frames::{LibraryFrame, PreludeFunction};
 /// The path of the module `enum` of CPython 3.13 on Linux.
 const ENUM: &str = lib_path!("enum.py");
 
-/// The methods of `EnumType` of the prelude that a traceback shows as a
+/// The methods of `EnumType` and of `FlagType` of the prelude that a traceback shows as a
 /// function of `enum.py`. A method of the prelude raises only at the line of
 /// its frame.
 pub(crate) const FRAMES: [PreludeFunction; 6] = [
@@ -35,7 +35,7 @@ pub(crate) const FRAMES: [PreludeFunction; 6] = [
     // `__new__` catches the exception of `_missing_` and raises it again,
     // and the traceback has a frame for each line.
     PreludeFunction {
-        own: "EnumType.flag_new",
+        own: "FlagType.new",
         frame: LibraryFrame {
             path: ENUM,
             name: "__new__",
@@ -49,7 +49,7 @@ pub(crate) const FRAMES: [PreludeFunction; 6] = [
         call: None,
     },
     PreludeFunction {
-        own: "EnumType.missing",
+        own: "FlagType.missing",
         frame: LibraryFrame {
             path: ENUM,
             name: "_missing_",
@@ -63,7 +63,7 @@ pub(crate) const FRAMES: [PreludeFunction; 6] = [
         call: None,
     },
     PreludeFunction {
-        own: "EnumType.not_int",
+        own: "FlagType.not_int",
         frame: LibraryFrame {
             path: ENUM,
             name: "_missing_",

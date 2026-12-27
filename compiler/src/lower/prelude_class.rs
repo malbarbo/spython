@@ -54,6 +54,8 @@ pub(super) enum PreludeClass {
     TypedDictType,
     /// An `Enum` as a value.
     EnumType,
+    /// A `Flag` or an `IntFlag` as a value.
+    FlagType,
 }
 
 impl PreludeClass {
@@ -128,7 +130,7 @@ impl PreludeClass {
             Self::Params => "calls",
             Self::Traceback => "exceptions",
             Self::Type | Self::Builtins | Self::Object | Self::TypedDictType => "type",
-            Self::EnumType => "enum",
+            Self::EnumType | Self::FlagType => "enum",
         }
     }
 
@@ -172,6 +174,7 @@ impl PreludeClass {
             Self::Object => "Object",
             Self::TypedDictType => "TypedDictType",
             Self::EnumType => "EnumType",
+            Self::FlagType => "FlagType",
         }
     }
 }

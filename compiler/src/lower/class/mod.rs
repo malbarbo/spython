@@ -1456,6 +1456,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
+    /// The function that a call of the method `name` of `class`, a copy,
+    /// calls, and `None` when the class has no such method.
+    pub(super) fn dispatched_func(&self, class: ClassId, name: &str) -> Option<FuncId> {
+        Some(self.dispatched(class, self.method(class, name)?))
+    }
+
     /// The method `name` of `class` as [`Self::method`] gives it, for a
     /// class of the program, and `None` for a copy of a class of the
     /// prelude.

@@ -136,20 +136,6 @@ is the rest.
   Error::Stub keeps only the text of a statement. Put file.path in the panic of
   modules(). The test what_the_join_does_not_take_is_an_error changes with
   them, and gets the case of the decorator, which it does not have.
-- **R164**, low, `compiler/prelude/__spython_prelude__/enum.py:35`: `EnumType`
-  holds the state of a flag for every enum, behind three `bool`s that depend on
-  each other.
-  Also: `compiler/prelude/__spython_prelude__/enum.py:51`,
-  `compiler/prelude/__spython_prelude__/enum.py:118`,
-  `compiler/prelude/__spython_prelude__/enum.py:123`,
-  `compiler/prelude/__spython_prelude__/enum.py:135` and 3 more.
-  Proposal: Make `FlagType[M](EnumType[M])` with the flag fields, methods and
-  overrides. `enum_value` makes a FlagType when `declared.flag` is set, and
-  `enum_method` looks up `flag_of`, `flag_iter` and `invert` in FlagType. The
-  type of a class as a value stays `EnumType`, the base. `keep` and `hex` stay
-  as fields of FlagType, or become one boundary with three values, as `hex`
-  only comes with `keep`. Measure the size of a program with a Flag and of one
-  with a plain Enum.
 - **R176**, low, `engine/src/checker.rs:425`: Two booleans say which scope the
   checker is in, and one of their four values is impossible.
   Also: `engine/src/checker.rs:426`, `engine/src/checker.rs:430`,

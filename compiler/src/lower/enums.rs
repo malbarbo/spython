@@ -28,6 +28,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.call_own(func, receiver, args, site)
     }
 
+    /// The call of the method `name` of `FlagType` on the value of `class`, a
+    /// flag, with `bits`, which may raise at `site`.
+    fn flag_method(&self, class: ClassId, name: &str, bits: Expr, site: Site) -> Expr {
+        let flag_type = self.prelude_class(PreludeClass::FlagType);
+        let func = (self.method_func(flag_type, name)).expect("a method of FlagType");
+        let receiver = Expr::AsExact {
+            value: Box::new(self.enum_value(class, site)),
+            class: flag_type,
+        };
+        self.call_own(func, receiver, vec![bits], site)
+    }
+
     /// The value of `class`, an `Enum`, which the first read makes. Each
     /// read gives the same object, as the class of CPython is one object.
     /// The first read may run out of memory at `site`.
@@ -82,22 +94,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let data = declared.enum_data().expect("an Enum");
             (data.flag, data.global_enum)
         };
-        let flags = [
-            Expr::Bool(flag.is_some()),
-            Expr::Bool(flag == Some(Boundary::Keep)),
-            Expr::Bool(global_enum),
-            Expr::ClassId { class, last: false },
-            Expr::ClassId { class, last: true },
-        ];
-        let value = self.new_copy(
-            self.enum_type(),
-            [Expr::Str(name), Expr::Str(module)]
-                .into_iter()
-                .chain(lists)
-                .chain(flags)
-                .collect(),
-            Site::Caller,
-        );
+        let mut args = vec![Expr::Str(name), Expr::Str(module)];
+        args.extend(lists);
+        args.push(Expr::ClassId { class, last: false });
+        args.push(Expr::ClassId { class, last: true });
+        let copy = match flag {
+            Some(boundary) => {
+                args.push(Expr::Bool(boundary == Boundary::Keep));
+                args.push(Expr::Bool(global_enum));
+                self.prelude_class(PreludeClass::FlagType)
+            }
+            None => self.enum_type(),
+        };
+        let value = self.new_copy(copy, args, Site::Caller);
         self.define_lazy_global(func, rep, value);
         generated_call(func, Vec::new(), rep, site)
     }
@@ -459,8 +468,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The member or the pseudo-member of `class`, a flag, whose value is
     /// `bits`, as `self.__class__(value)` in an operator of `Flag` gives it.
     fn flag_member(&self, class: ClassId, bits: Expr, site: Site) -> Expr {
-        let receiver = self.enum_value(class, site);
-        let member = self.enum_method(receiver, "flag_of", vec![bits], site);
+        let member = self.flag_method(class, "flag_of", bits, site);
         self.seen_member(member, class, site)
     }
 
@@ -596,8 +604,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// [`Self::flag_iter`] of the value whose bits are `bits`.
     pub(super) fn flag_iter_of(&self, class: ClassId, bits: Expr, site: Site) -> Expr {
-        let receiver = self.enum_value(class, site);
-        self.enum_method(receiver, "flag_iter", vec![bits], site)
+        self.flag_method(class, "flag_iter", bits, site)
     }
 
     /// `~value` at `node`, where `value` is a value of `class`, a flag, as
@@ -609,9 +616,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (value, value_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
         let site = self.site(node.range());
-        let receiver = self.enum_value(class, site);
         let bits = self.flag_bits(value, value_node)?;
-        let member = self.enum_method(receiver, "invert", vec![bits], site);
+        let member = self.flag_method(class, "invert", bits, site);
         Ok(self.seen_member(member, class, site))
     }
 

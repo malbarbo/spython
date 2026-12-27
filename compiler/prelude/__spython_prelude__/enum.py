@@ -22,31 +22,12 @@ class EnumType[M](Type):
     """The class `name` of the program, with its members in the order of the class and their
     values in `values`. Each name of `names` gives the member of `named` in the same place, and a
     member has a name for each later assignment of its value in the class. The names of a member
-    come together in `names`, its own name first.
-
-    `flag` is `True` for a `Flag` and an `IntFlag`, and `keep` is `True` for an `IntFlag`, which
-    keeps a bit of no member where a `Flag` raises. `hex` is `True` for the `RegexFlag` of `re`,
-    whose `_numeric_repr_` is `hex`, so the name of a pseudo-member writes those bits in hex. A
-    flag has the value of each member in `bits` and its own name in `canonical`, and `by_value`
-    keeps each pseudo-member that a value makes. The iteration of the class gives the members of
-    `singles`, which have a single bit, with their values in `single_bits` and their own names in
-    `single_names`."""
+    come together in `names`, its own name first."""
 
     members: List[M]
     values: List[object]
     by_name: Dict[str, M]
     by_value: Dict[object, M]
-    flag: bool
-    keep: bool
-    hex: bool
-    bits: List[int]
-    canonical: List[str]
-    singles: List[M]
-    single_bits: List[int]
-    single_names: List[str]
-    flag_mask: int
-    singles_mask: int
-    all_bits: int
 
     def __init__(
         self,
@@ -56,9 +37,6 @@ class EnumType[M](Type):
         values: List[object],
         names: List[str],
         named: List[M],
-        flag: bool,
-        keep: bool,
-        hex: bool,
         first: int,
         last: int,
     ) -> None:
@@ -69,81 +47,29 @@ class EnumType[M](Type):
         self.last = last
         self.members = members
         self.values = values
-        by_name: Dict[str, M] = Dict()
-        by_value: Dict[object, M] = Dict()
-        for i in range(len(members)):
-            by_value[values[i]] = members[i]
-        for i in range(len(names)):
-            by_name[names[i]] = named[i]
-        self.by_name = by_name
-        self.by_value = by_value
-        self.flag = flag
-        self.keep = keep
-        self.hex = hex
-        bits: List[int] = List()
-        canonical: List[str] = List()
-        singles: List[M] = List()
-        single_bits: List[int] = List()
-        single_names: List[str] = List()
-        flag_mask = 0
-        singles_mask = 0
-        # The own name of a member comes first among its names.
-        if flag:
-            j = 0
-            for i in range(len(members)):
-                b = as_int(values[i])
-                bits.append(b)
-                canonical.append(names[j])
-                while j < len(names) and same(named[j], members[i]):
-                    j += 1
-                flag_mask |= b
-                if bit_count(b) == 1:
-                    singles_mask |= b
-                    singles.append(members[i])
-                    single_bits.append(b)
-                    single_names.append(canonical[i])
-        self.bits = bits
-        self.canonical = canonical
-        self.singles = singles
-        self.single_bits = single_bits
-        self.single_names = single_names
-        self.flag_mask = flag_mask
-        self.singles_mask = singles_mask
-        self.all_bits = (1 << bit_length(flag_mask)) - 1
+        self.by_name = table_of(names, named)
+        self.by_value = table_of(values, members)
 
     def __bool__(self) -> bool:
         """A class is true, even an `Enum` without members."""
         return True
 
     def __len__(self) -> int:
-        if self.flag:
-            return len(self.singles)
         return len(self.members)
 
     def iter(self) -> ListIter[M]:
-        if self.flag:
-            return self.singles.iter()
         return self.members.iter()
 
     def __contains__(self, x: object) -> bool:
         """Returns `True` if `x` is a member or the value of a member, `False` otherwise. A value
-        is in the class when it is equal to the value of a member, with the value on the left. An
-        `int` is in a flag when it is the value of a member or a valid value, as `_missing_` finds."""
-        if self.is_member(x):
-            return True
-        if self.flag and is_int(x):
-            if self.by_value.get_or_none(x) is not None:
-                return True
-            return self.fits(self.exact(x))
-        return x in self.values
+        is in the class when it is equal to the value of a member, with the value on the left."""
+        return self.is_member(x) or x in self.values
 
     def __getitem__(self, name: str) -> M:
         return self.by_name[name]
 
     def call(self, value: object) -> M:
         """The member that `Cor(value)` gives. The class has members."""
-        if self.flag:
-            return self.flag_new(value)
         return self.new(value)
 
     def new(self, value: object) -> M:
@@ -170,11 +96,105 @@ class EnumType[M](Type):
         return "EnumType"
 
     def __repr__(self) -> str:
-        if self.flag:
-            return "<flag '" + self.__name__ + "'>"
         return "<enum '" + self.__name__ + "'>"
 
-    def flag_new(self, value: object) -> M:
+
+class FlagType[M](EnumType[M]):
+    """The class of a `Flag` or of an `IntFlag` of the program.
+
+    `keep` is `True` for an `IntFlag`, which keeps a bit of no member where a `Flag` raises. `hex`
+    is `True` for the `RegexFlag` of `re`, whose `_numeric_repr_` is `hex`, so the name of a
+    pseudo-member writes those bits in hex. The class has the value of each member in `bits` and
+    its own name in `canonical`, and `by_value` keeps each pseudo-member that a value makes. The
+    iteration of the class gives the members of `singles`, which have a single bit, with their
+    values in `single_bits` and their own names in `single_names`."""
+
+    keep: bool
+    hex: bool
+    bits: List[int]
+    canonical: List[str]
+    singles: List[M]
+    single_bits: List[int]
+    single_names: List[str]
+    flag_mask: int
+    singles_mask: int
+    all_bits: int
+
+    def __init__(
+        self,
+        name: str,
+        module: str,
+        members: List[M],
+        values: List[object],
+        names: List[str],
+        named: List[M],
+        first: int,
+        last: int,
+        keep: bool,
+        hex: bool,
+    ) -> None:
+        self.__name__ = name
+        self.__qualname__ = name
+        self.__module__ = module
+        self.first = first
+        self.last = last
+        self.members = members
+        self.values = values
+        self.by_name = table_of(names, named)
+        self.by_value = table_of(values, members)
+        self.keep = keep
+        self.hex = hex
+        bits: List[int] = List()
+        canonical: List[str] = List()
+        singles: List[M] = List()
+        single_bits: List[int] = List()
+        single_names: List[str] = List()
+        flag_mask = 0
+        singles_mask = 0
+        # The own name of a member comes first among its names.
+        j = 0
+        for i in range(len(members)):
+            b = as_int(values[i])
+            bits.append(b)
+            canonical.append(names[j])
+            while j < len(names) and same(named[j], members[i]):
+                j += 1
+            flag_mask |= b
+            if bit_count(b) == 1:
+                singles_mask |= b
+                singles.append(members[i])
+                single_bits.append(b)
+                single_names.append(canonical[i])
+        self.bits = bits
+        self.canonical = canonical
+        self.singles = singles
+        self.single_bits = single_bits
+        self.single_names = single_names
+        self.flag_mask = flag_mask
+        self.singles_mask = singles_mask
+        self.all_bits = (1 << bit_length(flag_mask)) - 1
+
+    def __len__(self) -> int:
+        return len(self.singles)
+
+    def iter(self) -> ListIter[M]:
+        return self.singles.iter()
+
+    def __contains__(self, x: object) -> bool:
+        """`__contains__` of a flag, where an `int` is also in the class when it is a valid value,
+        as `_missing_` finds."""
+        if self.is_member(x):
+            return True
+        if is_int(x):
+            if self.by_value.get_or_none(x) is not None:
+                return True
+            return self.fits(self.exact(x))
+        return x in self.values
+
+    def __repr__(self) -> str:
+        return "<flag '" + self.__name__ + "'>"
+
+    def new(self, value: object) -> M:
         """The member or the pseudo-member that `value` is or whose value `value` is, as
         `Enum.__new__` gives it for a flag, which calls `_missing_` for a value without a
         member."""
@@ -298,6 +318,14 @@ class EnumType[M](Type):
             if value & self.single_bits[i] != 0:
                 members.append(self.singles[i])
         return members.iter()
+
+
+def table_of[K, M](keys: List[K], members: List[M]) -> Dict[K, M]:
+    """Each key of `keys` with the member at the same index of `members`."""
+    table: Dict[K, M] = Dict()
+    for i in range(len(keys)):
+        table[keys[i]] = members[i]
+    return table
 
 
 def global_flag_repr(module: str, name: str, member: str | None, value: int) -> str:

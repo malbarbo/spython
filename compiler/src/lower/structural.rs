@@ -970,7 +970,7 @@ impl Lowering<'_, '_> {
         args: Vec<Expr>,
     ) -> Option<Expr> {
         self.prelude_file(class)?;
-        self.arm_call(self.method_func(class, name)?, object, args)
+        self.arm_call(self.dispatched_func(class, name)?, object, args)
     }
 
     /// The call of `func`, a method, on `object`, with `args` and the

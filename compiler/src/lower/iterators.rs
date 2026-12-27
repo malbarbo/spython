@@ -405,7 +405,7 @@ impl<'a> Lowering<'a, '_> {
             return Err(self.unsupported_type(node, "an iterable of this type"));
         };
         let func = match self.prelude_file(class) {
-            Some(_) => self.method_func(class, method),
+            Some(_) => self.dispatched_func(class, method),
             None => None,
         };
         let func = func.ok_or_else(|| self.unsupported_type(node, "an iterable of this type"))?;
@@ -666,7 +666,7 @@ impl<'a> Lowering<'a, '_> {
         if self.prelude_file(class).is_none() || self.is_iterator(class) {
             return None;
         }
-        self.method_func(class, "iter")
+        self.dispatched_func(class, "iter")
     }
 
     /// Returns `true` if `class` is a view of the keys or of the items of a
