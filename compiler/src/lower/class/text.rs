@@ -3,16 +3,31 @@
 use super::enum_members::{NAME, VALUE};
 use super::{Key, Kind};
 use crate::Error;
+use crate::cpython::frames::LibraryFrame;
+use crate::cpython::lib_path;
 use crate::ir::{ClassId, Expr, FUNCTION_REPR, FieldId, FuncId, Place, Rep, Site, Stmt, VarId};
 use crate::lower::build::{generated_call, own, param, read};
 use crate::lower::{HashSet, Lowering, unsupported};
 
-/// The path of the module `reprlib` of CPython 3.13 on Linux.
-const REPRLIB: &str = crate::cpython::lib_path!("reprlib.py");
+/// The frame of the function of `reprlib` that calls the `__repr__` of a
+/// dataclass.
+const REPR_WRAPPER: LibraryFrame = LibraryFrame {
+    path: lib_path!("reprlib.py"),
+    name: "wrapper",
+    line: 21,
+    code: "    result = user_function(self)\n",
+};
 
-/// The path of the module `collections` of CPython 3.13 on Linux, which
-/// writes the methods of a `NamedTuple`.
-const COLLECTIONS: &str = crate::cpython::lib_path!("collections/__init__.py");
+/// The frame of the `__repr__` of a `NamedTuple`.
+const NAMED_TUPLE_REPR: LibraryFrame = LibraryFrame {
+    path: lib_path!("collections/__init__.py"),
+    name: "__repr__",
+    line: 471,
+    code: concat!(
+        "    return self.__class__.__name__ + repr_fmt % self\n",
+        "                                     ~~~~~~~~~^~~~~~\n",
+    ),
+};
 
 impl<'a> Lowering<'a, '_> {
     /// The function that gives the `repr` of a value of `class` when
@@ -428,16 +443,7 @@ impl<'a> Lowering<'a, '_> {
         let func = self.reserve(vec![Rep::Object(class)], Rep::Str);
         // A field may hold an object of the class itself.
         self.classes.borrow_mut().get_mut(class).funcs.repr = Some(func);
-        let indent = " ".repeat(37);
-        let site = self.add_site(
-            format!("{COLLECTIONS}\n__repr__"),
-            471,
-            format!(
-                "  File \"{COLLECTIONS}\", line 471, in __repr__\n    \
-                 return self.__class__.__name__ + repr_fmt % self\n\
-                 {indent}~~~~~~~~~^~~~~~\n"
-            ),
-        );
+        let site = self.library_site(&NAMED_TUPLE_REPR);
         let mut parts = vec![Expr::Str(format!("{}(", def.name))];
         for (i, field) in fields.iter().enumerate() {
             let separator = if i > 0 { ", " } else { "" };
@@ -510,13 +516,7 @@ impl<'a> Lowering<'a, '_> {
     /// The site of the call in the function `wrapper` of `reprlib`, and the
     /// site of the code of the `__repr__` of `class`, a dataclass.
     pub(super) fn repr_sites(&self, class: ClassId) -> (Site, Site) {
-        let wrapper = self.add_site(
-            format!("{REPRLIB}\nwrapper"),
-            21,
-            format!(
-                "  File \"{REPRLIB}\", line 21, in wrapper\n    result = user_function(self)\n"
-            ),
-        );
+        let wrapper = self.library_site(&REPR_WRAPPER);
         let repr = self.dataclass_site(class, "__repr__", 0);
         (wrapper, repr)
     }

@@ -11,6 +11,7 @@ use super::form::is_filler;
 use super::{Checked, Field, InitField, InitVar, Kind, Method};
 use crate::Error;
 use crate::cpython::dataclasses::REPLACE_FRAMES;
+use crate::cpython::traceback;
 use crate::ir::{ClassId, Expr, FieldId, FuncId, Place, Rep, Site, Stmt, VarId};
 use crate::lower::binding::Bound;
 use crate::lower::build::{generated_call, load_global, own, param, read, try_switch, widen};
@@ -279,7 +280,7 @@ impl<'a> Lowering<'a, '_> {
         self.add_site(
             format!("<string>\n{name}"),
             line,
-            format!("  File \"<string>\", line {line}, in {name}\n"),
+            traceback::file_line("<string>", line, name),
         )
     }
 
