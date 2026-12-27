@@ -83,9 +83,9 @@ its first parameter when the name is `self`.
 
 1. Correct the two bugs, each in a commit of its own that starts with a failing
    test. The one of `a == t` needs no lint off, so it does not wait for this
-   plan: the correction is in the fork of ruff. A test of `a == True` or of `mro` needs `compile_file_with` of
-   `compiler/tests/run/main.rs`, which lets lints through, until step 2. `mro`
-   is refused with a message.
+   plan: the correction is in the fork of ruff, on 2026-12-27. A test of `mro`
+   needs `compile_file_with` of `compiler/tests/run/main.rs`, which lets lints
+   through, until step 2. `mro` is refused with a message.
 2. A function of the lint and the level gives the severity, and
    `make_lint_diagnostic` takes the level, so no place that reports a lint
    decides alone. Its callers are `Checker::push` and `check_unused_variables`
@@ -121,6 +121,10 @@ its first parameter when the name is `self`.
     - `needless-bool` and `true-false-comparison` report only a `bool`, and
       `needless-bool` with another type leaves the program to
       `non-boolean-condition` at the levels that have it.
+
+6. `non-lowercase-variable-in-function` does not look at a variable that an
+   example of a doctest assigns, at every level. A function that an example
+   defines is still a function, so the lint looks at its variables.
 
 ## What does not change
 
@@ -163,7 +167,7 @@ its first parameter when the name is `self`.
 2. A variable of a doctest. `>>> Y = 1` gives
    `non-lowercase-variable-in-function`, because the check puts the examples in
    a function, but CPython runs them as code of a module, where the lint says
-   nothing. Suggestion: no lint there, at every level.
+   nothing. Decided on 2026-12-27: no lint there, at every level (step 6).
 3. A way to turn a warning off. There is none: `ignore-comment` refuses the
    comments, and the CLI has no option. A program shows its warnings at each
    run. Suggestion: none in this plan.

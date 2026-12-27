@@ -22,7 +22,7 @@ against the tree on 2026-12-27, at the commit that edits this line.
   user.
 - **The lints of style as warnings at level 5**
   (`plans/020-the-lints-of-style-are-warnings-at-level-5.md`): reviewed,
-  with three decisions of the user open, for after plan 019.
+  with one decision of the user open, for after plan 019.
 - **A directory `_spython_lib/spython/` of the user**: the checker skips each
   file in it (`is_lib_path` in `engine/src/spython_lib.rs`), and the compiler
   takes it.
