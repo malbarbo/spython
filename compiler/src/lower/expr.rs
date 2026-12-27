@@ -11,21 +11,15 @@ use super::intrinsics::{machine_binary, machine_compare};
 use super::number::{float_value, int_of};
 use super::set::SetUse;
 use super::shapes::{Shape, expr_shape};
-use super::split::Substitute;
 use super::structural::{Kind, Method};
 use super::subscript::index_nodes;
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{
-    ArithOp, BitOp, ClassId, CmpOp, DivOp, Expr, FloatOp, LogicOp, MinMaxOp, Rep, Site, Stmt,
-};
+use crate::ir::{ArithOp, BitOp, ClassId, CmpOp, DivOp, Expr, FloatOp, LogicOp, Rep, Site, Stmt};
 
 /// The range of an `int`, which has to fit in 31 bits.
 const INT_MIN: i64 = -(1 << 30);
 const INT_MAX: i64 = (1 << 30) - 1;
-
-/// The builtins that take a value of a protocol as their first argument.
-const PROTOCOL_BUILTINS: [&str; 7] = ["abs", "float", "int", "iter", "len", "reversed", "round"];
 
 impl<'a> Lowering<'a, '_> {
     /// The truth of `expr` as a `bool`, where only the truth matters, as
@@ -449,185 +443,6 @@ impl<'a> Lowering<'a, '_> {
                 Ok(Expr::block(reads, value))
             }
             _ => Err(unsupported(expr, "this expression")),
-        }
-    }
-
-    /// `expr`, the call `call`, where a builtin that consumes an iterable,
-    /// `len`, or `int`, `float`, `abs` or `round` of a union that is not a
-    /// union of numbers, takes a value of a union as its one argument. The
-    /// argument runs once, and the call takes the value of each type apart.
-    fn split_call(&self, expr: &ast::Expr, call: &ast::ExprCall) -> Result<Expr, Error> {
-        let name = self.builtin_name(&call.func);
-        let name = name.as_deref();
-        let consumer = matches!(
-            name,
-            Some("sum" | "min" | "max" | "any" | "all" | "sorted" | "set" | "frozenset")
-                | Some("list" | "tuple" | "enumerate" | "reversed" | "len")
-        );
-        if let Some(value) = self.protocol_builtin(call, name)? {
-            return Ok(value);
-        }
-        let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
-            return self.call_expr(call, name);
-        };
-        if consumer && arg.is_name_expr() {
-            let value = self.expr(arg)?;
-            if self.seen_tuple(&value).is_some() {
-                let value = self.items_only(value);
-                (self.context.substitutes.borrow_mut())
-                    .push((arg.range(), Substitute::Once(value)));
-                return self.call_expr(call, name);
-            }
-        }
-        // The prelude takes a union of numbers as it is, and the arms take
-        // another union.
-        let number = matches!(name, Some("int" | "float" | "abs" | "round"));
-        let split = match self.rep_of(expr_shape(self.model(), arg)) {
-            Some(Rep::Uniform | Rep::ObjectOrNone(_)) if consumer => true,
-            Some(Rep::Uniform) if number => !self.is_number_union(arg),
-            _ => false,
-        };
-        if !split {
-            return self.call_expr(call, name);
-        }
-        let value = self.expr(arg)?;
-        let Some(reps) = self.union_reps(&value, arg) else {
-            self.context
-                .substitutes
-                .borrow_mut()
-                .push((arg.range(), Substitute::Once(value)));
-            return self.call_expr(call, name);
-        };
-        self.by_reps_as(expr, [(value, reps)], &|[value]| {
-            self.context
-                .substitutes
-                .borrow_mut()
-                .push((arg.range(), Substitute::Once(value)));
-            self.call_expr(call, name)
-        })
-    }
-
-    /// The call `call` of the builtin `name` on a value of a protocol, as
-    /// its first argument, and `None` for another call. The arguments run
-    /// once, and each arm of [`Self::protocol_op`] lowers the call again
-    /// with the value of its type.
-    fn protocol_builtin(
-        &self,
-        call: &ast::ExprCall,
-        name: Option<&str>,
-    ) -> Result<Option<Expr>, Error> {
-        let Some(name) = PROTOCOL_BUILTINS.into_iter().find(|n| Some(*n) == name) else {
-            return Ok(None);
-        };
-        let ([first, rest @ ..], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
-            return Ok(None);
-        };
-        if rest.len() > 1 {
-            return Ok(None);
-        }
-        let Some(protocol) = self.protocol_of(first) else {
-            return Ok(None);
-        };
-        let value = self.expr(first)?;
-        if value.rep() != Rep::Uniform {
-            self.context
-                .substitutes
-                .borrow_mut()
-                .push((first.range(), Substitute::Once(value)));
-            return self.call_expr(call, Some(name)).map(Some);
-        }
-        // `len` and `int` give an `int`, and `float` a `float`, of any type.
-        let ret = match name {
-            "len" | "int" => Rep::Int,
-            "float" => Rep::Float,
-            _ => self.result_rep(call)?,
-        };
-        let rest: Vec<&ast::Expr> = rest.iter().collect();
-        let (args, held) = self.protocol_operands(vec![value], &rest)?;
-        let owned = call.clone();
-        let first = first.range();
-        let value = self.protocol_op(call, &protocol, (args, 0, ret), move |this, mut ops| {
-            let value = ops.swap_remove(0);
-            (this.context.substitutes.borrow_mut()).push((first, Substitute::Once(value)));
-            this.substituting(&owned, &held, || this.call_expr(&owned, Some(name)))
-        })?;
-        Ok(Some(value))
-    }
-
-    /// The call `call`, of the builtin `name`, of a member of `math` or
-    /// `typing`, or of another callable.
-    fn call_expr(&self, call: &ast::ExprCall, name: Option<&str>) -> Result<Expr, Error> {
-        match name {
-            Some("print") => self.print(call),
-            Some("len") => self.len(call),
-            Some("abs") => self.abs(call),
-            Some("divmod") => self.divmod(call),
-            Some("hash") => self.hash(call),
-            Some("id") => self.id(call),
-            Some("pow") => self.pow(call),
-            Some("round") => self.round(call),
-            Some("bool") => self.bool(call),
-            Some("isinstance") => self.isinstance(call),
-            Some("type") => self.type_call(call),
-            Some("object") => self.object_call(call),
-            Some("issubclass") => self.issubclass(call),
-            Some("float") => self.float(call),
-            Some("int") => self.int(call),
-            Some("str") => self.str(call),
-            Some("repr") => self.repr(call),
-            Some("format") => self.format_call(call),
-            Some("ord") => self.ord(call),
-            Some("chr") => self.chr(call),
-            Some("list") => self.list_builtin(call),
-            Some("tuple") => self.tuple_builtin(call),
-            Some("set") => self.set_call(call),
-            Some("frozenset") => self.frozenset_call(call),
-            Some("dict") => self.dict_call(call),
-            Some("min") => self.min_max(call, MinMaxOp::Min),
-            Some("max") => self.min_max(call, MinMaxOp::Max),
-            Some("sum") => self.sum(call),
-            Some("sorted") => self.sorted(call),
-            Some("any") => self.any_all(call, "any_of"),
-            Some("enumerate") => self.enumerate(call),
-            Some("zip") => self.zip(call),
-            Some("map") => self.map(call),
-            Some("filter") => self.filter(call),
-            Some("reversed") => self.reversed(call),
-            Some("iter") => self.iter_builtin(call),
-            Some("next") => self.next_builtin(call),
-            Some("range") => self.range_value(call),
-            Some("all") => self.any_all(call, "all_of"),
-            Some(name) if let Some(unit) = self.prelude_builtin(name) => {
-                self.bound_call(call, (unit, name), None)
-            }
-            _ => match self.library_member(&call.func) {
-                Some((read, module, member)) if module == "math" => {
-                    self.math_call(call, read, &member)
-                }
-                Some((read, module, member)) if module == "typing" => {
-                    self.typing_call(call, read, &member)
-                }
-                Some((read, module, member)) if module == "dataclasses" => {
-                    self.dataclasses_call(call, read, &member)
-                }
-                Some((read, module, member)) if module == "re" => {
-                    let value = match self.enum_class_of(&call.func) {
-                        Some(class) => self.enum_call(call, class)?,
-                        None if let Some(class) = self.prelude_exception_call(call) => {
-                            self.construct_exception(call, class)?
-                        }
-                        None => {
-                            let unit = self.prelude_unit("re").expect("the re of the prelude");
-                            self.bound_call(call, (unit, &member), None)?
-                        }
-                    };
-                    self.after_member(read, value)
-                }
-                _ => match self.sys_stream_call(call) {
-                    Some(value) => value,
-                    None => self.call(call),
-                },
-            },
         }
     }
 

@@ -3,6 +3,7 @@
 mod binding;
 mod build;
 mod builtin_value;
+mod builtins;
 mod call;
 mod capture;
 mod class;
