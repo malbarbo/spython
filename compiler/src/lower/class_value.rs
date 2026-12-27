@@ -7,9 +7,9 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::HasType;
 
-use super::binding::{Bound, unpacks};
+use super::binding::unpacks;
 use super::build::{generated_call, load_global, param, read, widen};
-use super::class::{InitDefault, Kind, Objects};
+use super::class::{Kind, Objects};
 use super::params::{Param, ParamKind, params_of};
 use super::shapes::{ClassId as CheckerClass, Shape, expr_shape, is_builtins};
 use super::split::HeldNode;
@@ -547,107 +547,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.define_with(func, false, &[], body);
         self.class_constructors.borrow_mut().insert(class, func);
         Ok(func)
-    }
-
-    /// The values of the parameters of `init`, the function that makes or
-    /// fills an object of `owner`, a dataclass or a `NamedTuple`, after its
-    /// first `skip`, for the list and the `dict` that a constructor takes.
-    /// `bind` of the prelude binds them, with `receiver` before the fields
-    /// as CPython counts it, and the statement goes at the end of `body`.
-    /// A field of a factory takes a new value as its default, and its flag
-    /// says that it has one.
-    fn field_values(
-        &self,
-        call: &ast::ExprCall,
-        (owner, init, skip): (ClassId, FuncId, usize),
-        receiver: &str,
-        qualified: String,
-        body: &mut Vec<Stmt>,
-    ) -> Result<Vec<Expr>, Error> {
-        if self.has_keyword_only_fields(owner) {
-            return Err(unsupported(
-                call,
-                "a call of a dataclass with keyword-only fields and these arguments",
-            ));
-        }
-        let (lists, dicts) = self.binder_lists();
-        let sig = self.funcs.borrow().get(init).clone();
-        let fields = self.init_layout(owner);
-        let reps = sig.params.get(skip..).unwrap_or_default();
-        let fills = sig.fills.get(skip..).unwrap_or_default();
-        let self_param = Bound {
-            name: receiver.to_owned(),
-            kind: ParamKind::Positional,
-            default: None,
-            rep: Rep::Uniform,
-        };
-        let params = std::iter::once(self_param)
-            .chain((fields.iter().enumerate()).map(|(i, param)| {
-                let rep = *reps.get(i).expect("a parameter of each field");
-                let default = match param.default.is_factory() {
-                    true => Some(self.factory_value(rep, Site::NONE)),
-                    false => fills.get(i).and_then(|fill| fill.load(rep)),
-                };
-                Bound {
-                    name: param.name.clone(),
-                    kind: ParamKind::Positional,
-                    default,
-                    rep,
-                }
-            }))
-            .collect();
-        let (bind, values) = self.bind_values(
-            qualified,
-            params,
-            Some(&|| Expr::None),
-            (param(0, lists), param(1, dicts)),
-            VarId::new(3),
-        );
-        body.push(bind);
-        // The flags of the factories follow the fields.
-        let flags = reps.len() - fields.len();
-        Ok((values.into_iter().skip(1))
-            .chain((0..flags).map(|_| Expr::Bool(true)))
-            .collect())
-    }
-
-    /// Returns `true` if `class`, a dataclass, or a dataclass that it
-    /// descends from takes a field by name alone, through `kw_only=True`,
-    /// `KW_ONLY` or `field(kw_only=...)`, `false` otherwise.
-    fn has_keyword_only_fields(&self, class: ClassId) -> bool {
-        let chain: Vec<ClassId> = self.classes.borrow().chain(class).collect();
-        chain.into_iter().any(|class| {
-            let (kind, def) = {
-                let classes = self.classes.borrow();
-                let declared = classes.get(class);
-                (declared.kind, declared.statement)
-            };
-            let Kind::Dataclass(options) = kind else {
-                return false;
-            };
-            options.kw_only
-                || def.is_some_and(|def| {
-                    def.body.iter().any(|stmt| {
-                        let ast::Stmt::AnnAssign(node) = stmt else {
-                            return false;
-                        };
-                        self.is_kw_only(node)
-                            || (node.value.as_deref())
-                                .and_then(|value| self.field_call(value))
-                                .is_some_and(|field| {
-                                    field.arguments.find_keyword("kw_only").is_some()
-                                })
-                    })
-                })
-        })
-    }
-
-    /// The parameters of the `__init__` of `class`, a dataclass or a
-    /// `NamedTuple`, each with whether it has a default.
-    fn field_params(&self, class: ClassId) -> Vec<(String, bool)> {
-        (self.init_layout(class).into_iter())
-            .map(|param| (param.name, param.default != InitDefault::Required))
-            .collect()
     }
 
     /// The class of `object`, an object of exactly `class`, as an object

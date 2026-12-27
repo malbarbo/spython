@@ -101,28 +101,6 @@ is the rest.
 
 ## Where the code lives
 
-- **R005**, medium, `compiler/src/lower/class.rs:4888`: The methods that the
-  decorator of a dataclass writes are scattered through class.rs between the
-  code of every other class.
-  Also: `compiler/src/lower/class.rs:5031`, `compiler/src/lower/class.rs:5564`,
-  `compiler/src/lower/class.rs:5643`, `compiler/src/lower/class.rs:5764` and 6
-  more.
-  Seen: dataclass_repr, the dataclass_line and dataclass_site text,
-  init_params, reinit, class_init, inherited_init, fill_factories,
-  post_init_call, replace, declare_init_vars, check_post_init_*, dataclass_form
-  and field_spec are spread between lines 1864 and 7520 of an 8622-line file,
-  among code for every class. field_values, field_params and
-  has_keyword_only_fields of the same __init__ are in class_value.rs:555-670.
-  The wrong order of the InitVars (R001) sits in both files, in init_params and
-  field_bindings and again in field_params. The claim that class.rs had it
-  right is not exact: only the direct call is right, since the checker binds it
-  by name.
-  Proposal: Make lower/dataclass.rs with the functions named, plus
-  declare_init_vars, check_post_init_of, check_post_init_params, fields_where,
-  left_alone, the defaults (class_value, class_values), factory_class,
-  factory_value, Options and FieldOptions, and with field_values, field_params
-  and has_keyword_only_fields from class_value.rs. Do it after the fix of R001,
-  so that the layout of the parameters moves as one piece.
 - **R199**, medium, `compiler/src/lower/class.rs:1`: class.rs (8622 lines) and
   mod.rs (4202 lines) hold most subjects of the lowering, so the file name no
   longer says where code is: proposed layout of lower/.

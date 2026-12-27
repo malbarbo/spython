@@ -6,9 +6,10 @@ use ruff_text_size::Ranged;
 use ty_module_resolver::KnownModule;
 use ty_python_semantic::types::KnownClass;
 
+use super::dataclass::{Options, dataclass_fields};
 use super::{
-    COMPILED_SPECIAL, Checked, Implicit, InitCalls, Kind, Method, MethodKind, Options,
-    dataclass_fields, is_conversion, is_special,
+    COMPILED_SPECIAL, Checked, Implicit, InitCalls, Kind, Method, MethodKind, is_conversion,
+    is_special,
 };
 use crate::Error;
 use crate::cpython::Class;
