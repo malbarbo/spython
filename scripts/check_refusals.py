@@ -3,20 +3,23 @@
 Usage: python3 scripts/check_refusals.py [--write]
 
 A message is the text with which the lowering refuses a program, or stops one
-with a limit that names a construct. The ones without a test are in
+with a limit that names a construct, or the one of a `stop_unsupported` of the
+prelude. The ones without a test are in
 `scripts/untested_refusals.txt`, which may only get shorter: a message that is
 not there needs a test, and a line whose message has a test, or that no code
 has, goes away. `--write` writes the file again, after the text of a message
 changes.
 """
 
+import ast
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LOWER = ROOT / "compiler" / "src" / "lower"
-TESTS = ROOT / "compiler" / "tests" / "run"
+PRELUDE = ROOT / "compiler" / "prelude"
+TESTS = ROOT / "compiler" / "tests"
 UNTESTED = ROOT / "scripts" / "untested_refusals.txt"
 
 REFUSAL = re.compile(
@@ -80,10 +83,24 @@ def messages(path: Path) -> set[str]:
     return {text_of(text) for text in found}
 
 
+def prelude_messages(path: Path) -> set[str]:
+    """Give the text of each `stop_unsupported` of `path`, a file of the prelude."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        match node:
+            case ast.Call(
+                func=ast.Name("stop_unsupported"), args=[ast.Constant(str(text))]
+            ):
+                found.add(text)
+    return found
+
+
 def untested() -> list[str]:
     """Give the messages that no test has, in order."""
     found = {text for path in LOWER.rglob("*.rs") for text in messages(path)}
-    tests = text_of("\n".join(path.read_text() for path in sorted(TESTS.glob("*.rs"))))
+    found |= {text for path in PRELUDE.rglob("*.py") for text in prelude_messages(path)}
+    files = sorted((TESTS / "run").glob("*.rs")) + sorted((TESTS / "re").glob("*.py"))
+    tests = text_of("\n".join(path.read_text() for path in files))
     return sorted(
         text for text in found if not all(part in tests for part in HOLE.split(text))
     )

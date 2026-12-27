@@ -223,7 +223,9 @@ standard library meets it, or after plan 014.
 - A generator, or another value whose class the compiler does not know,
   in a nested target or the target of a `for` is refused with "an
   unpacking of a value of this type", as `(p, q), r = (g(), 3)` or
-  `for a, b in [g()]:`, since only the node of a value gives its type.
+  `for a, b in [g()]:`, since only the node of a value gives its type. With
+  the `Shape` of the value in place of the node, `assign_to` would take them,
+  and `assign_value` would not look at the value twice.
 - (F28) A traceback of the wasmgc backend names the main file by the path that
   the user typed, and CPython by the absolute path.
 - The runner of the doctests of RustPython, `engine/src/doctest_runner.py`,
@@ -402,6 +404,19 @@ standard library meets it, or after plan 014.
   Write the ones of a file of `compiler/src/lower/` when a change touches it.
   A message that no program reaches becomes an `unreachable!`, once it is shown
   that the checker refuses the program.
+- A function that the lowering reserves and that then fails leaves its table
+  through `or_abandon`, which each of the seven places that reserve one calls.
+  A function that found it in the table before the error keeps a call of code
+  that never runs. No program is known to get there. A journal of the tables,
+  undone where the error is dropped, would cover both (the /simplify of wave B
+  of plan 019).
+- The function of a method of a structural type ends with an `Unreachable`, for
+  the classes that `may_reach` leaves out, so a wrong answer there is a trap. A
+  limit with the type of the value, as the end of `protocol_body` has, would say
+  what happened, for more bytes.
+- `cached_exception` takes the name of an exception as a `str`, and
+  `exception_class` as a value of `Class`. An enum of `lower/` can name all of
+  them.
 
 ## The image library, left for later
 

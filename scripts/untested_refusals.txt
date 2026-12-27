@@ -39,6 +39,7 @@ a call of tuple with these arguments
 a call with these arguments of a method that a type of the value lacks
 a capture of a variable of None
 a capture of a variable of this type
+a category of the locale in a regular expression
 a cause of this type
 a chain of comparisons of machine integers
 a chain of comparisons of this type
@@ -72,14 +73,22 @@ a method without self
 a module in a type
 a name in a type before its import
 a name near a name of the class
+a name of a character in a pattern, which needs unicodedata
 a name of a class and of a function
 a name of a class and of a variable
 a name of a function and of a variable
 a name that the module does not assign
 a name whose functions have two types
+a pattern with 100 or more nested groups
+a pattern with a possible nested set, which gives FutureWarning
+a pattern with a possible set difference, which gives FutureWarning
+a pattern with a possible set operation, which gives FutureWarning
+a position of the locale in a regular expression
 a property of super()
 a range with these arguments
 a read of this form
+a reference to an open group in a pattern
+a repetition number of 2**30 - 1 or more
 a result of this type
 a return of None
 a return of this type
@@ -124,6 +133,7 @@ an index out of range
 an item of this type
 an iterable whose items do not convert
 an iterator of this type
+an operation of the locale in a regular expression
 an operation on an object of a union
 an operator on a value that is not a number
 an operator on a view of a dict of this type
