@@ -377,16 +377,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Lowers the functions of the queue after the ones in `funcs`. The
     /// lowering of a function may declare another one, which goes to the
-    /// end of the queue.
-    /// A function that the compiler writes and has no code yet, as the
-    /// function of a slot, keeps its place with an empty function until
-    /// the code comes. Returns `true` if a function of `funcs` is new or has
+    /// end of the queue. A function that the compiler writes is `None` until
+    /// its code comes, as the function of a slot. Returns `true` if a function of `funcs` is new or has
     /// new code, `false` otherwise.
-    pub(super) fn lower_queue(&self, funcs: &mut Vec<Func>) -> Result<bool, Error> {
+    pub(super) fn lower_queue(&self, funcs: &mut Vec<Option<Func>>) -> Result<bool, Error> {
         let mut worked = false;
         for (i, func) in funcs.iter_mut().enumerate() {
             if let Some(lowered) = self.lowered.borrow_mut().remove(&i) {
-                *func = lowered;
+                *func = Some(lowered);
                 worked = true;
             }
         }
@@ -395,9 +393,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let lowered = self.lowered.borrow_mut().remove(&id.index());
             let has_def = self.funcs.borrow().get(id).def.is_some();
             funcs.push(match lowered {
-                Some(func) => func,
-                None if has_def => self.func(id).0?,
-                None => Func::new(false, 0, Vec::new(), Rep::None, Vec::new()),
+                Some(func) => Some(func),
+                None if has_def => Some(self.func(id).0?),
+                None => None,
             });
             worked = true;
         }

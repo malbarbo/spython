@@ -245,11 +245,10 @@ fn lower_program(
         Some(_) => Some(lowering.tests_driver()?),
         None => None,
     };
-    let mut funcs: Vec<Func> = Vec::new();
-    let str_repr = lowering.finish(&mut funcs, &mut raising)?;
+    let (mut funcs, str_repr) = lowering.finish(&mut raising)?;
     debug_assert!(
         lowering.lowered.borrow().is_empty(),
-        "a function without code"
+        "code without a function"
     );
     // The code of a module of the prelude has no effect that the program
     // sees, so it runs before the program, after the modules whose globals

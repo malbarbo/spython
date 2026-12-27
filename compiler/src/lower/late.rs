@@ -141,15 +141,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `repr` of a `str` for the `repr` of a uniform value, if any.
     pub(super) fn finish(
         &self,
-        funcs: &mut Vec<Func>,
         raising: &mut Raising,
-    ) -> Result<Option<FuncId>, Error> {
+    ) -> Result<(Vec<Func>, Option<FuncId>), Error> {
+        let mut funcs: Vec<Option<Func>> = Vec::new();
         let mut str_repr = None;
         // The classes up to here have the function of their `repr`, and of
         // their `str`.
         let mut with_repr = 0;
         let mut with_str = 0;
-        self.lower_queue(funcs)?;
+        self.lower_queue(&mut funcs)?;
         let mut worked = true;
         while worked {
             worked = false;
@@ -173,14 +173,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
             worked |= self.declare_copy_eqs();
             worked |= self.declare_tuple_eqs()?;
             worked |= self.define_late()?;
-            worked |= self.lower_queue(funcs)?;
+            worked |= self.lower_queue(&mut funcs)?;
             // The code of the round may create the first `SystemExit`.
             if raising.exit.is_none() {
                 raising.exit = self.system_exit()?;
                 worked |= raising.exit.is_some();
             }
         }
-        Ok(str_repr.flatten())
+        let funcs = (funcs.into_iter().enumerate())
+            .map(|(i, func)| {
+                func.unwrap_or_else(|| {
+                    let funcs = self.funcs.borrow();
+                    let sig = funcs.get(FuncId::new(i));
+                    unreachable!(
+                        "no code for the function {i}, {:?} -> {:?}",
+                        sig.params, sig.ret
+                    )
+                })
+            })
+            .collect();
+        Ok((funcs, str_repr.flatten()))
     }
 
     /// Writes again the code of each late function whose classes changed.

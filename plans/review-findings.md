@@ -525,17 +525,6 @@ is the rest.
   exceptions.rs, name_error.rs and tuple.rs. A field with a second reader gets
   a method of the owner. Do it after the Context of 232, which takes other
   fields out of Lowering, one file per commit.
-- **R220**, low, `compiler/src/lower/mod.rs:3589`: A reserved function that
-  never gets its code becomes an empty function in silence.
-  Also: `compiler/src/lower/mod.rs:3604`, `compiler/src/lower/mod.rs:296`,
-  `compiler/src/lower/mod.rs:3167`, `compiler/src/lower/mod.rs:3190`.
-  Proposal: Keep `Vec<Option<Func>>` through the rounds, and after the loop
-  turn it into `Vec<Func>` with a panic that names the FuncId and its
-  signature. First run the whole test suite with the check, since a function
-  reserved and never called may have no code on purpose; such a place should
-  then reserve later or define a `Stmt::Unreachable`. The readers of `funcs`
-  between the rounds must take the Option. Correct the text of the assertion to
-  "code without a function".
 - **R223**, low, in part, `compiler/src/lower/special.rs:776`: Pairs and tuples
   with a `bool` that has no name.
   Also: `compiler/src/lower/special.rs:25`,
