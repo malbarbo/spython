@@ -57,6 +57,10 @@ pub(crate) struct Program {
     pub wasi: Wasi,
 }
 
+/// The field of a member of an `Enum` that holds its value, after the one
+/// that holds its name.
+pub const MEMBER_VALUE: u32 = 1;
+
 /// What a program asks of WASI besides its output, so that the module
 /// imports only the functions that it calls.
 #[derive(Debug, Clone, Copy, Default)]

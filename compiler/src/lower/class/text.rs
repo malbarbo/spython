@@ -1,11 +1,11 @@
 //! The `str`, the `repr` and the `format` of an object.
 
+use super::enum_members::{NAME, VALUE};
 use super::{Key, Kind};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FUNCTION_REPR, FuncId, Place, Rep, Site, Stmt, VarId};
 use crate::lower::build::{generated_call, own, param, read};
-use crate::lower::enums::{NAME, VALUE};
 use crate::lower::{HashSet, Lowering, unsupported};
 
 /// The path of the module `reprlib` of CPython 3.13 on Linux.
@@ -438,8 +438,7 @@ impl<'a> Lowering<'a, '_> {
         for (i, (name, _)) in fields.iter().enumerate() {
             let separator = if i > 0 { ", " } else { "" };
             parts.push(Expr::Str(format!("{separator}{name}=")));
-            let field = u32::try_from(i).expect("fewer than 2^32 fields");
-            parts.push(self.repr_at(self.own_field(class, field), site)?);
+            parts.push(self.repr_at(self.own_field(class, i), site)?);
         }
         parts.push(Expr::Str(")".to_owned()));
         self.define(
@@ -464,7 +463,6 @@ impl<'a> Lowering<'a, '_> {
                 if field > 0 {
                     parts.push(Expr::Str(", ".to_owned()));
                 }
-                let field = u32::try_from(field).expect("fewer than 2^32 items");
                 parts.push(self.repr_at(self.own_field(class, field), Site::NONE)?);
             }
             let end = if count == 1 { ",)" } else { ")" };

@@ -21,7 +21,8 @@ use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_
 use crate::ir::{
     ArithOp, ArrayId, ArrayType, BitOp, Capture as CaptureOf, Case, Choice, ClassId, CmpOp,
     CodePointSet, DivOp, FUNCTION_REPR, FloatFunc2, FloatOp, FuncId, FuncType, FuncTypeId,
-    Identity, Literal, MathFunc, MathFunc2, Raising, Rep, SiteFrame, UserClass, ValueKind,
+    Identity, Literal, MEMBER_VALUE, MathFunc, MathFunc2, Raising, Rep, SiteFrame, UserClass,
+    ValueKind,
 };
 use array::ArrayRepr;
 use float::FloatRepr;
@@ -189,9 +190,6 @@ pub(crate) struct Types<'p> {
     /// Whether the program sets the cause of an exception.
     pub chained: bool,
 }
-
-/// The field `value` of a member of an `IntEnum`, after `name`.
-const INT_MEMBER_VALUE: u32 = 1;
 
 impl Reprs {
     /// The representations of a module with the types of `types`, which
@@ -1529,7 +1527,7 @@ impl Reprs {
                     f.if_(BlockType::Result(self.int_type()));
                     f.ins().local_get(value);
                     dispatch::cast_class(f, &self.layout, class);
-                    self.field(f, class, INT_MEMBER_VALUE, Rep::Int);
+                    self.field(f, class, MEMBER_VALUE, Rep::Int);
                     f.else_();
                     f.ins().local_get(value);
                     self.uniform.unbox_bool(m, f);

@@ -7,7 +7,7 @@ use ty_python_semantic::types::KnownClass;
 use super::declare::is_special;
 use super::form::is_filler;
 use super::text::is_conversion;
-use super::{Classes, Declared, Kind, Method, OWN};
+use super::{Classes, Declared, Kind, Method};
 use crate::Error;
 use crate::ir::{ClassId, Expr, Literal, Rep};
 use crate::lower::expr::{int_literal, is_literal};
@@ -40,6 +40,30 @@ impl Member {
     pub fn is_named(&self, name: &str) -> bool {
         self.name == name || self.aliases.iter().any(|alias| alias == name)
     }
+}
+
+/// The field of a member that holds its name, by the order of
+/// [`member_fields`].
+pub(in crate::lower) const NAME: usize = 0;
+
+/// The field of a member that holds its value.
+pub(in crate::lower) const VALUE: usize = crate::ir::MEMBER_VALUE as usize;
+
+/// The field of a member of a `StrEnum` that holds the `str` of the member.
+pub(in crate::lower) const OWN: usize = 2;
+
+/// The name of the field [`OWN`], which no attribute of the program has.
+const OWN_NAME: &str = "$own";
+
+/// The first fields of a member, whose name is a value of `name` and whose
+/// value one of `value`. The member of a `StrEnum` has its `str` too, which
+/// `own` tells. The fields of the `__init__` of the class come after them.
+pub(super) fn member_fields(name: Rep, value: Rep, own: bool) -> Vec<(String, Rep)> {
+    let own = own.then_some((OWN_NAME, Rep::Str));
+    (["name", "value"].into_iter().zip([name, value]))
+        .chain(own)
+        .map(|(name, rep)| (name.to_owned(), rep))
+        .collect()
 }
 
 impl<'a, 'db> Lowering<'a, 'db> {
@@ -97,18 +121,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// declares. It has the fields of a member of an `IntEnum`, and no
     /// object of its own. A pseudo-member of an `IntFlag` may have no name.
     pub(super) fn int_member(&self) -> ClassId {
-        let fields = vec![
-            ("name".to_owned(), Rep::StrOrNone),
-            ("value".to_owned(), Rep::Int),
-        ];
+        let fields = member_fields(Rep::StrOrNone, Rep::Int, false);
         self.member_base(|classes| &mut classes.int_member, fields)
     }
 
     /// The base of each `StrEnum`, which the first call declares. It has
     /// the fields of a member of a `StrEnum`, and no object of its own.
     pub(super) fn str_member(&self) -> ClassId {
-        let fields = ["name", "value", OWN].map(|name| (name.to_owned(), Rep::Str));
-        self.member_base(|classes| &mut classes.str_member, fields.into())
+        let fields = member_fields(Rep::Str, Rep::Str, true);
+        self.member_base(|classes| &mut classes.str_member, fields)
     }
 
     /// The base of members in `slot` of the classes, which the first call

@@ -11,7 +11,7 @@ use ty_module_resolver::KnownModule;
 
 use super::build::{generated_call, param, switch, widen};
 use super::class::MethodKind;
-use super::enums::VALUE;
+use super::class::enum_members::VALUE;
 use super::reps::TypeArg;
 use super::shapes::{Builtin, ClassId as CheckerClass, Shape, expr_shape, is_module};
 use super::{Lowering, unsupported};
@@ -664,7 +664,7 @@ impl Lowering<'_, '_> {
             return (call.method != Method::Reversed).then_some(object);
         }
         if self.classes.borrow().get(class).flag.is_some() {
-            let bits = self.field_at(object, class, VALUE as usize);
+            let bits = self.field_at(object, class, VALUE);
             return (call.method != Method::Reversed)
                 .then(|| self.flag_iter_of(class, bits, Site::NONE));
         }

@@ -274,8 +274,7 @@ impl Lowering<'_, '_> {
             .into_iter()
             .map(|(i, shape)| {
                 let theirs = self.field_at(other(), class, i);
-                let field = u32::try_from(i).expect("fewer than 2^32 fields");
-                self.field_eq(self.own_field(class, field), theirs, site, shape)
+                self.field_eq(self.own_field(class, i), theirs, site, shape)
             })
             .collect::<Result<Vec<_>, Error>>()?
             .into_iter()

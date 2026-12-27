@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{generated_call, param, switch, try_switch, widen};
-use super::enums::VALUE;
+use super::class::enum_members::VALUE;
 use super::flow::return_values;
 use super::operators::{ARITH, COMPARE, Op, Side, arith_methods, bit_op, inplace_method};
 use super::reps::arg_rep;

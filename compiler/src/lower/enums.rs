@@ -6,6 +6,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{generated_call, param, read, widen};
 use super::class::enum_members::Boundary;
+use super::class::enum_members::{OWN, VALUE};
 use super::shapes::{ClassId as CheckerClass, Shape, expr_shape};
 use super::{Error, Lowering, unsupported};
 use crate::cpython::Class;
@@ -436,7 +437,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `Flag` has its value in a field.
     fn flag_bits(&self, value: Expr, node: &ast::Expr) -> Result<Expr, Error> {
         match value.rep() {
-            Rep::Object(class) => Ok(self.field_at(value, class, VALUE as usize)),
+            Rep::Object(class) => Ok(self.field_at(value, class, VALUE)),
             _ => self.int_value(value, node),
         }
     }
@@ -543,7 +544,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         x: &dyn Fn() -> Expr,
         object: &dyn Fn() -> Expr,
     ) -> Expr {
-        let bits = |value| self.field_at(value, class, VALUE as usize);
+        let bits = |value| self.field_at(value, class, VALUE);
         let same = || Expr::AsExact {
             value: Box::new(self.uniform(x())),
             class,
@@ -825,15 +826,6 @@ fn holds_bits(sub: &dyn Fn() -> Expr, object: Expr) -> Expr {
     };
     Expr::Compare(Box::new(common), vec![(CmpOp::Eq, sub())])
 }
-
-/// The field of a member of an `Enum` that holds its name.
-pub(super) const NAME: u32 = 0;
-
-/// The field of a member of an `Enum` that holds its value.
-pub(super) const VALUE: u32 = 1;
-
-/// The field of a member of a `StrEnum` that holds the `str` of the member.
-pub(super) const OWN: usize = 2;
 
 /// What a function of a `str` that may be a member of a `StrEnum` gives.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]

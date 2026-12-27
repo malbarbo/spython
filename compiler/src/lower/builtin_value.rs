@@ -8,8 +8,8 @@ use ruff_text_size::{Ranged, TextRange};
 use super::build::{
     generated_call, param, return_body, try_switch, unwrap_first, when, when_is, widen,
 };
+use super::class::enum_members::VALUE;
 use super::class_test::PRIMITIVES;
-use super::enums::VALUE;
 use super::prelude::builtin_module;
 use super::shapes::{Shape, expr_shape, is_builtins};
 use super::special::as_int;
@@ -140,7 +140,7 @@ impl<'a> Lowering<'a, '_> {
                 let len = as_int(self.call_own(func, object, Vec::new(), Site::NONE));
                 self.prelude_call_at("int", "length", vec![len], Site::NONE)?
             } else if self.classes.borrow().get(class).flag.is_some() {
-                let bits = self.field_at(object, class, VALUE as usize);
+                let bits = self.field_at(object, class, VALUE);
                 self.prelude_call_at("int", "bit_count", vec![bits], Site::NONE)?
             } else {
                 continue;
@@ -181,10 +181,7 @@ impl<'a> Lowering<'a, '_> {
                 let abs = self.call_own(func, object, Vec::new(), Site::NONE);
                 (self.coerce(abs, Rep::Uniform)).expect("a uniform value holds a result")
             } else if self.is_int_enum(class) {
-                absolute(widen(
-                    self.field_at(object, class, VALUE as usize),
-                    Rep::Uniform,
-                ))?
+                absolute(widen(self.field_at(object, class, VALUE), Rep::Uniform))?
             } else {
                 continue;
             };

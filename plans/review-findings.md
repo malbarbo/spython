@@ -175,21 +175,6 @@ is the rest.
   Decimal holds its digits in a Buffer<17>, and repr writes to a
   Buffer<REPR_MAX> that it copies to `out` at the end, as `digits` already
   does. Writer and Decimal::push go.
-- **R207**, low, `compiler/src/lower/class.rs:1401`: The code of enums is half
-  in class.rs, and three files know the order of the fields of a member.
-  Also: `compiler/src/lower/class.rs:1451`, `compiler/src/lower/class.rs:1461`,
-  `compiler/src/lower/class.rs:1468`, `compiler/src/lower/class.rs:1485` and 13
-  more.
-  Proposal: Move the reading of the members (enum_members, enum_init_fields,
-  auto_value, literal_of, agrees, is_int_literal, Member, Boundary) and the
-  queries of enums out of class.rs into enums.rs or a lower/enum_members.rs.
-  Put one function that gives the list of fields of a member next to NAME,
-  VALUE and OWN, with one index type. Name the string OWN_NAME. Push $own right
-  after value and before the fields of the __init__, as the base has it. Let
-  the emitter take the index of VALUE from the same constant, declared in ir.rs
-  if needed.
-  Joined: R115, The fields of an enum member are numbered in enums.rs, away
-  from where class.rs declares them, with two constants called `OWN`.
 - **R210**, low, in part, `compiler/src/lower/stmt.rs:24`: The rules on names
   of the library and of typing are in stmt.rs, prelude.rs, imported.rs and
   class.rs, while typing.rs has one function.

@@ -224,8 +224,7 @@ impl<'a> Lowering<'a, '_> {
             }
             let name = &fields.get(i).expect("a field").0;
             parts.push(Expr::Str(format!("{name}=")));
-            let field = u32::try_from(i).expect("fewer than 2^32 fields");
-            parts.push(self.repr_at(self.own_field(class, field), repr_site)?);
+            parts.push(self.repr_at(self.own_field(class, i), repr_site)?);
         }
         parts.push(Expr::Str(")".to_owned()));
         self.define(

@@ -9,9 +9,9 @@ use ty_python_semantic::SemanticModel;
 use ty_python_semantic::types::KnownClass;
 
 use super::dataclass::{FieldOptions, dataclass_fields, field_declaration};
-use super::enum_members::Boundary;
+use super::enum_members::{Boundary, member_fields};
 use super::init::InitCalls;
-use super::{Attribute, Declared, Kind, Method, MethodKind, OWN, SHARED};
+use super::{Attribute, Declared, Kind, Method, MethodKind, SHARED};
 use crate::Error;
 use crate::ir::{ClassId, FuncId, Rep, Site};
 use crate::lower::build::param;
@@ -181,14 +181,11 @@ impl<'a> Lowering<'a, '_> {
                 KnownClass::IntFlag => Some(Boundary::Keep),
                 _ => None,
             };
-            let mut fields = vec![("name".to_owned(), name), ("value".to_owned(), value)];
+            let mut fields = member_fields(name, value, known == KnownClass::StrEnum);
             fields.extend(self.enum_init_fields(def, &info, &members, &methods)?);
             match known {
                 KnownClass::IntEnum | KnownClass::IntFlag => base = Some(self.int_member()),
-                KnownClass::StrEnum => {
-                    base = Some(self.str_member());
-                    fields.push((OWN.to_owned(), Rep::Str));
-                }
+                KnownClass::StrEnum => base = Some(self.str_member()),
                 _ => {}
             }
             (Kind::Enum, Vec::new(), fields, members, methods)

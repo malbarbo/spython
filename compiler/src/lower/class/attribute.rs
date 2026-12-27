@@ -826,8 +826,8 @@ impl<'a> Lowering<'a, '_> {
 
     /// The field at `field` of the object of `class` that the first
     /// parameter of a function of the compiler holds.
-    pub(in crate::lower) fn own_field(&self, class: ClassId, field: u32) -> Expr {
-        self.field_at(own(class), class, field as usize)
+    pub(in crate::lower) fn own_field(&self, class: ClassId, field: usize) -> Expr {
+        self.field_at(own(class), class, field)
     }
 
     /// The field at `field` of `object`, an object of `class`.

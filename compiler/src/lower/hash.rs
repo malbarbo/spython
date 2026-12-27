@@ -8,7 +8,7 @@ use ruff_text_size::{Ranged, TextRange};
 use super::build::{generated_call, param, try_switch, unwrap_first, widen};
 use super::class::Kind;
 use super::class::dataclass::Options;
-use super::enums::{NAME, VALUE};
+use super::class::enum_members::{NAME, VALUE};
 use super::shapes::Shape;
 use super::{Error, Lowering, unsupported};
 use crate::cpython::Class;
@@ -356,10 +356,7 @@ impl Lowering<'_, '_> {
         } else {
             Site::NONE
         };
-        let field = |field: usize| {
-            let field = u32::try_from(field).expect("fewer than 2^32 fields");
-            self.own_field(owner, field)
-        };
+        let field = |field| self.own_field(owner, field);
         let hash = match source {
             // `__hash__` gives an `int`, whose `hash` takes -1 to -2.
             Source::Method(func) => Expr::Hash(Box::new(

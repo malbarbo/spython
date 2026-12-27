@@ -119,10 +119,11 @@ pub(super) struct Classes<'a, 'db> {
     /// one. A uniform value that is an object of it is an `int`.
     pub int_member: Option<ClassId>,
     /// The base of each `StrEnum`, which the compiler makes for the first
-    /// one. A member of a `StrEnum` is the `str` in its field [`OWN`].
+    /// one. A member of a `StrEnum` is the `str` in its field
+    /// [`enum_members::OWN`].
     pub str_member: Option<ClassId>,
-    /// The function that gives the member of a `StrEnum` whose field [`OWN`]
-    /// is a `str`, by the class.
+    /// The function that gives the member of a `StrEnum` whose field
+    /// [`enum_members::OWN`] is a `str`, by the class.
     pub str_members: HashMap<ClassId, FuncId>,
     /// The function of each test of a `str` that may be a member of a
     /// `StrEnum`.
@@ -190,10 +191,6 @@ pub(super) struct Slot {
     /// [`Lowering::resolve_slots`] defines it.
     made: Option<Vec<ClassId>>,
 }
-
-/// The field with the `str` that a member of a `StrEnum` is. No attribute
-/// of the program has the name.
-const OWN: &str = "$own";
 
 /// Why the lowering refuses a value that every type argument of a generic
 /// class shares.
