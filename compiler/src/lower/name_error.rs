@@ -42,11 +42,9 @@ impl<'a> Lowering<'a, '_> {
         if self.in_doctest() {
             return Ok(name_error(base, None));
         }
-        let first_globals = self.context.unit.get().first_globals();
-        let (globals, module) = {
-            let names = self.namespace().borrow();
-            (names.globals(), names.module)
-        };
+        let unit = self.context.unit.get();
+        let (first_globals, module) = (unit.first_globals(), unit.module_id());
+        let globals = unit.names.borrow().globals();
         let mut scope = self.context.scope.borrow_mut();
         let locals = scope.as_ref().map_or_else(Vec::new, frame_locals);
 
@@ -59,11 +57,12 @@ impl<'a> Lowering<'a, '_> {
         // The number of globals of the module with a value is the number of
         // its ordered globals with a value.
         if limited {
-            self.flag_globals(&globals, Some(module));
+            self.flag_globals(&globals, module);
         }
         let groups = candidate_groups(name, &locals, &first_globals, &globals);
         for group in &groups {
-            self.flag_globals(&group.globals, (group.globals.len() > 1).then_some(module));
+            let ordered = module.filter(|_| group.globals.len() > 1);
+            self.flag_globals(&group.globals, ordered);
         }
 
         let mut frame = Frame {
@@ -91,7 +90,7 @@ impl<'a> Lowering<'a, '_> {
             let left = suggest::MAX_CANDIDATE_ITEMS.saturating_sub(always);
             steps.push(Step::Limit {
                 max: i32::try_from(left.div_ceil(factor)).expect("a small limit"),
-                module: Some(module),
+                module,
                 tests,
             });
         }
@@ -298,7 +297,7 @@ impl<'a> Lowering<'a, '_> {
     /// The hint for `name`, which the module `unit` lacks, as
     /// [`Self::import_hint`] gives it.
     fn module_hint(&self, unit: &Unit, name: &str, failed: Vec<(VarId, i32)>) -> Option<Expr> {
-        let missing = (unit.names.borrow().module, name.to_owned(), failed);
+        let missing = (unit.module_id(), name.to_owned(), failed);
         let known = self.module_hints.borrow().get(&missing).cloned();
         let hint = known.unwrap_or_else(|| {
             let mut steps = self.module_steps(unit, name);
@@ -616,7 +615,7 @@ fn name_error(text: String, hint: Option<Expr>) -> Hinted {
 
 /// A name that a module lacks, with the globals that
 /// [`Lowering::import_hint`] tests.
-pub(super) type Missing = (ModuleId, String, Vec<(VarId, i32)>);
+pub(super) type Missing = (Option<ModuleId>, String, Vec<(VarId, i32)>);
 
 /// What a traceback adds after the text of an error.
 #[derive(Clone)]

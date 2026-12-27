@@ -328,19 +328,6 @@ is the rest.
   in typing_name; the test of the join with TypeVar('T', default=int) has to
   read T. Overload and TypeAlias can go through typing_name. The table of
   builtins is optional after that.
-- **R105**, low, `compiler/src/lower/mod.rs:871`: The id and the load of a
-  module are in the `RefCell` of its names, where a module of the prelude has
-  the id of the main one.
-  Also: `compiler/src/lower/mod.rs:873`, `compiler/src/lower/mod.rs:133`,
-  `compiler/src/lower/mod.rs:527`, `compiler/src/ir.rs:204` and 5 more.
-  Proposal: Put the id in the enum that `Unit::new` receives:
-  `Module::Main(name)`, `Module::Imported { id, name }`,
-  `Module::Prelude(name)`. Remove `Default` from `ModuleId`.
-  `Unit::module_id()` gives `Option<ModuleId>`, `None` for the prelude, and
-  `first_globals` matches on the variant. `declare_loads` fills a table of
-  `Load` in `Lowering` indexed by module, and one `imported_units()` replaces
-  the four `skip(1)`. The two places in name_error.rs that take `names.module`
-  ask the unit.
 - **R107**, low, `compiler/library/src/typed.rs:352`: The errors of the join
   name another problem than the one it found.
   Also: `compiler/library/src/typed.rs:342`,

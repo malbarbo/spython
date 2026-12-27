@@ -16,7 +16,7 @@ use super::params::{ParamKind, Sig, func_params, params_of};
 use super::prelude_frame::PreludeFrame;
 use super::resolve::TypeForm;
 use super::shapes::{Shape, class_info, function_info};
-use super::{Lowering, Unit, Yields, modules, unsupported};
+use super::{Lowering, Unit, Yields, unsupported};
 use crate::Error;
 use crate::ir::{
     Binding, CellStart, ClassId, FuncId, ImportId, ModuleId, Place, Rep, Stmt, Var, VarId,
@@ -25,10 +25,6 @@ use crate::ir::{
 /// The names that the code of a module of the program binds.
 #[derive(Default)]
 pub(super) struct Namespace {
-    /// The module that the names are in.
-    pub(super) module: ModuleId,
-    /// How the program loads the module, and `None` for the main one.
-    pub(super) load: Option<modules::Load>,
     pub(super) vars: HashMap<String, VarId>,
     /// The function that each name binds, the last one for a name with
     /// more than one `def`.

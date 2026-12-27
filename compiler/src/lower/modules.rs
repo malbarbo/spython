@@ -19,7 +19,7 @@ use super::module_names::is_reserved;
 use super::resolve::Named;
 use super::scope::Scope;
 use super::shapes::{Shape, expr_shape, function_info};
-use super::{Loaded, Lowering, TESTED, Unit, unsupported};
+use super::{Loaded, Lowering, Module, TESTED, Unit, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{
@@ -441,15 +441,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .expect("a module of the program")
     }
 
+    /// The modules of the program that an import loads, with their ids.
+    fn imported_units(&self) -> impl Iterator<Item = (ModuleId, &'a Unit<'a, 'db>)> + use<'a, 'db> {
+        (self.units.iter()).filter_map(|unit| match unit.module {
+            Module::Imported { id, .. } => Some((id, unit)),
+            Module::Main(_) | Module::Prelude(_) => None,
+        })
+    }
+
     fn module_load(&self, module: ModuleId) -> Load {
-        let names = self.module_unit(module).names.borrow();
-        names.load.expect("a module that an import loads")
+        *(self.loads.borrow().get(&module)).expect("a module that an import loads")
     }
 
     /// The module of the program named `name`, which an import loads.
     pub(super) fn program_module(&self, name: &str) -> Option<ModuleId> {
-        let unit = (self.units.iter().skip(1)).find(|unit| unit.name() == name)?;
-        Some(unit.names.borrow().module)
+        let (id, _) = (self.imported_units()).find(|(_, unit)| unit.name() == name)?;
+        Some(id)
     }
 
     /// The module of the program named `name` in the package `package`.
@@ -474,27 +481,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares the name that each module of a package has in the package.
     /// The load of the module binds it.
     pub(super) fn declare_submodules(&self) {
-        for unit in self.units.iter().skip(1) {
+        for (id, unit) in self.imported_units() {
             if let Some((package, name)) = self.package_of(unit) {
-                let module = Imported::Module(unit.names.borrow().module);
-                self.add_import(&self.module_unit(package).names, name, module);
+                self.add_import(&self.module_unit(package).names, name, Imported::Module(id));
             }
         }
     }
 
     /// Reserves the function that loads each module that an import reaches.
     pub(super) fn declare_loads(&self) {
-        for unit in self.units.iter().skip(1) {
+        for (id, _) in self.imported_units() {
             let state = self.vars.borrow_mut().add_unnamed(Rep::Int);
             let func = self.reserve(Vec::new(), Rep::None);
-            unit.names.borrow_mut().load = Some(Load { state, func });
+            self.loads.borrow_mut().insert(id, Load { state, func });
         }
     }
 
     /// Lowers the code of each module that an import reaches.
     pub(super) fn lower_modules(&self) -> Result<(), Error> {
-        for unit in self.units.iter().skip(1) {
-            let load = self.module_load(unit.names.borrow().module);
+        for (id, unit) in self.imported_units() {
+            let load = self.module_load(id);
             let code = self.in_unit(unit, || self.body(unit.suite))?;
             let mut body = vec![load.set(State::Loading)];
             let failed = vec![load.set(State::Failed)];

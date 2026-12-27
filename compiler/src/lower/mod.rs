@@ -139,14 +139,16 @@ fn lower_program(
         .filter_map(|name| Known::named(&name))
         .collect();
     let prelude = prelude::load(db, file, &imported);
-    let mut units = vec![Unit::new(&main, path, Module::Program(name))];
-    units.extend((sources.iter()).map(|source| {
-        let module = Module::Program(&source.name);
+    let mut units = vec![Unit::new(&main, path, Module::Main(name))];
+    units.extend((sources.iter().enumerate()).map(|(i, source)| {
+        let module = Module::Imported {
+            id: ModuleId::new(i + 1),
+            name: &source.name,
+        };
         Unit::new(&source.loaded, &source.path, module)
     }));
-    for (i, unit) in units.iter().enumerate() {
+    for unit in &units {
         let mut names = unit.names.borrow_mut();
-        names.module = ModuleId::new(i);
         (names.assigned).extend(global_names(unit.suite).into_iter().map(str::to_owned));
         names.rebound = rebound(unit.suite);
     }
@@ -168,6 +170,7 @@ fn lower_program(
     });
     let lowering = Lowering {
         context: Context::new(unit, Vec::new(), Vec::new(), None),
+        loads: RefCell::default(),
         units: &units,
         tests,
         options,
@@ -338,7 +341,13 @@ const TESTED: &str = "__doctest__";
 /// The module that a file is, with its name.
 #[derive(Clone, Copy)]
 enum Module<'a> {
-    Program(&'a str),
+    /// The file that the program runs.
+    Main(&'a str),
+    /// A module of the program that an import loads.
+    Imported {
+        id: ModuleId,
+        name: &'a str,
+    },
     Prelude(&'a str),
 }
 
@@ -383,7 +392,7 @@ impl<'a, 'db> Unit<'a, 'db> {
     fn new(loaded: &'a Loaded<'db>, path: &'a str, module: Module<'a>) -> Self {
         let suite = match module {
             Module::Prelude(_) => loaded.module.suite().as_slice(),
-            Module::Program(_) => &[],
+            Module::Main(_) | Module::Imported { .. } => &[],
         };
         let defs = suite
             .iter()
@@ -406,13 +415,13 @@ impl<'a, 'db> Unit<'a, 'db> {
         };
         let (attr_ranges, private) = match module {
             Module::Prelude(_) => (HashMap::new(), HashMap::new()),
-            Module::Program(_) => (
+            Module::Main(_) | Module::Imported { .. } => (
                 attr_ranges(loaded.module.suite(), &lines),
                 private::attribute_names(loaded.module.suite()),
             ),
         };
         let annotates =
-            matches!(module, Module::Program(_)) && has_annotation(loaded.module.suite());
+            !matches!(module, Module::Prelude(_)) && has_annotation(loaded.module.suite());
         Unit {
             file: loaded.file,
             model: &loaded.model,
@@ -464,19 +473,29 @@ impl<'a, 'db> Unit<'a, 'db> {
     fn prelude(&self) -> Option<&'a str> {
         match self.module {
             Module::Prelude(name) => Some(name),
-            Module::Program(_) => None,
+            Module::Main(_) | Module::Imported { .. } => None,
         }
     }
 
     /// The name of the module.
     fn name(&self) -> &'a str {
-        let (Module::Program(name) | Module::Prelude(name)) = self.module;
+        let (Module::Main(name) | Module::Imported { name, .. } | Module::Prelude(name)) =
+            self.module;
         name
+    }
+
+    /// The id of the module, and `None` for a module of the prelude.
+    fn module_id(&self) -> Option<ModuleId> {
+        match self.module {
+            Module::Main(_) => Some(ModuleId::new(0)),
+            Module::Imported { id, .. } => Some(id),
+            Module::Prelude(_) => None,
+        }
     }
 
     /// The globals that CPython gives the module before its own, in order.
     fn first_globals(&self) -> Vec<&'static str> {
-        if self.names.borrow().module == ModuleId::default() {
+        if !matches!(self.module, Module::Imported { .. }) {
             return names::MODULE_GLOBALS.to_vec();
         }
         let annotations = self.annotates.then_some("__annotations__");
@@ -496,8 +515,8 @@ impl<'a, 'db> Unit<'a, 'db> {
     /// writes it.
     fn traceback_name(&self, name: &str) -> String {
         match self.module {
-            Module::Program(MAIN | TESTED) | Module::Prelude(_) => name.to_owned(),
-            Module::Program(_) => self.qualified(name),
+            Module::Main(_) | Module::Prelude(_) => name.to_owned(),
+            Module::Imported { .. } => self.qualified(name),
         }
     }
 }
@@ -620,6 +639,8 @@ impl<'a, 'db> Context<'a, 'db> {
 
 struct Lowering<'a, 'db> {
     context: Context<'a, 'db>,
+    /// How the program loads each module that an import reaches.
+    loads: RefCell<HashMap<ModuleId, modules::Load>>,
     /// The modules of the program by their [`ModuleId`], the main one first.
     units: &'a [Unit<'a, 'db>],
     /// The doctests of a program that tests its file.
