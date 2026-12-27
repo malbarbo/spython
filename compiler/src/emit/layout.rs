@@ -8,14 +8,54 @@ use super::repr::{UNIFORM, needs_flag};
 use super::runtime::exc::CAUGHT;
 use crate::ir::{ClassId, Identity, Link, Rep, UserClass};
 
-/// The field of the id of the class, first in the root and in the struct
-/// of each class, so each struct of a class is a subtype of the root.
-const ID_FIELD: (StorageType, bool) = (StorageType::Val(ValType::I32), false);
+/// A field that the struct of an object has before the fields of its class,
+/// which the prelude does not see. The struct has the fields in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HeaderField {
+    /// The id of the class, first in the root and in the struct of each
+    /// class, so each struct of a class is a subtype of the root.
+    Class,
+    /// The identity, in a class whose objects the program asks the identity
+    /// of. It holds 0 until the first request gives the object its number.
+    Identity,
+    /// The innermost frame of the traceback of an exception.
+    Traceback,
+    /// The context of an exception, the one that a handler handled when the
+    /// exception was raised.
+    Context,
+    /// The `str` that the traceback adds after the text of an exception, as
+    /// the suggestion of a `NameError`, or the function that gives it.
+    Hint,
+    /// The exception that `raise ... from ...` gives to an exception, in a
+    /// program that [`Layout::is_chained`].
+    Cause,
+    /// The flag of `__suppress_context__` of an exception, 1 when the
+    /// traceback leaves out the context, in a program that
+    /// [`Layout::is_chained`].
+    Suppress,
+}
 
-/// The field of the identity of an object, after the id of the class, in
-/// a class whose objects the program asks the identity of. It holds 0
-/// until the first request gives the object its number, so it is mutable.
-const IDENTITY_FIELD: (StorageType, bool) = (StorageType::Val(ValType::I32), true);
+impl HeaderField {
+    const ALL: [HeaderField; 7] = [
+        HeaderField::Class,
+        HeaderField::Identity,
+        HeaderField::Traceback,
+        HeaderField::Context,
+        HeaderField::Hint,
+        HeaderField::Cause,
+        HeaderField::Suppress,
+    ];
+}
+
+impl From<Link> for HeaderField {
+    fn from(link: Link) -> Self {
+        match link {
+            Link::Cause => HeaderField::Cause,
+            Link::Context => HeaderField::Context,
+            Link::Suppress => HeaderField::Suppress,
+        }
+    }
+}
 
 /// The types of the rec group, from `first`. The root of every object comes
 /// first, with the id of its class. The struct of each class comes next,
@@ -318,61 +358,10 @@ impl Layout {
         }
     }
 
-    /// The place of the field of the identity, after the id of the class.
-    pub const IDENTITY: u32 = 1;
-
-    /// Returns `true` if the objects of `class` are exceptions, with the
-    /// field of their traceback, `false` otherwise.
-    pub fn has_traceback(&self, class: Option<ClassId>) -> bool {
+    /// Returns `true` if the objects of `class` are exceptions, `false`
+    /// otherwise.
+    fn is_exception(&self, class: Option<ClassId>) -> bool {
         class.is_some_and(|class| self.root_of(class) == self.raisable)
-    }
-
-    /// The place of the field of the traceback of an exception of `class`,
-    /// after the id of the class and the identity. The field holds a
-    /// `(ref null $Frame)`, the innermost frame.
-    pub fn traceback(&self, class: ClassId) -> u32 {
-        debug_assert!(self.has_traceback(Some(class)), "an exception");
-        1 + u32::from(self.has_identity(Some(class)))
-    }
-
-    /// The place of the field of the context of an exception of `class`,
-    /// after the traceback. The field holds a `(ref null struct)`, the
-    /// exception that a handler handled when the exception was raised.
-    pub fn context(&self, class: ClassId) -> u32 {
-        self.traceback(class) + 1
-    }
-
-    /// The place of the field of the hint of an exception of `class`, after
-    /// the context. The field holds a `(ref null eq)`, the `str` that
-    /// the traceback adds after the text of the exception, as the
-    /// suggestion of a `NameError`, or the function that gives it.
-    pub fn hint(&self, class: ClassId) -> u32 {
-        self.context(class) + 1
-    }
-
-    /// The place of the field of the cause of an exception of `class`,
-    /// after the hint, in a program that [`Self::is_chained`]. The field
-    /// holds a `(ref null struct)`, the exception that `raise ... from ...`
-    /// gives.
-    pub fn cause(&self, class: ClassId) -> u32 {
-        debug_assert!(self.chained, "a program that sets a cause");
-        self.hint(class) + 1
-    }
-
-    /// The place of the field of `__suppress_context__` of an exception of
-    /// `class`, after the cause. The field holds an `i32`, 1 when the
-    /// traceback leaves out the context.
-    pub fn suppress(&self, class: ClassId) -> u32 {
-        self.cause(class) + 1
-    }
-
-    /// The place of the field of `link` of an exception of `class`.
-    pub fn link(&self, class: ClassId, link: Link) -> u32 {
-        match link {
-            Link::Cause => self.cause(class),
-            Link::Context => self.context(class),
-            Link::Suppress => self.suppress(class),
-        }
     }
 
     /// Returns `true` if each exception has the fields of its cause and of
@@ -387,25 +376,37 @@ impl Layout {
     }
 
     /// The fields that an object of `class` has before the fields of its
-    /// class, or that every object has when `class` is `None`. The
-    /// traceback, the context, the hint, the cause and the flag of
-    /// `__suppress_context__` are not fields of the prelude, so the prelude
-    /// does not see them. Only a program that sets a cause has the last
-    /// two.
-    fn header_fields(&self, class: Option<ClassId>) -> impl Iterator<Item = (StorageType, bool)> {
-        let traceback = (StorageType::Val(self.frame.ref_to(true)), true);
-        let context = (StorageType::Val(CAUGHT), true);
-        let hint = (StorageType::Val(UNIFORM), true);
-        let cause = (StorageType::Val(CAUGHT), true);
-        let suppress = (StorageType::Val(ValType::I32), true);
-        let exception = self.has_traceback(class);
-        std::iter::once(ID_FIELD)
-            .chain(self.has_identity(class).then_some(IDENTITY_FIELD))
-            .chain(exception.then_some(traceback))
-            .chain(exception.then_some(context))
-            .chain(exception.then_some(hint))
-            .chain((exception && self.chained).then_some(cause))
-            .chain((exception && self.chained).then_some(suppress))
+    /// class, or that every object has when `class` is `None`, in the order
+    /// of the struct.
+    pub fn header_fields(&self, class: Option<ClassId>) -> impl Iterator<Item = HeaderField> {
+        let identity = self.has_identity(class);
+        let exception = self.is_exception(class);
+        let chained = self.chained;
+        (HeaderField::ALL.into_iter()).filter(move |field| match field {
+            HeaderField::Class => true,
+            HeaderField::Identity => identity,
+            HeaderField::Traceback | HeaderField::Context | HeaderField::Hint => exception,
+            HeaderField::Cause | HeaderField::Suppress => exception && chained,
+        })
+    }
+
+    /// The place of `field` in the struct of an object of `class`, or of
+    /// every object when `class` is `None`.
+    pub fn header_place(&self, class: Option<ClassId>, field: HeaderField) -> u32 {
+        let place = (self.header_fields(class)).position(|other| other == field);
+        u32::try_from(place.expect("a field of the objects of the class")).expect("a few fields")
+    }
+
+    /// The type of `field`, and `true` when it is mutable.
+    fn header_type(&self, field: HeaderField) -> (StorageType, bool) {
+        let (ty, mutable) = match field {
+            HeaderField::Class => (ValType::I32, false),
+            HeaderField::Identity | HeaderField::Suppress => (ValType::I32, true),
+            HeaderField::Traceback => (self.frame.ref_to(true), true),
+            HeaderField::Context | HeaderField::Cause => (CAUGHT, true),
+            HeaderField::Hint => (UNIFORM, true),
+        };
+        (StorageType::Val(ty), mutable)
     }
 
     /// The number of fields that an object of `class` has before the fields
@@ -458,7 +459,11 @@ impl Layout {
     /// The struct of the root of every object, with the id of its class
     /// and the identity of the object when every object has one.
     pub fn root_struct(&self) -> Composite {
-        Composite::Struct(self.header_fields(None).collect())
+        Composite::Struct(
+            (self.header_fields(None))
+                .map(|field| self.header_type(field))
+                .collect(),
+        )
     }
 
     /// The struct of an object of `class`, with the fields before the
@@ -466,7 +471,8 @@ impl Layout {
     /// mutable when `mutable` is `true`.
     pub fn class_struct(&self, class: ClassId, fields: &[ValType], mutable: bool) -> Composite {
         Composite::Struct(
-            self.header_fields(Some(class))
+            (self.header_fields(Some(class)))
+                .map(|field| self.header_type(field))
                 .chain(fields.iter().map(|&ty| (StorageType::Val(ty), mutable)))
                 .collect(),
         )

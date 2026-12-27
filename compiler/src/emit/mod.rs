@@ -19,6 +19,7 @@ use crate::ir::{
     Spread, Stmt, Tolerance, Undefined, ValueKind, Var, VarId,
 };
 use generator::Generator;
+use layout::HeaderField;
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Ins, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{Reprs, Types};
 use runtime::exc::{CAUGHT, STRUCT, Try};
@@ -764,7 +765,10 @@ impl<'a> Emitter<'a> {
             Stmt::SetHint { exception, hint } => {
                 let root = self.program.raising.root;
                 let layout = self.reprs.layout();
-                let (ty, field) = (layout.class(root), layout.hint(root));
+                let (ty, field) = (
+                    layout.class(root),
+                    layout.header_place(Some(root), HeaderField::Hint),
+                );
                 self.expr(f, exception);
                 self.expr(f, hint);
                 f.ins().struct_set(ty, field);
@@ -783,7 +787,7 @@ impl<'a> Emitter<'a> {
         let root = self.program.raising.root;
         let layout = self.reprs.layout();
         let ty = layout.class(root);
-        let field = layout.link(root, link);
+        let field = layout.header_place(Some(root), link.into());
         self.expr(f, exception);
         self.expr(f, value);
         f.ins().struct_set(ty, field);
@@ -2477,8 +2481,10 @@ impl<'a> Emitter<'a> {
                         _ => f.ins().i32_const(0),
                     };
                 } else {
-                    f.ins()
-                        .struct_get(layout.class(root), layout.link(root, *link));
+                    f.ins().struct_get(
+                        layout.class(root),
+                        layout.header_place(Some(root), (*link).into()),
+                    );
                     if let Rep::ObjectOrNone(class) = rep {
                         f.ins().ref_cast(layout.class(*class).heap_type(), true);
                     }

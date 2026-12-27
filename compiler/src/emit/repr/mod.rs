@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap};
 use wasm_encoder::{BlockType, ConstExpr, HeapType, MemArg, MemArgTarget, StorageType, ValType};
 
 use super::dispatch;
-use super::layout::Layout;
+use super::layout::{HeaderField, Layout};
 use super::module::{
     Composite, FuncIdx, FuncState, GlobalIdx, Ins, Label, LocalIdx, ModuleState, TypeIdx,
 };
@@ -864,7 +864,11 @@ impl Reprs {
                     Some(class) => self.layout.class(class),
                     None => self.layout.root(),
                 };
-                let func = self.add_identity(m, object, Layout::IDENTITY);
+                let func = self.add_identity(
+                    m,
+                    object,
+                    self.layout.header_place(root, HeaderField::Identity),
+                );
                 self.identities.insert(root, func);
                 func
             }
@@ -873,9 +877,10 @@ impl Reprs {
     }
 
     /// The function that gives the identity in `field` of a value of the
-    /// struct `ty`, an object or a function. The global holds the last number given, which every such
-    /// function shares, and the check of an `int` stops the program at a
-    /// number outside 31 bits, which would not fit in the result.
+    /// struct `ty`, an object or a function. The global holds the last
+    /// number given, which every such function shares, and the check of an
+    /// `int` stops the program at a number outside 31 bits, which would not
+    /// fit in the result.
     fn add_identity(&mut self, m: &mut ModuleState, object: TypeIdx, field: u32) -> FuncIdx {
         let last = *self
             .identity_last
@@ -911,17 +916,16 @@ impl Reprs {
     /// `class`, or of the root with the id -1 when `class` is `None`. The
     /// object has no identity until the program asks for it.
     fn header(&self, ins: &mut Ins, class: Option<ClassId>) {
-        ins.i32_const(class.map_or(-1, |class| self.layout.id(class)));
-        if self.layout.has_identity(class) {
-            ins.i32_const(0);
-        }
-        if self.layout.has_traceback(class) {
-            ins.ref_null(self.layout.frame().heap_type())
-                .ref_null(STRUCT)
-                .ref_null(uniform::EQ);
-            if self.layout.is_chained() {
-                ins.ref_null(STRUCT).i32_const(0);
-            }
+        for field in self.layout.header_fields(class) {
+            match field {
+                HeaderField::Class => {
+                    ins.i32_const(class.map_or(-1, |class| self.layout.id(class)))
+                }
+                HeaderField::Identity | HeaderField::Suppress => ins.i32_const(0),
+                HeaderField::Traceback => ins.ref_null(self.layout.frame().heap_type()),
+                HeaderField::Context | HeaderField::Cause => ins.ref_null(STRUCT),
+                HeaderField::Hint => ins.ref_null(uniform::EQ),
+            };
         }
     }
 
@@ -1780,15 +1784,14 @@ impl Reprs {
         raising: &Raising,
         index: impl Fn(FuncId) -> FuncIdx,
     ) {
+        let place = |field| self.layout.header_place(Some(raising.root), field);
         let raisable = Raisable {
             ty: self.layout.class(raising.root),
-            traceback: self.layout.traceback(raising.root),
-            context: self.layout.context(raising.root),
-            hint: self.layout.hint(raising.root),
-            cause: (self.layout.is_chained()).then(|| {
-                let root = raising.root;
-                (self.layout.cause(root), self.layout.suppress(root))
-            }),
+            traceback: place(HeaderField::Traceback),
+            context: place(HeaderField::Context),
+            hint: place(HeaderField::Hint),
+            cause: (self.layout.is_chained())
+                .then(|| (place(HeaderField::Cause), place(HeaderField::Suppress))),
             cycles: raising.context_written,
             limit: self.layout.id(raising.limit),
             last_line: index(raising.last_line),

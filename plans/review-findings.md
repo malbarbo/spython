@@ -1142,15 +1142,6 @@ is the rest.
   for the local of a parameter, used by both. Move start_vars to emit/mod.rs,
   and let func call it right after it sets self.code, before check_recursion
   and also before the body of a function without a frame.
-- **R135**, low, `compiler/src/emit/layout.rs:395`: The fields before the
-  fields of a class have their order written in three places.
-  Also: `compiler/src/emit/layout.rs:333`, `compiler/src/emit/layout.rs:341`,
-  `compiler/src/emit/layout.rs:349`, `compiler/src/emit/layout.rs:357` and 2
-  more.
-  Proposal: An enum HeaderField and one function of Layout that gives the
-  fields of a class in order. The type and the first value come from a match on
-  the enum, and the place is the position in that order. header_fields, the
-  accessors and Reprs::header read it. The accessors keep their debug_assert.
 - **R136**, low, `compiler/src/emit/runtime/exc.rs:278`: `Exceptions::link` is
   one function of 370 lines that writes five wasm functions, with the whole
   traceback inside `uncaught`.
