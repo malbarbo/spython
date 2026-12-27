@@ -451,3 +451,6 @@ three findings that wait for the user; without them the file is deleted.
   not valid. Today it is 1, the code of an error of the program, while a panic
   of the CLI gives 101. Options: 1 or 101. Suggestion: 101, with the text that a
   panic already has.
+  Decided on 2026-12-27: 101, through the hook of the panics that the CLI
+  already has. The release build aborts on a panic, so the hook of the CLI ends
+  the program itself, with the same code in each build.

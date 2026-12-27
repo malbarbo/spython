@@ -656,7 +656,8 @@ fn with_trap(name: &str, module: &compiler::Module, mut output: Output) -> Outpu
         Err(error) if error.kind() == ErrorKind::NotFound => return output,
         Err(error) => panic!("the file of the trap: {error}"),
     };
-    let traceback = module.trap_traceback(&error).unwrap_or(error);
+    let traceback = (module.trap_traceback(&error))
+        .unwrap_or_else(|| panic!("the module of `{name}` stopped: {error}"));
     output.stderr.extend(traceback.into_bytes());
     output
 }

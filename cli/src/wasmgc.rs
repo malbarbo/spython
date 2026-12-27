@@ -96,7 +96,8 @@ pub fn test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), Spytho
     }
 }
 
-/// The error of a program that the compiler does not compile.
+/// The error of a program that the compiler does not compile. An invalid
+/// module panics, since it is a bug of spython.
 fn compile_error(error: &compiler::Error) -> SpythonError {
     match error {
         compiler::Error::Unsupported(compiler::Unsupported {
@@ -121,15 +122,14 @@ fn compile_error(error: &compiler::Error) -> SpythonError {
                 None => other(format!("{path}: {NOT_SUPPORTED}{what} in a doctest")),
             }
         }
-        compiler::Error::Invalid(err) => {
-            other(format!("the compiler made an invalid module: {err}"))
-        }
+        compiler::Error::Invalid(err) => panic!("the compiler made an invalid module: {err}"),
     }
 }
 
 /// Runs `module` in the deno on the `PATH`, through the runner of the
 /// compiler, with `argv0` and `args` as the `sys.argv` of the program.
-/// Returns the exit code of the program, and `None` for 0.
+/// Returns the exit code of the program, and `None` for 0. An error that no
+/// program causes panics, as any other bug of spython does.
 fn execute(
     module: &compiler::Module,
     argv0: &OsStr,
@@ -176,7 +176,8 @@ fn execute(
     // trap stopped it.
     match std::fs::read_to_string(&trap) {
         Ok(error) => {
-            let traceback = module.trap_traceback(&error).unwrap_or(error);
+            let traceback = (module.trap_traceback(&error))
+                .unwrap_or_else(|| panic!("the module stopped with an error of its own: {error}"));
             std::io::stderr()
                 .write_all(traceback.as_bytes())
                 .map_err(|err| other(format!("cannot write the error: {err}")))?;
@@ -212,4 +213,42 @@ fn line_and_column(source: &str, offset: usize) -> Option<(usize, usize)> {
 
 fn other(message: String) -> SpythonError {
     SpythonError::Other(message.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs `wasm` in place of the module of a program.
+    fn execute_bytes(wasm: &[u8]) -> Result<Option<NonZeroU8>, SpythonError> {
+        let dir = tempfile::tempdir().expect("a directory");
+        let file = dir.path().join("main.py");
+        std::fs::write(&file, "print(1)\n").expect("the program written to disk");
+        let checked = check_file_keeping_db(&file, Level::Full, Backend::WasmGc)
+            .unwrap_or_else(|_| panic!("a program that the checker accepts"));
+        let main = compiler::MainFile {
+            file: checked.file,
+            path: "main.py",
+            dir: &import_dir(&file).unwrap_or_else(|_| panic!("the directory of the program")),
+        };
+        let mut module = compiler::compile(&checked.db, main, compiler::Options::default())
+            .expect("a program that compiles");
+        module.bytes = wasm.to_vec();
+        execute(&module, OsStr::new("main.py"), &[])
+    }
+
+    /// The module has the exports of a compiled one, and its `_start`
+    /// divides by zero.
+    #[test]
+    #[should_panic(expected = "divide by zero")]
+    fn an_error_of_v8_that_no_program_causes_is_a_bug() {
+        let wasm = b"\x00asm\x01\x00\x00\x00\x01\x08\x02`\x00\x00`\x00\x01\x7f\x03\x03\x02\x00\x01\x05\x03\x01\x00\x01\x07\x1e\x03\x06memory\x02\x00\x06_start\x00\x00\x08flush_io\x00\x01\x0a\x0f\x02\x08\x00A\x01A\x00n\x1a\x0b\x04\x00A\x00\x0b";
+        drop(execute_bytes(wasm));
+    }
+
+    #[test]
+    #[should_panic(expected = "CompileError")]
+    fn a_module_that_v8_refuses_is_a_bug() {
+        drop(execute_bytes(b"\x00asm\x01\x00\x00\x00\xff"));
+    }
 }

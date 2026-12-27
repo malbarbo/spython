@@ -4209,7 +4209,7 @@ fn panic_handler_shows_message() {
         .arg("--test-panic")
         .output()
         .expect("failed to run spython");
-    assert!(!output.status.success());
+    assert_eq!(output.status.code(), Some(101));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("spython: internal error"),

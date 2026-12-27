@@ -4,11 +4,13 @@
 // imports `fd_write`, `fd_fdstat_get`, `proc_exit`, `args_get` and `fd_read`
 // from WASI. It needs `--allow-read` and `--allow-env=WASI_TIMES`.
 //
-// A trap of V8 that the compiler gives a traceback, a full stack or an
-// array too large, ends the run with 1 and a last line on the standard
-// error, as `wasm trap: stack 0x240d 0x240d`: the kind of trap, then the
-// offset in the module of each wasm frame that ran, from the innermost. The
-// compiler reads that line, and only this file reads the errors of V8.
+// An error of V8 ends the run with 1 and a file beside the module, with
+// `.trap` at the end of its name. For a trap that the compiler gives a
+// traceback, a full stack or an array too large, the file has a line as
+// `wasm trap: stack 0x240d 0x240d`: the kind of trap, then the offset in the
+// module of each wasm frame that ran, from the innermost. Any other error is
+// a bug of the compiler or of this file, and the file has its text. Only this
+// file reads the errors of V8.
 //
 // With a non-empty `WASI_TIMES` in the environment, it writes to the
 // standard error, at the end, the times of the parts of the start of the
@@ -205,13 +207,29 @@ function trapKind(error: unknown): "stack" | "memory" | "cast" | null {
   return null;
 }
 
+/** The text of `error`, with its frames when it has them. */
+function errorText(error: unknown): string {
+  return error instanceof Error && error.stack ? error.stack : String(error);
+}
+
+/** Writes `text` to the file of the trap, and ends the run. */
+function stop(text: string): never {
+  Deno.writeTextFileSync(`${Deno.args[0]}.trap`, text);
+  Deno.exit(1);
+}
+
 const bytes = await Deno.readFile(Deno.args[0]);
 mark("read");
-const module = await WebAssembly.compile(bytes);
-mark("compile");
-const instance = await WebAssembly.instantiate(module, {
-  wasi_snapshot_preview1: wasi,
-});
+let instance: WebAssembly.Instance;
+try {
+  const module = await WebAssembly.compile(bytes);
+  mark("compile");
+  instance = await WebAssembly.instantiate(module, {
+    wasi_snapshot_preview1: wasi,
+  });
+} catch (error) {
+  stop(errorText(error));
+}
 mark("instantiate");
 const memory = instance.exports.memory as WebAssembly.Memory;
 try {
@@ -221,12 +239,12 @@ try {
     endTimes();
     Deno.exit(error.code);
   }
-  // CPython loses the error of this flush too.
-  (instance.exports.flush_io as () => number)();
   const kind = trapKind(error);
   if (kind === null) {
-    throw error;
+    stop(errorText(error));
   }
+  // CPython loses the error of this flush too.
+  (instance.exports.flush_io as () => number)();
   const offsets = [
     ...(error as Error).stack!.matchAll(/wasm-function\[\d+\]:(0x[0-9a-f]+)/g),
   ]
@@ -237,10 +255,6 @@ try {
     // traceback ends at the call in its caller.
     offsets.shift();
   }
-  Deno.writeTextFileSync(
-    `${Deno.args[0]}.trap`,
-    `wasm trap: ${[kind, ...offsets].join(" ")}\n`,
-  );
-  Deno.exit(1);
+  stop(`wasm trap: ${[kind, ...offsets].join(" ")}\n`);
 }
 endTimes();

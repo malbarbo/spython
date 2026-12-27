@@ -50,18 +50,6 @@ is the rest.
   the code that remap_diagnostics uses (the whole docstring when the snippet is
   not `exact`). `test` passes that to compile_error, which prints
   path:line:column. A read that fails becomes an error of its own.
-- **R255**, low, `compiler/runner/wasi.ts:222`: The compiler's own bugs end in
-  three ways, and a trap of wasm looks like the failure of the program.
-  Also: `cli/src/wasmgc.rs:124`, `cli/src/wasmgc.rs:176`,
-  `compiler/src/trap.rs:62`, `engine/src/panic.rs:6`.
-  Proposal: In wasi.ts, write a `wasm trap:` line of a third kind with the
-  message of V8 for any other WebAssembly.RuntimeError, and read it in trap.rs
-  as a kind with that text. Add SpythonError::Internal(String), used for it and
-  for Error::Invalid, printed by a function taken out of
-  engine::panic::add_handler, with an exit code other than 1. Do not give the
-  internal error to a full stack or a large array whose traceback cannot be
-  built: those are failures of the program, and today their raw `wasm trap:`
-  line goes to the user, so they need a message of their own.
 
 ## Where the code lives
 

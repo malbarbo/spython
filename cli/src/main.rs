@@ -238,9 +238,20 @@ fn main() -> ExitCode {
     run.join().unwrap_or(ExitCode::from(101))
 }
 
+/// Makes a panic end the program with 101 after its report. The release
+/// build aborts on a panic, which gives the code of a signal.
+fn add_panic_handler() {
+    engine::panic::add_handler();
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        report(info);
+        std::process::exit(101);
+    }));
+}
+
 fn run_command() -> ExitCode {
     die_on_a_closed_pipe();
-    engine::panic::add_handler();
+    add_panic_handler();
 
     let (args, program_args) = split_at_the_file(std::env::args_os().skip(1).collect());
 
