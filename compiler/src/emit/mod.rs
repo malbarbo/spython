@@ -444,40 +444,8 @@ impl<'a> Emitter<'a> {
         let first = u32::from(func.role.ty().is_some());
         let mut f = FuncState::new(first + func.params);
         let site = func.frame.then(|| f.local(ValType::I32));
-        let mut vars = Vec::new();
-        for (i, var) in func.vars.iter().enumerate() {
-            let value = match u32::try_from(i) {
-                Ok(param) if param < func.params => f.param(first + param),
-                _ => f.local(
-                    self.reprs
-                        .local_type(var.rep)
-                        .expect("a variable has a value"),
-                ),
-            };
-            let defined = var.flagged.then(|| f.local(ValType::I32));
-            let cell = var.cell.map(|start| {
-                let ty = self.reprs.cell_type(var.rep);
-                let cell = f.local(ty.ref_to(true));
-                if start == CellStart::Func {
-                    f.ins().struct_new_default(ty).local_set(cell);
-                }
-                cell
-            });
-            vars.push(Slots {
-                value,
-                cell,
-                defined,
-            });
-        }
-        // A parameter has a value from the start.
-        for (slots, var) in vars.iter().zip(&func.vars).take(func.params as usize) {
-            if let Some(defined) = slots.defined {
-                f.ins().i32_const(1).local_set(defined);
-            }
-            if let Some(cell) = slots.cell {
-                self.set_cell(&mut f, cell, var.rep, slots.value);
-            }
-        }
+        let params: Vec<LocalIdx> = (first..first + func.params).map(|i| f.param(i)).collect();
+        let vars = self.slots(&mut f, func, |i| params.get(i).copied());
         // The captures follow the code and the defaults of the value.
         let env = self.env(&mut f, id, func);
         self.code = Code {
@@ -485,6 +453,7 @@ impl<'a> Emitter<'a> {
             env,
             ..Code::new(Some(id), site)
         };
+        self.start_vars(&mut f, func);
         let index = self.func_slots(id).index;
         let Some(site) = site else {
             self.body(&mut f, &func.body);
@@ -508,6 +477,51 @@ impl<'a> Emitter<'a> {
         }
         self.reprs.end_function(&mut f, site);
         self.m.define_frame(index, f, &[]);
+    }
+
+    /// The locals of each variable of `func`. `param` gives the one that
+    /// holds the value of the variable of a number already, as a parameter
+    /// of the wasm function does.
+    fn slots(
+        &self,
+        f: &mut FuncState,
+        func: &FuncCode,
+        param: impl Fn(usize) -> Option<LocalIdx>,
+    ) -> Vec<Slots<LocalIdx>> {
+        (func.vars.iter().enumerate())
+            .map(|(i, var)| Slots {
+                value: param(i).unwrap_or_else(|| {
+                    let ty = self.reprs.local_type(var.rep);
+                    f.local(ty.expect("a variable has a value"))
+                }),
+                cell: (var.cell).map(|_| f.local(self.reprs.cell_type(var.rep).ref_to(true))),
+                defined: var.flagged.then(|| f.local(ValType::I32)),
+            })
+            .collect()
+    }
+
+    /// Makes the cells of the code that hold for all of `func`, and marks
+    /// the parameters as defined.
+    fn start_vars(&mut self, f: &mut FuncState, func: &FuncCode) {
+        for (i, var) in func.vars.iter().enumerate() {
+            let slots = self.code.vars.get(i).expect("a variable of the body");
+            let (value, cell, defined) = (slots.value, slots.cell, slots.defined);
+            if let Some(cell) = cell
+                && var.cell == Some(CellStart::Func)
+            {
+                let ty = self.reprs.cell_type(var.rep);
+                f.ins().struct_new_default(ty).local_set(cell);
+            }
+            if i >= func.params as usize {
+                continue;
+            }
+            if let Some(defined) = defined {
+                f.ins().i32_const(1).local_set(defined);
+            }
+            if let Some(cell) = cell {
+                self.set_cell(f, cell, var.rep, value);
+            }
+        }
     }
 
     /// Puts the value of `func`, the function `id`, as its own struct, in a

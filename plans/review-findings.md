@@ -398,15 +398,6 @@ is the rest.
   of the match, or check the parameters inside each arm. Taking the writing of
   the overloads out to a function of its own is a fair second step. No struct
   is needed.
-- **R131**, low, `compiler/src/emit/generator.rs:76`: The locals of a variable
-  and the start of a parameter are written once for a function and again for a
-  generator.
-  Also: `compiler/src/emit/generator.rs:166`, `compiler/src/emit/mod.rs:435`,
-  `compiler/src/emit/mod.rs:460`.
-  Proposal: One function that makes the Slots of the variables, with a closure
-  for the local of a parameter, used by both. Move start_vars to emit/mod.rs,
-  and let func call it right after it sets self.code, before check_recursion
-  and also before the body of a function without a frame.
 - **R136**, low, `compiler/src/emit/runtime/exc.rs:278`: `Exceptions::link` is
   one function of 370 lines that writes five wasm functions, with the whole
   traceback inside `uncaught`.

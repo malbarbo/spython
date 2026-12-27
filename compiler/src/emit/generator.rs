@@ -7,9 +7,9 @@
 use wasm_encoder::{BlockType, StorageType, ValType};
 
 use super::module::{FuncState, Label, LocalIdx, TypeIdx};
-use super::{CAUGHT, Caught, Code, Emitter, Slots, any_stmt};
+use super::{CAUGHT, Caught, Code, Emitter, any_stmt};
 use crate::ir::{
-    CellStart, ClassId, Expr, FieldId, FuncCode, FuncId, GeneratorClass, Place, Rep, Stmt, VarId,
+    ClassId, Expr, FieldId, FuncCode, FuncId, GeneratorClass, Place, Rep, Stmt, VarId,
 };
 
 /// The value of the field `state` while the body runs.
@@ -75,17 +75,8 @@ impl Emitter<'_> {
         let frame = f.local(frame_type.ref_to(true));
         let resume = f.local(ValType::I32);
         let env = self.env(&mut f, id, func);
-        let mut vars = Vec::new();
-        for var in &func.vars {
-            let ty = self.reprs.local_type(var.rep);
-            let value = f.local(ty.expect("a variable has a value"));
-            let cell = (var.cell).map(|_| f.local(self.reprs.cell_type(var.rep).ref_to(true)));
-            vars.push(Slots {
-                value,
-                cell,
-                defined: var.flagged.then(|| f.local(ValType::I32)),
-            });
-        }
+        // The parameters come from the value of the code in each call.
+        let vars = self.slots(&mut f, func, |_| None);
         let try_ = any_stmt(&func.body, &|stmt| {
             matches!(stmt, Stmt::Try { .. }) && yields_of(stmt) > 0
         });
@@ -161,29 +152,6 @@ impl Emitter<'_> {
             self.capture_field(f, index);
             let slots = self.code.vars.get(i).expect("a parameter of the body");
             f.ins().local_set(slots.value);
-        }
-    }
-
-    /// Makes the cells of the body, and marks the parameters as defined.
-    fn start_vars(&mut self, f: &mut FuncState, func: &FuncCode) {
-        for (i, var) in func.vars.iter().enumerate() {
-            let slots = self.code.vars.get(i).expect("a variable of the body");
-            let (value, cell, defined) = (slots.value, slots.cell, slots.defined);
-            if let Some(cell) = cell
-                && var.cell == Some(CellStart::Func)
-            {
-                let ty = self.reprs.cell_type(var.rep);
-                f.ins().struct_new_default(ty).local_set(cell);
-            }
-            if i >= func.params as usize {
-                continue;
-            }
-            if let Some(defined) = defined {
-                f.ins().i32_const(1).local_set(defined);
-            }
-            if let Some(cell) = cell {
-                self.set_cell(f, cell, var.rep, value);
-            }
         }
     }
 
