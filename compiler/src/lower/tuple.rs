@@ -6,7 +6,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{generated_call, if_exact, param, quiet_call, read, switch};
 use super::class::Kind;
-use super::expr::{float_value, int_of};
+use super::number::{float_value, int_of};
 use super::shapes::{Shape, expr_shape, object_shape};
 use super::special::{Operand, order_methods};
 use super::{Lowering, unsupported};

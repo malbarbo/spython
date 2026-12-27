@@ -4,12 +4,13 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
+use ty_python_semantic::HasType;
 
 use super::build::{generated_call, read, switch, widen};
 use super::expr::index_nodes;
 use super::prelude::arg_values;
 use super::shapes::{Shape, expr_shape};
-use super::{Error, Lowering};
+use super::{Error, Lowering, unsupported};
 use crate::cpython::constants::is_constant;
 use crate::ir::{Expr, Rep, Site, Stmt};
 
@@ -271,5 +272,174 @@ impl Lowering<'_, '_> {
             self.rep_of(shape),
             Some(Rep::Object(class)) if self.method(class, name).is_some()
         )
+    }
+
+    /// The reps whose test finds each value of `shape`, a type of numbers
+    /// of the program, and `None` for another type. The test of an `int`
+    /// finds a `bool` too.
+    pub(super) fn number_reps(&self, shape: Option<Shape>) -> Option<Vec<Rep>> {
+        let members = self.members(shape?)?;
+        if !self.is_number_shape(Some(Shape::Union(members.clone()))) {
+            return None;
+        }
+        let float = members.contains(&Shape::Float);
+        Some(if float {
+            vec![Rep::Int, Rep::Float]
+        } else {
+            vec![Rep::Int]
+        })
+    }
+
+    /// Returns `true` if the checker gives `operand` a type of numbers,
+    /// as `int`, `float`, `bool` or a union of them, `false` otherwise.
+    pub(super) fn is_number_union(&self, operand: &ast::Expr) -> bool {
+        self.is_number_shape(expr_shape(self.model(), operand))
+    }
+
+    /// Returns `true` if `shape` is a type of numbers, as `int`, `float`,
+    /// `bool` or a union of them, `false` otherwise.
+    pub(super) fn is_number_shape(&self, shape: Option<Shape>) -> bool {
+        let shape = shape.map(|shape| self.primitive_shape(shape));
+        let number = |shape: &Shape| {
+            matches!(
+                shape,
+                Shape::Int | Shape::IntLit(_) | Shape::Float | Shape::Bool | Shape::BoolLit(_)
+            )
+        };
+        match shape {
+            Some(Shape::Union(shapes)) => shapes.iter().all(number),
+            shape => shape.as_ref().is_some_and(number),
+        }
+    }
+
+    /// The operand of an operator of `int`, which may be a `bool`.
+    pub(super) fn int_operand(&self, operand: &ast::Expr) -> Result<Expr, Error> {
+        self.int_value(self.expr(operand)?, operand)
+    }
+
+    /// `lowered`, the value of `operand`, as an `int`. A uniform value of
+    /// `int` or `bool` alone gives its `int`, which is 0 or 1 for a `bool`,
+    /// and a value of a protocol that declares `__index__` gives the `int`
+    /// of the type of the value.
+    pub(super) fn int_value(
+        &self,
+        lowered: Expr,
+        operand: &(impl HasType + Ranged),
+    ) -> Result<Expr, Error> {
+        if lowered.rep() == Rep::Uniform && self.is_int_only(operand) {
+            return Ok(Expr::Narrow {
+                value: Box::new(lowered),
+                rep: Rep::Int,
+            });
+        }
+        if lowered.rep() == Rep::Uniform
+            && let Some(protocol) = self.protocol_of(operand)
+            && self.declares(&protocol, "__index__")
+        {
+            let value = (lowered, Rep::Int);
+            return self.protocol_unary(
+                &operand.range(),
+                &protocol,
+                value,
+                |this, range, value| this.index_or_int(value, range),
+            );
+        }
+        self.index_or_int(lowered, operand)
+    }
+
+    /// `value`, the value of `operand`, as an `int`, by `__index__` for an
+    /// object.
+    fn index_or_int(&self, value: Expr, operand: &impl Ranged) -> Result<Expr, Error> {
+        if self.indexes(value.rep()) {
+            return Ok(self.index_of(value, self.conversion_site(operand)));
+        }
+        int_of(value, operand)
+    }
+
+    /// Returns `true` if the checker gives `node` the type `int`, `bool` or
+    /// their union, whose value is an `int` to an operation that takes an
+    /// `int`, `false` otherwise.
+    pub(super) fn is_int_only(&self, node: &(impl HasType + Ranged)) -> bool {
+        let int = |shape: &Shape| {
+            matches!(
+                shape,
+                Shape::Int | Shape::IntLit(_) | Shape::Bool | Shape::BoolLit(_)
+            )
+        };
+        match expr_shape(self.model(), node).map(|shape| self.primitive_shape(shape)) {
+            Some(Shape::Union(shapes)) => shapes.iter().all(int),
+            shape => shape.as_ref().is_some_and(int),
+        }
+    }
+
+    /// `value` as an argument of a parameter of `rep`, where `int_only`
+    /// says whether the checker gives the argument the type `int`, `bool`
+    /// or their union. A uniform value of them narrows to an `int`. When
+    /// the parameter `takes_int`, an object of a class with `__index__`
+    /// gives its `int`, which raises at `node`, the call. `None` when the
+    /// parameter does not take the value.
+    pub(super) fn int_arg(
+        &self,
+        value: Expr,
+        (rep, takes_int): (Rep, bool),
+        int_only: bool,
+        node: &impl Ranged,
+    ) -> Option<Expr> {
+        if takes_int && self.indexes(value.rep()) {
+            return self.coerce(self.index_of(value, self.site(node.range())), rep);
+        }
+        if int_only && value.rep() == Rep::Uniform && rep == Rep::Int {
+            return Some(Expr::Narrow {
+                value: Box::new(value),
+                rep,
+            });
+        }
+        self.coerce(value, rep)
+    }
+}
+
+/// `lowered`, the value of `operand`, an `int` or a `bool`, as an `int`.
+pub(super) fn int_of(lowered: Expr, operand: &impl Ranged) -> Result<Expr, Error> {
+    match lowered.rep() {
+        Rep::Int => Ok(lowered),
+        Rep::Bool => Ok(Expr::BoolAsInt(Box::new(lowered))),
+        Rep::Float
+        | Rep::Str
+        | Rep::None
+        | Rep::StrOrNone
+        | Rep::Uniform
+        | Rep::Object(_)
+        | Rep::ObjectOrNone(_)
+        | Rep::Array(_)
+        | Rep::I64
+        | Rep::I32
+        | Rep::Func(_) => Err(unsupported(
+            operand,
+            "an operator on a value that is not an int",
+        )),
+    }
+}
+
+/// `lowered`, the value of `operand`, as a `float`.
+pub(super) fn float_value(lowered: Expr, operand: &impl Ranged) -> Result<Expr, Error> {
+    match lowered.rep() {
+        Rep::Float => Ok(lowered),
+        Rep::Int => Ok(Expr::IntAsFloat(Box::new(lowered))),
+        Rep::Bool => Ok(Expr::IntAsFloat(Box::new(Expr::BoolAsInt(Box::new(
+            lowered,
+        ))))),
+        Rep::Str
+        | Rep::None
+        | Rep::StrOrNone
+        | Rep::Uniform
+        | Rep::Object(_)
+        | Rep::ObjectOrNone(_)
+        | Rep::Array(_)
+        | Rep::I64
+        | Rep::I32
+        | Rep::Func(_) => Err(unsupported(
+            operand,
+            "an operator on a value that is not a number",
+        )),
     }
 }

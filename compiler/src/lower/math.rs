@@ -5,8 +5,8 @@ use ruff_text_size::Ranged;
 
 use super::build::read;
 use super::consumer::start_keyword;
-use super::expr::float_value;
 use super::imported::LibraryRead;
+use super::number::float_value;
 use super::shapes::expr_shape;
 use super::{Lowering, unsupported};
 use crate::Error;

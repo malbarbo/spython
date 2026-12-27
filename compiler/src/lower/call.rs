@@ -10,7 +10,7 @@ use ty_python_semantic::SemanticModel;
 use super::binding::unpacks;
 use super::build::{generated_call, param, read};
 use super::class::MethodKind;
-use super::expr::float_value;
+use super::number::float_value;
 use super::params::{Fill, Sig, bound_param, params_of};
 use super::prelude::arg_values;
 use super::resolve::{Named, TypeForm};
