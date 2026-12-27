@@ -13,6 +13,7 @@ use super::binding::unpacks;
 use super::build::{generated_call, param, quiet_call, read, read_held, widen};
 use super::class::Method;
 use super::class_value::{Copies, HeldClass};
+use super::params::bound_params_of;
 use super::prelude_class::PreludeClass;
 use super::shapes::{ClassId as CheckerClass, Shape, expr_shape, is_builtins};
 use super::split::HeldNode;
@@ -497,14 +498,13 @@ impl<'a> Lowering<'a, '_> {
         }
         let object = self.substituting(call, &held, || {
             let (def, init) = self.plain_init(class).expect("an __init__ of the class");
-            // The checker binds the call to the `__new__` of `BaseException`.
-            let bindings = self.param_bindings(call, (def, 1), false)?;
+            let bound = bound_params_of(call, (def, 1));
             let mut sig = self.funcs.borrow().get(init).clone();
             sig.params.pop();
             sig.fills.pop();
             // A default of an `__init__` of the prelude is a literal of the `def`.
             sig.def = Some(def);
-            let mut values = self.arguments(call, &sig, Some(&bindings))?;
+            let mut values = self.arguments(call, &sig, &bound)?;
             values.push_last(read(args));
             Ok(values.call(init, Rep::Object(class), self.call_site(init, call)))
         })?;

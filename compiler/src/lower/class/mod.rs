@@ -26,7 +26,7 @@ use super::build::{generated_call, load_global};
 use super::class_value::object_literals;
 use super::enums::StrTest;
 use super::narrow::TupleUse;
-use super::params::Sig;
+use super::params::{Sig, bound_params_of};
 use super::prelude::prelude_fills;
 use super::prelude_class::PreludeClass;
 use super::reps::TypeArg;
@@ -1390,10 +1390,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         self.classes.borrow_mut().instantiated.insert(class);
         let (def, init) = self.plain_init(class).expect("a copy with __init__");
-        let bindings = self.param_bindings(call, (def, 1), true)?;
+        let bound = bound_params_of(call, (def, 1));
         let mut sig = self.funcs.borrow().get(init).clone();
         sig.def = Some(def);
-        Ok(self.arguments(call, &sig, Some(&bindings))?.call(
+        Ok(self.arguments(call, &sig, &bound)?.call(
             init,
             Rep::Object(class),
             self.site(call.range()),

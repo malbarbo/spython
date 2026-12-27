@@ -8,7 +8,7 @@ use super::call::{named_param, one_arg};
 use super::call_args::RestItems;
 use super::modules::Known;
 use super::number::float_value;
-use super::params::Sig;
+use super::params::{Sig, bound_params_of};
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape, is_builtins, is_site_builtins};
 use super::split::Substitute;
@@ -213,7 +213,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             true => self.printed(arg, call),
             false => self.expr(arg),
         };
-        let args = self.each_argument(call, &sig, None, &value, false, RestItems::Own)?;
+        let bound = bound_params_of(call, (sig.def.expect("the def of print"), 0));
+        let args = self.each_argument(call, &sig, &bound, &value, false, RestItems::Own)?;
         self.call_with_rest(call, (&func, &sig), args)
     }
 

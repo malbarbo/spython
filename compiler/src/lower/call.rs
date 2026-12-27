@@ -10,14 +10,11 @@ use super::binding::unpacks;
 use super::build::{generated_call, param, read};
 use super::call_args::{CallArgs, RestItems};
 use super::class::MethodKind;
-use super::params::{Fill, Sig, bound_param, params_of};
+use super::params::{Fill, Sig, bound_param, bound_params_of, params_of};
 use super::prelude::arg_values;
 use super::prelude_class::PreludeClass;
 use super::resolve::{Named, TypeForm};
-use super::shapes::{
-    ArgBinding, CallTarget, Shape, call_bindings, call_target, expr_shape, function_info,
-    slot_shape,
-};
+use super::shapes::{CallTarget, Shape, call_target, expr_shape, function_info, slot_shape};
 use super::{Lowering, unsupported};
 use crate::Error;
 use crate::cpython::ALIAS_CALL_FRAME;
@@ -54,7 +51,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if self.comprehension_var(callee).is_none()
             && let Some(method) = self.body_static(callee)
         {
-            return self.class_call(call, method, true);
+            return self.class_call(call, method);
         }
         if let Some(Named::Type { var, form }) = self.resolve(name) {
             if let Some(value) = self.type_form_call(call, var, form)? {
@@ -118,7 +115,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(Some(match form {
             TypeForm::TypedDict => self.dict_call(call)?,
             TypeForm::DictAlias => framed(&|| self.dict_call(call))?,
-            TypeForm::Class(class) => framed(&|| self.construct_object(call, class, true))?,
+            TypeForm::Class(class) => framed(&|| self.construct_object(call, class))?,
             TypeForm::Mixed => return Err(unsupported(call, "a call of a name of two types")),
             TypeForm::Other => return Ok(None),
         }))
@@ -183,7 +180,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 return self.redefined_call(call, *current, defs);
             }
         }
-        let (func, bindings) = match target {
+        let func = match target {
             Some(CallTarget::Function(def)) if Some(def.file) == self.intrinsics => {
                 return self.intrinsic(call, &def.name);
             }
@@ -194,15 +191,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             Some(CallTarget::Function(def)) => {
                 let known = self.funcs.borrow().ids.get(&def).copied();
-                let func = match known {
+                match known {
                     Some(func) => Some(func),
                     None => self.prelude_def(&def)?,
-                };
-                (func, call_bindings(self.model(), call))
+                }
             }
             _ => match named {
-                Some(Named::Func(func)) => (Some(func), None),
-                _ => (None, None),
+                Some(Named::Func(func)) => Some(func),
+                _ => None,
             },
         };
         let Some(func) = func else {
@@ -235,9 +231,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let value = self.run_time_call(call, func)?;
             return Ok(Expr::checked(check, self.call_result(call, value, def)?));
         }
+        let bound = bound_params_of(call, (sig.def.expect("a function with a def"), 0));
         // The `def` binds the function, and not the copy.
         if self.copies_rest(&sig) {
-            let value = self.rest_copy_call(call, func, &sig, bindings.as_deref())?;
+            let value = self.rest_copy_call(call, func, &sig, &bound)?;
             return Ok(Expr::checked(check, value));
         }
         // A call tests the flag of its function alone.
@@ -245,7 +242,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some((Binding::Func(_), check)) => (Some(check), None),
             check => (None, check),
         };
-        let (args, order) = (self.arguments(call, &sig, bindings.as_deref())?).finish();
+        let (args, order) = self.arguments(call, &sig, &bound)?.finish();
         let value = Expr::Call {
             func,
             args,
@@ -499,7 +496,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .iter()
             .map(|func| {
                 let sig = self.funcs.borrow().get(*func).clone();
-                let args = self.arguments_with(call, &sig, None, &value, true)?;
+                let bound = bound_params_of(call, (sig.def.expect("a function with a def"), 0));
+                let args = self.arguments_with(call, &sig, &bound, &value, true)?;
                 Ok(args.call(*func, sig.ret, Site::Caller))
             })
             .collect::<Result<Vec<_>, Error>>()?;
@@ -542,9 +540,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(generated_call(func, args, rep, self.site(call.range())))
     }
 
-    /// The arguments of `call` for the parameters of `sig`. Without the
-    /// `bindings` of the checker, a keyword argument goes to the parameter of
-    /// its name. The arguments of `*args` are the last positional ones, and
+    /// The arguments of `call` for the parameters of `sig`, where `bound`
+    /// has the parameter of each one, as [`bound_params_of`] gives them. The
+    /// arguments of `*args` are the last positional ones, and
     /// they make one tuple in the place of the first, since a keyword argument
     /// comes after them. The keyword arguments of `**kwargs` make one `dict`
     /// after the other arguments.
@@ -552,9 +550,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         &self,
         call: &ast::ExprCall,
         sig: &Sig<'a, '_>,
-        bindings: Option<&[ArgBinding]>,
+        bound: &[Option<usize>],
     ) -> Result<CallArgs, Error> {
-        self.arguments_with(call, sig, bindings, &|_, arg| self.expr(arg), false)
+        self.arguments_with(call, sig, bound, &|_, arg| self.expr(arg), false)
     }
 
     /// [`Self::arguments`] with the value of each argument from `value`,
@@ -564,11 +562,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         &self,
         call: &ast::ExprCall,
         sig: &Sig<'a, '_>,
-        bindings: Option<&[ArgBinding]>,
+        bound: &[Option<usize>],
         value: &dyn Fn(usize, &ast::Expr) -> Result<Expr, Error>,
         pure: bool,
     ) -> Result<CallArgs, Error> {
-        let mut args = self.each_argument(call, sig, bindings, value, pure, RestItems::OfTuple)?;
+        let mut args = self.each_argument(call, sig, bound, value, pure, RestItems::OfTuple)?;
         if let Some(rest) = sig.rest() {
             let class = self.rest_class(sig, rest);
             args.collapse_rest(|items| self.any_tuple_of(class, items));
@@ -583,7 +581,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         &self,
         call: &ast::ExprCall,
         sig: &Sig<'a, '_>,
-        bindings: Option<&[ArgBinding]>,
+        bound: &[Option<usize>],
         value: &dyn Fn(usize, &ast::Expr) -> Result<Expr, Error>,
         pure: bool,
         rest_items: RestItems,
@@ -596,15 +594,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // them, since another keyword argument may come between two of them,
         // unless they are `pure`.
         let (mut held, mut names, mut values) = (Vec::new(), Vec::new(), Vec::new());
-        for (i, arg) in call.arguments.iter_source_order().enumerate() {
-            let param = match (bindings, arg) {
-                (_, ast::ArgOrKeyword::Arg(ast::Expr::Starred(_))) => None,
-                (_, ast::ArgOrKeyword::Keyword(ast::Keyword { arg: None, .. })) => None,
-                (Some(bindings), _) => bindings.get(i).and_then(|binding| binding.parameter),
-                (None, arg) => bound_param(i, &arg, (rest, keywords), |name| {
-                    named_param(sig.def.expect("a call of a function with a def"), name)
-                }),
-            };
+        for (i, (arg, &param)) in call.arguments.iter_source_order().zip(bound).enumerate() {
             if let Some(rest) = rest.filter(|rest| param == Some(*rest)) {
                 let item = value(i, arg.value())?;
                 let item = match rest_items {
@@ -690,10 +680,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         call: &ast::ExprCall,
         func: FuncId,
         sig: &Sig<'a, 'db>,
-        bindings: Option<&[ArgBinding]>,
+        bound: &[Option<usize>],
     ) -> Result<Expr, Error> {
         let value = |_, arg: &ast::Expr| self.expr(arg);
-        let args = self.each_argument(call, sig, bindings, &value, false, RestItems::Own)?;
+        let args = self.each_argument(call, sig, bound, &value, false, RestItems::Own)?;
         let value = self.call_with_rest(call, (&|| Ok(func), sig), args)?;
         self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
     }

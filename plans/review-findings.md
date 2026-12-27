@@ -149,15 +149,6 @@ is the rest.
 
 ## Types and state
 
-- **R004**, low, `compiler/src/lower/class.rs:5090`: A bare bool `checker` goes
-  through seven functions to say how the arguments of a call are bound.
-  Also: `compiler/src/lower/class.rs:5189`, `compiler/src/lower/class.rs:5446`,
-  `compiler/src/lower/class.rs:5646`, `compiler/src/lower/class.rs:6141` and 5
-  more.
-  Proposal: `enum Binds { ByChecker, ByPosition }` in place of the bool in the
-  six functions, with the text of bindings_by_name on the variants. Name the
-  second one for what it does, since it also binds keywords by name, for
-  example `Binds::ByCpython` or `ByPlace`.
 - **R006**, low, in part, `compiler/src/lower/class.rs:5622`: enclosing_method
   finds the method of a super() by a scan of all the classes and a match of the
   name of the scope.
@@ -713,26 +704,6 @@ is the rest.
   others))`. special_of reads `with` and `fixed` for its direct call and then
   gives the struct to special_body, and special_code is special_arms followed
   by special_body.
-- **R074**, low, in part, `compiler/src/lower/call.rs:604`: Which parameter a
-  keyword argument goes to is decided again in four functions.
-  Also: `compiler/src/lower/call.rs:1850`, `compiler/src/lower/call.rs:896`,
-  `compiler/src/lower/class.rs:6141`, `compiler/src/lower/prelude.rs:476`.
-  Seen: each_argument (call.rs:624) and bindings_by_name (class.rs:6141) both
-  use the shared bound_param with a search by name, so the rule itself is
-  shared already and only the search is repeated. The ArgBindings with
-  parameter_shape None exist only to feed each_argument. bound_call
-  (prelude.rs:476) differs on purpose: a positional parameter may have another
-  name in the prelude, and its messages name a method or a function.
-  print_unpacked binds only keywords, after a run-time list of positionals.
-  redefined_call goes through each_argument. No method passes None today. d.py
-  and mv.py, with positional-only names, **kwargs, classmethod and print, match
-  CPython.
-  Proposal: Make bindings_by_name return Vec<Option<usize>>, the place of each
-  argument, as a free function over &[(&str, ParamKind)] beside bound_param,
-  and let each_argument take that slice with no Option. named_call passes the
-  places of the checker or the ones of this function. bound_call and
-  print_unpacked use only a shared search of a parameter by name, and keep
-  their own loop.
 - **R075**, low, `compiler/src/lower/call.rs:322`: `call_callee` lowers four
   kinds of callee in one function of 125 lines.
   Also: `compiler/src/lower/call.rs:149`.

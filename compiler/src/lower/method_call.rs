@@ -6,6 +6,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
 use super::build::{generated_call, read};
+use super::call::named_param;
 use super::call_args::CallArgs;
 use super::class::MethodKind;
 use super::class::attribute::Access;
@@ -103,7 +104,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             && let Some(method) = self.method(class, &attr.attr)
             && !method.kind.takes_self()
         {
-            let value = self.class_call(call, (method, class), true)?;
+            let value = self.class_call(call, (method, class))?;
             return self.after(Binding::Class(class), &*attr.value, value);
         }
         // A method through its class, as `Base.__init__(self)`, is the
@@ -115,7 +116,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             && method.kind == MethodKind::Instance
         {
             self.check_not_implemented(call, method)?;
-            let value = self.class_call(call, (method, class), true)?;
+            let value = self.class_call(call, (method, class))?;
             return self.after(Binding::Class(class), &*attr.value, value);
         }
         // CPython calls a method of an object through the class of the
@@ -156,7 +157,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .filter(|method| method.kind == MethodKind::Instance && name != "__init__")
             .ok_or_else(|| unsupported(call, "a call of this method"))?;
         self.check_not_implemented(call, method)?;
-        self.class_call(call, (method, class), false)
+        self.class_call(call, (method, class))
     }
 
     /// The method `name` of `class` when the compiler lowers its calls
@@ -670,12 +671,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ast::ArgOrKeyword::Keyword(_) => bindings
                     .get(i)
                     .and_then(|binding| binding.parameter_name.as_deref())
-                    .and_then(|bound| {
-                        params.iter().skip(first).position(|param| {
-                            param.kind.takes_name() && param.name().as_str() == bound
-                        })
-                    })
-                    .map(|param| param + first),
+                    .and_then(|bound| named_param(def, bound)),
             };
             let Some(param) = param.filter(|param| args.takes(*param)) else {
                 return Err(unsupported(
@@ -771,11 +767,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         for keyword in &call.arguments.keywords {
             let param = (keyword.arg.as_ref())
-                .and_then(|bound| {
-                    params.iter().position(|param| {
-                        param.kind.takes_name() && param.name().as_str() == bound.as_str()
-                    })
-                })
+                .and_then(|name| named_param(method.def, name.as_str()))
                 .filter(|param| given.takes(*param))
                 .ok_or_else(refused)?;
             given.push(param, self.expr(&keyword.value)?);

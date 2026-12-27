@@ -11,15 +11,16 @@ use super::{Checked, Field, InitVar, Kind, Method};
 use crate::Error;
 use crate::cpython::dataclasses::{DATACLASSES, REPLACE_FRAMES};
 use crate::ir::{ClassId, Expr, FieldId, FuncId, Place, Rep, Site, Stmt, VarId};
+use crate::lower::HashSet;
 use crate::lower::binding::Bound;
 use crate::lower::build::{generated_call, load_global, own, param, read, try_switch, widen};
 use crate::lower::call_args::CallArgs;
 use crate::lower::imported::KnownRead;
 use crate::lower::init::post_init_unset;
 use crate::lower::modules::Known;
-use crate::lower::params::{Fill, MAX_PARAMS, ParamKind};
+use crate::lower::params::{Fill, MAX_PARAMS, ParamKind, bound_params};
 use crate::lower::prelude_class::PreludeClass;
-use crate::lower::shapes::{ArgBinding, ClassInfo, Shape, is_module};
+use crate::lower::shapes::{ClassInfo, Shape, is_module};
 use crate::lower::special_form::is_uncalled;
 use crate::lower::{Lowering, unsupported};
 
@@ -289,9 +290,9 @@ impl<'a> Lowering<'a, '_> {
         if !self.classes.borrow().get(class).kind.is_assignable() {
             return Err(unsupported(call, "super().__init__ of a frozen dataclass"));
         }
-        let bindings = self.field_bindings(call, class, true)?;
+        let bound = self.bound_fields(call, class);
         let init = self.reinit_at(call, class)?;
-        self.call_self(call, object, init, Some(class), &bindings)
+        self.call_self(call, object, init, Some(class), &bound)
     }
 
     /// The function [`Declared::reinit`] of `class` for a call at `node`.
@@ -357,20 +358,26 @@ impl<'a> Lowering<'a, '_> {
         func
     }
 
-    /// The bindings of the checker for the arguments of `call`, a call of
-    /// the `__init__` of `class`, a dataclass, whose parameters are the
-    /// fields.
-    pub(super) fn field_bindings(
-        &self,
-        call: &ast::ExprCall,
-        class: ClassId,
-        checker: bool,
-    ) -> Result<Vec<ArgBinding>, Error> {
+    /// The parameter in [`Self::init_layout`] of each argument of `call`, a
+    /// call of the `__init__` of `class`, a dataclass or a `NamedTuple`.
+    pub(super) fn bound_fields(&self, call: &ast::ExprCall, class: ClassId) -> Vec<Option<usize>> {
         let layout = self.init_layout(class);
-        let params: Vec<(&str, ParamKind)> = (layout.iter())
-            .map(|param| (param.name.as_str(), ParamKind::Positional))
+        let keyword_only = self.keyword_only_fields(class);
+        // CPython puts the keyword-only fields after the others.
+        let mut params: Vec<(usize, (&str, ParamKind))> = (layout.iter().enumerate())
+            .map(|(i, param)| {
+                let kind = match keyword_only.contains(param.name.as_str()) {
+                    true => ParamKind::KeywordOnly,
+                    false => ParamKind::Positional,
+                };
+                (i, (param.name.as_str(), kind))
+            })
             .collect();
-        self.bindings_by_name(call, &params, checker)
+        params.sort_by_key(|(_, (_, kind))| *kind == ParamKind::KeywordOnly);
+        let (places, params): (Vec<usize>, Vec<_>) = params.into_iter().unzip();
+        (bound_params(call, &params).into_iter())
+            .map(|param| places.get(param?).copied())
+            .collect()
     }
 
     /// The parameters of the `__init__` of `class`, a dataclass or a
@@ -853,19 +860,18 @@ impl<'a> Lowering<'a, '_> {
         &self,
         call: &ast::ExprCall,
         (class, owner): (ClassId, ClassId),
-        checker: bool,
     ) -> Result<Expr, Error> {
         let mut stmts = Vec::new();
         let object = self.hold(&mut stmts, Expr::Empty(class));
         stmts.extend(self.assign_field_defaults(class, || read(object)));
-        let bindings = self.field_bindings(call, owner, checker)?;
+        let bound = self.bound_fields(call, owner);
         let init = self.reinit_at(call, owner)?;
         stmts.push(Stmt::Expr(self.call_self(
             call,
             read(object),
             init,
             Some(owner),
-            &bindings,
+            &bound,
         )?));
         Ok(Expr::block(stmts, read(object)))
     }
@@ -1278,35 +1284,48 @@ impl<'a> Lowering<'a, '_> {
             .collect())
     }
 
-    /// Returns `true` if `class`, a dataclass, or a dataclass that it
-    /// descends from takes a field by name alone, through `kw_only=True`,
-    /// `KW_ONLY` or `field(kw_only=...)`, `false` otherwise.
+    /// Returns `true` if the `__init__` of `class`, a dataclass, takes a
+    /// field by name alone, `false` otherwise.
     pub(in crate::lower) fn has_keyword_only_fields(&self, class: ClassId) -> bool {
+        !self.keyword_only_fields(class).is_empty()
+    }
+
+    /// The names of the fields that the `__init__` of `class`, a dataclass,
+    /// takes by name alone, through `kw_only=True`, `KW_ONLY` or
+    /// `field(kw_only=...)`. The last class that declares a field says how
+    /// the `__init__` takes it.
+    fn keyword_only_fields(&self, class: ClassId) -> HashSet<&'a str> {
+        let mut names = HashSet::new();
         let chain: Vec<ClassId> = self.classes.borrow().chain(class).collect();
-        chain.into_iter().any(|class| {
+        for class in chain.into_iter().rev() {
             let (kind, def) = {
                 let classes = self.classes.borrow();
                 let declared = classes.get(class);
                 (declared.kind, declared.statement())
             };
-            let Kind::Dataclass(options) = kind else {
-                return false;
+            let (Kind::Dataclass(options), Some(def)) = (kind, def) else {
+                continue;
             };
-            options.kw_only
-                || def.is_some_and(|def| {
-                    def.body.iter().any(|stmt| {
-                        let ast::Stmt::AnnAssign(node) = stmt else {
-                            return false;
-                        };
-                        self.is_kw_only(node)
-                            || (node.value.as_deref())
-                                .and_then(|value| self.field_call(value))
-                                .is_some_and(|field| {
-                                    field.arguments.find_keyword("kw_only").is_some()
-                                })
-                    })
-                })
-        })
+            let mut keyword_only = options.kw_only;
+            for node in def.body.iter().filter_map(ast::Stmt::as_ann_assign_stmt) {
+                if self.is_kw_only(node) {
+                    keyword_only = true;
+                    continue;
+                }
+                let Some(name) = node.target.as_name_expr() else {
+                    continue;
+                };
+                let own = (node.value.as_deref())
+                    .and_then(|value| self.field_call(value))
+                    .and_then(|field| field.arguments.find_keyword("kw_only"))
+                    .and_then(|option| option.value.as_boolean_literal_expr());
+                match own.map_or(keyword_only, |own| own.value) {
+                    true => names.insert(name.id.as_str()),
+                    false => names.remove(name.id.as_str()),
+                };
+            }
+        }
+        names
     }
 
     /// The parameters of the `__init__` of `class`, a dataclass or a

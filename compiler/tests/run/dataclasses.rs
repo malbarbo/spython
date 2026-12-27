@@ -1405,6 +1405,39 @@ fn kw_only_makes_the_fields_after_it_keyword_only() {
     );
 }
 
+/// A field that a subclass declares again is keyword-only as the subclass
+/// says, and keeps its place in the `repr`.
+#[test]
+fn a_subclass_changes_which_fields_are_keyword_only() {
+    same_as_cpython(
+        "a_subclass_changes_which_fields_are_keyword_only",
+        indoc! {"
+            from dataclasses import dataclass, field, InitVar
+
+            @dataclass(kw_only=True)
+            class P:
+                x: int = 1
+                y: int = field(default=2, kw_only=False)
+                z: int = 3
+
+            @dataclass
+            class Q(P):
+                x: int = 4
+                y: int = field(default=5, kw_only=True)
+                k: InitVar[int] = 6
+                w: int = 7
+
+                def __post_init__(self, k: int) -> None:
+                    print('k', k)
+
+            class R(Q):
+                pass
+
+            print(P(8), P(8, x=9), Q(8), Q(8, 9, 10), Q(8, 9, y=11, z=12), R(8, 9, 10))
+        "},
+    );
+}
+
 /// The `__init__` calls `__post_init__` at the end, through the class of
 /// the object, and an exception there has the frame of the `__init__`.
 #[test]

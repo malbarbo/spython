@@ -149,9 +149,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         Some(self.prelude_call_at("calls", message, args, site)?),
                         site,
                     ))),
-                    None => (self
-                        .substituting(call, held, || self.construct_object(call, arm, false)))
-                    .map(Ok),
+                    None => {
+                        (self.substituting(call, held, || self.construct_object(call, arm))).map(Ok)
+                    }
                 }
             },
         )
@@ -220,7 +220,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let method = (self.method(arm, &attr.attr))
                     .filter(|method| !method.kind.takes_self())
                     .ok_or_else(|| unsupported(call, "a call of this method of a class value"))?;
-                self.substituting(call, held, || self.class_call(call, (method, arm), false))
+                self.substituting(call, held, || self.class_call(call, (method, arm)))
                     .map(Ok)
             },
         )
@@ -408,8 +408,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 };
                 Signature::Params(format!("{}.__init__", name(owner)), params)
             }
-            // The decorator of a dataclass writes the `__init__`, whose
-            // keyword-only fields only the checker knows.
+            // The decorator of a dataclass writes the `__init__`.
             (_, Some((owner, None))) => {
                 if self.has_keyword_only_fields(owner) {
                     return Err(unsupported(

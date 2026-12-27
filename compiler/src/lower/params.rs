@@ -189,16 +189,6 @@ impl ParamKind {
     pub(super) fn gathers(self) -> bool {
         matches!(self, ParamKind::Args | ParamKind::Kwargs)
     }
-
-    /// What the checker writes before the name of a parameter of the kind
-    /// in the bindings of a call.
-    pub(super) fn prefix(self) -> &'static str {
-        match self {
-            ParamKind::Args => "*",
-            ParamKind::Kwargs => "**",
-            ParamKind::PositionalOnly | ParamKind::Positional | ParamKind::KeywordOnly => "",
-        }
-    }
 }
 
 impl<'a> Param<'a> {
@@ -405,6 +395,34 @@ pub(super) fn func_params(
     classmethod: bool,
 ) -> impl Iterator<Item = Param<'_>> {
     params_of(def).skip(usize::from(classmethod))
+}
+
+/// The parameter of `params`, the name and the kind of each one, that each
+/// argument of `call` binds to, in the order of the source, as
+/// [`bound_param`] gives it.
+pub(super) fn bound_params(
+    call: &ast::ExprCall,
+    params: &[(&str, ParamKind)],
+) -> Vec<Option<usize>> {
+    let of_kind = |kind| params.iter().position(|(_, other)| *other == kind);
+    let gathers = (of_kind(ParamKind::Args), of_kind(ParamKind::Kwargs));
+    let named =
+        |name: &str| (params.iter()).position(|(param, kind)| kind.takes_name() && *param == name);
+    (call.arguments.iter_source_order().enumerate())
+        .map(|(i, arg)| bound_param(i, &arg, gathers, named))
+        .collect()
+}
+
+/// [`bound_params`] of the parameters of `def` after the first `skip` ones.
+pub(super) fn bound_params_of(
+    call: &ast::ExprCall,
+    (def, skip): (&ast::StmtFunctionDef, usize),
+) -> Vec<Option<usize>> {
+    let params: Vec<(&str, ParamKind)> = params_of(def)
+        .skip(skip)
+        .map(|param| (param.name().as_str(), param.kind))
+        .collect();
+    bound_params(call, &params)
 }
 
 /// The parameter that `arg`, the argument at `i` of a call in the order of

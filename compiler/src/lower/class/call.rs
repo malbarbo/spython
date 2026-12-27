@@ -10,8 +10,7 @@ use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 use crate::lower::binding::unpacks;
 use crate::lower::build::{generated_call, own, param, return_body, switch_arms, widen};
-use crate::lower::params::{Fill, ParamKind, params_of};
-use crate::lower::shapes::ArgBinding;
+use crate::lower::params::{Fill, bound_params_of, params_of};
 use crate::lower::{Lowering, unsupported};
 
 impl<'a> Lowering<'a, '_> {
@@ -248,7 +247,7 @@ impl<'a> Lowering<'a, '_> {
             let receiver = Stmt::Expr(self.not_none(receiver, Access::Read, attr));
             return Ok(Expr::block(
                 vec![receiver],
-                self.class_call(call, (method, class), true)?,
+                self.class_call(call, (method, class))?,
             ));
         }
         if method.def.name.as_str() == "__init__" {
@@ -267,12 +266,10 @@ impl<'a> Lowering<'a, '_> {
     /// The call `call` of `method`, a `staticmethod`, a `classmethod` with
     /// `cls` for `class`, or a method through its class, which takes the
     /// object as its first argument, with the arguments of the call.
-    /// `checker` tells whether the bindings of the checker hold for `call`.
     pub(in crate::lower) fn class_call(
         &self,
         call: &ast::ExprCall,
         (method, class): (Method<'a>, ClassId),
-        checker: bool,
     ) -> Result<Expr, Error> {
         let func = match method.kind {
             MethodKind::Class => self.class_method(class, method.func()),
@@ -287,12 +284,10 @@ impl<'a> Lowering<'a, '_> {
             return self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)));
         }
         let skip = usize::from(method.kind == MethodKind::Class);
-        let bindings = self.param_bindings(call, (method.def, skip), checker)?;
-        let value = self.arguments(call, &sig, Some(&bindings))?.call(
-            func,
-            sig.ret,
-            self.call_site(func, call),
-        );
+        let bound = bound_params_of(call, (method.def, skip));
+        let value =
+            self.arguments(call, &sig, &bound)?
+                .call(func, sig.ret, self.call_site(func, call));
         self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
     }
 
@@ -380,8 +375,8 @@ impl<'a> Lowering<'a, '_> {
         if unpacks(call) || receiver.rep().class().is_some_and(binds) {
             return self.run_time_method_call(call, receiver, method, dispatch);
         }
-        let bindings = self.param_bindings(call, (method.def, 1), true)?;
-        self.call_self(call, receiver, func, None, &bindings)
+        let bound = bound_params_of(call, (method.def, 1));
+        self.call_self(call, receiver, func, None, &bound)
     }
 
     /// Returns `true` if `call`, a call of `method` through an object of
@@ -417,8 +412,8 @@ impl<'a> Lowering<'a, '_> {
         method: Method<'a>,
     ) -> Result<Expr, Error> {
         self.check_not_implemented(call, method)?;
-        let bindings = self.param_bindings(call, (method.def, 1), false)?;
-        self.call_self_unnarrowed(call, receiver, method.func(), None, &bindings)
+        let bound = bound_params_of(call, (method.def, 1));
+        self.call_self_unnarrowed(call, receiver, method.func(), None, &bound)
     }
 
     /// Refuses `call`, a call of `method`, when the method may give
@@ -439,18 +434,18 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The call of `func`, a method, with `receiver` as `self` and the
-    /// arguments of `call` after it, which `bindings` binds. `dataclass` is
-    /// the dataclass whose `__init__` `func` is, whose factories need the
-    /// flags of the arguments that the call gives.
+    /// arguments of `call` after it, for the parameters of `bound`.
+    /// `dataclass` is the dataclass whose `__init__` `func` is, whose
+    /// factories need the flags of the arguments that the call gives.
     pub(super) fn call_self(
         &self,
         call: &ast::ExprCall,
         receiver: Expr,
         func: FuncId,
         dataclass: Option<ClassId>,
-        bindings: &[ArgBinding],
+        bound: &[Option<usize>],
     ) -> Result<Expr, Error> {
-        let value = self.call_self_unnarrowed(call, receiver, func, dataclass, bindings)?;
+        let value = self.call_self_unnarrowed(call, receiver, func, dataclass, bound)?;
         let (def, unit) = {
             let funcs = self.funcs.borrow();
             let sig = funcs.get(func);
@@ -467,13 +462,13 @@ impl<'a> Lowering<'a, '_> {
         receiver: Expr,
         func: FuncId,
         dataclass: Option<ClassId>,
-        bindings: &[ArgBinding],
+        bound: &[Option<usize>],
     ) -> Result<Expr, Error> {
         let sig = self.funcs.borrow().get(func).clone();
         let mut rest = sig.clone();
         rest.params.remove(0);
         rest.fills.remove(0);
-        let mut args = self.arguments(call, &rest, Some(bindings))?;
+        let mut args = self.arguments(call, &rest, bound)?;
         if let Some(class) = dataclass {
             self.fill_factories(class, call, &mut args);
         }
@@ -481,21 +476,6 @@ impl<'a> Lowering<'a, '_> {
         Ok(args
             .with_receiver(receiver)
             .call(func, sig.ret, self.call_site(func, call)))
-    }
-
-    /// The binding of each argument of `call` to a parameter of `def`, a
-    /// method, after the first `skip` parameters.
-    pub(in crate::lower) fn param_bindings(
-        &self,
-        call: &ast::ExprCall,
-        (def, skip): (&ast::StmtFunctionDef, usize),
-        checker: bool,
-    ) -> Result<Vec<ArgBinding>, Error> {
-        let params: Vec<(&str, ParamKind)> = params_of(def)
-            .skip(skip)
-            .map(|param| (param.name().as_str(), param.kind))
-            .collect();
-        self.bindings_by_name(call, &params, checker)
     }
 
     /// The call `call` of the method of `attr`, whose object is `sup`,
@@ -523,7 +503,7 @@ impl<'a> Lowering<'a, '_> {
                 return match (cls, found) {
                     (None, _) => Err(unsupported(sup, "super() in a function in a classmethod")),
                     (Some(cls), Some(method)) if !method.kind.takes_self() => {
-                        self.class_call(call, (method, cls), true)
+                        self.class_call(call, (method, cls))
                     }
                     _ => Err(unsupported(
                         attr,
@@ -539,7 +519,7 @@ impl<'a> Lowering<'a, '_> {
         match found {
             // The call drops `self`, whose read has no effect.
             Some(method) if method.kind == MethodKind::Static => {
-                self.class_call(call, (method, class), true)
+                self.class_call(call, (method, class))
             }
             // `cls` is the class of `self`, which the slot finds.
             Some(method) if method.kind == MethodKind::Class => {
