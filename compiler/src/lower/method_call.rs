@@ -11,6 +11,7 @@ use super::class::MethodKind;
 use super::class_test::primitive_name;
 use super::params::{Param, params_of};
 use super::prelude::{ArgKind, arg_values, builtin_module, literal};
+use super::prelude_class::PreludeClass;
 use super::reps::TypeArg;
 use super::shapes::{Shape, call_bindings, expr_shape, function_info};
 use super::{Lowering, Unit, is_plain, unsupported};
@@ -160,9 +161,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The method `name` of `class` when the compiler lowers its calls
     /// itself, and `None` otherwise.
     fn special_method(&self, class: ClassId, name: &str) -> Option<Special> {
-        let dict = self.is_copy(class, "dict", "Dict");
+        let dict = self.is_copy(class, PreludeClass::Dict);
         match name {
-            "extend" if self.is_copy(class, "list", "List") => Some(Special::ListExtend),
+            "extend" if self.is_copy(class, PreludeClass::List) => Some(Special::ListExtend),
             "update" if dict => Some(Special::DictUpdate),
             "fromkeys" if dict => Some(Special::FromKeys),
             "isdisjoint" if self.is_set_view(class) => Some(Special::ViewIsDisjoint),

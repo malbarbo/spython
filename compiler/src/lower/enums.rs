@@ -6,8 +6,8 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{generated_call, param, read, widen};
 use super::class::KindData;
-use super::class::enum_members::Boundary;
-use super::class::enum_members::{OWN, VALUE};
+use super::class::enum_members::{Boundary, OWN, VALUE};
+use super::prelude_class::PreludeClass;
 use super::shapes::{ClassId as CheckerClass, Shape, expr_shape};
 use super::{Error, Lowering, unsupported};
 use crate::cpython::Class;
@@ -18,7 +18,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The copy of `EnumType` of the prelude, the class of the value of an
     /// `Enum`.
     pub(super) fn enum_type(&self) -> ClassId {
-        self.prelude_class_named("enum", "EnumType")
+        self.prelude_class(PreludeClass::EnumType)
     }
 
     /// The call of the method `name` of `EnumType` on `receiver`, the value
@@ -79,7 +79,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 named.push(member(i));
             }
         }
-        let list = self.prelude_class_named("list", "List");
+        let list = self.prelude_class(PreludeClass::List);
         let lists =
             [members, values, names, named].map(|items| self.list_from(list, items, Site::NONE));
         let (flag, global_enum) = {

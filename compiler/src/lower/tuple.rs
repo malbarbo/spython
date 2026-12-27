@@ -8,6 +8,7 @@ use super::build::{generated_call, param, quiet_call, read, switch};
 use super::class::Kind;
 use super::expr::is_literal;
 use super::number::int_of;
+use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape};
 use super::special::order_methods;
 use super::{Lowering, unsupported};
@@ -39,7 +40,7 @@ impl Lowering<'_, '_> {
     /// and `None` for a rep of another type.
     pub(super) fn tuple_copy(&self, rep: Rep) -> Option<ClassId> {
         rep.class()
-            .filter(|class| self.is_copy(*class, "tuple", "Tuple"))
+            .filter(|class| self.is_copy(*class, PreludeClass::Tuple))
     }
 
     /// Returns `true` if `class` is the class of a tuple of a fixed length
@@ -350,7 +351,7 @@ impl Lowering<'_, '_> {
     /// The `tuple[object, ...]` that two tuples of other types become, to
     /// compare as uniform values.
     pub(super) fn uniform_copy(&self) -> ClassId {
-        self.prelude_class_named("tuple", "Tuple")
+        self.prelude_class(PreludeClass::Tuple)
     }
 
     /// A literal of a tuple, whose items run in order.

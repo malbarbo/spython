@@ -7,6 +7,7 @@ use ty_python_semantic::types::KnownClass;
 use super::build::{generated_call, param, quiet_call, switch};
 use super::call::one_arg;
 use super::class_test::primitive_tests;
+use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape};
 use super::{Error, Lowering, unsupported};
 use crate::ir::{ArithOp, ClassId, Expr, FuncId, LogicOp, Rep, Site, Stmt};
@@ -178,8 +179,8 @@ impl Lowering<'_, '_> {
     /// of exactly `class`, which are immutable, `false` otherwise.
     fn is_shared_class(&self, class: ClassId) -> bool {
         self.is_tuple_like(class)
-            || self.is_copy(class, "set", "FrozenSet")
-            || self.is_copy(class, "range", "Range")
+            || self.is_copy(class, PreludeClass::FrozenSet)
+            || self.is_copy(class, PreludeClass::Range)
     }
 
     /// Returns `true` if no value of `rep` is one that CPython may share, so

@@ -17,6 +17,7 @@ use crate::lower::build::{generated_call, load_global, own, param, read, try_swi
 use crate::lower::imported::LibraryRead;
 use crate::lower::init::check_post_init;
 use crate::lower::params::{Fill, MAX_PARAMS, ParamKind};
+use crate::lower::prelude_class::PreludeClass;
 use crate::lower::shapes::{ArgBinding, ClassInfo, Shape, is_module};
 use crate::lower::{Lowering, unsupported};
 
@@ -662,8 +663,8 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn factory_class(&self, rep: Rep) -> Option<ClassId> {
         let class = rep.class()?;
         (self.list_class(Rep::Object(class)).is_some()
-            || self.is_copy(class, "dict", "Dict")
-            || self.is_copy(class, "set", "Set"))
+            || self.is_copy(class, PreludeClass::Dict)
+            || self.is_copy(class, PreludeClass::Set))
         .then_some(class)
     }
 

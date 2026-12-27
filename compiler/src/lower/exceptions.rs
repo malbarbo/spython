@@ -10,6 +10,7 @@ use super::binding::unpacks;
 use super::build::{generated_call, param, read, read_held, widen};
 use super::class::Method;
 use super::class_value::Copies;
+use super::prelude_class::PreludeClass;
 use super::shapes::{ClassId as CheckerClass, Shape, expr_shape, is_builtins};
 use super::split::HeldNode;
 use super::{Lowering, unsupported};
@@ -76,7 +77,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The class of `exceptions.py` of the prelude that `class` names.
     pub(super) fn exception_class(&self, class: Class) -> ClassId {
-        self.prelude_class_named("exceptions", class.name())
+        self.cached_exception(class.name())
     }
 
     /// The copy of the class of `exceptions.py` that stands for `class`, a
@@ -256,9 +257,7 @@ impl<'a> Lowering<'a, '_> {
             }
             let test = match handler.type_.as_deref() {
                 Some(type_) => self.except_test(type_)?,
-                None => {
-                    self.instance_of_class(self.prelude_class_named("exceptions", "BaseException"))
-                }
+                None => self.instance_of_class(self.cached_exception("BaseException")),
             };
             let body = self.handler_body(&handler.body)?;
             let then = match &handler.name {
@@ -699,7 +698,7 @@ impl<'a> Lowering<'a, '_> {
         let args = &call.arguments.args;
         if args.iter().any(ast::Expr::is_starred_expr) {
             self.any_args.set(true);
-            let list = self.prelude_class_named("list", "List");
+            let list = self.prelude_class(PreludeClass::List);
             let list = self.list_of_items(list, args, self.site(call.range()))?;
             return self.module_call(call, "tuple", "list_tuple", vec![list]);
         }
@@ -784,12 +783,13 @@ impl<'a> Lowering<'a, '_> {
         self.cached_exception("Raisable")
     }
 
-    /// The class `name` of `exceptions.py`, which the first call finds.
-    fn cached_exception(&self, name: &'static str) -> ClassId {
+    /// The class `name` of `exceptions.py`, which the first call finds. The
+    /// module has to have the class.
+    pub(super) fn cached_exception(&self, name: &'static str) -> ClassId {
         if let Some(class) = self.cached_exceptions.borrow().get(name) {
             return *class;
         }
-        let class = self.prelude_class_named("exceptions", name);
+        let class = (self.exception_named(name)).expect("a class of exceptions.py");
         self.cached_exceptions.borrow_mut().insert(name, class);
         class
     }
@@ -856,7 +856,7 @@ impl<'a> Lowering<'a, '_> {
         let rep = match link {
             Link::Suppress => Rep::Bool,
             Link::Cause | Link::Context => {
-                Rep::ObjectOrNone(self.prelude_class_named("exceptions", "BaseException"))
+                Rep::ObjectOrNone(self.cached_exception("BaseException"))
             }
         };
         Ok(Expr::Link {

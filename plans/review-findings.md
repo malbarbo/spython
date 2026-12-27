@@ -253,34 +253,6 @@ is the rest.
   or a variant for the fma of C.
   Joined: R221, `Site::NONE` is a sentinel with two meanings, beside an
   `Option<Site>`.
-- **R222**, medium, `compiler/src/lower/mod.rs:3551`: The classes of the
-  prelude are named by pairs of strings, though an enum of them exists.
-  Also: `compiler/src/lower/protocol.rs:1075`,
-  `compiler/src/lower/protocol.rs:1090`, `compiler/src/lower/iterators.rs:25`,
-  `compiler/src/lower/iterators.rs:1022` and 16 more.
-  Seen: `is_copy(class, "m", "C")` has about 35 uses in 12 files, compares
-  strings and gives false for a pair that does not exist. The same pairs are in
-  `COPY_KINDS`, `builtin_collection`, `builtin_iterator` and `rep_of`, and
-  `iterator_item_shape` matches the strings again with `_ =>
-  loop_item(Kind::Iterable, args)`. `CopyKind` is private to protocol.rs. It is
-  not a one to one name of a class: `Tuple` also covers the tuples of a fixed
-  length, `Iterator` every descendant of `Iter`, `Generator` two classes, and
-  `Exception` a whole file, so it cannot simply replace the pairs. AGENTS.md
-  asks for no strings for a fixed set.
-  Proposal: Two enums in a module of their own. `PreludeClass` names one class
-  each (List, Dict, DictKeys, DictValues, DictItems, Set, FrozenSet, Range,
-  Tuple, Iter, NextIter, Enumerate, Map, Filter, Zip(n), Generator,
-  ResultGenerator), with `module()` and `name()`. `is_copy`, `prelude_object`,
-  `prelude_class_named` and the tables take it, and the copy keeps it when it
-  is declared. `builtin_iterator` returns it with the args, and
-  `iterator_item_shape` matches it without a wildcard. `CopyKind` stays as the
-  wider builtin type of CPython, computed from `PreludeClass`, and becomes
-  `pub(super)` for the places that ask that question, as `is_shared_class` and
-  the chain of percent.rs.
-  Joined: R023, Which builtin type a prelude class is gets decided by pairs of
-  strings in more than ten files, beside the enum `CopyKind`; R097,
-  builtin_iterator names a class of the prelude by two strings, and
-  iterator_item_shape decides by them with a fallback that takes any new one.
 - **R004**, low, `compiler/src/lower/class.rs:5090`: A bare bool `checker` goes
   through seven functions to say how the arguments of a call are bound.
   Also: `compiler/src/lower/class.rs:5189`, `compiler/src/lower/class.rs:5446`,

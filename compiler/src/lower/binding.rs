@@ -9,6 +9,7 @@ use ruff_text_size::{Ranged, TextSize};
 use super::build::{generated_call, param, read, widen};
 use super::class::{Key, Method, MethodKind};
 use super::params::{ParamKind, Sig, params_of};
+use super::prelude_class::PreludeClass;
 use super::{Error, Lowering, unsupported};
 use crate::ir::{Expr, FuncId, Place, Rep, Site, Stmt, VarId};
 
@@ -141,7 +142,7 @@ impl<'a> Lowering<'a, '_> {
         site: Site,
         keywords: &mut dyn FnMut(&mut Vec<Stmt>) -> Result<K, Error>,
     ) -> Result<(Expr, K), Error> {
-        let list = self.prelude_class_named("list", "List");
+        let list = self.prelude_class(PreludeClass::List);
         let args = &call.arguments.args;
         // CPython makes the tuple of a lone `*xs` after the arguments by
         // name, which may change the list or advance the iterator.
@@ -175,7 +176,7 @@ impl<'a> Lowering<'a, '_> {
         func: &dyn Fn() -> Expr,
         site: Site,
     ) -> Result<(Place, Rep), Error> {
-        let dict = self.prelude_class_named("dict", "Dict");
+        let dict = self.prelude_class(PreludeClass::Dict);
         let kw = self.hold(stmts, self.new_copy(dict, Vec::new(), site));
         let mut run = Vec::new();
         let put = |stmts: &mut Vec<Stmt>, run: &mut Vec<(String, Expr)>| {
@@ -294,8 +295,8 @@ impl<'a> Lowering<'a, '_> {
         let required = named()
             .map(|param| uniform(Expr::Bool(param.default.is_none())))
             .collect();
-        let list_class = self.prelude_class_named("list", "List");
-        let params_class = self.prelude_class_named("calls", "Params");
+        let list_class = self.prelude_class(PreludeClass::List);
+        let params_class = self.prelude_class(PreludeClass::Params);
         let fields = vec![
             Expr::Str(qualified),
             self.list_from(list_class, names, Site::NONE),
@@ -362,8 +363,8 @@ impl<'a> Lowering<'a, '_> {
 
     /// The reps of the list and of the `dict` that a binder takes.
     pub(super) fn binder_lists(&self) -> (Rep, Rep) {
-        let list = self.prelude_class_named("list", "List");
-        let dict = self.prelude_class_named("dict", "Dict");
+        let list = self.prelude_class(PreludeClass::List);
+        let dict = self.prelude_class(PreludeClass::Dict);
         (Rep::Object(list), Rep::Object(dict))
     }
 

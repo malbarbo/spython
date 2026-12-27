@@ -8,6 +8,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{param, read, widen};
 use super::exceptions::except_reads;
+use super::prelude_class::PreludeClass;
 use super::scope::{Scope, Vars};
 use super::shapes::{Builtin, Shape, expr_shape, function_info};
 use super::split::Substitute;
@@ -47,11 +48,10 @@ impl Lowering<'_, '_> {
 
     /// The class of the generators of a function with the reps `yields`.
     pub(super) fn class_of_generator(&self, yields: Yields) -> ClassId {
-        let name = match yields.result {
-            Rep::None => "Generator",
-            _ => "ResultGenerator",
-        };
-        self.prelude_class_named("iterators", name)
+        self.prelude_class(match yields.result {
+            Rep::None => PreludeClass::Generator,
+            _ => PreludeClass::ResultGenerator,
+        })
     }
 
     /// The end of the body of a function with `yield`, which gives `value`,
@@ -133,7 +133,7 @@ impl Lowering<'_, '_> {
         yields: Yields,
     ) -> (Vec<Var>, Vec<Stmt>) {
         body.push(self.end_of_generator(yields, Expr::None));
-        let generator = self.prelude_class_named("iterators", "Generator");
+        let generator = self.prelude_class(PreludeClass::Generator);
         let ty = self.func_type(vec![Rep::Object(generator)], Rep::Bool);
         // The function that makes the generator has the same captures.
         let mut captured: Vec<Captured> = (scope.captures.iter().zip(0..))
@@ -210,7 +210,7 @@ impl Lowering<'_, '_> {
             let what = "a yield from over an iterator with a close";
             return Err(unsupported(node, what));
         }
-        let iter = Rep::Object(self.prelude_class_named("iterators", "Iter"));
+        let iter = Rep::Object(self.prelude_class(PreludeClass::Iter));
         let reps = self.union_reps(&value, iterable);
         let it = self.each_iter((iterable, value), reps, iter, &|value| {
             self.iter_from(iterable, value, site)
@@ -248,7 +248,7 @@ impl Lowering<'_, '_> {
             .ok_or_else(|| unsupported(node, what))?;
         let (mut stmts, it) = self.yield_from(node)?;
         let site = self.site(node.range());
-        let iter = Rep::Object(self.prelude_class_named("iterators", "Iter"));
+        let iter = Rep::Object(self.prelude_class(PreludeClass::Iter));
         let value = if matches!(shape, Shape::None) {
             Substitute::Once(Expr::None)
         } else {
@@ -383,7 +383,7 @@ impl Lowering<'_, '_> {
         let catches = || unsupported(node, "a yield in a try that catches GeneratorExit");
         let type_ = type_.ok_or_else(catches)?;
         let (classes, reads) = self.except_classes(type_)?;
-        let exit = self.prelude_class_named("exceptions", "GeneratorExit");
+        let exit = self.cached_exception("GeneratorExit");
         if classes.iter().any(|class| self.descends(exit, *class)) {
             return Err(catches());
         }
@@ -414,7 +414,7 @@ impl Lowering<'_, '_> {
         if !funcs.iter().any(|func| func.generator) {
             return None;
         }
-        let class = self.prelude_class_named("iterators", "Generator");
+        let class = self.prelude_class(PreludeClass::Generator);
         let field = |name| self.named_field(class, name).0;
         Some(GeneratorClass {
             class,

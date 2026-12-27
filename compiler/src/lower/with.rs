@@ -5,6 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
 use super::build::{read, read_held};
+use super::prelude_class::PreludeClass;
 use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::{Expr, Rep, Stmt};
@@ -95,7 +96,7 @@ impl<'a> Lowering<'a, '_> {
             rest => inner.extend(self.with_items(rest, body)?),
         }
         // The handler tests that the exception is a `BaseException` first.
-        let base = self.prelude_class_named("exceptions", "BaseException");
+        let base = self.cached_exception("BaseException");
         let raisable = self.raisable();
         let caught = || Expr::Narrow {
             value: Box::new(Expr::Caught(raisable)),
@@ -103,7 +104,7 @@ impl<'a> Lowering<'a, '_> {
         };
         let site = self.site(node.range());
         let class = self.type_of(caught(), node, None, site)?;
-        let traceback = self.prelude_class_named("exceptions", "traceback");
+        let traceback = self.prelude_class(PreludeClass::Traceback);
         let traceback = self.new_copy(traceback, Vec::new(), site);
         let args = vec![read(manager), class, caught(), traceback];
         // An `__exit__` of `None` never keeps the exception from going on.

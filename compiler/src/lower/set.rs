@@ -7,6 +7,7 @@ use ruff_text_size::Ranged;
 use super::build::{generated_call, read};
 use super::list::first_starred;
 use super::operators::{arith_methods, inplace_method};
+use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape};
 use super::{Lowering, unsupported};
 use crate::Error;
@@ -92,7 +93,7 @@ impl Lowering<'_, '_> {
     /// of `FrozenSet`, that takes iterables, `false` otherwise.
     pub(super) fn is_set_iterable_method(&self, class: ClassId, name: &str) -> bool {
         match SetMethod::of(name) {
-            Some(method) if method.updates() => self.is_copy(class, "set", "Set"),
+            Some(method) if method.updates() => self.is_copy(class, PreludeClass::Set),
             Some(_) => self.is_any_set(class),
             None => false,
         }
@@ -116,7 +117,7 @@ impl Lowering<'_, '_> {
             .rep()
             .class()
             .expect("the receiver of a method of Set");
-        let frozen = self.is_copy(class, "set", "FrozenSet");
+        let frozen = self.is_copy(class, PreludeClass::FrozenSet);
         let mut stmts = Vec::new();
         let mut so = self.hold(&mut stmts, receiver);
         if frozen {
@@ -361,9 +362,9 @@ impl Lowering<'_, '_> {
     pub(super) fn mixed_sets(&self, reps: [Rep; 2]) -> Option<ClassId> {
         let body = |rep: Rep| {
             let class = object_class(rep)?;
-            if self.is_copy(class, "set", "Set") {
+            if self.is_copy(class, PreludeClass::Set) {
                 Some((class, false))
-            } else if self.is_copy(class, "set", "FrozenSet") {
+            } else if self.is_copy(class, PreludeClass::FrozenSet) {
                 let body = self.method_func(class, "body")?;
                 Some((object_class(self.funcs.borrow().get(body).ret)?, true))
             } else {
@@ -426,7 +427,7 @@ impl Lowering<'_, '_> {
     /// `value`, or the `set` that `value` holds when it is a `frozenset`.
     pub(super) fn frozen_body(&self, value: Expr, site: Site) -> Expr {
         match value.rep().class() {
-            Some(class) if self.is_copy(class, "set", "FrozenSet") => {
+            Some(class) if self.is_copy(class, PreludeClass::FrozenSet) => {
                 let body = self.method_func(class, "body").expect("FrozenSet has body");
                 self.call_own(body, value, Vec::new(), site)
             }
@@ -463,13 +464,15 @@ impl Lowering<'_, '_> {
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
         let site = self.site(node.range());
-        if object_class(left.rep()).is_some_and(|class| self.is_copy(class, "set", "FrozenSet")) {
+        if object_class(left.rep())
+            .is_some_and(|class| self.is_copy(class, PreludeClass::FrozenSet))
+        {
             return Err(unsupported(
                 node,
                 "an operator on a frozenset and a view of a dict",
             ));
         }
-        let Some(set) = class.filter(|class| self.is_copy(*class, "set", "Set")) else {
+        let Some(set) = class.filter(|class| self.is_copy(*class, PreludeClass::Set)) else {
             return Err(unsupported(
                 node,
                 "an operator on a view of a dict of this type",
@@ -478,8 +481,9 @@ impl Lowering<'_, '_> {
         if op == ast::Operator::BitAnd {
             return self.view_intersection(node, set, (left, left_node), (right, right_node));
         }
-        let items =
-            |rep| object_class(rep).is_some_and(|class| self.is_copy(class, "dict", "DictItems"));
+        let items = |rep| {
+            object_class(rep).is_some_and(|class| self.is_copy(class, PreludeClass::DictItems))
+        };
         if op == ast::Operator::BitXor && items(left.rep()) && items(right.rep()) {
             return self.items_xor(node, set, (left, left_node), (right, right_node));
         }
@@ -676,7 +680,7 @@ impl Lowering<'_, '_> {
     /// the `dict` itself, whose keys keep their hashes.
     fn view_source(&self, set: ClassId, (arg, value): (&ast::Expr, Expr)) -> Result<Other, Error> {
         let keys =
-            object_class(value.rep()).filter(|class| self.is_copy(*class, "dict", "DictKeys"));
+            object_class(value.rep()).filter(|class| self.is_copy(*class, PreludeClass::DictKeys));
         match keys {
             Some(class)
                 if self.iterator_item(value.rep()) == self.iterator_item(Rep::Object(set)) =>
@@ -694,7 +698,7 @@ impl Lowering<'_, '_> {
     /// Returns `true` if `class` is a copy of `Set` or of `FrozenSet`,
     /// `false` otherwise.
     pub(super) fn is_any_set(&self, class: ClassId) -> bool {
-        self.is_copy(class, "set", "Set") || self.is_copy(class, "set", "FrozenSet")
+        self.is_copy(class, PreludeClass::Set) || self.is_copy(class, PreludeClass::FrozenSet)
     }
 
     /// Returns `true` if `rep` is a `set`, a `frozenset` or a view of the
@@ -772,11 +776,13 @@ impl Lowering<'_, '_> {
         let items = self.iterator_item(Rep::Object(set));
         let same_items = || self.iterator_item(value.rep()) == items;
         Ok(match value.rep().class() {
-            Some(other) if self.is_copy(other, "set", "Set") && same_items() => Other::Set(value),
-            Some(other) if self.is_copy(other, "set", "FrozenSet") && same_items() => {
+            Some(other) if self.is_copy(other, PreludeClass::Set) && same_items() => {
+                Other::Set(value)
+            }
+            Some(other) if self.is_copy(other, PreludeClass::FrozenSet) && same_items() => {
                 Other::Set(self.frozen_body(value, site))
             }
-            Some(other) if self.is_copy(other, "dict", "Dict") && same_items() => {
+            Some(other) if self.is_copy(other, PreludeClass::Dict) && same_items() => {
                 Other::Dict(value)
             }
             _ => Other::Iter(self.iter_from(arg, value, site)?),
@@ -954,7 +960,7 @@ impl Lowering<'_, '_> {
             }
         };
         let site = self.site(call.range());
-        let set = self.prelude_class_named("set", "Set");
+        let set = self.prelude_class(PreludeClass::Set);
         let set = match arg {
             Some(arg) if self.copy_of(arg) == Some(class) => return self.expr(arg),
             arg => self.new_set(call, set, arg)?,

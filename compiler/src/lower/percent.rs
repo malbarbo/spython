@@ -6,6 +6,7 @@ use ruff_text_size::Ranged;
 
 use super::build::{generated_call, param, read, try_switch};
 use super::class::Method;
+use super::prelude_class::PreludeClass;
 use super::shapes::expr_shape;
 use super::{Lowering, unsupported};
 use crate::Error;
@@ -198,9 +199,9 @@ impl<'a> Lowering<'a, '_> {
             Some("percent_tuple")
         } else if self.list_class(rep).is_some() {
             Some("percent_list")
-        } else if self.is_copy(class, "dict", "Dict") {
+        } else if self.is_copy(class, PreludeClass::Dict) {
             Some("percent_dict")
-        } else if self.is_copy(class, "range", "Range") {
+        } else if self.is_copy(class, PreludeClass::Range) {
             Some("percent_range")
         } else {
             None

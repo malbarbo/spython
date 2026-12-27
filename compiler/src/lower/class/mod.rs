@@ -27,6 +27,7 @@ use super::class_value::object_literals;
 use super::enums::StrTest;
 use super::params::Sig;
 use super::prelude::prelude_fills;
+use super::prelude_class::PreludeClass;
 use super::reps::TypeArg;
 use super::shapes::{ClassId as CheckerClass, Shape};
 use super::{HashSet, Lowering, Unit, private, unsupported};
@@ -1145,7 +1146,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// prelude, for a type whose type arguments are `args`. `None` when the
     /// module has no such class, or an argument has no rep, which the
     /// program could not hold.
-    pub(super) fn prelude_class(
+    pub(super) fn prelude_class_with(
         &self,
         unit: &'a Unit<'a, 'db>,
         name: &str,
@@ -1157,11 +1158,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.prelude_class_of(unit, name)
     }
 
-    /// The copy of the class `name` of the module `module` of the prelude.
-    /// The prelude has to have the class.
-    pub(super) fn prelude_class_named(&self, module: &str, name: &str) -> ClassId {
-        let unit = self.prelude_unit(module).expect("a module of the prelude");
-        self.prelude_class_of(unit, name)
+    /// The copy of `class`.
+    pub(super) fn prelude_class(&self, class: PreludeClass) -> ClassId {
+        let unit = (self.prelude_unit(class.module())).expect("a module of the prelude");
+        self.prelude_class_of(unit, class.name())
             .expect("a class of the prelude")
     }
 

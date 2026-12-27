@@ -6,6 +6,7 @@ use ruff_text_size::Ranged;
 
 use super::build::{generated_call, read};
 use super::operators::{Op, Side};
+use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape};
 use super::{Lowering, unsupported};
 use crate::Error;
@@ -421,15 +422,14 @@ impl Lowering<'_, '_> {
     /// type.
     pub(super) fn list_class(&self, rep: Rep) -> Option<ClassId> {
         rep.class()
-            .filter(|class| self.is_copy(*class, "list", "List"))
+            .filter(|class| self.is_copy(*class, PreludeClass::List))
     }
 
-    /// Returns `true` if `class` is a copy of the class `name` of the
-    /// module `module` of the prelude, `false` otherwise.
-    pub(super) fn is_copy(&self, class: ClassId, module: &str, name: &str) -> bool {
-        self.prelude_unit(module)
+    /// Returns `true` if `class` is the copy of `copied`, `false` otherwise.
+    pub(super) fn is_copy(&self, class: ClassId, copied: PreludeClass) -> bool {
+        self.prelude_unit(copied.module())
             .is_some_and(|unit| self.copy_file(class) == Some(unit.file))
-            && self.classes.borrow().get(class).name() == name
+            && self.classes.borrow().get(class).name() == copied.name()
     }
 
     /// The copy of the class `List` of the prelude whose objects `rep`
@@ -443,8 +443,8 @@ impl Lowering<'_, '_> {
 
     /// The copy of the class `List` of the prelude.
     pub(super) fn list_copy(&self) -> Option<ClassId> {
-        let unit = self.prelude_unit("list")?;
-        self.prelude_class_of(unit, "List")
+        let unit = self.prelude_unit(PreludeClass::List.module())?;
+        self.prelude_class_of(unit, PreludeClass::List.name())
     }
 
     /// The rep of each item of a list of `rep`, which may hold `None` too,

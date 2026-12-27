@@ -8,6 +8,7 @@ use ruff_text_size::Ranged;
 use ty_module_resolver::KnownModule;
 
 use super::build::{generated_call, param, read, read_held, widen};
+use super::prelude_class::PreludeClass;
 use super::shapes::{
     ClassId as CheckerClass, Shape, expr_shape, function_info, is_builtins, is_module,
 };
@@ -18,22 +19,20 @@ use crate::cpython::Class;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
 
 impl<'a> Lowering<'a, '_> {
-    /// The module of the prelude, the name of the class and its type
-    /// arguments that stand for `class` with `args`, a class of the stubs
-    /// of the builtins, and `None` for another class. A `zip` of `n`
-    /// iterables has the class `Zip<n>`, with the types of the items of its
-    /// tuples.
+    /// The class of the prelude and its type arguments that stand for
+    /// `class` with `args`, a class of the stubs of the builtins, and `None`
+    /// for another class. A `zip` has the types of the items of its tuples.
     pub(super) fn builtin_iterator<'s>(
         &self,
         class: &CheckerClass,
         args: &'s [Shape],
-    ) -> Option<(&'static str, &'static str, &'s [Shape])> {
+    ) -> Option<(PreludeClass, &'s [Shape])> {
         let db = self.model().db();
         if is_module(db, class.file, KnownModule::CollectionsAbcInternal) {
             return match class.name.as_str() {
-                "dict_keys" => Some(("dict", "DictKeys", args)),
-                "dict_values" => Some(("dict", "DictValues", args)),
-                "dict_items" => Some(("dict", "DictItems", args)),
+                "dict_keys" => Some((PreludeClass::DictKeys, args)),
+                "dict_values" => Some((PreludeClass::DictValues, args)),
+                "dict_items" => Some((PreludeClass::DictItems, args)),
                 _ => None,
             };
         }
@@ -41,17 +40,13 @@ impl<'a> Lowering<'a, '_> {
             return None;
         }
         match (class.name.as_str(), args) {
-            ("reversed", _) => Some(("iterators", "Iter", args)),
-            (name, _) if let Some((module, class)) = builtin_collection(name) => {
-                Some((module, class, args))
-            }
-            ("enumerate", _) => Some(("iterators", "Enumerate", args)),
-            ("map", _) => Some(("iterators", "Map", args)),
-            ("filter", _) => Some(("iterators", "Filter", args)),
+            ("reversed", _) => Some((PreludeClass::Iter, args)),
+            (name, _) if let Some(class) = PreludeClass::collection(name) => Some((class, args)),
+            ("enumerate", _) => Some((PreludeClass::Enumerate, args)),
+            ("map", _) => Some((PreludeClass::Map, args)),
+            ("filter", _) => Some((PreludeClass::Filter, args)),
             ("zip", [Shape::Tuple(items)]) => {
-                let name =
-                    ["Zip1", "Zip2", "Zip3", "Zip4", "Zip5"].get(items.len().checked_sub(1)?)?;
-                Some(("iterators", name, items.as_slice()))
+                Some((PreludeClass::zip(items.len())?, items.as_slice()))
             }
             _ => None,
         }
@@ -69,7 +64,7 @@ impl<'a> Lowering<'a, '_> {
         self.classes
             .borrow()
             .chain(class)
-            .find(|class| self.is_copy(*class, "iterators", "Iter"))
+            .find(|class| self.is_copy(*class, PreludeClass::Iter))
     }
 
     /// The type of the items of a builtin iterator of `class` with the
@@ -79,13 +74,17 @@ impl<'a> Lowering<'a, '_> {
         class: &CheckerClass,
         mut args: Vec<Shape>,
     ) -> Option<Shape> {
-        let (module, name, _) = self.builtin_iterator(class, &args)?;
-        match (module, name) {
-            ("range", _) => Some(Shape::Int),
-            ("iterators", "Enumerate") => Some(Shape::Tuple(vec![Shape::Int, args.pop()?])),
-            ("iterators", name) if name.starts_with("Zip") => args.pop(),
-            ("dict", "DictValues") => args.pop(),
-            ("dict", "DictItems") => loop_item(Kind::ItemsView, args),
+        let (class, _) = self.builtin_iterator(class, &args)?;
+        match class {
+            PreludeClass::Range => Some(Shape::Int),
+            PreludeClass::Enumerate => Some(Shape::Tuple(vec![Shape::Int, args.pop()?])),
+            PreludeClass::Zip1
+            | PreludeClass::Zip2
+            | PreludeClass::Zip3
+            | PreludeClass::Zip4
+            | PreludeClass::Zip5
+            | PreludeClass::DictValues => args.pop(),
+            PreludeClass::DictItems => loop_item(Kind::ItemsView, args),
             _ => loop_item(Kind::Iterable, args),
         }
     }
@@ -184,7 +183,7 @@ impl<'a> Lowering<'a, '_> {
                 site,
             ));
         }
-        self.method_iter(node, value, ("iter", "StrIter"), site)
+        self.method_iter(node, value, ("iter", PreludeClass::StrIter), site)
     }
 
     /// The iterator of a loop over `value`, the value of `iter`. A loop of a
@@ -247,7 +246,7 @@ impl<'a> Lowering<'a, '_> {
         };
         let rep = match program {
             true => Rep::Uniform,
-            false => Rep::Object(self.prelude_class_named("iterators", "Iter")),
+            false => Rep::Object(self.prelude_class(PreludeClass::Iter)),
         };
         let reps = self.union_reps(&value, iter);
         self.each_iter((iter, value), reps, rep, &first)
@@ -386,7 +385,7 @@ impl<'a> Lowering<'a, '_> {
         &self,
         node: &ast::Expr,
         mut value: Expr,
-        (method, str_iter): (&str, &str),
+        (method, str_iter): (&str, PreludeClass),
         site: Site,
     ) -> Result<Expr, Error> {
         if let Some(class) = self.tuple_object(value.rep()) {
@@ -396,7 +395,7 @@ impl<'a> Lowering<'a, '_> {
             value = self.as_copy(node, value)?.1;
         }
         if value.rep() == Rep::Str {
-            let class = self.prelude_class_named("iterators", str_iter);
+            let class = self.prelude_class(str_iter);
             return Ok(self.new_copy(class, vec![value], site));
         }
         let Rep::Object(class) = value.rep() else {
@@ -540,7 +539,7 @@ impl<'a> Lowering<'a, '_> {
         hinted: bool,
         site: Site,
     ) -> Result<Expr, Error> {
-        let ret = Rep::Object(self.prelude_class_named("iterators", "Iter"));
+        let ret = Rep::Object(self.prelude_class(PreludeClass::Iter));
         self.protocol_unary(node, &protocol, (value, ret), move |this, node, object| {
             this.iter_by(node, object, hinted, site)
         })
@@ -580,7 +579,7 @@ impl<'a> Lowering<'a, '_> {
         site: Site,
     ) -> Result<Expr, Error> {
         let next = self.bind_method(it, class, next);
-        let class = self.prelude_class_named("iterators", "NextIter");
+        let class = self.prelude_class(PreludeClass::NextIter);
         self.try_new_copy(class, vec![next], site)
             .map_err(|_| unsupported(node, "an iterable of this type"))
     }
@@ -672,7 +671,7 @@ impl<'a> Lowering<'a, '_> {
     /// `dict`, `false` otherwise. CPython compares such a view as a `set`,
     /// which the compiler does not do yet.
     pub(super) fn is_set_view(&self, class: ClassId) -> bool {
-        self.is_copy(class, "dict", "DictKeys") || self.is_copy(class, "dict", "DictItems")
+        self.is_copy(class, PreludeClass::DictKeys) || self.is_copy(class, PreludeClass::DictItems)
     }
 
     /// The call of `method` on `object`, with `args` after it.
@@ -692,7 +691,7 @@ impl<'a> Lowering<'a, '_> {
     /// `range(stop)`, `range(start, stop)` or `range(start, stop, step)`
     /// as a value, an object of `Range` of the prelude.
     pub(super) fn range_value(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
-        let class = self.prelude_class_named("range", "Range");
+        let class = self.prelude_class(PreludeClass::Range);
         let args = Vec::from(self.range_args(call)?);
         Ok(self.new_copy(class, args, self.site(call.range())))
     }
@@ -861,7 +860,7 @@ impl<'a> Lowering<'a, '_> {
             Some((_, rep)) => param(1, rep),
             None => Expr::None,
         };
-        let stop = self.prelude_class_named("exceptions", "StopIteration");
+        let stop = self.cached_exception("StopIteration");
         let body = vec![
             Stmt::Try {
                 body: vec![Stmt::Return(Some(as_ret(next(param(0, it.1))?)?))],
@@ -996,9 +995,11 @@ impl<'a> Lowering<'a, '_> {
     /// of each iterator go to the function, whose results come out.
     pub(super) fn map(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let (func, iterables) = match (&*call.arguments.args, &*call.arguments.keywords) {
-            ([func, iterables @ ..], []) if (1..=5).contains(&iterables.len()) => (func, iterables),
+            ([func, iterables @ ..], []) => (func, iterables),
             _ => return Err(unsupported(call, "this call of map")),
         };
+        let class = PreludeClass::map(iterables.len())
+            .ok_or_else(|| unsupported(call, "this call of map"))?;
         self.copy_of(call)
             .ok_or_else(|| unsupported(call, "this call of map"))?;
         // The compiler takes a builtin as the function of map with one
@@ -1013,7 +1014,7 @@ impl<'a> Lowering<'a, '_> {
             .collect();
         let mut stmts = Vec::new();
         let args = self.iterator_args(&mut stmts, args)?;
-        let class = self.prelude_class_named("iterators", &format!("Map{}", iterables.len()));
+        let class = self.prelude_class(class);
         self.new_iterator(call, class, stmts, args)
     }
 
@@ -1028,7 +1029,7 @@ impl<'a> Lowering<'a, '_> {
             .ok_or_else(|| unsupported(call, "this call of filter"))?;
         if func.is_none_literal_expr() {
             let it = self.iter_of(iterable)?;
-            let class = self.prelude_class_named("iterators", "FilterTrue");
+            let class = self.prelude_class(PreludeClass::FilterTrue);
             return self.new_iterator(call, class, Vec::new(), vec![it]);
         }
         let func = self.func_arg(func, self.item_of(iterable))?;
@@ -1041,7 +1042,7 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(call, "this call of filter"));
         }
         let it = self.iter_of(iterable)?;
-        let class = self.prelude_class_named("iterators", "FilterBy");
+        let class = self.prelude_class(PreludeClass::FilterBy);
         self.new_iterator(call, class, Vec::new(), vec![func, it])
     }
 
@@ -1074,7 +1075,7 @@ impl<'a> Lowering<'a, '_> {
                 unsupported(call, "a __reversed__ that gives a value of this type")
             });
         }
-        self.method_iter(node, value, ("reversed", "StrRevIter"), site)
+        self.method_iter(node, value, ("reversed", PreludeClass::StrRevIter), site)
     }
 
     /// A new object of `class`, an iterator of the prelude, from `args`,
@@ -1112,17 +1113,4 @@ enum IteratorArg<'n> {
     Iterable(&'n ast::Expr),
     /// Another argument, which ran.
     Value(Expr),
-}
-
-/// The module of the prelude and the name of its class that stand for the
-/// builtin class `name` of a collection, and `None` for another name.
-pub(super) fn builtin_collection(name: &str) -> Option<(&'static str, &'static str)> {
-    match name {
-        "list" => Some(("list", "List")),
-        "dict" => Some(("dict", "Dict")),
-        "set" => Some(("set", "Set")),
-        "frozenset" => Some(("set", "FrozenSet")),
-        "range" => Some(("range", "Range")),
-        _ => None,
-    }
 }

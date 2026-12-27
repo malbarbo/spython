@@ -12,6 +12,7 @@ use super::build::{generated_call, param, read};
 use super::class::MethodKind;
 use super::params::{Fill, Sig, bound_param, params_of};
 use super::prelude::arg_values;
+use super::prelude_class::PreludeClass;
 use super::resolve::{Named, TypeForm};
 use super::shapes::{
     ArgBinding, CallTarget, Shape, call_bindings, call_target, expr_shape, function_info,
@@ -833,7 +834,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         sig.params
             .get(keywords)
             .and_then(|rep| rep.class())
-            .filter(|class| self.is_copy(*class, "dict", "Dict"))
+            .filter(|class| self.is_copy(*class, PreludeClass::Dict))
             .expect("**kwargs holds a dict")
     }
 

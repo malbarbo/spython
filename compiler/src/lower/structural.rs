@@ -12,6 +12,7 @@ use ty_module_resolver::KnownModule;
 use super::build::{generated_call, param, switch, widen};
 use super::class::MethodKind;
 use super::class::enum_members::VALUE;
+use super::prelude_class::PreludeClass;
 use super::reps::TypeArg;
 use super::shapes::{Builtin, ClassId as CheckerClass, Shape, expr_shape, is_module};
 use super::{Lowering, unsupported};
@@ -64,15 +65,14 @@ impl Kind {
         })
     }
 
-    /// The class of the module `dict` of the prelude whose copies the type
-    /// takes, and `None` for `Iterable`, `Iterator` and `Sequence`.
-    fn dict_class(self) -> Option<&'static str> {
+    /// The class of the prelude whose copies the type takes, and `None` for `Iterable`, `Iterator` and `Sequence`.
+    fn dict_class(self) -> Option<PreludeClass> {
         match self {
             Kind::Iterable | Kind::Iterator | Kind::Sequence => None,
-            Kind::Mapping => Some("Dict"),
-            Kind::KeysView => Some("DictKeys"),
-            Kind::ValuesView => Some("DictValues"),
-            Kind::ItemsView => Some("DictItems"),
+            Kind::Mapping => Some(PreludeClass::Dict),
+            Kind::KeysView => Some(PreludeClass::DictKeys),
+            Kind::ValuesView => Some(PreludeClass::DictValues),
+            Kind::ItemsView => Some(PreludeClass::DictItems),
         }
     }
 
@@ -254,7 +254,7 @@ impl Lowering<'_, '_> {
         method: Method,
         site: Site,
     ) -> Expr {
-        let iter = self.prelude_class_named("iterators", "Iter");
+        let iter = self.prelude_class(PreludeClass::Iter);
         let ret = (Rep::Object(iter), None);
         self.structural_method((node, structure), method, (value, Vec::new()), ret, site)
     }
@@ -510,7 +510,7 @@ impl Lowering<'_, '_> {
     fn takes(&self, kind: Kind, class: ClassId) -> bool {
         // The program never sees a `NextIter`, which holds the `__next__`
         // of an object of the program for a loop.
-        if self.is_copy(class, "iterators", "NextIter") {
+        if self.is_copy(class, PreludeClass::NextIter) {
             return false;
         }
         match kind {
@@ -521,11 +521,11 @@ impl Lowering<'_, '_> {
             Kind::Sequence => {
                 self.is_tuple_like(class)
                     || self.list_object(Rep::Object(class)).is_some()
-                    || self.is_copy(class, "range", "Range")
+                    || self.is_copy(class, PreludeClass::Range)
             }
             _ => kind
                 .dict_class()
-                .is_some_and(|name| self.is_copy(class, "dict", name)),
+                .is_some_and(|copied| self.is_copy(class, copied)),
         }
     }
 
@@ -547,9 +547,11 @@ impl Lowering<'_, '_> {
             Some(value) => Some(value?),
             None => match call.method {
                 Method::Iter { .. } | Method::IterValue | Method::AsIter => {
-                    self.iter_arm(object(), call, ("iter", "StrIter"))
+                    self.iter_arm(object(), call, ("iter", PreludeClass::StrIter))
                 }
-                Method::Reversed => self.iter_arm(object(), call, ("reversed", "StrRevIter")),
+                Method::Reversed => {
+                    self.iter_arm(object(), call, ("reversed", PreludeClass::StrRevIter))
+                }
                 Method::Next => self.own_method(object, "__next__", Vec::new()),
                 Method::NextValue => self.bind_next(object()),
                 Method::Len => Some(self.len_arm(object())),
@@ -653,10 +655,10 @@ impl Lowering<'_, '_> {
         &self,
         object: Expr,
         call: &Call,
-        (method, str_iter): (&str, &str),
+        (method, str_iter): (&str, PreludeClass),
     ) -> Option<Expr> {
         if object.rep() == Rep::Str {
-            let class = self.prelude_class_named("iterators", str_iter);
+            let class = self.prelude_class(str_iter);
             return Some(self.new_copy(class, vec![object], Site::NONE));
         }
         let class = object.rep().class()?;
@@ -684,7 +686,7 @@ impl Lowering<'_, '_> {
         if !self.is_tuple(class) {
             return Some((class, object));
         }
-        let copy = self.prelude_class_named("tuple", "Tuple");
+        let copy = self.prelude_class(PreludeClass::Tuple);
         Some((copy, self.items_as(object, copy)?))
     }
 
@@ -772,7 +774,7 @@ impl Lowering<'_, '_> {
             return Ok(Some(self.flag_contains_any(class, &x, object)));
         }
         // CPython goes over the items of the iterator of the object.
-        let iter = self.prelude_class_named("iterators", "Iter");
+        let iter = self.prelude_class(PreludeClass::Iter);
         let iter_call = Call {
             method: Method::Iter { hinted: false },
             kind: call.kind,
@@ -847,7 +849,7 @@ impl Lowering<'_, '_> {
         }
         let class = object().rep().class()?;
         let names = ("index", "index_object");
-        if !self.is_copy(class, "range", "Range") {
+        if !self.is_copy(class, PreludeClass::Range) {
             return self.object_method(object, call, names, || vec![bound(1), bound(2)]);
         }
         // The method of `range` takes neither a start nor a stop.
@@ -1015,7 +1017,7 @@ impl Lowering<'_, '_> {
                 .iter()
                 .all(|from| to_items.iter().all(|to| self.may_widen(*to, *from)));
         }
-        if self.is_iterator(from) && self.is_copy(to, "iterators", "Iter") {
+        if self.is_iterator(from) && self.is_copy(to, PreludeClass::Iter) {
             let item = self.copy_args(to).map(|mut args| args.remove(0).rep);
             let from = self.iterator_item(Rep::Object(from));
             return item

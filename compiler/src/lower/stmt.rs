@@ -5,6 +5,7 @@ use ruff_text_size::Ranged;
 
 use super::flow::{Declared, imported_name, is_added_import, is_pattern, live_body, live_clauses};
 use super::params::{check_type_params, func_params};
+use super::prelude_class::PreludeClass;
 use super::scope::ClassValue;
 use super::shapes::{Shape, declared_shape, expr_shape};
 use super::special::is_not_implemented;
@@ -387,7 +388,7 @@ impl<'a> Lowering<'a, '_> {
                     cond: self.truth_of(&a.test)?,
                     then: Vec::new(),
                     else_: vec![self.raise_object(
-                        self.prelude_class_named("exceptions", "AssertionError"),
+                        self.cached_exception("AssertionError"),
                         arg,
                         self.site(a.test.range()),
                     )],
@@ -562,7 +563,7 @@ impl<'a> Lowering<'a, '_> {
         self.loop_item_shape(target, iter)
             .and_then(|shape| self.type_arg(shape))
             .ok_or_else(|| unsupported(iter, "a for over this type"))?;
-        let class = Rep::Object(self.prelude_class_named("iterators", "Iter"));
+        let class = Rep::Object(self.prelude_class(PreludeClass::Iter));
         self.each_iter((iter, seq), Some(reps), class, &|seq| {
             self.loop_iter((iter, twice), seq, site)
         })

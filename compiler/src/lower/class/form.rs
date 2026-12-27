@@ -20,6 +20,7 @@ use crate::lower::declare::Imported;
 use crate::lower::flow::{body_attribute, first_assignment, names_in, reads_in, statement_name};
 use crate::lower::init::{Base, Init, check_init};
 use crate::lower::params::check_type_params;
+use crate::lower::prelude_class::PreludeClass;
 use crate::lower::resolve::{Named, TypeForm};
 use crate::lower::shapes::{ClassInfo, Shape, class_info, declared_shape, expr_shape, is_module};
 use crate::lower::{Lowering, Unit, unsupported};
@@ -447,7 +448,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Expr::Int(-1),
             Expr::Int(-2),
         ];
-        let class = self.prelude_class_named("type", "TypedDictType");
+        let class = self.prelude_class(PreludeClass::TypedDictType);
         let value = self.new_copy(class, args.into(), Site::NONE);
         Ok(Some(Stmt::Assign {
             targets: vec![place],

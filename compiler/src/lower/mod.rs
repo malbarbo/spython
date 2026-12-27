@@ -43,6 +43,7 @@ mod operators;
 mod params;
 mod percent;
 mod prelude;
+mod prelude_class;
 mod prelude_globals;
 mod private;
 mod protocol;

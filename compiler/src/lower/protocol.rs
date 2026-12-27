@@ -16,6 +16,7 @@ use super::class_test::PRIMITIVES;
 use super::expr::is_literal;
 use super::operators::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};
 use super::params::{check_type_params, params_of};
+use super::prelude_class::PreludeClass;
 use super::resolve::TypeForm;
 use super::shapes::{
     Builtin, ClassId as CheckerClass, DefId, Shape, builtins_satisfying, class_info,
@@ -985,15 +986,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn copy_kind(&self, class: ClassId) -> Option<CopyKind> {
         let file = self.copy_file(class);
         let program = file.is_none() && self.classes.borrow().get(class).statement().is_some();
-        if program || self.is_copy(class, "iterators", "NextIter") {
+        if program || self.is_copy(class, PreludeClass::NextIter) {
             return None;
         }
         if self.is_tuple_like(class) {
             return Some(CopyKind::Tuple);
         }
-        if let Some(&(_, _, kind)) = COPY_KINDS
+        if let Some(&(_, kind)) = COPY_KINDS
             .iter()
-            .find(|(module, name, _)| self.is_copy(class, module, name))
+            .find(|(copied, _)| self.is_copy(class, *copied))
         {
             return Some(kind);
         }
@@ -1069,17 +1070,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
 /// The copies of the prelude that [`Lowering::copy_kind`] finds by their
 /// module and class.
-const COPY_KINDS: [(&str, &str, CopyKind); 10] = [
-    ("list", "List", CopyKind::List),
-    ("dict", "Dict", CopyKind::Dict),
-    ("dict", "DictKeys", CopyKind::DictKeys),
-    ("dict", "DictValues", CopyKind::DictValues),
-    ("dict", "DictItems", CopyKind::DictItems),
-    ("set", "Set", CopyKind::Set),
-    ("set", "FrozenSet", CopyKind::FrozenSet),
-    ("range", "Range", CopyKind::Range),
-    ("iterators", "Generator", CopyKind::Generator),
-    ("iterators", "ResultGenerator", CopyKind::Generator),
+const COPY_KINDS: [(PreludeClass, CopyKind); 10] = [
+    (PreludeClass::List, CopyKind::List),
+    (PreludeClass::Dict, CopyKind::Dict),
+    (PreludeClass::DictKeys, CopyKind::DictKeys),
+    (PreludeClass::DictValues, CopyKind::DictValues),
+    (PreludeClass::DictItems, CopyKind::DictItems),
+    (PreludeClass::Set, CopyKind::Set),
+    (PreludeClass::FrozenSet, CopyKind::FrozenSet),
+    (PreludeClass::Range, CopyKind::Range),
+    (PreludeClass::Generator, CopyKind::Generator),
+    (PreludeClass::ResultGenerator, CopyKind::Generator),
 ];
 
 /// The builtin type of CPython of a copy of the prelude.

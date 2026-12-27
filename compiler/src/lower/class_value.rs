@@ -11,6 +11,7 @@ use super::binding::unpacks;
 use super::build::{generated_call, load_global, param, read, widen};
 use super::class::{Kind, Objects};
 use super::params::{Param, ParamKind, params_of};
+use super::prelude_class::PreludeClass;
 use super::shapes::{ClassId as CheckerClass, Shape, expr_shape, is_builtins};
 use super::split::HeldNode;
 use super::{Error, Lowering, unsupported};
@@ -23,7 +24,7 @@ pub(super) const TYPE_FIELDS: [&str; 3] = ["__name__", "__qualname__", "__module
 impl<'a, 'db> Lowering<'a, 'db> {
     /// The copy of `Type` of the prelude, the class of a class as a value.
     pub(super) fn type_class(&self) -> ClassId {
-        self.prelude_class_named("type", "Type")
+        self.prelude_class(PreludeClass::Type)
     }
 
     /// Returns `true` if `class` has an object of `Type` as its value,
@@ -587,7 +588,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// [`Self::builtin_object`] for the name that `name` gives.
     pub(super) fn builtin_named(&self, name: Expr) -> Expr {
-        let builtins = self.prelude_class_named("type", "Builtins");
+        let builtins = self.prelude_class(PreludeClass::Builtins);
         let rep = Rep::Object(builtins);
         let cached = self.classes.borrow().builtins;
         let func = match cached {
@@ -791,7 +792,7 @@ impl Lowering<'_, '_> {
 
     /// A new `list[str]` of `items`.
     fn str_list(&self, items: &[&str]) -> Expr {
-        let list = self.prelude_class_named("list", "List");
+        let list = self.prelude_class(PreludeClass::List);
         let items = items
             .iter()
             .map(|item| Expr::Str((*item).to_owned()))

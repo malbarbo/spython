@@ -722,7 +722,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 else_: Box::new(Expr::Str(format!("{missing}{path})"))),
             }
         };
-        let class = self.prelude_class_named("exceptions", "ImportError");
+        let class = self.cached_exception("ImportError");
         // The traceback of CPython imports the module again to find the
         // suggestion in its top package, which runs the code of a module
         // that raised. The program does not run it, and suggests no name.

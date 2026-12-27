@@ -7,6 +7,7 @@ use super::build::{generated_call, read};
 use super::call::{named_param, one_arg};
 use super::number::float_value;
 use super::params::Sig;
+use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape, is_builtins, is_site_builtins};
 use super::split::Substitute;
 use super::structural::Method;
@@ -418,7 +419,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if !call.arguments.is_empty() {
             return Err(unsupported(call, "this call of object"));
         }
-        let class = self.prelude_class_named("type", "Object");
+        let class = self.prelude_class(PreludeClass::Object);
         Ok(self.new_copy(class, Vec::new(), self.site(call.range())))
     }
 

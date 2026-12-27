@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use ty_python_semantic::types::KnownClass;
 
 use super::params::MAX_PARAMS;
+use super::prelude_class::PreludeClass;
 use super::shapes::Shape;
 use super::{Lowering, tuple};
 use crate::ir::{ArrayId, ClassId, Expr, FuncType, FuncTypeId, Rep, Site, Stmt};
@@ -43,17 +44,21 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// The rep of an object of the class `name` of the prelude `module`,
-    /// for the type arguments `args`. CPython raises `TypeError` for a key
-    /// or an item without a `hash` when it runs, and the compiler refuses
-    /// the type of such a `dict`, `set` or `frozenset`.
-    pub(super) fn prelude_object(&self, module: &str, name: &str, args: Vec<Shape>) -> Option<Rep> {
-        let hashed = matches!(name, "Dict" | "Set" | "FrozenSet");
+    /// The rep of an object of `class` for the type arguments `args`.
+    /// CPython raises `TypeError` for a key or an item without a `hash` when
+    /// it runs, and the compiler refuses the type of such a `dict`, `set` or
+    /// `frozenset`.
+    pub(super) fn prelude_object(&self, class: PreludeClass, args: Vec<Shape>) -> Option<Rep> {
+        let hashed = matches!(
+            class,
+            PreludeClass::Dict | PreludeClass::Set | PreludeClass::FrozenSet
+        );
         if hashed && !args.first().is_some_and(|key| self.hashable(key)) {
             return None;
         }
-        let unit = self.prelude_unit(module)?;
-        self.prelude_class(unit, name, args).map(Rep::Object)
+        let unit = self.prelude_unit(class.module())?;
+        self.prelude_class_with(unit, class.name(), args)
+            .map(Rep::Object)
     }
 
     /// The rep of the values of `shape`, and `None` when the compiler has no
@@ -99,9 +104,9 @@ impl Lowering<'_, '_> {
                 Some(Rep::Array(self.array_of(self.type_arg(item)?)))
             }
             Shape::Instance(ref class, ref args)
-                if let Some((module, name, args)) = self.builtin_iterator(class, args) =>
+                if let Some((class, args)) = self.builtin_iterator(class, args) =>
             {
-                self.prelude_object(module, name, args.to_vec())
+                self.prelude_object(class, args.to_vec())
             }
             Shape::Instance(class, _) if self.is_structural(&class) || self.is_protocol(&class) => {
                 Some(Rep::Uniform)
@@ -112,10 +117,11 @@ impl Lowering<'_, '_> {
                     && let Some(unit) =
                         self.prelude.iter().find(|unit| unit.file == class.file) =>
             {
-                self.prelude_class(unit, &class.name, args).map(Rep::Object)
+                self.prelude_class_with(unit, &class.name, args)
+                    .map(Rep::Object)
             }
-            Shape::Dict(key, value) => self.prelude_object("dict", "Dict", vec![*key, *value]),
-            Shape::Set(item) => self.prelude_object("set", "Set", vec![*item]),
+            Shape::Dict(key, value) => self.prelude_object(PreludeClass::Dict, vec![*key, *value]),
+            Shape::Set(item) => self.prelude_object(PreludeClass::Set, vec![*item]),
             Shape::Instance(class, _) if let Some(copy) = self.exception_copy(&class) => {
                 Some(Rep::Object(copy))
             }
@@ -166,16 +172,8 @@ impl Lowering<'_, '_> {
                     false => self.tuple_class(items),
                 }))
             }
-            Shape::TupleOf(item) => {
-                let unit = self.prelude_unit("tuple")?;
-                self.prelude_class(unit, "Tuple", vec![*item])
-                    .map(Rep::Object)
-            }
-            Shape::List(item) => {
-                let unit = self.prelude_unit("list")?;
-                self.prelude_class(unit, "List", vec![*item])
-                    .map(Rep::Object)
-            }
+            Shape::TupleOf(item) => self.prelude_object(PreludeClass::Tuple, vec![*item]),
+            Shape::List(item) => self.prelude_object(PreludeClass::List, vec![*item]),
             Shape::Callable(params, ret, defaults) if params.len() < MAX_PARAMS => {
                 let params = params
                     .into_iter()

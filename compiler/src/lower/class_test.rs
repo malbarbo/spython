@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::KnownClass;
 
 use super::build::{generated_call, if_rep, param, read, read_held, switch};
-use super::iterators::builtin_collection;
+use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape, is_builtins};
 use super::{Lowering, Unit, unsupported};
 use crate::Error;
@@ -487,11 +487,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "tuple" => (from.class())
                     .filter(|class| self.is_tuple_like(*class))
                     .map(Rep::Object),
-                name if let Some((module, generic)) = builtin_collection(name) => {
+                name if let Some(generic) = PreludeClass::collection(name) => {
                     let unit = self
-                        .prelude_unit(module)
+                        .prelude_unit(generic.module())
                         .ok_or_else(|| unsupported(class, "isinstance with this class"))?;
-                    self.copy_instance_rep(from, unit, generic)
+                    self.copy_instance_rep(from, unit, generic.name())
                 }
                 _ if let Some(copy) = self.exception_copy(&id) => self.instance_rep(from, copy),
                 _ => return Err(unsupported(class, "isinstance with this class")),
