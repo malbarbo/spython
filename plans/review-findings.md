@@ -615,16 +615,6 @@ is the rest.
   Proposal: Rename it to `takes_one_more`, with the docstring 'Takes one more
   item of `it` and drops it. Returns `True` if there was one, `False`
   otherwise.', in iterators.py and tuple.py.
-- **R137**, low, `compiler/src/emit/runtime/exc.rs:974`: In `Exceptions`, a
-  method and a field of the same name do different things: `raise` and
-  `reraise`.
-  Also: `compiler/src/emit/runtime/exc.rs:100`,
-  `compiler/src/emit/runtime/exc.rs:839`,
-  `compiler/src/emit/runtime/exc.rs:70`, `compiler/src/emit/runtime/exc.rs:870`
-  and 1 more.
-  Proposal: Rename the field `reraise` to `leave_with` and the field `raise` to
-  `raise_in_context`, and the method `throw` to `raise_object`, with the
-  forwarding method of Reprs. Keep the method `reraise`.
 - **R156**, low, `compiler/prelude/__spython_prelude__/re_engine.py:7`:
   MAXREPEAT means -1 in the docs of the engine and 1073741823 in its code, so
   the engine writes the -1 as a bare literal.

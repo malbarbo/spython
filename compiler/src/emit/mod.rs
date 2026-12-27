@@ -716,7 +716,7 @@ impl<'a> Emitter<'a> {
                 f.ins().ref_is_null();
                 f.if_(BlockType::Empty);
                 self.expr(f, missing);
-                self.at(f, *site, |e, f| e.reprs.throw(f));
+                self.at(f, *site, |e, f| e.reprs.raise_object(f));
                 f.end();
                 self.reprs.handled(f);
                 f.ins().ref_as_non_null();
@@ -800,7 +800,7 @@ impl<'a> Emitter<'a> {
             }
             Stmt::Raise { value, site } => {
                 self.expr(f, value);
-                self.at(f, *site, |e, f| e.reprs.throw(f));
+                self.at(f, *site, |e, f| e.reprs.raise_object(f));
             }
             Stmt::Continue => self.leave_loop(f, LoopExit::Continue),
         }

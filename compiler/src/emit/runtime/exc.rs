@@ -68,7 +68,7 @@ pub(in crate::emit) struct Exceptions {
     /// `(func (param (ref struct)))`, which makes the exception that
     /// [`Self::handled`] holds the context of the exception, and raises
     /// it. [`Self::link`] defines it.
-    raise: FuncIdx,
+    raise_in_context: FuncIdx,
     /// `(func (param (ref null $Str)))`, the type of each function of
     /// [`Self::raises`].
     raise_type: TypeIdx,
@@ -98,7 +98,7 @@ pub(in crate::emit) struct Exceptions {
     /// function from the depth, adds the frame of the site to the traceback
     /// as [`Self::add_frame`] does, and raises the exception again.
     /// [`Self::link`] defines it.
-    reraise: FuncIdx,
+    leave_with: FuncIdx,
     /// `(array (mut i32))`, with two numbers for each site. They are the
     /// id of the line of the frame of the site, and the index of the first
     /// part of its text in the list of the parts, which comes after the
@@ -246,7 +246,7 @@ impl Exceptions {
             tag,
             chain,
             handled,
-            raise: m.reserve(tag_type),
+            raise_in_context: m.reserve(tag_type),
             raise_type,
             raises,
             add_frame: m.reserve(frame_type),
@@ -254,7 +254,7 @@ impl Exceptions {
             uncaught: m.reserve(frame_type),
             flush_io: host.flush_io,
             exit,
-            reraise: m.reserve(frame_type),
+            leave_with: m.reserve(frame_type),
             sites,
             sites_global,
             write_frame,
@@ -286,8 +286,8 @@ impl Exceptions {
         self.news = mem::take(&mut raisable.news);
         self.hint = Some((raisable.ty, raisable.hint));
         m.define(self.add_frame, self.add_frame_code(&raisable));
-        m.define(self.reraise, self.reraise_code());
-        m.define(self.raise, self.raise_code(&raisable));
+        m.define(self.leave_with, self.leave_with_code());
+        m.define(self.raise_in_context, self.raise_in_context_code(&raisable));
         let uncaught = self.uncaught_code(m, host, str, &raisable);
         m.define(self.uncaught, uncaught);
         if let Some(tests) = self.tests {
@@ -322,8 +322,8 @@ impl Exceptions {
         f.finish()
     }
 
-    /// The code of [`Self::reraise`].
-    fn reraise_code(&self) -> Function {
+    /// The code of [`Self::leave_with`].
+    fn leave_with_code(&self) -> Function {
         let mut f = FuncState::new(2);
         let (e, site) = (f.param(0), f.param(1));
         f.ins()
@@ -339,8 +339,8 @@ impl Exceptions {
         f.finish()
     }
 
-    /// The code of [`Self::raise`].
-    fn raise_code(&self, raisable: &Raisable) -> Function {
+    /// The code of [`Self::raise_in_context`].
+    fn raise_in_context_code(&self, raisable: &Raisable) -> Function {
         let &Raisable {
             ty,
             context,
@@ -925,8 +925,11 @@ impl Exceptions {
 
     /// Pops an exception of the prelude, which is not null, and raises it
     /// with the exception that a handler handles as its context.
-    pub fn throw(&self, f: &mut FuncState) {
-        f.ins().ref_as_non_null().call(self.raise).unreachable();
+    pub fn raise_object(&self, f: &mut FuncState) {
+        f.ins()
+            .ref_as_non_null()
+            .call(self.raise_in_context)
+            .unreachable();
     }
 
     /// Pops an error of WASI and raises its `OSError`.
@@ -967,7 +970,7 @@ impl Exceptions {
         f.end();
         f.ins().unreachable();
         f.end();
-        f.ins().local_get(site).call(self.reraise).unreachable();
+        f.ins().local_get(site).call(self.leave_with).unreachable();
     }
 
     /// Pushes the exception that the innermost handler that runs handles,
@@ -1140,7 +1143,7 @@ impl Exceptions {
                 .local_get(text)
                 .call(new)
                 .ref_as_non_null()
-                .call(self.raise);
+                .call(self.raise_in_context);
             m.define(*raise, f.finish());
         }
         for (class, raise) in self.hinted.borrow().iter() {
@@ -1160,7 +1163,7 @@ impl Exceptions {
                 .local_get(suggestion)
                 .struct_set(ty, hint)
                 .local_get(object)
-                .call(self.raise);
+                .call(self.raise_in_context);
             m.define(*raise, f.finish());
         }
     }

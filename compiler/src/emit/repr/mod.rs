@@ -948,8 +948,8 @@ impl Reprs {
     }
 
     /// Pops an exception of the prelude and raises it.
-    pub fn throw(&self, f: &mut FuncState) {
-        self.exc.throw(f);
+    pub fn raise_object(&self, f: &mut FuncState) {
+        self.exc.raise_object(f);
     }
 
     /// Pushes the exception that the innermost handler that runs handles,
