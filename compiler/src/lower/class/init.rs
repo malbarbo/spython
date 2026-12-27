@@ -80,15 +80,7 @@ impl<'a> Lowering<'a, '_> {
         if kind.is_dataclass() {
             self.fill_factories(class, call, &mut args);
         }
-        let (args, order) = args.finish();
-        Ok(Expr::Call {
-            func: init,
-            args,
-            order,
-            rep: Rep::Object(class),
-            site: self.call_site(init, call),
-            check: None,
-        })
+        Ok(args.call(init, Rep::Object(class), self.call_site(init, call)))
     }
 
     /// Checks that each `__init__` of a class that descends from `class`

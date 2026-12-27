@@ -491,15 +491,7 @@ impl<'a> Lowering<'a, '_> {
             sig.def = Some(def);
             let mut values = self.arguments(call, &sig, Some(&bindings))?;
             values.push_last(read(args));
-            let (args, order) = values.finish();
-            Ok(Expr::Call {
-                func: init,
-                args,
-                order,
-                rep: Rep::Object(class),
-                site: self.call_site(init, call),
-                check: None,
-            })
+            Ok(values.call(init, Rep::Object(class), self.call_site(init, call)))
         })?;
         Ok(Expr::block(stmts, object))
     }

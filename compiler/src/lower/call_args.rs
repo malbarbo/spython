@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use crate::ir::{Expr, Rep};
+use crate::ir::{Expr, FuncId, Rep, Site};
 
 /// The arguments of a call of a function.
 pub(super) struct CallArgs {
@@ -182,6 +182,19 @@ impl CallArgs {
     pub(super) fn expand_rest(&mut self) {
         let Rest { param, range } = self.rest.take().expect("a function with *args");
         self.places.splice(param..=param, range.map(Some));
+    }
+
+    /// The call of `func`, whose result has `rep`, with the arguments.
+    pub(super) fn call(self, func: FuncId, rep: Rep, site: Site) -> Expr {
+        let (args, order) = self.finish();
+        Expr::Call {
+            func,
+            args,
+            order,
+            rep,
+            site,
+            check: None,
+        }
     }
 
     /// The arguments in the order of the call, and the place of the one of

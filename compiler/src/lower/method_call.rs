@@ -719,15 +719,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .and_then(|(rep, shape)| self.prelude_arg(value, (*rep, shape), kind, call))
                 .ok_or_else(|| unsupported(call, "an argument of this type"))
         })?;
-        let (args, order) = args.finish();
-        Ok(Expr::Call {
-            func,
-            args,
-            order,
-            rep: sig.ret,
-            site: self.call_site(func, call),
-            check: None,
-        })
+        Ok(args.call(func, sig.ret, self.call_site(func, call)))
     }
 
     /// The call of the method of `attr` through `receiver`, an object of
@@ -819,15 +811,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "a call of this method with these arguments",
             )
         })?;
-        let (args, order) = args.finish();
-        Ok(Expr::Call {
+        Ok(args.call(
             func,
-            args,
-            order,
-            rep: self.funcs.borrow().get(func).ret,
-            site: self.call_site(func, call),
-            check: None,
-        })
+            self.funcs.borrow().get(func).ret,
+            self.call_site(func, call),
+        ))
     }
 
     /// What each type variable of `def`, a generic method of a copy of a

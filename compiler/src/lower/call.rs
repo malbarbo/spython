@@ -498,15 +498,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .map(|func| {
                 let sig = self.funcs.borrow().get(*func).clone();
                 let args = self.arguments_with(call, &sig, None, &value, true)?;
-                let (args, order) = args.finish();
-                Ok(Expr::Call {
-                    func: *func,
-                    args,
-                    order,
-                    rep: sig.ret,
-                    site: Site::Caller,
-                    check: None,
-                })
+                Ok(args.call(*func, sig.ret, Site::Caller))
             })
             .collect::<Result<Vec<_>, Error>>()?;
         let rep = calls.first().expect("a name with defs").rep();
@@ -747,15 +739,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             args.expand_rest();
             self.rest_copy(sig, rest, reps)
         };
-        let (args, order) = args.finish();
-        Ok(Expr::Call {
-            func,
-            args,
-            order,
-            rep: sig.ret,
-            site: self.call_site(func, call),
-            check: None,
-        })
+        Ok(args.call(func, sig.ret, self.call_site(func, call)))
     }
 
     /// The copy of the function of `sig`, whose parameter `rest` is

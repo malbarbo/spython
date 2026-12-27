@@ -281,15 +281,11 @@ impl<'a> Lowering<'a, '_> {
         }
         let skip = usize::from(method.kind == MethodKind::Class);
         let bindings = self.param_bindings(call, (method.def, skip), checker)?;
-        let (args, order) = self.arguments(call, &sig, Some(&bindings))?.finish();
-        let value = Expr::Call {
+        let value = self.arguments(call, &sig, Some(&bindings))?.call(
             func,
-            args,
-            order,
-            rep: sig.ret,
-            site: self.call_site(func, call),
-            check: None,
-        };
+            sig.ret,
+            self.call_site(func, call),
+        );
         self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
     }
 
@@ -475,15 +471,9 @@ impl<'a> Lowering<'a, '_> {
             self.fill_factories(class, call, &mut args);
         }
         let receiver = widen(receiver, self.self_rep(func));
-        let (args, order) = args.with_receiver(receiver).finish();
-        Ok(Expr::Call {
-            func,
-            args,
-            order,
-            rep: sig.ret,
-            site: self.call_site(func, call),
-            check: None,
-        })
+        Ok(args
+            .with_receiver(receiver)
+            .call(func, sig.ret, self.call_site(func, call)))
     }
 
     /// The binding of each argument of `call` to a parameter of `def`, a

@@ -1380,15 +1380,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let bindings = self.param_bindings(call, (def, 1), true)?;
         let mut sig = self.funcs.borrow().get(init).clone();
         sig.def = Some(def);
-        let (args, order) = self.arguments(call, &sig, Some(&bindings))?.finish();
-        Ok(Expr::Call {
-            func: init,
-            args,
-            order,
-            rep: Rep::Object(class),
-            site: self.site(call.range()),
-            check: None,
-        })
+        Ok(self.arguments(call, &sig, Some(&bindings))?.call(
+            init,
+            Rep::Object(class),
+            self.site(call.range()),
+        ))
     }
 
     /// [`Self::new_copy`], and the index of the first argument that the
