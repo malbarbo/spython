@@ -11,10 +11,7 @@ use crate::cpython::{
 };
 use crate::emit::module::{FuncIdx, FuncState, Ins, ModuleState};
 use crate::emit::runtime::exc::Exceptions;
-use crate::ir::{ArithOp, BitOp, Choice, CmpOp};
-
-const MIN: i64 = -(1 << 30);
-const MAX: i64 = (1 << 30) - 1;
+use crate::ir::{ArithOp, BitOp, Choice, CmpOp, INT_MAX, INT_MIN};
 
 pub(super) enum IntRepr {
     /// An `i32` that holds 31 bits. A result outside 31 bits raises an
@@ -41,8 +38,8 @@ pub(super) enum IntRepr {
         gcd: Option<FuncIdx>,
         /// `(func (param i64 i32) (result i64))` for a step of `math.lcm`,
         /// which the module gets at the first use. An `lcm` that does not
-        /// fit in 31 bits stays above `MAX`, but not at its value, so that
-        /// it fits in an `i64`.
+        /// fit in 31 bits stays above `INT_MAX`, but not at its value, so
+        /// that it fits in an `i64`.
         lcm: Option<FuncIdx>,
         /// `(func (param i64) (result i32))` for the end of `math.lcm`.
         lcm_end: Option<FuncIdx>,
@@ -565,7 +562,7 @@ fn add_convert_f64(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions) -> 
     exc.raise(m, str, &mut f, &INFINITY_TO_INT);
     f.end();
     #[expect(clippy::cast_precision_loss, reason = "31 bits fit in an f64")]
-    let (below, above) = ((MIN - 1) as f64, (MAX + 1) as f64);
+    let (below, above) = ((INT_MIN - 1) as f64, (INT_MAX + 1) as f64);
     f.ins()
         .local_get(x)
         .f64_const(below.into())
@@ -577,7 +574,9 @@ fn add_convert_f64(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions) -> 
     f.if_(BlockType::Empty);
     f.ins().local_get(x).i32_trunc_f64_s().return_();
     f.end();
-    let text = format!("cannot convert float to an int of spython, which goes from {MIN} to {MAX}");
+    let text = format!(
+        "cannot convert float to an int of spython, which goes from {INT_MIN} to {INT_MAX}"
+    );
     exc.raise(m, str, &mut f, &Message::new(Class::OverflowError, &text));
     m.add_func(ty, f.finish())
 }
@@ -620,10 +619,10 @@ fn add_gcd(m: &mut ModuleState) -> FuncIdx {
 }
 
 /// The function of a step of `math.lcm`, which takes the `lcm` so far, a
-/// number from 0 to `MAX + 1`, and an `int`, and gives the `lcm` of both.
-/// A result above `MAX + 1` becomes `MAX + 1`, which keeps the product of
-/// the next step within an `i64`. Any result above `MAX` stops the
-/// program at the end, unless a later 0 makes the `lcm` 0.
+/// number from 0 to `INT_MAX + 1`, and an `int`, and gives the `lcm` of
+/// both. A result above `INT_MAX + 1` becomes `INT_MAX + 1`, which keeps the
+/// product of the next step within an `i64`. Any result above `INT_MAX`
+/// stops the program at the end, unless a later 0 makes the `lcm` 0.
 fn add_lcm(m: &mut ModuleState, gcd: FuncIdx) -> FuncIdx {
     let ty = m.func_type(&[ValType::I64, ValType::I32], &[ValType::I64]);
     let mut f = FuncState::new(2);
@@ -657,19 +656,33 @@ fn add_lcm(m: &mut ModuleState, gcd: FuncIdx) -> FuncIdx {
         .i64_mul()
         .local_set(r);
     f.ins()
-        .i64_const(MAX + 1)
+        .i64_const(INT_MAX + 1)
         .local_get(r)
         .local_get(r)
-        .i64_const(MAX + 1)
+        .i64_const(INT_MAX + 1)
         .i64_gt_u()
         .select();
     m.add_func(ty, f.finish())
 }
 
+/// Pops an `i64` and pushes two, of which the first is below the second,
+/// without sign, when the one popped is in the range of an `int`.
+fn against_the_range(ins: &mut Ins) {
+    ins.i64_const(-INT_MIN)
+        .i64_add()
+        .i64_const(INT_MAX - INT_MIN + 1);
+}
+
+/// The end of the text of the error of a result outside the range of an
+/// `int`.
+fn does_not_fit() -> String {
+    format!(" does not fit in an int, which goes from {INT_MIN} to {INT_MAX}")
+}
+
 /// The text of the error of a result of `func` that does not fit in an
 /// `int`. The text does not give the result, which may not fit in an `i64`.
 fn too_large(func: &str) -> String {
-    format!("the result of {func} does not fit in an int, which goes from {MIN} to {MAX}")
+    format!("the result of {func}{}", does_not_fit())
 }
 
 /// The function of `math.comb(n, k)` or `math.perm(n, k)`, which raises as
@@ -730,7 +743,7 @@ fn add_choose(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions, choice: 
             .i64_div_u()
             .local_set(r);
     }
-    f.ins().local_get(r).i64_const(MAX).i64_gt_s();
+    f.ins().local_get(r).i64_const(INT_MAX).i64_gt_s();
     f.if_(BlockType::Empty);
     let text = too_large(choice.name());
     exc.raise(m, str, &mut f, &Message::new(Class::Limit, &text));
@@ -754,12 +767,9 @@ fn add_pow(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions) -> FuncIdx 
     let (r, b) = (f.local(ValType::I64), f.local(ValType::I64));
     let text = too_large("**");
     let mut fits = |f: &mut FuncState, v| {
-        f.ins()
-            .local_get(v)
-            .i64_const(-MIN)
-            .i64_add()
-            .i64_const(MAX - MIN + 1)
-            .i64_ge_u();
+        f.ins().local_get(v);
+        against_the_range(&mut f.ins());
+        f.ins().i64_ge_u();
         f.if_(BlockType::Empty);
         exc.raise(m, str, f, &Message::new(Class::Limit, &text));
         f.end();
@@ -822,12 +832,9 @@ fn add_lshift(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions) -> FuncI
         .local_get(count)
         .i64_extend_i32_u()
         .i64_shl()
-        .local_tee(v)
-        .i64_const(-MIN)
-        .i64_add()
-        .i64_const(MAX - MIN + 1)
-        .i64_ge_u()
-        .i32_or();
+        .local_tee(v);
+    against_the_range(&mut f.ins());
+    f.ins().i64_ge_u().i32_or();
     f.if_(BlockType::Empty);
     exc.raise(
         m,
@@ -861,12 +868,12 @@ fn add_rshift(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions) -> FuncI
 }
 
 /// The function of the end of `math.lcm`, which gives the `lcm` as an
-/// `int`, or stops the program when it is above `MAX`.
+/// `int`, or stops the program when it is above `INT_MAX`.
 fn add_lcm_end(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions) -> FuncIdx {
     let ty = m.func_type(&[ValType::I64], &[ValType::I32]);
     let mut f = FuncState::new(1);
     let v = f.param(0);
-    f.ins().local_get(v).i64_const(MAX).i64_gt_u();
+    f.ins().local_get(v).i64_const(INT_MAX).i64_gt_u();
     f.if_(BlockType::Empty);
     let text = too_large("lcm");
     exc.raise(m, str, &mut f, &Message::new(Class::Limit, &text));
@@ -968,12 +975,9 @@ fn add_check(m: &mut ModuleState, overflow: FuncIdx) -> FuncIdx {
     let ty = m.func_type(&[ValType::I64], &[ValType::I32]);
     let mut f = FuncState::new(1);
     let v = f.param(0);
-    f.ins()
-        .local_get(v)
-        .i64_const(-MIN)
-        .i64_add()
-        .i64_const(MAX - MIN + 1)
-        .i64_lt_u();
+    f.ins().local_get(v);
+    against_the_range(&mut f.ins());
+    f.ins().i64_lt_u();
     f.if_(BlockType::Empty);
     f.ins().local_get(v).i32_wrap_i64().return_();
     f.end();
@@ -991,11 +995,7 @@ fn add_overflow(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions) -> Fun
     f.ins().local_get(v);
     str.decimal(&mut f);
     str.concat(&mut f);
-    str.literal(
-        m,
-        &mut f,
-        &format!(" does not fit in an int, which goes from {MIN} to {MAX}"),
-    );
+    str.literal(m, &mut f, &does_not_fit());
     str.concat(&mut f);
     exc.raise_text(m, &mut f, Class::Limit);
     m.add_func(ty, f.finish())

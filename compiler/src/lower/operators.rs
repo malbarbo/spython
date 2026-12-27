@@ -148,11 +148,6 @@ impl Op {
     }
 }
 
-/// The range of an `int`, which has to fit in 31 bits.
-pub(super) const INT_MIN: i64 = -(1 << 30);
-
-pub(super) const INT_MAX: i64 = (1 << 30) - 1;
-
 impl<'a> Lowering<'a, '_> {
     /// `left + right` of `expr`, two lists of two types, as a new list of
     /// the type that the checker gives `expr`, as `list[int | bool]` for a

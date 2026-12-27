@@ -6,14 +6,13 @@ use ty_python_semantic::HasType;
 
 use super::class_value::TYPE_FIELDS;
 use super::flow::{constant_truth, live_operands};
-use super::operators::{INT_MAX, INT_MIN};
 use super::set::SetUse;
 use super::shapes::{Shape, expr_shape};
 use super::structural::{Kind, Method};
 use super::subscript::index_nodes;
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{ClassId, Expr, LogicOp, Rep, Site};
+use crate::ir::{ClassId, Expr, INT_MAX, INT_MIN, LogicOp, Rep, Site};
 
 impl<'a> Lowering<'a, '_> {
     /// The truth of `expr` as a `bool`, where only the truth matters, as

@@ -57,6 +57,12 @@ pub(crate) struct Program {
     pub wasi: Wasi,
 }
 
+/// The least `int`, which has to fit in 31 bits.
+pub const INT_MIN: i64 = -(1 << 30);
+
+/// The largest `int`.
+pub const INT_MAX: i64 = (1 << 30) - 1;
+
 /// The field of a member of an `Enum` that holds its name.
 pub const MEMBER_NAME: FieldId = FieldId(0);
 
