@@ -1407,6 +1407,38 @@ fn a_bool_is_in_a_flag_with_a_member_of_its_value() {
     );
 }
 
+/// A builtin as the function takes the members of the class.
+#[test]
+fn a_builtin_takes_each_member_of_an_enum() {
+    same_as_cpython(
+        "a_builtin_takes_each_member_of_an_enum",
+        indoc! {"
+            from enum import Enum, IntEnum
+
+
+            class C(Enum):
+                A = 1
+                B = 2
+
+
+            class N(IntEnum):
+                ONE = 1
+                TWO = 2
+
+
+            print(list(map(str, C)))
+            print(sorted(map(repr, C)))
+            print(list(map(str, N)), list(map(abs, N)))
+            print(max(C, key=lambda c: c.value))
+            print(sorted(C, key=lambda c: -c.value))
+            print(list(filter(lambda c: c is C.A, C)))
+            print(sum(N), max(N), min(N))
+            print(sorted(N, reverse=True))
+            print(*C)
+        "},
+    );
+}
+
 /// `_missing_` keeps a `bool` or a member of an `IntEnum` as the value of
 /// a pseudo-member, which the compiler does not do, and the program stops.
 #[test]

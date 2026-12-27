@@ -772,7 +772,7 @@ impl<'a> Lowering<'a, '_> {
             };
             return self.next_or_caught(call, (value, default), (ret, site), next);
         }
-        let item_rep = rep_of(it, self.item_of(it))?;
+        let item_rep = rep_of(it, self.iterated_shape(it))?;
         match value.rep() {
             Rep::Object(class) if self.is_iterator(class) => {}
             Rep::Uniform
@@ -1007,7 +1007,7 @@ impl<'a> Lowering<'a, '_> {
         // The compiler takes a builtin as the function of map with one
         // iterable alone.
         let item = match iterables {
-            [iterable] => self.item_of(iterable),
+            [iterable] => self.iterated_shape(iterable),
             _ => None,
         };
         let func = IteratorArg::Value(self.func_arg(func, item)?);
@@ -1034,7 +1034,7 @@ impl<'a> Lowering<'a, '_> {
             let class = self.prelude_class(PreludeClass::FilterTrue);
             return self.new_iterator(call, class, Vec::new(), vec![it]);
         }
-        let func = self.func_arg(func, self.item_of(iterable))?;
+        let func = self.func_arg(func, self.iterated_shape(iterable))?;
         let Rep::Func(ty) = func.rep() else {
             return Err(unsupported(call, "this call of filter"));
         };

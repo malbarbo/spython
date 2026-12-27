@@ -428,7 +428,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if name == "sort" && self.list_only(receiver.rep()).is_some() {
             return self.list_sort(
                 call,
-                self.item_of(&attr.value),
+                self.iterated_shape(&attr.value),
                 self.not_none(receiver, Access::Read, attr),
             );
         }

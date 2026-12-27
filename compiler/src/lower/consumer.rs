@@ -202,7 +202,7 @@ impl Lowering<'_, '_> {
         };
         let mut stmts = Vec::new();
         let value = self.hold(&mut stmts, self.items_expr(arg)?);
-        let item = self.item_of(arg);
+        let item = self.iterated_shape(arg);
         let (key, reverse) = self.sort_options(&mut stmts, call, item)?;
         if self.list_or_none(value.1).is_some() {
             let sorted = self.sort_call(call, value, key, reverse, true)?;
@@ -323,7 +323,7 @@ impl Lowering<'_, '_> {
     /// items of an iterable or the values themselves.
     fn values_item(&self, args: &[ast::Expr]) -> Option<Shape> {
         if let [arg] = args {
-            return self.item_of(arg);
+            return self.iterated_shape(arg);
         }
         let shapes = (args.iter())
             .map(|arg| expr_shape(self.model(), arg))

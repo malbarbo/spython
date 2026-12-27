@@ -179,7 +179,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// `math.fsum(xs)` of `arg`, an iterable of numbers.
     fn fsum(&self, call: &ast::ExprCall, arg: &ast::Expr) -> Result<Expr, Error> {
-        if !self.is_number_shape(self.item_of(arg)) {
+        if !self.is_number_shape(self.iterated_shape(arg)) {
             return Err(self.unsupported_type(arg, "fsum of an iterable of this type"));
         }
         let it = self.iter_from(arg, self.items_expr(arg)?, self.site(arg.range()))?;
@@ -195,7 +195,7 @@ impl<'a> Lowering<'a, '_> {
         arg: &ast::Expr,
         keywords: &[ast::Keyword],
     ) -> Result<Expr, Error> {
-        if !self.is_number_shape(self.item_of(arg)) {
+        if !self.is_number_shape(self.iterated_shape(arg)) {
             return Err(self.unsupported_type(arg, "prod of an iterable of this type"));
         }
         let start =
@@ -228,7 +228,7 @@ impl<'a> Lowering<'a, '_> {
         [p, q]: [&ast::Expr; 2],
     ) -> Result<[Expr; 2], Error> {
         for arg in [p, q] {
-            if !self.is_number_shape(self.item_of(arg)) {
+            if !self.is_number_shape(self.iterated_shape(arg)) {
                 let what = format!("{name} of an iterable of this type");
                 return Err(self.unsupported_type(arg, &what));
             }
