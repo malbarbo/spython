@@ -101,44 +101,6 @@ is the rest.
 
 ## Where the code lives
 
-- **R204**, medium, `compiler/src/lower/expr.rs:571`: A builtin function has
-  its name and its arguments in expr.rs and its body in call.rs.
-  Also: `compiler/src/lower/expr.rs:475`, `compiler/src/lower/expr.rs:527`,
-  `compiler/src/lower/expr.rs:38`, `compiler/src/lower/call.rs:865` and 16
-  more.
-  Seen: Each of `print`, `len`, `abs`, `hash`, `type_call`, `object_call`,
-  `pow`, `divmod`, `round`, `bool`, `float`, `int`, `repr`, `ord` and `chr` of
-  call.rs has `call_expr` (expr.rs:571) as its only caller by `self.`.
-  `min_max` has it twice, and `str` has one more caller in call.rs.
-  `split_call` and `PROTOCOL_BUILTINS` hold more lists of the same names in
-  expr.rs, and `list_builtin` and `tuple_builtin` are there too. In call.rs the
-  bodies fill about lines 865 to 1847, between `each_argument` (604) and its
-  helpers `push_rest`, `expand_rest` and `collapse_rest` (1897 on). For the
-  merged finding: `func_arg`, `value_item`, `method_value` and `type_name` are
-  in closure.rs, while `BuiltinFunc` is in builtin_value.rs. PENDING.md plans
-  to remove the name list of `split_call`, but does not say where the code
-  should live.
-  Proposal: lower/builtins.rs with the match on the name as `builtin_call`,
-  `split_call`, `protocol_builtin`, `PROTOCOL_BUILTINS` and the bodies of the
-  builtins. lower/instance.rs with `isinstance`, `issubclass` and their
-  helpers, so that builtins.rs stays under about 1000 lines. `func_arg`,
-  `value_item`, `method_value` and `type_name` go to builtin_value.rs.
-  `is_builtins`, `is_module`, `module_of` and `is_site_builtins` go to
-  shapes.rs. call.rs keeps the choice of the function and the binding of its
-  arguments. A move alone gives the same bytes.
-  Joined: R076, The builtin functions are lowered in call.rs, and builtins as
-  values are split between closure.rs and builtin_value.rs.
-- **R093**, low, `compiler/src/lower/stmt.rs:1093`: The lowering of `raise` is
-  in `stmt.rs`, apart from `try`, the cause and the creation of exceptions in
-  `exceptions.rs`.
-  Also: `compiler/src/lower/stmt.rs:1131`, `compiler/src/lower/stmt.rs:1148`,
-  `compiler/src/lower/stmt.rs:1207`, `compiler/src/lower/stmt.rs:1267` and 3
-  more.
-  Proposal: Move raise, hold_raised, raised, raised_object, raised_value and
-  Raised to exceptions.rs, with raise as pub(super) for the statement match.
-  Make private what only they and exceptions.rs use: set_cause, in_handler,
-  exception_without_args, exception_or_none and new_of_value. The header of
-  exceptions.rs says that it holds try, raise and the creation of exceptions.
 - **R113**, low, `compiler/src/lower/format.rs:333`: The reader of a
   `str.format` template is mixed with the lowering of its fields, with its
   state passed through seven parameters.
@@ -196,23 +158,6 @@ is the rest.
   lower/library.rs.
   Joined: R109, imported.rs holds the lowering of `overload` and of the
   decorators of `typing`, which its header does not name.
-- **R212**, low, `compiler/src/lower/expr.rs:766`: expr.rs holds the displays
-  of list, dict and set, the f-string and the operators, while set.rs,
-  format.rs and special.rs hold the other half of each.
-  Also: `compiler/src/lower/expr.rs:916`, `compiler/src/lower/expr.rs:1117`,
-  `compiler/src/lower/expr.rs:1355`, `compiler/src/lower/expr.rs:1480` and 10
-  more.
-  Proposal: New lower/list.rs and lower/dict.rs, and set.rs, take the displays,
-  constructors and helpers of each container, with `SetUse`, `BIG_SET` and
-  `DICT_RUN`. `put_items`, `put_rest`, `kept` and `literal_item`, which more
-  than one container uses, go together in one of them or stay in expr.rs.
-  `tuple_builtin` goes to tuple.rs. The f-string, `str_of` and `object_str` go
-  to format.rs. The operators go to operators.rs, with the types and tables of
-  special.rs beside them. The comparison of tuples goes to tuple_compare.rs.
-  expr.rs keeps the dispatch, names, attributes, conditionals and boolean
-  operators.
-  Joined: R046, The construction of list, dict and set lives in expr.rs, away
-  from the modules of the containers.
 - **R214**, low, in part, `compiler/src/emit/layout.rs:7`: In emit, layout,
   repr, dispatch and runtime import each other for a few types of values.
   Also: `compiler/src/emit/layout.rs:8`, `compiler/src/emit/dispatch.rs:13`,

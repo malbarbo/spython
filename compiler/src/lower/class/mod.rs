@@ -23,11 +23,6 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::KnownClass;
 
 use super::build::{generated_call, load_global};
-use super::class::dataclass::{FieldOptions, Options};
-use super::class::declare::Implicit;
-use super::class::enum_members::{Boundary, Member};
-use super::class::form::CopyForm;
-use super::class::init::InitCalls;
 use super::class_value::object_literals;
 use super::enums::StrTest;
 use super::params::Sig;
@@ -40,6 +35,11 @@ use crate::cpython::names;
 use crate::ir::{
     Binding, ClassId, CmpOp, Expr, FuncId, Literal, ModuleId, Rep, Site, Stmt, UserClass, VarId,
 };
+use dataclass::{FieldOptions, Options};
+use declare::Implicit;
+use enum_members::{Boundary, Member};
+use form::CopyForm;
+use init::InitCalls;
 
 /// The classes of the module.
 #[derive(Default)]

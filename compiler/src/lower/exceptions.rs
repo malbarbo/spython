@@ -1,5 +1,5 @@
-//! The functions that create the exceptions of the classes of
-//! `exceptions.py` of the prelude.
+//! `try` and `raise`, and the functions that create the exceptions of the
+//! classes of `exceptions.py` of the prelude.
 
 use ruff_python_ast as ast;
 use ruff_python_ast::helpers::ReturnStatementVisitor;
@@ -154,7 +154,7 @@ impl<'a> Lowering<'a, '_> {
     /// `node`, when the class is a class of `exceptions.py`. The object
     /// keeps `args` as its `args`, where `many` tells whether `args` may
     /// hold more than one argument, which an `OSError` reads otherwise.
-    pub(super) fn new_of_value(
+    fn new_of_value(
         &self,
         node: &impl Ranged,
         value: Expr,
@@ -309,7 +309,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// Returns `true` if the code is in a handler of a `try` of the same
     /// function, `false` otherwise.
-    pub(super) fn in_handler(&self) -> bool {
+    fn in_handler(&self) -> bool {
         match self.context.scope.borrow().as_ref() {
             Some(scope) => scope.handlers > 0,
             None => self.context.module_handlers.get() > 0,
@@ -527,11 +527,7 @@ impl<'a> Lowering<'a, '_> {
     /// `node`. The `__init__` of the class has to take no argument or have
     /// a default for each parameter, since CPython raises `TypeError`
     /// otherwise.
-    pub(super) fn exception_without_args(
-        &self,
-        node: &impl Ranged,
-        class: ClassId,
-    ) -> Result<Expr, Error> {
+    fn exception_without_args(&self, node: &impl Ranged, class: ClassId) -> Result<Expr, Error> {
         self.classes.borrow_mut().instantiated.insert(class);
         let args = self.empty_args();
         if !self.has_own_init(class) {
@@ -872,7 +868,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// `value` as an exception or `None`, and `None` if `value` may be
     /// something else.
-    pub(super) fn exception_or_none(&self, value: Expr) -> Option<Expr> {
+    fn exception_or_none(&self, value: Expr) -> Option<Expr> {
         let root = self.raisable();
         match value.rep() {
             Rep::None => {}
@@ -1140,7 +1136,7 @@ fn many_args(call: &ast::ExprCall) -> bool {
 /// Sets the cause of the exception that `exception` holds to `value`, at
 /// the end of `stmts`, and sets `__suppress_context__`, as
 /// `PyException_SetCause` of CPython does.
-pub(super) fn set_cause(stmts: &mut Vec<Stmt>, exception: (Place, Rep), value: Expr) {
+fn set_cause(stmts: &mut Vec<Stmt>, exception: (Place, Rep), value: Expr) {
     stmts.extend([
         Stmt::SetLink {
             exception: read(exception),
