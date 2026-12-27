@@ -42,15 +42,6 @@ is the rest.
 
 ## Where the code lives
 
-- **R174**, low, `engine/src/checker.rs:2505`: The analysis of scopes lives
-  inside the checker, under the name of one of its two users.
-  Also: `engine/src/checker.rs:2487`, `engine/src/checker.rs:2462`,
-  `engine/src/checker.rs:2524`, `engine/src/doctests.rs:1096`.
-  Proposal: Move the walker to engine/src/scope.rs as Scope, with
-  Scope::of(body), a method for the local names without the ones in `global`
-  and `nonlocal`, and one for the bindings that nothing reads.
-  check_unused_variables stays in the checker and builds the diagnostics. Do it
-  together with the change of R169, which adds to the same type.
 - **R214**, low, in part, `compiler/src/emit/layout.rs:7`: In emit, layout,
   repr, dispatch and runtime import each other for a few types of values.
   Also: `compiler/src/emit/layout.rs:8`, `compiler/src/emit/dispatch.rs:13`,

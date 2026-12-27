@@ -45,6 +45,7 @@ use crate::lints::{
     DOCTEST_MULTIPLE_STATEMENTS, DOCTEST_NEVER_RUNS, DOCTEST_TEST_DICT, DOCTEST_UNDER_NAME_CHECK,
     RESERVED_NAME,
 };
+use crate::scope::Scope;
 
 /// Prefix/suffix used for synthetic doctest wrapper functions. The checker
 /// recognizes functions whose name matches `__spython_doctest_<N>__` and
@@ -1159,8 +1160,8 @@ fn copied_names(parsed: &Parsed<Mod>, module_names: &HashSet<&str>) -> Vec<Strin
     if !parsed.has_valid_syntax() {
         return Vec::new();
     }
-    let mut names: Vec<String> = crate::scope::local_names(&module.body)
-        .into_iter()
+    let mut names: Vec<String> = Scope::of(&module.body)
+        .local_names()
         .filter(|name| module_names.contains(name))
         .map(str::to_owned)
         .collect();

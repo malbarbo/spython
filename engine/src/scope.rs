@@ -6,35 +6,19 @@ use ruff_python_ast::visitor::{Visitor, walk_expr, walk_pattern, walk_stmt};
 use ruff_python_ast::{Comprehension, Expr, ExprContext, Parameters, Pattern, Stmt, TypeParams};
 use ruff_text_size::{Ranged, TextRange};
 
-/// The names that a function with `body` binds in its own scope.
-pub(crate) fn local_names(body: &[Stmt]) -> Vec<&str> {
-    let mut walker = UnusedWalker::default();
-    walker.visit_body(body);
-    let UnusedWalker {
-        locals,
-        globals,
-        nonlocals,
-        ..
-    } = walker;
-    locals
-        .into_iter()
-        .filter(|name| !globals.contains(name) && !nonlocals.contains(name))
-        .collect()
-}
-
-/// What a single scope binds and reads. A nested scope gets its own walker,
-/// and only the names it reads from outside reach the walker of its parent.
+/// What a single scope binds and reads. A nested scope gets one of its own,
+/// and only the names it reads from outside reach the one of its parent.
 #[derive(Default)]
-pub(crate) struct UnusedWalker<'a> {
-    /// The bindings the check reports when nothing reads them.
-    pub bindings: Vec<(&'a str, TextRange)>,
+pub(crate) struct Scope<'a> {
+    /// The bindings that [`Self::unread`] gives when nothing reads them.
+    bindings: Vec<(&'a str, TextRange)>,
     /// Every name the scope binds, reported or not. A nested scope that binds
     /// a name reads its own and not the one outside.
     locals: HashSet<&'a str>,
     /// The names the scope reads, and the ones its nested scopes read from it.
-    pub uses: HashSet<&'a str>,
-    pub globals: HashSet<&'a str>,
-    pub nonlocals: HashSet<&'a str>,
+    uses: HashSet<&'a str>,
+    globals: HashSet<&'a str>,
+    nonlocals: HashSet<&'a str>,
     kind: ScopeKind,
     /// The names that the scopes nested in a class body read from outside.
     /// They skip the class body, whose names they do not see.
@@ -52,7 +36,36 @@ enum ScopeKind {
     Comprehension,
 }
 
-impl<'a> UnusedWalker<'a> {
+impl<'a> Scope<'a> {
+    /// The scope of a function, or of a module, with `body`.
+    pub fn of(body: &'a [Stmt]) -> Self {
+        let mut scope = Self::default();
+        scope.visit_body(body);
+        scope
+    }
+
+    /// The names that the scope binds as its own, and not as a `global` or a
+    /// `nonlocal` name.
+    pub fn local_names(&self) -> impl Iterator<Item = &'a str> {
+        (self.locals.iter().copied()).filter(|name| self.is_own(name))
+    }
+
+    /// The local variables that nothing reads, each one at its first
+    /// binding. A name is read when the scope reads it, or when a nested
+    /// scope reads it without binding its own name of the same spelling.
+    pub fn unread(&self) -> impl Iterator<Item = (&'a str, TextRange)> {
+        let mut seen = HashSet::new();
+        (self.bindings.iter().copied()).filter(move |(name, _)| {
+            self.is_own(name) && !self.uses.contains(name) && seen.insert(*name)
+        })
+    }
+
+    /// Returns `false` if `name` is a name of another scope, which that
+    /// scope may read, `true` otherwise.
+    fn is_own(&self, name: &str) -> bool {
+        !self.globals.contains(name) && !self.nonlocals.contains(name)
+    }
+
     fn new(kind: ScopeKind) -> Self {
         Self {
             kind,
@@ -107,7 +120,7 @@ impl<'a> UnusedWalker<'a> {
             .chain(past_class)
     }
 
-    fn add_nested(&mut self, mut nested: UnusedWalker<'a>) {
+    fn add_nested(&mut self, mut nested: Scope<'a>) {
         for (name, range) in std::mem::take(&mut nested.escaped) {
             if self.kind == ScopeKind::Comprehension {
                 self.escaped.push((name, range));
@@ -126,7 +139,7 @@ impl<'a> UnusedWalker<'a> {
 
     /// The defaults and annotations of the parameters are evaluated here, and
     /// the names of the parameters are bound in `nested`.
-    fn visit_parameters_of(&mut self, parameters: &'a Parameters, nested: &mut UnusedWalker<'a>) {
+    fn visit_parameters_of(&mut self, parameters: &'a Parameters, nested: &mut Scope<'a>) {
         for parameter in parameters {
             if let Some(default) = parameter.default() {
                 self.visit_expr(default);
@@ -138,7 +151,7 @@ impl<'a> UnusedWalker<'a> {
         }
     }
 
-    fn bind_type_params(nested: &mut UnusedWalker<'a>, type_params: Option<&'a TypeParams>) {
+    fn bind_type_params(nested: &mut Scope<'a>, type_params: Option<&'a TypeParams>) {
         for type_param in type_params.into_iter().flat_map(|t| t.iter()) {
             nested.locals.insert(type_param.name().as_str());
         }
@@ -147,7 +160,7 @@ impl<'a> UnusedWalker<'a> {
     /// The iterable of the first `for` is evaluated here, and everything else
     /// in the comprehension is evaluated in a scope of its own.
     fn visit_comprehension_scope(&mut self, generators: &'a [Comprehension], parts: &[&'a Expr]) {
-        let mut nested = UnusedWalker::new(ScopeKind::Comprehension);
+        let mut nested = Scope::new(ScopeKind::Comprehension);
         for (i, generator) in generators.iter().enumerate() {
             if i == 0 {
                 self.visit_expr(&generator.iter);
@@ -169,7 +182,7 @@ impl<'a> UnusedWalker<'a> {
     }
 }
 
-impl<'a> Visitor<'a> for UnusedWalker<'a> {
+impl<'a> Visitor<'a> for Scope<'a> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         match stmt {
             Stmt::Assign(a) => {
@@ -215,7 +228,7 @@ impl<'a> Visitor<'a> for UnusedWalker<'a> {
                 for d in &func.decorator_list {
                     self.visit_decorator(d);
                 }
-                let mut nested = UnusedWalker::new(ScopeKind::Function);
+                let mut nested = Scope::new(ScopeKind::Function);
                 Self::bind_type_params(&mut nested, func.type_params.as_deref());
                 self.visit_parameters_of(&func.parameters, &mut nested);
                 if let Some(returns) = &func.returns {
@@ -232,7 +245,7 @@ impl<'a> Visitor<'a> for UnusedWalker<'a> {
                 if let Some(args) = &cls.arguments {
                     self.visit_arguments(args);
                 }
-                let mut nested = UnusedWalker::new(ScopeKind::Class);
+                let mut nested = Scope::new(ScopeKind::Class);
                 Self::bind_type_params(&mut nested, cls.type_params.as_deref());
                 nested.visit_body(&cls.body);
                 self.add_nested(nested);
@@ -306,7 +319,7 @@ impl<'a> Visitor<'a> for UnusedWalker<'a> {
                 self.visit_expr(&named.value);
             }
             Expr::Lambda(lambda) => {
-                let mut nested = UnusedWalker::new(ScopeKind::Function);
+                let mut nested = Scope::new(ScopeKind::Function);
                 if let Some(parameters) = &lambda.parameters {
                     self.visit_parameters_of(parameters, &mut nested);
                 }

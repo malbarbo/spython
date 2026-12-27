@@ -8,7 +8,7 @@ use ruff_db::diagnostic::{Annotation, Diagnostic, DiagnosticId, Severity, Span, 
 use ruff_db::files::File;
 use ruff_db::parsed::parsed_module;
 use ruff_db::source::source_text;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use ruff_python_ast::token::{TokenKind, Tokens};
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
@@ -42,7 +42,7 @@ use crate::lints::{
     TRUE_FALSE_COMPARISON, UNAVAILABLE_MODULE, UNCHECKED_CODE, UNNECESSARY_PASS,
     UNSUPPORTED_SYS_MEMBER, UNUSED_VARIABLE,
 };
-use crate::scope::UnusedWalker;
+use crate::scope::Scope;
 
 /// The modules of the standard library that a program of `backend` can
 /// import.
@@ -2483,30 +2483,16 @@ fn single_return_bool(body: &[Stmt]) -> Option<bool> {
 }
 
 /// F841: report local variables that are assigned but never read.
-///
-/// A name is used when the function reads it, or when a scope nested in the
-/// function reads it without binding its own name of the same spelling.
 fn check_unused_variables(body: &[Stmt], file: File, diagnostics: &mut Vec<Diagnostic>) {
-    let mut walker = UnusedWalker::default();
-    walker.visit_body(body);
-    let mut reported: HashSet<&str> = HashSet::new();
-    for &(name, range) in &walker.bindings {
-        // An assignment to a `global` or `nonlocal` name binds a name of
-        // another scope, and that scope may read it.
-        if name.starts_with('_')
-            || walker.uses.contains(name)
-            || walker.globals.contains(name)
-            || walker.nonlocals.contains(name)
-            || !reported.insert(name)
-        {
-            continue;
+    for (name, range) in Scope::of(body).unread() {
+        if !name.starts_with('_') {
+            diagnostics.push(make_lint_diagnostic(
+                &UNUSED_VARIABLE,
+                file,
+                range,
+                format!("Local variable `{name}` is assigned but never used"),
+            ));
         }
-        diagnostics.push(make_lint_diagnostic(
-            &UNUSED_VARIABLE,
-            file,
-            range,
-            format!("Local variable `{name}` is assigned but never used"),
-        ));
     }
 }
 
@@ -3312,10 +3298,10 @@ C = Callable[[int], int]\n";
         assert_eq!(count(&diags, "forbidden-lambda"), 1, "{diags:?}");
     }
 
-    // -- UnusedWalker: subscript / attribute target reads are recorded -------
+    // -- Scope: subscript / attribute target reads are recorded -------
 
     #[test]
-    fn unused_walker_records_subscript_target_reads() {
+    fn a_scope_records_subscript_target_reads() {
         // `a` is only read by `a[0] = 1`. The Subscript target's value is a
         // load of `a`.
         let diags = check(
@@ -3326,7 +3312,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_records_attribute_target_reads() {
+    fn a_scope_records_attribute_target_reads() {
         let diags = check(
             "class P:\n    x: int = 0\n\ndef f(p: P) -> None:\n    o: P = p\n    o.x = 1\n",
             Level::UserTypes,
@@ -3335,7 +3321,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_records_the_reads_of_a_closure() {
+    fn a_scope_records_the_reads_of_a_closure() {
         let diags = check(
             "def f() -> int:\n    n: int = 1\n    def g() -> int:\n        def h() -> int:\n            return n\n        return h()\n    return g()\n",
             Level::Functions,
@@ -3344,7 +3330,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_records_a_read_in_a_default() {
+    fn a_scope_records_a_read_in_a_default() {
         let diags = check(
             "def f() -> int:\n    n: int = 1\n    def h(x: int = n) -> int:\n        return x\n    return h()\n",
             Level::Repetition,
@@ -3353,7 +3339,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_records_a_read_in_a_decorator() {
+    fn a_scope_records_a_read_in_a_decorator() {
         let diags = check(
             "def f(d: int) -> None:\n    n: int = d\n    @n\n    def h() -> None:\n        pass\n    h()\n",
             Level::Repetition,
@@ -3362,7 +3348,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_flags_a_name_a_parameter_hides() {
+    fn a_scope_flags_a_name_a_parameter_hides() {
         let diags = check(
             "def f() -> int:\n    n: int = 1\n    def g(n: int) -> int:\n        return n\n    return g(2)\n",
             Level::Repetition,
@@ -3371,7 +3357,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_flags_a_name_a_nested_assignment_hides() {
+    fn a_scope_flags_a_name_a_nested_assignment_hides() {
         let diags = check(
             "def f() -> int:\n    n: int = 1\n    def g() -> int:\n        n: int = 2\n        return n\n    return g()\n",
             Level::Repetition,
@@ -3380,7 +3366,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_flags_a_name_a_nested_import_hides() {
+    fn a_scope_flags_a_name_a_nested_import_hides() {
         let diags = check(
             "def f() -> float:\n    pi: float = 1.0\n    def g() -> float:\n        from math import pi\n        return pi\n    return g()\n",
             Level::Repetition,
@@ -3389,7 +3375,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_records_a_read_of_a_method_past_the_class() {
+    fn a_scope_records_a_read_of_a_method_past_the_class() {
         let diags = check(
             "def f() -> int:\n    n: int = 1\n    class C:\n        n: int = 2\n        def m(self) -> int:\n            return n\n    return C().m()\n",
             Level::Repetition,
@@ -3398,7 +3384,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_flags_a_name_the_class_body_hides() {
+    fn a_scope_flags_a_name_the_class_body_hides() {
         let diags = check(
             "def f() -> int:\n    n: int = 1\n    class C:\n        n: int = 2\n        k: int = n\n    return C.k\n",
             Level::Repetition,
@@ -3407,7 +3393,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_records_a_read_of_the_class_body() {
+    fn a_scope_records_a_read_of_the_class_body() {
         let diags = check(
             "def f() -> int:\n    n: int = 1\n    class C:\n        k: int = n\n    return C.k\n",
             Level::Repetition,
@@ -3416,7 +3402,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_records_a_read_in_a_lambda() {
+    fn a_scope_records_a_read_in_a_lambda() {
         let diags = check(
             "def f() -> int:\n    n: int = 1\n    g = lambda: n\n    return g()\n",
             Level::Repetition,
@@ -3425,7 +3411,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_flags_a_name_a_lambda_parameter_hides() {
+    fn a_scope_flags_a_name_a_lambda_parameter_hides() {
         let diags = check(
             "def f() -> int:\n    n: int = 1\n    g = lambda n: n\n    return g(2)\n",
             Level::Repetition,
@@ -3434,7 +3420,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_flags_a_name_a_comprehension_target_hides() {
+    fn a_scope_flags_a_name_a_comprehension_target_hides() {
         let diags = check(
             "def f(xs: list[int]) -> list[int]:\n    n: int = 1\n    return [n for n in xs]\n",
             Level::Repetition,
@@ -3443,7 +3429,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_records_a_read_in_a_comprehension() {
+    fn a_scope_records_a_read_in_a_comprehension() {
         let diags = check(
             "def f(xs: list[int]) -> list[int]:\n    n: int = 1\n    return [x + n for x in xs]\n",
             Level::Repetition,
@@ -3452,7 +3438,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_binds_a_comprehension_walrus_in_the_function() {
+    fn a_scope_binds_a_comprehension_walrus_in_the_function() {
         let diags = check(
             "def f(xs: list[int]) -> int:\n    [(last := x) for x in xs]\n    return last\n",
             Level::Repetition,
@@ -3461,7 +3447,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_flags_an_unread_comprehension_walrus() {
+    fn a_scope_flags_an_unread_comprehension_walrus() {
         let diags = check(
             "def f(xs: list[int]) -> None:\n    [(last := x) for x in xs]\n",
             Level::Repetition,
@@ -3470,7 +3456,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_records_a_nonlocal_rebinding() {
+    fn a_scope_records_a_nonlocal_rebinding() {
         let diags = check(
             "def f() -> None:\n    n: int = 1\n    def g() -> None:\n        nonlocal n\n        n = 2\n    g()\n",
             Level::Repetition,
@@ -3479,7 +3465,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_skips_an_assignment_to_a_global() {
+    fn a_scope_skips_an_assignment_to_a_global() {
         let diags = check(
             "def f() -> None:\n    global n\n    n = 2\n",
             Level::Repetition,
@@ -3488,7 +3474,7 @@ C = Callable[[int], int]\n";
     }
 
     #[test]
-    fn unused_walker_still_flags_truly_unused() {
+    fn a_scope_still_flags_truly_unused() {
         // Sanity check: a local that's never read is still flagged.
         let diags = check("def f() -> None:\n    a: int = 1\n", Level::Functions);
         assert_eq!(count(&diags, "unused-variable"), 1, "{diags:?}");
