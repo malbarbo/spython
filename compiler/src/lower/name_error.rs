@@ -2,6 +2,7 @@
 //! and the errors of a name that a module, a class or an object lacks, with
 //! the suggestion of CPython.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
@@ -20,6 +21,18 @@ use crate::ir::{
     ArithOp, Binding, Capture, Captured, CellStart, ClassId, CmpOp, Expr, FieldId, Func, FuncId,
     FuncTypeId, Hinted, LogicOp, ModuleId, Place, Rep, Site, Stmt, VarId,
 };
+
+/// The hints that the lowering made for the names without a value.
+#[derive(Default)]
+pub(super) struct Hints {
+    /// The function of each hint that captures nothing.
+    suggestions: RefCell<HashMap<(Suggestion, Vec<Capture>), FuncId>>,
+    /// What [`Lowering::module_hint`] gave so far.
+    modules: RefCell<HashMap<Missing, Option<Hint>>>,
+    /// The search of the name that the `AttributeError` of an attribute that
+    /// an object lacks suggests, by the class and the name of the attribute.
+    searches: RefCell<HashMap<(ClassId, String), Rc<Searches>>>,
+}
 
 impl<'a> Lowering<'a, '_> {
     /// The `NameError` of `name` in the frame that the lowering is in, with
@@ -298,7 +311,7 @@ impl<'a> Lowering<'a, '_> {
     /// [`Self::import_hint`] gives it.
     fn module_hint(&self, unit: &Unit, name: &str, failed: Vec<(VarId, i32)>) -> Option<Expr> {
         let missing = (unit.module_id(), name.to_owned(), failed);
-        let known = self.module_hints.borrow().get(&missing).cloned();
+        let known = self.hints.modules.borrow().get(&missing).cloned();
         let hint = known.unwrap_or_else(|| {
             let mut steps = self.module_steps(unit, name);
             if !steps.is_empty() {
@@ -310,7 +323,7 @@ impl<'a> Lowering<'a, '_> {
                 otherwise: String::new(),
             };
             let hint = self.hint(suggestion, Vec::new());
-            (self.module_hints.borrow_mut()).insert(missing, hint.clone());
+            (self.hints.modules.borrow_mut()).insert(missing, hint.clone());
             hint
         });
         hint.map(|hint| hint.value(Vec::new()))
@@ -368,7 +381,7 @@ impl<'a> Lowering<'a, '_> {
         }
         let name = self.attr_name(attr);
         let key = (class, name.to_owned());
-        let known = self.object_steps.borrow().get(&key).cloned();
+        let known = self.hints.searches.borrow().get(&key).cloned();
         let steps = known.unwrap_or_else(|| {
             let listed = |all| self.object_steps_of(class, name, all);
             let all = listed(true);
@@ -377,7 +390,7 @@ impl<'a> Lowering<'a, '_> {
                 false => listed(false),
             };
             let steps = Rc::new(Searches { public, all });
-            (self.object_steps.borrow_mut()).insert(key, Rc::clone(&steps));
+            (self.hints.searches.borrow_mut()).insert(key, Rc::clone(&steps));
             steps
         });
         let Searches { public, all } = &*steps;
@@ -512,7 +525,7 @@ impl<'a> Lowering<'a, '_> {
             self.hint_call.set(Some((ty, call)));
         }
         let key = (suggestion, captures);
-        let known = self.suggestions.borrow().get(&key).copied();
+        let known = self.hints.suggestions.borrow().get(&key).copied();
         let func = known.unwrap_or_else(|| {
             let code = self.reserve_quiet(Vec::new(), Rep::Str);
             let func = Func {
@@ -521,7 +534,7 @@ impl<'a> Lowering<'a, '_> {
                 ..self.func_of_sig(code, false, &[Rep::Int], key.0.body())
             };
             self.lowered.borrow_mut().insert(code.index(), func);
-            self.suggestions.borrow_mut().insert(key, code);
+            self.hints.suggestions.borrow_mut().insert(key, code);
             code
         });
         Some(Hint::Func(func, ty))

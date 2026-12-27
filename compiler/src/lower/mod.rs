@@ -84,8 +84,8 @@ use ty_python_semantic::{Db, HasType, SemanticModel};
 use crate::cpython::names;
 use crate::cpython::traceback::FileLines;
 use crate::ir::{
-    ArrayType, Capture, ClassId, Expr, Func, FuncId, FuncTypeId, Identity, Import, ModuleId, Place,
-    Program, Raising, Rep, Site, SiteFrame, Stmt, ValueKind, VarId, Wasi,
+    ArrayType, ClassId, Expr, Func, FuncId, FuncTypeId, Identity, Import, ModuleId, Place, Program,
+    Raising, Rep, Site, SiteFrame, Stmt, ValueKind, VarId, Wasi,
 };
 use crate::{Error, MainFile, Options, Unsupported};
 use build::{read, read_held};
@@ -97,7 +97,7 @@ use doctest::Tests;
 use flow::{Bindings, global_names, has_annotation};
 use funcs::Funcs;
 use modules::Known;
-use name_error::{Suggestion, unbound_local};
+use name_error::unbound_local;
 use operators::{Op, Side};
 use params::{MAX_PARAMS, Sig};
 use reps::{Arrays, FuncTypes, TypeArg};
@@ -185,6 +185,7 @@ fn lower_program(
         classes: RefCell::new(Classes::default()),
         arrays: RefCell::new(Arrays::default()),
         func_types: RefCell::new(FuncTypes::default()),
+        hints: name_error::Hints::default(),
         exception_funcs: exceptions::ExceptionFuncs::default(),
         func_values: closure::FuncValues::default(),
         rest_copies: RefCell::new(HashMap::new()),
@@ -210,9 +211,6 @@ fn lower_program(
         context_written: Cell::new(false),
         wasi: Cell::default(),
         hint_call: Cell::new(None),
-        suggestions: RefCell::default(),
-        module_hints: RefCell::default(),
-        object_steps: RefCell::default(),
         identity: RefCell::new(Identity::Roots(Vec::new())),
         converts: Cell::new(false),
         object_str: Cell::new(false),
@@ -653,6 +651,7 @@ struct Lowering<'a, 'db> {
     classes: RefCell<Classes<'a, 'db>>,
     arrays: RefCell<Arrays>,
     func_types: RefCell<FuncTypes>,
+    hints: name_error::Hints,
     exception_funcs: exceptions::ExceptionFuncs,
     func_values: closure::FuncValues,
     /// The copy of a function with `*args` for the reps of the items of
@@ -723,13 +722,6 @@ struct Lowering<'a, 'db> {
     wasi: Cell<Wasi>,
     /// What [`Raising::hint`] tells the emitter.
     hint_call: Cell<Option<(FuncTypeId, FuncId)>>,
-    /// The function of each hint that captures nothing.
-    suggestions: RefCell<HashMap<(Suggestion, Vec<Capture>), FuncId>>,
-    /// What [`Lowering::module_hint`] gave so far.
-    module_hints: RefCell<HashMap<name_error::Missing, Option<name_error::Hint>>>,
-    /// The search of the name that the `AttributeError` of an attribute that
-    /// an object lacks suggests, by the class and the name of the attribute.
-    object_steps: RefCell<HashMap<(ClassId, String), Rc<name_error::Searches>>>,
     /// The objects whose identity the program asks for.
     identity: RefCell<Identity>,
     /// Whether a class of the program has `__index__` or `__float__`.
