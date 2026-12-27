@@ -141,24 +141,6 @@ is the rest.
   files, such as typed_dict or op, when the code is there, and take the numbers
   of lines as estimates. Do it after the bugs, and before the changes of types
   of 31 and 218.
-- **R202**, medium, `compiler/src/lower/mod.rs:3276`: The choice of a rep, its
-  conversions and its join are spread over mod.rs, class.rs, expr.rs,
-  prelude.rs and vars.rs.
-  Also: `compiler/src/lower/mod.rs:3106`, `compiler/src/lower/mod.rs:3254`,
-  `compiler/src/lower/mod.rs:3456`, `compiler/src/lower/mod.rs:3494` and 12
-  more.
-  Seen: mod.rs has 4202 lines. `rep_of`, `value_rep`, the func types, the
-  arrays, `in_uniform`, `list_class`, `coerce`, `convert`, `narrows_to`,
-  `holds`, `join`, `common_class`, `either` and `join_all` stand in it between
-  `reserve`/`define`, sites and `hold_after`, while `as_rep`, `expect_type`,
-  `narrowed` and `or_none_conversion` are in four other files. `holds` ends in
-  `_ => rep == value`, so a new Rep gets no error of the Rust compiler there.
-  No plan gives a reason for the split.
-  Proposal: Move to `lower/reps.rs`, as a pure move in one commit, the
-  functions from a type to a rep, `holds`, `narrows_to`, `join` and its
-  helpers, and `coerce`, `convert`, `as_rep` and `as_arg`. The narrowing of a
-  read (`narrowed`, `narrowed_rep`, `narrowed_place`, `expect_type`) may stay
-  with the variables and fields that it reads.
 - **R204**, medium, `compiler/src/lower/expr.rs:571`: A builtin function has
   its name and its arguments in expr.rs and its body in call.rs.
   Also: `compiler/src/lower/expr.rs:475`, `compiler/src/lower/expr.rs:527`,

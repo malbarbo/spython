@@ -8,8 +8,9 @@ use super::build::{generated_call, param, switch, try_switch, widen};
 use super::enums::VALUE;
 use super::expr::bit_op;
 use super::flow::return_values;
+use super::reps::arg_rep;
 use super::shapes::{Shape, expr_shape};
-use super::{Lowering, arg_rep, unsupported};
+use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, Rep, Site, Stmt};
 

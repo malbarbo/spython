@@ -12,8 +12,9 @@ use ty_module_resolver::KnownModule;
 use super::build::{generated_call, param, switch, widen};
 use super::class::MethodKind;
 use super::enums::VALUE;
+use super::reps::TypeArg;
 use super::shapes::{Builtin, ClassId as CheckerClass, Shape, expr_shape, is_module};
-use super::{Lowering, TypeArg, unsupported};
+use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 

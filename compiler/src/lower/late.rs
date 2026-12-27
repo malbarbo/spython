@@ -9,7 +9,8 @@ use std::rc::Rc;
 use ruff_text_size::{Ranged, TextRange};
 
 use super::build::generated_call;
-use super::{Context, Error, Lowering, Op, TypeArg, Unit};
+use super::reps::TypeArg;
+use super::{Context, Error, Lowering, Op, Unit};
 use crate::ir::{Expr, FuncId, Rep, Site, Stmt};
 
 /// The code of a [`Late`] function for the classes of the program, and

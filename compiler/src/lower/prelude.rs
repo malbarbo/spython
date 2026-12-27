@@ -17,13 +17,13 @@ use super::declare::is_enum_def;
 use super::enums::StrTest;
 use super::expr::machine;
 use super::params::{Fill, Param, ParamKind, Sig, params_of};
+use super::reps::{TypeArg, arg_rep};
 use super::shapes::{
     ClassId as CheckerClass, DefId, Shape, call_bindings, expr_shape, function_info,
 };
 use super::special::{class_pairs_body, same_pairs};
 use super::{
-    Bindings, CopyArgs, Loaded, Lowering, Op, PreludeParams, Side, TypeArg, Unit, arg_rep,
-    is_plain, unsupported,
+    Bindings, CopyArgs, Loaded, Lowering, Op, PreludeParams, Side, Unit, is_plain, unsupported,
 };
 use crate::Error;
 use crate::cpython::{Class, names};
@@ -1537,30 +1537,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let func = self.generated(vec![rep], Rep::Int, body);
         generated_call(func, vec![value], Rep::Int, Site::NONE)
-    }
-
-    /// `value`, which a test of the prelude found to be of `rep`. A value of
-    /// a rep that never holds one of `rep` never gets past the test.
-    pub(super) fn as_rep(&self, value: Expr, rep: Rep) -> Expr {
-        if value.rep() == rep {
-            return value;
-        }
-        if self.holds(value.rep(), rep) {
-            return Expr::Narrow {
-                value: Box::new(value),
-                rep,
-            };
-        }
-        let none = match rep {
-            Rep::Bool => Expr::Bool(false),
-            Rep::Float => Expr::Float(0.0),
-            Rep::Str => Expr::Str(String::new()),
-            _ => Expr::Int(0),
-        };
-        Expr::Block {
-            stmts: vec![Stmt::Expr(value), Stmt::Unreachable],
-            value: Box::new(none),
-        }
     }
 
     /// Returns `true` if `shape` is the class `Op` of the intrinsics, whose

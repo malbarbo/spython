@@ -36,6 +36,7 @@ use super::params::{
     Fill, ParamKind, Sig, bound_param, check_type_params, fill, func_params, params_of,
 };
 use super::prelude::prelude_fills;
+use super::reps::TypeArg;
 use super::resolve::{Named, TypeForm};
 use super::scope::{ClassBody, ClassName, ClassValue, Comprehension, Locals, Scope};
 use super::shapes::{
@@ -44,7 +45,7 @@ use super::shapes::{
 };
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
-use super::{HashSet, Held, Lowering, TypeArg, Unit, private, unsupported};
+use super::{HashSet, Held, Lowering, Unit, private, unsupported};
 use crate::Error;
 use crate::cpython::dataclasses::{
     CLASS_NAMESPACE, DATACLASSES, REPLACE_FRAMES, mutable_default, mutable_default_frames,
