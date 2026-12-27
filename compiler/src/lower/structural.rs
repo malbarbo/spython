@@ -552,7 +552,7 @@ impl Lowering<'_, '_> {
                 Method::Reversed => {
                     self.iter_arm(object(), call, ("reversed", PreludeClass::StrRevIter))
                 }
-                Method::Next => self.own_method(object, "__next__", Vec::new()),
+                Method::Next => self.call_own_method(object, "__next__", Vec::new()),
                 Method::NextValue => self.bind_next(object()),
                 Method::Len => Some(self.len_arm(object())),
                 Method::Item => self.item_arm(object(), call),
@@ -561,9 +561,9 @@ impl Lowering<'_, '_> {
                 Method::Index => self.index_arm(object, call),
                 Method::Count => self.count_arm(object, call),
                 Method::Get => self.get_arm(object(), call),
-                Method::Keys => self.own_method(object, "keys", Vec::new()),
-                Method::Values => self.own_method(object, "values", Vec::new()),
-                Method::Items => self.own_method(object, "items", Vec::new()),
+                Method::Keys => self.call_own_method(object, "keys", Vec::new()),
+                Method::Values => self.call_own_method(object, "values", Vec::new()),
+                Method::Items => self.call_own_method(object, "items", Vec::new()),
             },
         };
         Ok(value.and_then(|value| self.convert(value, call.ret, Site::Caller)))
@@ -676,7 +676,7 @@ impl Lowering<'_, '_> {
             return Some(self.sequence_prelude("iterators", "no_iter", vec![uniform(object)]));
         }
         let (copy, object) = self.as_tuple_of(object)?;
-        self.own_call(copy, method, object, Vec::new())
+        self.try_own_call(copy, method, object, Vec::new())
     }
 
     /// `object`, an object of a class, as an object of the copy of `Tuple`
@@ -703,7 +703,7 @@ impl Lowering<'_, '_> {
             return self.tuple_len(object, class);
         }
         let class = rep.class().expect("a sequence");
-        self.own_call(class, "__len__", object, Vec::new())
+        self.try_own_call(class, "__len__", object, Vec::new())
             .expect("a sequence with __len__")
     }
 
@@ -719,7 +719,7 @@ impl Lowering<'_, '_> {
             });
         }
         let (class, object) = self.as_tuple_of(object)?;
-        self.own_call(class, "__getitem__", object, vec![index])
+        self.try_own_call(class, "__getitem__", object, vec![index])
     }
 
     /// The slice of `object`, a `str` or an object of a sequence, by the
@@ -790,8 +790,10 @@ impl Lowering<'_, '_> {
             .expect("the __contains__ of Iter");
         let param = self.funcs.borrow().get(func).params.get(1).copied();
         Ok(match param {
-            Some(rep) if self.holds(rep, x().rep()) => self.own_call(iter, names.0, it, vec![x()]),
-            _ => self.own_call(iter, names.1, it, vec![uniform(x())]),
+            Some(rep) if self.holds(rep, x().rep()) => {
+                self.try_own_call(iter, names.0, it, vec![x()])
+            }
+            _ => self.try_own_call(iter, names.1, it, vec![uniform(x())]),
         })
     }
 
@@ -819,8 +821,8 @@ impl Lowering<'_, '_> {
                 .collect();
             return Some(self.sequence_prelude("sequence", object_name, args));
         }
-        (self.own_method(object, name, with(x())))
-            .or_else(|| self.own_method(object, object_name, with(uniform(x()))))
+        (self.call_own_method(object, name, with(x())))
+            .or_else(|| self.call_own_method(object, object_name, with(uniform(x()))))
     }
 
     /// Returns `true` if a value of `rep` is a tuple of two items, which
@@ -859,7 +861,7 @@ impl Lowering<'_, '_> {
             return Some(self.sequence_prelude("sequence", "range_index_arguments", vec![given]));
         }
         // `index` of a range takes an `int` alone, as a value of any type.
-        self.own_method(object, "index_object", vec![uniform(x())])
+        self.call_own_method(object, "index_object", vec![uniform(x())])
     }
 
     /// `object.count(x)`, with the `x` of `call`, where `object` is a `str`
@@ -889,7 +891,7 @@ impl Lowering<'_, '_> {
         let key = arg(call, 0);
         let default = call.args.get(1).and(call.types.get(2));
         let Some(default) = default else {
-            return self.own_call(class, "get", object, vec![key]);
+            return self.try_own_call(class, "get", object, vec![key]);
         };
         let def = self.method(class, "get_or")?.def;
         let func = self.generic_copy_method(class, def, vec![default.clone()]);
@@ -899,12 +901,12 @@ impl Lowering<'_, '_> {
     /// The call of the method `name` of the class of `object`, an object of
     /// a class of the prelude, with `args`, and `None` for a tuple of a
     /// fixed length or when a parameter does not hold its argument.
-    fn own_method(&self, object: Object, name: &str, args: Vec<Expr>) -> Option<Expr> {
+    fn call_own_method(&self, object: Object, name: &str, args: Vec<Expr>) -> Option<Expr> {
         let class = object().rep().class()?;
         if self.is_tuple(class) {
             return None;
         }
-        self.own_call(class, name, object(), args)
+        self.try_own_call(class, name, object(), args)
     }
 
     /// The call of the function `name` of the module `module` of the
@@ -917,7 +919,13 @@ impl Lowering<'_, '_> {
     /// The call of the method `name` of `class`, a class of the prelude, on
     /// `object`, with `args`, and `None` when the class has no such method
     /// or a parameter does not hold its argument.
-    fn own_call(&self, class: ClassId, name: &str, object: Expr, args: Vec<Expr>) -> Option<Expr> {
+    fn try_own_call(
+        &self,
+        class: ClassId,
+        name: &str,
+        object: Expr,
+        args: Vec<Expr>,
+    ) -> Option<Expr> {
         self.copy_file(class)?;
         self.arm_call(self.method_func(class, name)?, object, args)
     }

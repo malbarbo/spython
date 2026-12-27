@@ -1545,24 +1545,6 @@ is the rest.
   `iterator_item`, `program_item` and `copy_item` to names in `_item_rep`, and
   `value_item`, `values_item` and `loop_item` to names in `_item_shape`. Treat
   the trap of `print(*C)` as a bug of its own, with a test.
-- **R250**, low, in part, `compiler/src/lower/class.rs:5393`: Pairs of methods
-  of Lowering differ only in the order of the same words.
-  Also: `compiler/src/lower/class.rs:5412`,
-  `compiler/src/lower/iterators.rs:582`,
-  `compiler/src/lower/structural.rs:848`,
-  `compiler/src/lower/structural.rs:830` and 13 more.
-  Seen: self_call and call_self are the real pair: same five parameters,
-  adjacent, and they differ only in the narrowing of the result (class.rs:5393
-  and 5412), which the doc says. own_method is also the name of a method of
-  Classes that gives Option<Method>, so structural.rs:830, a call, clashes with
-  it. The other pairs differ in signature and in file, most are private with
-  one to a few callers, and a swap does not compile: class_func and func_class,
-  module_load and load_module, extend_list and list_extend, operator_call and
-  call_operator, attribute_union and union_attribute. The long names proposed
-  for them cost more than they give.
-  Proposal: Rename self_call to call_self_unnarrowed, structural.rs own_method
-  to call_own_method and own_call to try_own_call, and union_attribute to
-  read_union_attribute. Leave the other pairs.
 - **R251**, low, in part, `compiler/src/emit/repr/mod.rs:65`: The emitter calls
   a representation Repr, the rest of the compiler calls it Rep, and repr is
   also the function of Python in the same type.

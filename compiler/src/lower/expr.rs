@@ -290,7 +290,7 @@ impl<'a> Lowering<'a, '_> {
                         self.object_attribute(expr, attr, object, class)
                     }
                     value if let Some(types) = self.attribute_union(value, &attr.attr) => {
-                        self.union_attribute(expr, attr, types)
+                        self.read_union_attribute(expr, attr, types)
                     }
                     value => match self.rep_of(expr_shape(self.model(), value)) {
                         Some(Rep::Object(class)) => {
@@ -558,7 +558,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// `expr`, the read of the field `attr` of a uniform value whose type is
     /// a union of classes, from the object of the class of the value.
-    fn union_attribute(
+    fn read_union_attribute(
         &self,
         expr: &ast::Expr,
         attr: &ast::ExprAttribute,

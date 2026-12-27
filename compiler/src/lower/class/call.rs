@@ -417,7 +417,7 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         self.check_not_implemented(call, method)?;
         let bindings = self.param_bindings(call, (method.def, 1), false)?;
-        self.self_call(call, receiver, method.func(), None, &bindings)
+        self.call_self_unnarrowed(call, receiver, method.func(), None, &bindings)
     }
 
     /// Refuses `call`, a call of `method`, when the method may give
@@ -449,7 +449,7 @@ impl<'a> Lowering<'a, '_> {
         dataclass: Option<ClassId>,
         bindings: &[ArgBinding],
     ) -> Result<Expr, Error> {
-        let value = self.self_call(call, receiver, func, dataclass, bindings)?;
+        let value = self.call_self_unnarrowed(call, receiver, func, dataclass, bindings)?;
         let (def, unit) = {
             let funcs = self.funcs.borrow();
             let sig = funcs.get(func);
@@ -460,7 +460,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// [`Self::call_self`] without the narrowing of its result, which
     /// stays in the rep of `func`.
-    fn self_call(
+    fn call_self_unnarrowed(
         &self,
         call: &ast::ExprCall,
         receiver: Expr,
