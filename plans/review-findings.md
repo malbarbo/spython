@@ -516,15 +516,6 @@ is the rest.
   cannot panic, so a pair that is no mode gives the length 0, and the emitted
   code or format.py has to stop on it with a message, since today the loop that
   looks for the `e` in format.py would run off the start of an empty text.
-- **R213**, low, `compiler/src/lower/mod.rs:661`: The memo tables of every
-  module are fields of Lowering and of Classes, though most have one file as
-  their user.
-  Also: `compiler/src/lower/mod.rs:141`, `compiler/src/lower/class.rs:58`.
-  Proposal: One struct with Default and private fields for each file that owns
-  its memos, held as one field of Lowering, starting with closure.rs,
-  exceptions.rs, name_error.rs and tuple.rs. A field with a second reader gets
-  a method of the owner. Do it after the Context of 232, which takes other
-  fields out of Lowering, one file per commit.
 - **R223**, low, in part, `compiler/src/lower/special.rs:776`: Pairs and tuples
   with a `bool` that has no name.
   Also: `compiler/src/lower/special.rs:25`,

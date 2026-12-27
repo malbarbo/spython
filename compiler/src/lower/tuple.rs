@@ -1,6 +1,9 @@
 //! The tuples of a fixed length, each an object of a class that the
 //! compiler makes for the reps of its items.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
@@ -26,6 +29,22 @@ pub(super) const MAX_FIELDS: usize = 16;
 /// A lowered value that generated code reads more than once, as a field
 /// of a parameter.
 pub(super) type Read<'r> = &'r dyn Fn() -> Expr;
+
+/// The functions that the lowering made for the tuples of a fixed length.
+#[derive(Default)]
+pub(super) struct TupleFuncs {
+    /// The function that converts a tuple of a class to a tuple of another
+    /// class, by the two classes, and `None` for two classes without one.
+    conversions: RefCell<HashMap<(ClassId, ClassId), Option<FuncId>>>,
+    /// The function that converts a tuple of a class or `None` to a tuple
+    /// of another class or `None`, by the two classes.
+    optional_conversions: RefCell<HashMap<(ClassId, ClassId), FuncId>>,
+    /// The function that tells whether a uniform value holds a tuple.
+    test: Cell<Option<FuncId>>,
+    /// The function that gives the item of a tuple of a class at an index
+    /// that the checker does not know, by the class.
+    indexes: RefCell<HashMap<ClassId, FuncId>>,
+}
 
 impl Lowering<'_, '_> {
     /// The class of the tuple that `rep` holds, and `None` for a rep of
@@ -578,7 +597,7 @@ impl Lowering<'_, '_> {
         let rep = self
             .join_all(reps.iter().copied())
             .ok_or_else(|| self.unsupported_type(sub, "an item of this type"))?;
-        if let Some(&func) = self.classes.borrow().tuple_indexes.get(&class) {
+        if let Some(&func) = self.tuple_funcs.indexes.borrow().get(&class) {
             return Ok(generated_call(func, vec![value, index], rep, site));
         }
         let count = i32::try_from(reps.len()).expect("fewer than 2^31 items");
@@ -615,7 +634,7 @@ impl Lowering<'_, '_> {
             Site::Caller,
         ));
         let func = self.generated(vec![Rep::Object(class), Rep::Int], rep, body);
-        self.classes.borrow_mut().tuple_indexes.insert(class, func);
+        self.tuple_funcs.indexes.borrow_mut().insert(class, func);
         Ok(generated_call(func, vec![value, index], rep, site))
     }
 
@@ -656,7 +675,7 @@ impl Lowering<'_, '_> {
             (Rep::Object(_), _) => self.coerce(converted(value), rep),
             (Rep::ObjectOrNone(_), Rep::ObjectOrNone(_)) => {
                 let key = (class, target);
-                if let Some(&func) = self.classes.borrow().optional_conversions.get(&key) {
+                if let Some(&func) = self.tuple_funcs.optional_conversions.borrow().get(&key) {
                     return Some(quiet_call(func, vec![value], rep));
                 }
                 let object = Expr::Narrow {
@@ -675,9 +694,9 @@ impl Lowering<'_, '_> {
                     }),
                 }))];
                 let func = self.quiet(vec![from], rep, body);
-                self.classes
-                    .borrow_mut()
+                self.tuple_funcs
                     .optional_conversions
+                    .borrow_mut()
                     .insert(key, func);
                 Some(quiet_call(func, vec![value], rep))
             }
@@ -730,7 +749,7 @@ impl Lowering<'_, '_> {
     /// fixed length converts to one of the same length and to the copy of
     /// `Tuple`, and the copy converts to a tuple of a fixed length.
     pub(super) fn tuple_conversion(&self, class: ClassId, target: ClassId) -> Option<FuncId> {
-        if let Some(func) = self.classes.borrow().conversions.get(&(class, target)) {
+        if let Some(func) = self.tuple_funcs.conversions.borrow().get(&(class, target)) {
             return *func;
         }
         let body = match (self.is_tuple(class), self.is_tuple(target)) {
@@ -752,9 +771,9 @@ impl Lowering<'_, '_> {
             self.define_with(func, false, &[], body);
             func
         });
-        self.classes
-            .borrow_mut()
+        self.tuple_funcs
             .conversions
+            .borrow_mut()
             .insert((class, target), func);
         func
     }
@@ -839,10 +858,10 @@ impl Lowering<'_, '_> {
     /// `isinstance(value, tuple)` for a uniform `value`. The code of the
     /// function waits for a later round, which sees each class of a tuple.
     pub(super) fn tuple_test(&self, value: Expr) -> Expr {
-        let found = self.classes.borrow().tuple_test;
+        let found = self.tuple_funcs.test.get();
         let func = found.unwrap_or_else(|| {
             let func = self.reserve_quiet(vec![Rep::Uniform], Rep::Bool);
-            self.classes.borrow_mut().tuple_test = Some(func);
+            self.tuple_funcs.test.set(Some(func));
             self.define_later(
                 func,
                 false,

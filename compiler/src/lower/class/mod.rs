@@ -68,18 +68,10 @@ pub(super) struct Classes<'a, 'db> {
     pub forming: HashSet<ClassId>,
     /// The class of each tuple of a fixed length, by the rep of each item.
     pub tuples: HashMap<Vec<Rep>, ClassId>,
-    /// The function that converts a tuple of a class to a tuple of another
-    /// class, by the two classes, and `None` for two classes without one.
-    pub conversions: HashMap<(ClassId, ClassId), Option<FuncId>>,
-    /// The function that converts a tuple of a class or `None` to a tuple
-    /// of another class or `None`, by the two classes.
-    pub optional_conversions: HashMap<(ClassId, ClassId), FuncId>,
     /// The function that converts a uniform value that holds a tuple to a
     /// tuple of a class, by the class and what the program does with the
     /// tuple.
     pub normalizers: Vec<(ClassId, TupleUse, FuncId)>,
-    /// The function that tells whether a uniform value holds a tuple.
-    pub tuple_test: Option<FuncId>,
     /// The function that gives `x is y` for two uniform values.
     pub uniform_is: Option<FuncId>,
     /// The function that tells whether a tuple of a class and a tuple of
@@ -94,9 +86,6 @@ pub(super) struct Classes<'a, 'db> {
     pub uniform_eqs: HashMap<ClassId, FuncId>,
     /// The function of each order of two uniform values that may be tuples.
     pub uniform_orders: HashMap<CmpOp, FuncId>,
-    /// The function that gives the item of a tuple of a class at an index
-    /// that the checker does not know, by the class.
-    pub tuple_indexes: HashMap<ClassId, FuncId>,
     /// The function of the `format` of a value of a union, by its rep and,
     /// for a uniform value, the classes that it may be.
     pub union_formats: HashMap<(Rep, Vec<ClassId>), FuncId>,
