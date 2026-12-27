@@ -1159,7 +1159,7 @@ fn copied_names(parsed: &Parsed<Mod>, module_names: &HashSet<&str>) -> Vec<Strin
     if !parsed.has_valid_syntax() {
         return Vec::new();
     }
-    let mut names: Vec<String> = crate::checker::local_names(&module.body)
+    let mut names: Vec<String> = crate::scope::local_names(&module.body)
         .into_iter()
         .filter(|name| module_names.contains(name))
         .map(str::to_owned)

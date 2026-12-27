@@ -22,6 +22,7 @@ pub mod panic;
 pub mod repl;
 #[cfg(feature = "interpreter")]
 pub mod run;
+mod scope;
 #[cfg(feature = "interpreter")]
 pub mod shell;
 pub mod spython_lib;
