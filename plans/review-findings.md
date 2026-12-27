@@ -125,16 +125,6 @@ is the rest.
   emit/types.rs, as a cheap tidying that frees layout.rs from repr and exc. Do
   it together with a change of layout.rs (134 or 135), and leave the import of
   StrRepr in exc.rs.
-- **R215**, low, `compiler/src/emit/repr/mod.rs:681`: The operations on a
-  uniform value are in ten places of repr/mod.rs, not in repr/uniform.rs.
-  Also: `compiler/src/emit/repr/mod.rs:708`,
-  `compiler/src/emit/repr/mod.rs:724`, `compiler/src/emit/repr/mod.rs:751`,
-  `compiler/src/emit/repr/mod.rs:1348` and 10 more.
-  Proposal: Move these functions to repr/dynamic.rs as another `impl Reprs`,
-  and the functions of the fields and members of objects to repr/object.rs. Do
-  it together with 125 and 126, with one helper for the walk that truth and
-  hash share. Compare keeps its own order, and str, repr and write stay on
-  add_uniform_dispatch.
 
 ## Types and state
 
