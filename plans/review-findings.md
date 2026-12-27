@@ -764,22 +764,6 @@ is the rest.
   the for. list_field stays as the one helper that both use, and the closure
   `field` goes away. The for keeps its conversion of a tuple of a fixed length
   before the call.
-- **R083**, low, in part, `compiler/src/lower/hash.rs:416`: Four matches of
-  hash.rs say which reps have a hash, and the last one says yes to any rep it
-  does not name.
-  Also: `compiler/src/lower/hash.rs:57`, `compiler/src/lower/hash.rs:134`,
-  `compiler/src/lower/hash.rs:175`.
-  Seen: has_hash (hash.rs:416) is a negation, so a new Rep silently has a hash,
-  and hash_value then falls into its last arm, where the debug_assert fails, or
-  a release build refuses the program instead of using limit_hash
-  (hash.rs:381). hashable_in and rep_hashable are exhaustive, so the compiler
-  of Rust points at them. They also differ on purpose for Uniform: one looks at
-  the classes of the shape, the other says true. A RepHash enum repeats most of
-  Rep and still leaves a match in each function.
-  Proposal: Write has_hash as an exhaustive match without a wildcard, so a new
-  Rep has to answer there, and list the reps without a hash in the last arm of
-  hash_value in place of `rep =>` with the debug_assert. The enum is not
-  needed.
 - **R084**, low, `compiler/src/lower/identity.rs:98`: Which values CPython may
   share is decided by two lists in identity.rs, one for id and one for is.
   Also: `compiler/src/lower/identity.rs:142`,

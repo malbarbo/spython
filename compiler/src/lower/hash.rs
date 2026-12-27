@@ -90,8 +90,7 @@ impl Lowering<'_, '_> {
                 Rep::I64,
                 site,
             )),
-            rep => {
-                debug_assert!(!has_hash(rep));
+            Rep::Array(_) | Rep::I64 | Rep::I32 | Rep::Func(_) => {
                 Err(unsupported(node, "the hash of this type"))
             }
         }
@@ -412,5 +411,16 @@ impl Lowering<'_, '_> {
 /// Returns `true` if [`Lowering::hash_value`] writes the `hash` of a value
 /// of `rep`, `false` otherwise.
 fn has_hash(rep: Rep) -> bool {
-    !matches!(rep, Rep::Array(_) | Rep::I64 | Rep::I32 | Rep::Func(_))
+    match rep {
+        Rep::Int
+        | Rep::Bool
+        | Rep::Float
+        | Rep::None
+        | Rep::Str
+        | Rep::StrOrNone
+        | Rep::Object(_)
+        | Rep::ObjectOrNone(_)
+        | Rep::Uniform => true,
+        Rep::Array(_) | Rep::I64 | Rep::I32 | Rep::Func(_) => false,
+    }
 }
