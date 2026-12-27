@@ -786,7 +786,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         self.prelude_call(call, ("int", "int_of_str"), vec![lowered, Expr::Int(10)])
                     }
                     Rep::Uniform if self.is_number_union(arg) => {
-                        self.prelude_call(call, ("number", "as_int"), vec![lowered])
+                        self.prelude_call(call, ("number", "truncated"), vec![lowered])
                     }
                     Rep::Object(_) => {
                         let site = self.site(call.range());

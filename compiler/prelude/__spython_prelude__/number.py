@@ -16,7 +16,8 @@ def absolute(x: Number) -> Number:
     return abs(x)
 
 
-def as_int(x: Number) -> int:
+def truncated(x: Number) -> int:
+    """`int(x)`, which drops the part of a `float` after the point."""
     if isinstance(x, int):
         return x
     return int(x)

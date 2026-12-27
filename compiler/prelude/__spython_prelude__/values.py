@@ -7,7 +7,7 @@ value takes each item as it comes. A `float` may be an `int`, so an item of `flo
 from __spython_prelude__.dict import Dict
 from __spython_prelude__.intrinsics import Number, type_name
 from __spython_prelude__.list import List
-from __spython_prelude__.number import absolute, as_float, as_int
+from __spython_prelude__.number import absolute, as_float, truncated
 from __spython_prelude__.set import Set
 from __spython_prelude__.tuple import Tuple
 
@@ -61,7 +61,7 @@ def int_of_int_value(x: int) -> int:
 
 
 def int_of_float_value(x: Number) -> int:
-    return as_int(x)
+    return truncated(x)
 
 
 def float_of_str_value(x: str) -> float:

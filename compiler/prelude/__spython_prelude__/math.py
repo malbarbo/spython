@@ -128,7 +128,7 @@ def fsum_add(s: Fsum, item: object) -> None:
     """Adds `item`, an `int`, a `bool` or a `float`, to the sum of `s`."""
     partials = s.partials
     n = s.n
-    x = as_float(item)
+    x = float_or_raise(item)
     xsave = x
     i = 0
     j = 0
@@ -273,7 +273,7 @@ def sumprod(p: Iter[object], q: Iter[object]) -> Number:
                 and not isinstance(x, float)
                 and not isinstance(y, float)
             ):
-                int_total = int_total + as_int(x) * as_int(y)
+                int_total = int_total + int_or_raise(x) * int_or_raise(y)
                 int_in_use = True
                 continue
             int_path = False
@@ -286,7 +286,7 @@ def sumprod(p: Iter[object], q: Iter[object]) -> Number:
         if flt_path:
             if not finished and (isinstance(x, float) or isinstance(y, float)):
                 new_hi, new_lo, new_tiny = tl_fma(
-                    as_float(x), as_float(y), hi, lo, tiny
+                    float_or_raise(x), float_or_raise(y), hi, lo, tiny
                 )
                 if isfinite(new_hi):
                     hi, lo, tiny = new_hi, new_lo, new_tiny
@@ -307,16 +307,16 @@ def sumprod(p: Iter[object], q: Iter[object]) -> Number:
                 return n
             return total
         if isinstance(x, float) or isinstance(y, float):
-            term = as_float(x) * as_float(y)
+            term = float_or_raise(x) * float_or_raise(y)
             if exact:
                 exact = False
                 total = n + term
             else:
                 total += term
         elif exact:
-            n = n + as_int(x) * as_int(y)
+            n = n + int_or_raise(x) * int_or_raise(y)
         else:
-            total += as_int(x) * as_int(y)
+            total += int_or_raise(x) * int_or_raise(y)
 
 
 def tl_fma(
@@ -338,7 +338,7 @@ def two_sum(a: float, b: float) -> tuple[float, float]:
     return x, (a - (x - z)) + (b - z)
 
 
-def as_int(x: object) -> int:
+def int_or_raise(x: object) -> int:
     """`x`, an `int` or a `bool`, as an `int`."""
     if isinstance(x, float):
         raise TypeError("must be an int, not float")
@@ -358,7 +358,7 @@ def dist(ps: list[object], qs: list[object]) -> float:
     found_nan = False
     i = 0
     while i < n:
-        x = abs(as_float(ps[i]) - as_float(qs[i]))
+        x = abs(float_or_raise(ps[i]) - float_or_raise(qs[i]))
         diffs[i] = x
         found_nan = found_nan or isnan(x)
         largest = max(largest, x)
@@ -437,7 +437,7 @@ def vector_norm(vec: list[float], largest: float, found_nan: bool) -> float:
     return unit * (h / scale)
 
 
-def as_float(x: object) -> float:
+def float_or_raise(x: object) -> float:
     """`x`, an `int`, a `bool` or a `float`, as a `float`."""
     if isinstance(x, float):
         return x

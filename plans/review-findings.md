@@ -380,26 +380,6 @@ is the rest.
   Proposal: Rename it to `takes_one_more`, with the docstring 'Takes one more
   item of `it` and drops it. Returns `True` if there was one, `False`
   otherwise.', in iterators.py and tuple.py.
-- **R165**, low, in part, `compiler/prelude/__spython_prelude__/number.py:68`:
-  `as_int`, `as_float` and `is_digit` name different rules in different modules
-  of the prelude.
-  Also: `compiler/prelude/__spython_prelude__/math.py:342`,
-  `compiler/prelude/__spython_prelude__/intrinsics.pyi:102`,
-  `compiler/prelude/__spython_prelude__/number.py:7`,
-  `compiler/prelude/__spython_prelude__/math.py:443` and 4 more.
-  Seen: The three `as_int` and the three `as_float` do have different rules:
-  number.py converts, math.py raises, the intrinsics trust the caller. But the
-  swap is not free in every case, since the ones of number.py take a `Number`
-  and the checker refuses an `object` there. The proposal misses the places
-  that use the names of number.py: lower/call.rs:1568 and 1739,
-  lower/expr.rs:2930, lower/math.rs:378 and values.py. The part of `is_digit`
-  is the same problem as R157, and int.py, which float.py already imports for
-  `is_ascii_space`, is a better home than str.py, where `is_digit` is the one
-  of Unicode.
-  Proposal: Rename `number.as_int` to `truncated`, with the string in call.rs
-  and the use in values.py, and `as_int` and `as_float` of math.py to
-  `int_or_raise` and `float_or_raise`. `number.as_float`, which only widens,
-  and the intrinsics keep their names. The ASCII digit goes with R157.
 
 ## Tests
 
