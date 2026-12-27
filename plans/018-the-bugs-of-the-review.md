@@ -194,9 +194,11 @@ Wave C, the prelude, the checker, and the crashes of `PENDING.md`:
       inside another recursive one, becomes `Shape::Any`, in the fork of ruff.
       The prototype cut only the first case, and eight aliases that name each
       other did not finish in 120 s.
+      `TypeAliasType::is_recursive` of ty tells which alias to cut.
     - A class as the argument of a `Callable | None`: its call stops with a
       limit. `print(p)` of such a parameter, found by the review of this plan,
-      ends in `unreachable`; its cause is not known yet.
+      ends in `unreachable`, since `classes_in` gives no class for a
+      `Callable`; it gives the class of the classes.
     - The overload with `float` over a Protocol stops with a limit.
 
 Each wave ends with `make check`, `make test`, `make coverage`, `/code-review

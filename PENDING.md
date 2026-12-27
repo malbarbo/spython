@@ -152,10 +152,10 @@ standard library meets it, or after plan 014.
   `add(1.5, 2.5)`, stops the program with a limit. The checker does not see that
   a `float`, which is `int | float`, is not of the Protocol when another
   overload comes first (the probes of `operator` for plan 014).
-- A recursive type alias, as `type Json = dict[str, Json] | list[Json] |
-  str | int | float | bool | None`, overflows the stack of the compiler when
-  a function gives a `Json` and the program tests it with `isinstance`. The
-  check passes. Found in the probes of `json` for plan 014.
+- A field of a value that `isinstance` finds to be of a generic class, as `r.v`
+  after `isinstance(r, Box)` with `r: Box[Box[int]] | Box[int] | int`, is
+  refused as "this expression". The method `r.get()` that gives the field, and
+  the test `not isinstance(r, int)`, are taken (step 21 of plan 018).
 - An item of a `dict` that `isinstance` found in an `object` is of no use
   after a test of its own: with `v: object`, `isinstance(v, dict)` and then
   `isinstance(v['xs'], list)` through a variable `n`, `len(n)` is refused

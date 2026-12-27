@@ -865,3 +865,274 @@ fn an_overload_with_a_type_outside_the_protocol_stops() {
         "the compiler does not take this operation of a Protocol on a value of this builtin type",
     );
 }
+
+/// A part of a value of the alias has the type of the alias again.
+#[test]
+fn a_recursive_alias_of_json() {
+    succeeds_as_cpython(
+        "a_recursive_alias_of_json",
+        indoc! {r#"
+            type Json = dict[str, Json] | list[Json] | str | int | float | bool | None
+
+
+            def dump(v: Json) -> str:
+                if v is None:
+                    return 'null'
+                if isinstance(v, bool):
+                    return 'true' if v else 'false'
+                if isinstance(v, str):
+                    return '"' + v + '"'
+                if isinstance(v, (int, float)):
+                    return str(v)
+                if isinstance(v, list):
+                    return '[' + ', '.join([dump(x) for x in v]) + ']'
+                return '{' + ', '.join(['"' + k + '": ' + dump(x) for k, x in v.items()]) + '}'
+
+
+            v: Json = {'a': [1, 2.5, None, True, {'b': []}], 'c': 'x'}
+            print(dump(v))
+            print(v)
+            w: Json = {'a': [1, 2.5, None, True, {'b': []}], 'c': 'x'}
+            print(v == w, v != w, v is w)
+            if isinstance(v, dict):
+                a = v['a']
+                if isinstance(a, list):
+                    a.append('z')
+                    a[0] = [7]
+                    print(len(a), a[-1], a)
+                    for x in a:
+                        print(x, end=';')
+                    print()
+                v['n'] = {'k': 1}
+                print(sorted(v), len(v), 'a' in v)
+            print(dump(v), v == w)
+        "#},
+    );
+}
+
+/// A loop goes into the value, and a function builds another one.
+#[test]
+fn a_path_into_a_recursive_alias() {
+    succeeds_as_cpython(
+        "a_path_into_a_recursive_alias",
+        indoc! {r#"
+            type J = dict[str, J] | list[J] | str | int
+
+
+            def get(v: J, *path: str | int) -> J:
+                for p in path:
+                    if isinstance(v, dict) and isinstance(p, str):
+                        v = v[p]
+                    elif isinstance(v, list) and isinstance(p, int):
+                        v = v[p]
+                    else:
+                        raise KeyError(p)
+                return v
+
+
+            def up(v: J) -> J:
+                if isinstance(v, str):
+                    return v.upper()
+                if isinstance(v, int):
+                    return v + 1
+                if isinstance(v, list):
+                    return [up(x) for x in v]
+                return {k: up(x) for k, x in v.items()}
+
+
+            doc: J = {'a': ['x', {'b': 3}], 'c': 'y'}
+            print(get(doc, 'a', 1, 'b'), up(doc), doc)
+            xs: list[J] = [1, 'a', [2, ['b']]]
+            xs.append(doc)
+            print([up(x) for x in xs], xs.index([2, ['b']]), xs.count('a'))
+            g = (up(x) for x in xs)
+            print(next(g), *g)
+            try:
+                get(doc, 0)
+            except KeyError as e:
+                print(repr(e))
+            print(f'{doc}', str(xs[2]), max([len(x) for x in xs if isinstance(x, str)]))
+        "#},
+    );
+}
+
+/// The aliases of a tree, of two that name each other and of a list of itself.
+#[test]
+fn recursive_aliases_of_tuples_and_lists() {
+    succeeds_as_cpython(
+        "recursive_aliases_of_tuples_and_lists",
+        indoc! {r#"
+            from dataclasses import dataclass
+
+            type Tree = tuple[Tree, int, Tree] | None
+            type A = list[B] | int
+            type B = dict[str, A] | str
+            type Nest = list[Nest]
+            type Chain = tuple[int, Chain | None]
+
+
+            def insert(t: Tree, x: int) -> Tree:
+                if t is None:
+                    return (None, x, None)
+                left, y, right = t
+                if x < y:
+                    return (insert(left, x), y, right)
+                return (left, y, insert(right, x))
+
+
+            def walk(t: Tree) -> list[int]:
+                if t is None:
+                    return []
+                return walk(t[0]) + [t[1]] + walk(t[2])
+
+
+            t: Tree = None
+            for i in [5, 2, 8, 1, 9, 3]:
+                t = insert(t, i)
+            print(walk(t), t)
+
+
+            def size(a: A) -> int:
+                if isinstance(a, int):
+                    return a
+                n = 0
+                for b in a:
+                    if isinstance(b, str):
+                        n += len(b)
+                    else:
+                        for v in b.values():
+                            n += size(v)
+                return n
+
+
+            print(size([{'a': 1, 'b': ['xy', {'c': 5}]}, 'abc']))
+
+
+            def depth(n: Nest) -> int:
+                return 1 + max([depth(x) for x in n], default=0)
+
+
+            n: Nest = [[], [[]]]
+            n.append([[[[]]]])
+            print(depth(n), n, len(n[2][0]))
+
+
+            def total(c: Chain) -> int:
+                x, rest = c
+                return x if rest is None else x + total(rest)
+
+
+            print(total((1, (2, (3, None)))))
+
+
+            @dataclass
+            class Doc:
+                body: A
+                docs: list[Nest]
+
+
+            d = Doc([{'k': 3}], [[], [[]]])
+            print(d, d == Doc([{'k': 3}], [[], [[]]]), size(d.body), depth(d.docs[1]))
+        "#},
+    );
+}
+
+/// A function that gives a function of its own type.
+#[test]
+fn a_recursive_alias_of_a_callable() {
+    succeeds_as_cpython(
+        "a_recursive_alias_of_a_callable",
+        indoc! {r#"
+            from typing import Callable
+
+            type K = Callable[[int], K]
+
+
+            def f(n: int) -> K:
+                print('f', n)
+                return g
+
+
+            def g(n: int) -> K:
+                print('g', n)
+                return f
+
+
+            k: K = f
+            for i in range(4):
+                k = k(i)
+            ks: list[K] = [f, g]
+            for k in ks:
+                k(9)(8)
+        "#},
+    );
+}
+
+/// An alias may go through a class, and a tuple of any length.
+#[test]
+fn a_recursive_alias_of_a_class() {
+    succeeds_as_cpython(
+        "a_recursive_alias_of_a_class",
+        indoc! {r#"
+            type S = Step | None
+            type M = dict[str, M | int]
+            type T3 = tuple[T3, ...]
+
+
+            class Step:
+                def __init__(self, n: int, to: S) -> None:
+                    self.n = n
+                    self.to = to
+
+
+            def m(x: M) -> int:
+                n = 0
+                for k, v in x.items():
+                    n += v if isinstance(v, int) else m(v)
+                return n
+
+
+            print(m({'a': 1, 'b': {'c': 2, 'd': {}}}))
+            s: S = Step(1, Step(2, None))
+            while s:
+                print(s.n)
+                s = s.to
+
+
+            def c(t: T3) -> int:
+                return 1 + sum([c(x) for x in t])
+
+
+            print(c(((), ((), ()))), ((), ((), ())))
+        "#},
+    );
+}
+
+/// The shape of each alias ends at the first alias inside it. A shape that
+/// goes into the others grows with the paths between the eight.
+#[test]
+fn eight_aliases_that_name_each_other() {
+    succeeds_as_cpython(
+        "eight_aliases_that_name_each_other",
+        indoc! {r#"
+            type A1 = list[A1] | list[A2] | list[A3] | list[A4] | list[A5] | list[A6] | list[A7] | list[A8] | int
+            type A2 = dict[str, A1] | dict[str, A3] | dict[str, A4] | dict[str, A5] | dict[str, A6] | dict[str, A7] | dict[str, A8] | str
+            type A3 = list[A1] | list[A2] | list[A4] | list[A5] | list[A6] | list[A7] | list[A8] | float
+            type A4 = list[A1] | list[A2] | list[A3] | list[A5] | list[A6] | list[A7] | list[A8] | None
+            type A5 = list[A1] | list[A2] | list[A3] | list[A4] | list[A6] | list[A7] | list[A8] | bool
+            type A6 = set[int] | list[A1] | list[A2] | list[A3] | list[A4] | list[A5] | list[A7] | list[A8]
+            type A7 = tuple[A1, A2] | list[A1] | list[A3] | list[A4] | list[A5] | list[A6] | list[A8]
+            type A8 = tuple[A7, A6] | list[A1] | list[A2] | list[A3] | list[A4] | list[A5] | list[A6]
+
+
+            def f(a: A1, b: A8) -> None:
+                print(a, b)
+                if isinstance(a, int):
+                    print(a + 1)
+
+
+            f(1, [1, 2])
+            f([1, 2], [])
+        "#},
+    );
+}
