@@ -45,6 +45,7 @@ mod isinstance;
 mod iterators;
 mod library;
 mod list;
+mod local_imports;
 mod loops;
 mod math;
 mod measure;
