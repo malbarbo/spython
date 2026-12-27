@@ -34,21 +34,10 @@ pub(super) enum FloatRepr {
         /// `(func (param f64 f64) (result f64))` for `**`, which the module
         /// gets at the first use.
         pow: Option<FuncIdx>,
-        /// `(func (param f64 i32) (result f64))` for `round(x, n)`, which
-        /// the module gets at the first use.
-        round_digits: Option<FuncIdx>,
-        /// `(func (param f64) (result f64))` for each function of `math`
-        /// from the libm, which the module gets at the first use.
-        maths: BTreeMap<MathFunc, FuncIdx>,
-        /// `(func (param f64 f64) (result f64))` for each function of
-        /// `math` of two `float`s, which the module gets at the first use.
-        maths2: BTreeMap<MathFunc2, FuncIdx>,
-        /// `(func (param f64 i32) (result f64))` for `math.ldexp`, which
-        /// the module gets at the first use.
-        ldexp: Option<FuncIdx>,
-        /// `(func (param f64 f64 f64) (result f64))` for `math.fma`, which
-        /// the module gets at the first use.
-        fma: Option<FuncIdx>,
+        /// The function of each builtin of the libm or of `round(x, n)`,
+        /// which raises when the result is lost, as [`add_checked`] says.
+        /// The module gets each at the first use.
+        checked: BTreeMap<&'static str, FuncIdx>,
         /// `(func (param f64 f64 f64 f64) (result i32))` for
         /// `math.isclose`, which the module gets at the first use.
         isclose: Option<FuncIdx>,
@@ -68,11 +57,7 @@ impl FloatRepr {
             write: None,
             divs: BTreeMap::new(),
             pow: None,
-            round_digits: None,
-            maths: BTreeMap::new(),
-            maths2: BTreeMap::new(),
-            ldexp: None,
-            fma: None,
+            checked: BTreeMap::new(),
             isclose: None,
             parse: None,
             write_char: host.write_char,
@@ -158,6 +143,27 @@ impl FloatRepr {
         }
     }
 
+    /// Pops the `params` of `builtin` and pushes its result, or raises the
+    /// error that `lost` gives to the result.
+    fn checked_call(
+        &mut self,
+        m: &mut ModuleState,
+        f: &mut FuncState,
+        (str, exc): (&mut StrRepr, &Exceptions),
+        builtin: &'static str,
+        params: &[ValType],
+        lost: Lost,
+    ) {
+        match self {
+            FloatRepr::F64 { checked, .. } => {
+                let func = *checked
+                    .entry(builtin)
+                    .or_insert_with(|| add_checked(m, str, exc, builtin, params, lost));
+                f.ins().call(func);
+            }
+        }
+    }
+
     /// Pops a `float` and a number of digits, and pushes the `float`
     /// rounded to those digits, or raises `OverflowError` when the rounded
     /// value is too large for a `float`.
@@ -168,19 +174,18 @@ impl FloatRepr {
         str: &mut StrRepr,
         exc: &Exceptions,
     ) {
-        match self {
-            FloatRepr::F64 { round_digits, .. } => {
-                let func = *round_digits.get_or_insert_with(|| {
-                    let lost = Lost {
-                        number: None,
-                        finite: Some(&ROUNDED_TOO_LARGE),
-                    };
-                    let params = [ValType::F64, ValType::I32];
-                    add_checked(m, str, exc, "f64_round", &params, lost)
-                });
-                f.ins().call(func);
-            }
-        }
+        let lost = Lost {
+            number: None,
+            finite: Some(&ROUNDED_TOO_LARGE),
+        };
+        self.checked_call(
+            m,
+            f,
+            (str, exc),
+            "f64_round",
+            &[ValType::F64, ValType::I32],
+            lost,
+        );
     }
 
     /// Pops a `float` and pushes `true` when it is not 0. `nan` is not 0.
@@ -246,22 +251,15 @@ impl FloatRepr {
         exc: &Exceptions,
         func: MathFunc,
     ) {
-        match self {
-            FloatRepr::F64 { maths, .. } => {
-                let index = *maths.entry(func).or_insert_with(|| {
-                    let lost = Lost {
-                        number: Some(&MATH_DOMAIN_ERROR),
-                        finite: Some(if func.can_overflow() {
-                            &MATH_RANGE_ERROR
-                        } else {
-                            &MATH_DOMAIN_ERROR
-                        }),
-                    };
-                    add_checked(m, str, exc, func.builtin(), &[ValType::F64], lost)
-                });
-                f.ins().call(index);
-            }
-        }
+        let lost = Lost {
+            number: Some(&MATH_DOMAIN_ERROR),
+            finite: Some(if func.can_overflow() {
+                &MATH_RANGE_ERROR
+            } else {
+                &MATH_DOMAIN_ERROR
+            }),
+        };
+        self.checked_call(m, f, (str, exc), func.builtin(), &[ValType::F64], lost);
     }
 
     /// Pops `x` and `y` and pushes `func` of them, or raises the error of
@@ -274,18 +272,11 @@ impl FloatRepr {
         exc: &Exceptions,
         func: MathFunc2,
     ) {
-        match self {
-            FloatRepr::F64 { maths2, .. } => {
-                let index = *maths2.entry(func).or_insert_with(|| {
-                    let lost = Lost {
-                        number: Some(&MATH_DOMAIN_ERROR),
-                        finite: func.can_overflow().then_some(&MATH_RANGE_ERROR),
-                    };
-                    add_checked(m, str, exc, func.builtin(), &[ValType::F64; 2], lost)
-                });
-                f.ins().call(index);
-            }
-        }
+        let lost = Lost {
+            number: Some(&MATH_DOMAIN_ERROR),
+            finite: func.can_overflow().then_some(&MATH_RANGE_ERROR),
+        };
+        self.checked_call(m, f, (str, exc), func.builtin(), &[ValType::F64; 2], lost);
     }
 
     /// Pops `x`, `y` and `z` and pushes `math.fma(x, y, z)`, or raises the
@@ -297,18 +288,11 @@ impl FloatRepr {
         str: &mut StrRepr,
         exc: &Exceptions,
     ) {
-        match self {
-            FloatRepr::F64 { fma, .. } => {
-                let index = *fma.get_or_insert_with(|| {
-                    let lost = Lost {
-                        number: Some(&FMA_INVALID),
-                        finite: Some(&FMA_OVERFLOW),
-                    };
-                    add_checked(m, str, exc, "f64_fma", &[ValType::F64; 3], lost)
-                });
-                f.ins().call(index);
-            }
-        }
+        let lost = Lost {
+            number: Some(&FMA_INVALID),
+            finite: Some(&FMA_OVERFLOW),
+        };
+        self.checked_call(m, f, (str, exc), "f64_fma", &[ValType::F64; 3], lost);
     }
 
     /// Pops `x`, `y` and `z` and pushes the `fma` of C of them, which never
@@ -346,19 +330,18 @@ impl FloatRepr {
         str: &mut StrRepr,
         exc: &Exceptions,
     ) {
-        match self {
-            FloatRepr::F64 { ldexp, .. } => {
-                let index = *ldexp.get_or_insert_with(|| {
-                    let lost = Lost {
-                        number: None,
-                        finite: Some(&MATH_RANGE_ERROR),
-                    };
-                    let params = [ValType::F64, ValType::I32];
-                    add_checked(m, str, exc, "f64_ldexp", &params, lost)
-                });
-                f.ins().call(index);
-            }
-        }
+        let lost = Lost {
+            number: None,
+            finite: Some(&MATH_RANGE_ERROR),
+        };
+        self.checked_call(
+            m,
+            f,
+            (str, exc),
+            "f64_ldexp",
+            &[ValType::F64, ValType::I32],
+            lost,
+        );
     }
 
     /// Pops `a`, `b`, `rel_tol` and `abs_tol` and pushes the `bool` of
