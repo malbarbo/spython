@@ -2997,7 +2997,8 @@ fn a_refusal_in_a_doctest_has_its_place() {
     ] {
         let source = program(docstring);
         let dir = new_dir_with("doctest_refusal", &[("main.py", source.as_str())]);
-        let (out, err, success) = run_spython_native(&["test", "main.py"], dir.path());
+        let (out, err, success) =
+            run_spython_native(&["test", "--backend=wasmgc", "main.py"], dir.path());
         assert!(!success, "the program compiled: {source}\n{out}");
         assert!(err.contains(place), "expected {place:?} in {err:?}");
     }
