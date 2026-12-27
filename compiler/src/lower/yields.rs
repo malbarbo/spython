@@ -15,7 +15,7 @@ use super::shapes::{Builtin, Shape, expr_shape, function_info};
 use super::{Held, Lowering, Yields, unsupported};
 use crate::Error;
 use crate::ir::{
-    Captured, ClassId, Expr, Func, FuncId, GeneratorClass, Place, Rep, Site, Stmt, Var,
+    Captured, ClassId, Expr, Func, FuncId, GeneratorClass, Place, Rep, Role, Site, Stmt, Var,
 };
 
 impl Lowering<'_, '_> {
@@ -400,7 +400,9 @@ impl Lowering<'_, '_> {
     /// The class of the generators, when one of `funcs`, the functions of the
     /// program, is the body of a generator.
     pub(super) fn generator_class(&self, funcs: &[Func]) -> Option<GeneratorClass> {
-        if !funcs.iter().any(|func| func.generator) {
+        if !(funcs.iter().filter_map(Func::code))
+            .any(|code| matches!(code.role, Role::Generator { .. }))
+        {
             return None;
         }
         let class = self.prelude_class(PreludeClass::Generator);

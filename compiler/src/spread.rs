@@ -11,12 +11,11 @@ use crate::ir::{
 };
 
 /// Marks each function whose every `return` gives a new tuple, as
-/// [`crate::ir::Func::spread`] says, which covers the dispatch of a method
+/// [`crate::ir::FuncCode::spread`] says, which covers the dispatch of a method
 /// and the recursion. A field spreads when every `return` gives a new
 /// tuple in it, and a call spreads only what its function spreads. A
 /// function that is the code of a value stays out, since
-/// every function of its type shares the type of the code. An alias keeps
-/// no form, since a call of it runs its function.
+/// every function of its type shares the type of the code.
 pub(crate) fn spread(program: &mut Program) {
     let classes = &program.classes;
     let targets = targets(&program.funcs);
@@ -24,15 +23,16 @@ pub(crate) fn spread(program: &mut Program) {
         .funcs
         .iter()
         .map(|func| {
-            let class = tuple_class(classes, func.ret)?;
-            (func.value.is_none() && func.alias.is_none()).then(|| widest(classes, class))
+            let code = func.code()?;
+            let class = tuple_class(classes, code.ret)?;
+            code.role.ty().is_none().then(|| widest(classes, class))
         })
         .collect();
     let returns: Vec<Vec<Shape>> = (program.funcs.iter_mut().zip(&forms))
         .map(|(func, form)| {
             let mut returns = Returns(Vec::new());
-            if form.is_some() {
-                returns.body(&mut func.body);
+            if let (Some(code), Some(_)) = (func.code_mut(), form) {
+                returns.body(&mut code.body);
             }
             returns.0
         })
@@ -80,8 +80,15 @@ pub(crate) fn spread(program: &mut Program) {
             }
         }
     }
-    for (func, form) in program.funcs.iter_mut().zip(forms) {
-        func.spread = form;
+    put_forms(&mut program.funcs, forms);
+}
+
+/// Gives each function of `funcs` its form of `forms`.
+fn put_forms(funcs: &mut [Func], forms: Vec<Option<Spread>>) {
+    for (func, form) in funcs.iter_mut().zip(forms) {
+        if let Some(code) = func.code_mut() {
+            code.spread = form;
+        }
     }
 }
 
@@ -134,7 +141,10 @@ fn meet(a: &Spread, b: &Spread) -> Spread {
 /// which is the function that its alias names, when it has one.
 fn targets(funcs: &[Func]) -> Vec<FuncId> {
     (funcs.iter().enumerate())
-        .map(|(i, func)| func.alias.unwrap_or(FuncId::new(i)))
+        .map(|(i, func)| match func {
+            Func::Alias(target) => *target,
+            Func::Code(_) => FuncId::new(i),
+        })
         .collect()
 }
 
@@ -240,7 +250,9 @@ pub(crate) fn unpack(program: &mut Program) {
         ..
     } = program;
     // The forms leave the functions while the bodies change, and go back.
-    let forms: Vec<Option<Spread>> = funcs.iter_mut().map(|func| func.spread.take()).collect();
+    let forms: Vec<Option<Spread>> = (funcs.iter_mut())
+        .map(|func| func.code_mut()?.spread.take())
+        .collect();
     let targets = targets(funcs);
     let given = Given {
         classes,
@@ -249,15 +261,13 @@ pub(crate) fn unpack(program: &mut Program) {
     };
     let module = tuple_vars(vars, 0, classes, |var| var.hidden);
     let mut bodies: Vec<&mut [Stmt]> = vec![body, tests.as_deref_mut().unwrap_or_default()];
-    bodies.extend(funcs.iter_mut().map(|func| &mut func.body[..]));
+    bodies.extend((funcs.iter_mut().filter_map(Func::code_mut)).map(|code| &mut code.body[..]));
     unpack_scope(false, &given, vars, module, &mut bodies);
-    for func in funcs.iter_mut() {
+    for func in funcs.iter_mut().filter_map(Func::code_mut) {
         let locals = tuple_vars(&func.vars, func.params as usize, classes, |_| true);
         unpack_scope(true, &given, &mut func.vars, locals, &mut [&mut func.body]);
     }
-    for (func, form) in funcs.iter_mut().zip(forms) {
-        func.spread = form;
-    }
+    put_forms(funcs, forms);
 }
 
 /// Splits each variable of `candidates` whose assignments and reads in

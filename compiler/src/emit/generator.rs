@@ -9,7 +9,7 @@ use wasm_encoder::{BlockType, StorageType, ValType};
 use super::module::{FuncState, Label, LocalIdx, TypeIdx};
 use super::{CAUGHT, Code, Emitter, Slots, any_stmt};
 use crate::ir::{
-    CellStart, ClassId, Expr, FieldId, Func, FuncId, GeneratorClass, Place, Rep, Stmt, VarId,
+    CellStart, ClassId, Expr, FieldId, FuncCode, FuncId, GeneratorClass, Place, Rep, Stmt, VarId,
 };
 
 /// The value of the field `state` while the body runs.
@@ -64,7 +64,7 @@ fn yields_of(stmt: &Stmt) -> u32 {
 impl Emitter<'_> {
     /// Defines `func`, the function `id`, the body of a function with
     /// `yield`.
-    pub(super) fn generator_body(&mut self, id: FuncId, func: &Func) {
+    pub(super) fn generator_body(&mut self, id: FuncId, func: &FuncCode) {
         let class = self.generator_class();
         let ty = self.reprs.layout().class(class.class);
         // The value of the code and the generator.
@@ -153,9 +153,9 @@ impl Emitter<'_> {
     /// Gives each parameter its value from the value of the code, in each
     /// call of the body. A `yield` gives the ones that may change their
     /// later values back.
-    fn start_params(&mut self, f: &mut FuncState, func: &Func) {
+    fn start_params(&mut self, f: &mut FuncState, func: &FuncCode) {
         let params = func.params as usize;
-        let first = func.captures.len() - params;
+        let first = func.role.captures().len() - params;
         for i in 0..params {
             let index = u32::try_from(first + i).expect("fewer than 2^32 captures");
             self.capture_field(f, index);
@@ -165,7 +165,7 @@ impl Emitter<'_> {
     }
 
     /// Makes the cells of the body, and marks the parameters as defined.
-    fn start_vars(&mut self, f: &mut FuncState, func: &Func) {
+    fn start_vars(&mut self, f: &mut FuncState, func: &FuncCode) {
         for (i, var) in func.vars.iter().enumerate() {
             let slots = self.code.vars.get(i).expect("a variable of the body");
             let (value, cell, defined) = (slots.value, slots.cell, slots.defined);

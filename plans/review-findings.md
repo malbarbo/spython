@@ -293,20 +293,6 @@ is the rest.
   and Case have, so a grep finds it and format! goes away. Turn the few
   remaining literals into constants or a small enum in module/builtins.rs. Add
   a unit test that every name is in LIBRARY.exports.
-- **R146**, low, `compiler/src/ir.rs:344`: ir::Func holds an alias, a plain
-  function and the code of a value in one struct, where most combinations make
-  no sense.
-  Also: `compiler/src/emit/mod.rs:40`, `compiler/src/emit/mod.rs:94`,
-  `compiler/src/emit/mod.rs:125`, `compiler/src/emit/mod.rs:248` and 2 more.
-  Proposal: enum Func { Alias(FuncId), Code(Code) } with role: Role { Plain,
-  Value { ty, captures, kind }, Generator { ty, captures } } in Code. Code::new
-  stays the constructor of the plain role. `ordered` is filled for every id at
-  lower/mod.rs:320, so it goes in Code and an alias has none, or it stays
-  beside the enum. Also update spread.rs (the forms and targets), live.rs (the
-  generator filter) and program_func of emit. One accessor captures() serves
-  the two loops at the start of emit.
-  Joined: R224, `Func` allows combinations of value, captures, kind, alias and
-  generator that only comments exclude.
 - **R149**, low, `compiler/src/cpython/re.rs:17`: The tables of the frames of
   the standard library are tuples of strings, with a different order in each
   file.

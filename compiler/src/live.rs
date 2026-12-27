@@ -1,6 +1,6 @@
 //! The pass over the IR that finds the variables that each `yield` saves.
 
-use crate::ir::{Func, Place, Program, Stmt, VarId, Visit};
+use crate::ir::{Func, FuncCode, Place, Program, Role, Stmt, VarId, Visit};
 
 /// Fills the variables of each [`Stmt::Yield`]. A variable that the program
 /// names, or whose flag it reads, goes in every `yield`. The lowering makes
@@ -8,12 +8,14 @@ use crate::ir::{Func, Place, Program, Stmt, VarId, Visit};
 /// between its uses. A parameter that never changes goes in none, as each
 /// call of the body reads it from the value of the code.
 pub(crate) fn live(program: &mut Program) {
-    for func in program.funcs.iter_mut().filter(|func| func.generator) {
-        fill(func);
+    for code in program.funcs.iter_mut().filter_map(Func::code_mut) {
+        if matches!(code.role, Role::Generator { .. }) {
+            fill(code);
+        }
     }
 }
 
-fn fill(func: &mut Func) {
+fn fill(func: &mut FuncCode) {
     let ranges = func.vars.iter().enumerate().map(|(i, var)| {
         if i < func.params as usize && var.cell.is_none() && !var.flagged {
             Range::Param

@@ -355,7 +355,7 @@ pub(crate) struct FuncType {
 /// What the value of a function is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ValueKind {
-    /// A function of the program, or no value at all.
+    /// A function of the program.
     Plain,
     /// A bound method, whose captures are the object and the number of
     /// the name of the method.
@@ -367,42 +367,73 @@ pub(crate) enum ValueKind {
     Adapter,
 }
 
-pub(crate) struct Func {
-    /// The type of function of a value whose code is this function, which
-    /// takes the value before its parameters.
-    pub value: Option<FuncTypeId>,
-    /// The variables that the value holds for the code, which
-    /// [`Expr::Capture`] reads.
-    pub captures: Vec<Capture>,
-    /// What the value of the code is, for a value that the module tells
-    /// apart from the others.
-    pub kind: ValueKind,
-    /// The function that a call of this one calls in its place, with the
-    /// same arguments, when this one has no code of its own. The first
-    /// parameter of the other one may be of a class that this one's
-    /// descends from.
-    pub alias: Option<FuncId>,
+pub(crate) enum Func {
+    /// A call of the function calls this one in its place, with the same
+    /// arguments. The first parameter of this one may be of a class that
+    /// the one of the function descends from.
+    Alias(FuncId),
+    Code(FuncCode),
+}
+
+impl Func {
+    pub fn code(&self) -> Option<&FuncCode> {
+        match self {
+            Func::Alias(_) => None,
+            Func::Code(code) => Some(code),
+        }
+    }
+
+    pub fn code_mut(&mut self) -> Option<&mut FuncCode> {
+        match self {
+            Func::Alias(_) => None,
+            Func::Code(code) => Some(code),
+        }
+    }
+}
+
+/// A function with code of its own.
+pub(crate) struct FuncCode {
+    pub role: Role,
     /// As [`Var::ordered`].
     pub ordered: Option<ModuleId>,
     /// `false` for a function of the prelude, which has no frame in a
     /// traceback, as a builtin of CPython has none. Its code has no site,
     /// and an exception that it raises has the site of the call.
     pub frame: bool,
-    /// `true` for the body of a function with `yield`, the code of a value
-    /// that takes a generator and returns a `bool`, as the field `resume`
-    /// of `Generator` says. The last captures give the parameters their
-    /// values when the body starts.
-    pub generator: bool,
     /// The first variables are the parameters, in order.
     pub params: u32,
     pub vars: Vec<Var>,
     pub ret: Rep,
     /// The form of the tuple that the function gives as values of the
     /// wasm, when each `return` of it gives a new tuple. The call makes the
-    /// tuple from the values. An alias has none, and its function has the
-    /// form.
+    /// tuple from the values.
     pub spread: Option<Spread>,
     pub body: Vec<Stmt>,
+}
+
+/// What runs the code of a function.
+pub(crate) enum Role {
+    /// A call that names the function.
+    Plain,
+    /// A call of a value of the type of function `ty`, which the code takes
+    /// before its parameters.
+    Value {
+        ty: FuncTypeId,
+        /// The variables that the value holds for the code, which
+        /// [`Expr::Capture`] reads.
+        captures: Vec<Capture>,
+        /// What the value is, for a value that the module tells apart from
+        /// the others.
+        kind: ValueKind,
+    },
+    /// A generator, for the body of a function with `yield`. The code is
+    /// the one of a value of `ty` that takes a generator and returns a
+    /// `bool`, as the field `resume` of `Generator` says. The last captures
+    /// give the parameters their values when the body starts.
+    Generator {
+        ty: FuncTypeId,
+        captures: Vec<Capture>,
+    },
 }
 
 /// The form of a tuple as values of the wasm, one for each field with a
@@ -438,23 +469,37 @@ impl Spread {
     }
 }
 
-impl Func {
+impl FuncCode {
     /// A function with a frame of `frame`, whose first `params` variables
-    /// of `vars` are its parameters, which is no value and has no captures.
-    pub fn new(frame: bool, params: usize, vars: Vec<Var>, ret: Rep, body: Vec<Stmt>) -> Func {
-        Func {
-            value: None,
-            captures: Vec::new(),
-            kind: ValueKind::Plain,
-            alias: None,
+    /// of `vars` are its parameters, which only a call that names it runs.
+    pub fn new(frame: bool, params: usize, vars: Vec<Var>, ret: Rep, body: Vec<Stmt>) -> FuncCode {
+        FuncCode {
+            role: Role::Plain,
             ordered: None,
             frame,
-            generator: false,
             params: u32::try_from(params).expect("fewer than 2^32 parameters"),
             vars,
             ret,
             spread: None,
             body,
+        }
+    }
+}
+
+impl Role {
+    /// The type of function of a value with the code.
+    pub fn ty(&self) -> Option<FuncTypeId> {
+        match self {
+            Role::Plain => None,
+            Role::Value { ty, .. } | Role::Generator { ty, .. } => Some(*ty),
+        }
+    }
+
+    /// The variables that a value with the code holds.
+    pub fn captures(&self) -> &[Capture] {
+        match self {
+            Role::Plain => &[],
+            Role::Value { captures, .. } | Role::Generator { captures, .. } => captures,
         }
     }
 }
@@ -789,7 +834,7 @@ pub(crate) enum Expr {
     /// `-` on a `float`, which gives `-0.0` for `0.0`.
     FloatNeg(Box<Expr>),
     /// A value of the type of function `ty`, whose code is `func`, a
-    /// function with [`Func::value`]. Without `captures`, the value is the
+    /// function with [`Role::Value`]. Without `captures`, the value is the
     /// one value of the function, the same at each read, as the value of a
     /// `def` is. With them, it is a new value, as a `lambda` makes.
     /// `defaults` holds the value of each default of the type, from the

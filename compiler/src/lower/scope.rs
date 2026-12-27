@@ -240,7 +240,7 @@ pub(super) struct Scope {
     /// function inside it captures.
     pub(super) inner: Captures,
     /// The variables that the function captures from the function around
-    /// it, in the order of [`Func::captures`].
+    /// it, in the order of [`Role::captures`].
     pub(super) captures: Vec<ScopeCapture>,
     pub(super) comprehension: Comprehension,
     /// The name of `cls` in the copy of a `classmethod`, which has no

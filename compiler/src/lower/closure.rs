@@ -24,8 +24,8 @@ use super::special_form::is_special;
 use super::{Loaded, Lowering, ValueGetter, unsupported};
 use crate::Error;
 use crate::ir::{
-    Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncType, FuncTypeId,
-    Place, Rep, Site, Stmt, Undefined, ValueKind, Var,
+    Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, FuncCode, FuncId, FuncType,
+    FuncTypeId, Place, Rep, Role, Site, Stmt, Undefined, ValueKind, Var,
 };
 
 /// The functions that the lowering made for the values of the functions.
@@ -227,7 +227,12 @@ impl<'a> Lowering<'a, '_> {
         captures: &[ScopeCapture],
         body: Vec<Stmt>,
     ) -> FuncId {
-        self.add_code(ty, (vars, params), captures_of(captures), false, body)
+        let role = Role::Value {
+            ty,
+            captures: captures_of(captures),
+            kind: ValueKind::Plain,
+        };
+        self.add_code(role, (vars, params), body)
     }
 
     /// The code of the field `resume` of a generator, of the type `ty`,
@@ -246,30 +251,20 @@ impl<'a> Lowering<'a, '_> {
             cell: false,
         }));
         let vars = (scope.vars.vars.list, params.len());
-        self.add_code(ty, vars, captures, true, body)
+        self.add_code(Role::Generator { ty, captures }, vars, body)
     }
 
-    /// The code of a value of `ty`, the body of a generator when
-    /// `generator` is `true`.
-    fn add_code(
-        &self,
-        ty: FuncTypeId,
-        (vars, params): (Vec<Var>, usize),
-        captures: Vec<Capture>,
-        generator: bool,
-        body: Vec<Stmt>,
-    ) -> FuncId {
+    /// The code of a value or of a generator, as `role` says.
+    fn add_code(&self, role: Role, (vars, params): (Vec<Var>, usize), body: Vec<Stmt>) -> FuncId {
         let FuncType {
             params: reps, ret, ..
-        } = self.func_type_of(ty);
+        } = self.func_type_of(role.ty().expect("the code of a value"));
         let code = self.reserve(reps, ret);
-        let func = Func {
-            value: Some(ty),
-            captures,
-            generator,
-            ..Func::new(!self.in_prelude(), params, vars, ret, body)
+        let func = FuncCode {
+            role,
+            ..FuncCode::new(!self.in_prelude(), params, vars, ret, body)
         };
-        self.lowered.borrow_mut().insert(code.index(), func);
+        self.set_code(code, func);
         code
     }
 

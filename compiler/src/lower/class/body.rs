@@ -9,7 +9,7 @@ use super::{Attribute, Field, InitVar, Kind, MethodKind};
 use crate::Error;
 use crate::cpython::dataclasses::{CLASS_NAMESPACE, mutable_default, mutable_default_frames};
 use crate::cpython::{Class, traceback};
-use crate::ir::{Binding, ClassId, Expr, Func, Place, Rep, Stmt, VarId};
+use crate::ir::{Binding, ClassId, Expr, FuncCode, Place, Rep, Stmt, VarId};
 use crate::lower::build::{generated_call, load_global};
 use crate::lower::class_flow::{Flow, Held as HeldNames, changed_names};
 use crate::lower::scope::{BodyName, ClassBody, ClassName, Scope};
@@ -82,8 +82,8 @@ impl<'a> Lowering<'a, '_> {
             let func = self.reserve(Vec::new(), Rep::None);
             // The variables of the body are the hidden ones that hold a
             // value, as for a split of a union by type.
-            let code = Func::new(true, 0, scope.vars.vars.list, Rep::None, body);
-            self.lowered.borrow_mut().insert(func.index(), code);
+            let code = FuncCode::new(true, 0, scope.vars.vars.list, Rep::None, body);
+            self.set_code(func, code);
             let range = self.statement_range(def);
             let site = match &def.type_params {
                 Some(_) => {

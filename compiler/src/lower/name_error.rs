@@ -18,8 +18,8 @@ use super::{Lowering, Unit, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names, suggest};
 use crate::ir::{
-    ArithOp, Binding, Capture, Captured, CellStart, ClassId, CmpOp, Expr, FieldId, Func, FuncId,
-    FuncTypeId, Hinted, LogicOp, ModuleId, Place, Rep, Site, Stmt, VarId,
+    ArithOp, Binding, Capture, Captured, CellStart, ClassId, CmpOp, Expr, FieldId, FuncCode,
+    FuncId, FuncTypeId, Hinted, LogicOp, ModuleId, Place, Rep, Role, Site, Stmt, ValueKind, VarId,
 };
 
 /// The hints that the lowering made for the names without a value.
@@ -528,12 +528,15 @@ impl<'a> Lowering<'a, '_> {
         let known = self.hints.suggestions.borrow().get(&key).copied();
         let func = known.unwrap_or_else(|| {
             let code = self.reserve_quiet(Vec::new(), Rep::Str);
-            let func = Func {
-                value: Some(ty),
-                captures: key.1.clone(),
+            let func = FuncCode {
+                role: Role::Value {
+                    ty,
+                    captures: key.1.clone(),
+                    kind: ValueKind::Plain,
+                },
                 ..self.func_of_sig(code, false, &[Rep::Int], key.0.body())
             };
-            self.lowered.borrow_mut().insert(code.index(), func);
+            self.set_code(code, func);
             self.hints.suggestions.borrow_mut().insert(key, code);
             code
         });

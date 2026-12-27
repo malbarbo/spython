@@ -14,9 +14,9 @@ use wasm_encoder::{BlockType, ConstExpr, ValType};
 
 use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
-    Binding, Capture, Captured, CellStart, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId,
-    ImportId, Link, LogicOp, MachineOp, MinMaxOp, ModuleId, Place, Program, Rep, Site, SiteId,
-    Spread, Stmt, Tolerance, Undefined, ValueKind, Var, VarId,
+    Binding, Capture, Captured, CellStart, Check, ClassId, CmpOp, Expr, Func, FuncCode, FuncId,
+    FuncTypeId, ImportId, Link, LogicOp, MachineOp, MinMaxOp, ModuleId, Place, Program, Rep, Role,
+    Site, SiteId, Spread, Stmt, Tolerance, Undefined, ValueKind, Var, VarId,
 };
 use generator::Generator;
 use layout::HeaderField;
@@ -34,20 +34,19 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
     let mut closures: Vec<(FuncTypeId, &[Capture], ValueKind)> = Vec::new();
     let mut closure_of = Vec::new();
     for func in &program.funcs {
-        if func.captures.is_empty() {
-            closure_of.push(None);
-        } else {
-            closure_of.push(Some(closures.len()));
-            let ty = func.value.expect("the code of a value captures");
-            closures.push((ty, &func.captures, func.kind));
-        }
+        let closure = func.code().and_then(|code| match &code.role {
+            Role::Plain => None,
+            Role::Value { ty, captures, kind } => Some((*ty, &captures[..], *kind)),
+            Role::Generator { ty, captures } => Some((*ty, &captures[..], ValueKind::Plain)),
+        });
+        let closure = closure.filter(|(_, captures, _)| !captures.is_empty());
+        closure_of.push(closure.map(|_| closures.len()));
+        closures.extend(closure);
     }
     let mut cells: Vec<Rep> = Vec::new();
-    let reps = program.funcs.iter().flat_map(|func| {
+    let reps = (program.funcs.iter().filter_map(Func::code)).flat_map(|func| {
         let vars = cell_reps(&func.vars);
-        let captures = func
-            .captures
-            .iter()
+        let captures = (func.role.captures().iter())
             .filter(|capture| capture.cell)
             .map(|capture| capture.rep);
         vars.chain(captures)
@@ -92,9 +91,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
         .funcs
         .iter()
         .map(|func| {
-            if func.alias.is_some() {
-                return None;
-            }
+            let func = func.code()?;
             let params: Vec<ValType> = func
                 .vars
                 .iter()
@@ -109,7 +106,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
                     .collect(),
                 None => reprs.value_type(func.ret).into_iter().collect(),
             };
-            let ty = match func.value {
+            let ty = match func.role.ty() {
                 Some(ty) => reprs.func_code(ty),
                 None => m.func_type(&params, &results),
             };
@@ -123,7 +120,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
         })
         .collect();
     for (i, func) in program.funcs.iter().enumerate() {
-        if let Some(alias) = func.alias {
+        if let Func::Alias(alias) = func {
             let slots = *funcs
                 .get(alias.index())
                 .and_then(Option::as_ref)
@@ -145,7 +142,8 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
     };
     debug_assert!(
         (program.raising.exit).is_none_or(|(_, code)| {
-            (program.funcs.get(code.index())).is_some_and(|func| func.spread.is_some())
+            (program.funcs.get(code.index()))
+                .is_some_and(|func| func.code().is_some_and(|code| code.spread.is_some()))
         }),
         "exit_code gives its tuple as values of the wasm"
     );
@@ -197,7 +195,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
         .map(|_| m.global(ValType::I32, &ConstExpr::i32_const(0)))
         .collect();
     let ordered: BTreeSet<ModuleId> = (program.vars.iter().map(|var| var.ordered))
-        .chain(program.funcs.iter().map(|func| func.ordered))
+        .chain((program.funcs.iter().filter_map(Func::code)).map(|func| func.ordered))
         .chain(program.imports.iter().map(|import| import.ordered))
         .chain(program.classes.iter().map(|class| class.ordered))
         .flatten()
@@ -246,7 +244,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
     }
     e.reprs.end_module(&mut f, site);
     for (i, func) in program.funcs.iter().enumerate() {
-        if func.alias.is_none() {
+        if let Func::Code(func) = func {
             e.func(FuncId::new(i), func);
         }
     }
@@ -280,8 +278,8 @@ struct Emitter<'a> {
     classes: Vec<GlobalIdx>,
     /// The order of the globals of each module with an ordered global.
     orders: BTreeMap<ModuleId, Order>,
-    /// The global of the value of each function with
-    /// [`Func::value`] that the program reads.
+    /// The global of the value of each function with [`Role::Value`] that
+    /// the program reads.
     values: HashMap<FuncId, GlobalIdx>,
     /// The place of each function that captures variables among them, by
     /// the id of the function.
@@ -386,7 +384,7 @@ struct Cleanup {
     /// The locals that hold the value of a `return` from the body while the
     /// cleanup runs, once the body has one. A `return` that the cleanup
     /// drops leaves the value of this one as it is. A function with
-    /// [`crate::ir::Func::spread`] keeps one local per value of its form.
+    /// [`FuncCode::spread`] keeps one local per value of its form.
     returned: Option<Vec<(Rep, LocalIdx)>>,
 }
 
@@ -427,13 +425,13 @@ struct FuncSlots {
 }
 
 impl<'a> Emitter<'a> {
-    fn func(&mut self, id: FuncId, func: &Func) {
-        if func.generator {
+    fn func(&mut self, id: FuncId, func: &FuncCode) {
+        if matches!(func.role, Role::Generator { .. }) {
             self.generator_body(id, func);
             return;
         }
         // The code of a value takes the value before the parameters.
-        let first = u32::from(func.value.is_some());
+        let first = u32::from(func.role.ty().is_some());
         let mut f = FuncState::new(first + func.params);
         let site = func.frame.then(|| f.local(ValType::I32));
         let mut vars = Vec::new();
@@ -508,7 +506,7 @@ impl<'a> Emitter<'a> {
         &mut self,
         f: &mut FuncState,
         id: FuncId,
-        func: &Func,
+        func: &FuncCode,
     ) -> Option<(LocalIdx, TypeIdx, u32)> {
         let ty = self.reprs.closure_type(self.closure_of(id)?);
         let env = f.local(ty.ref_to(true));
@@ -517,7 +515,7 @@ impl<'a> Emitter<'a> {
             .local_get(value)
             .ref_cast(ty.heap_type(), false)
             .local_set(env);
-        let value_ty = func.value.expect("the code of a value captures");
+        let value_ty = func.role.ty().expect("the code of a value captures");
         Some((env, ty, self.reprs.first_capture(value_ty)))
     }
 
@@ -1370,11 +1368,7 @@ impl<'a> Emitter<'a> {
     /// The capture at `index` of the code that runs.
     fn capture_of(&self, index: u32) -> Capture {
         let func = self.code.func.expect("a capture in a function");
-        *self
-            .program
-            .funcs
-            .get(func.index())
-            .and_then(|func| func.captures.get(index as usize))
+        *(self.program_func(func).role.captures().get(index as usize))
             .expect("a capture of the code")
     }
 
@@ -1501,7 +1495,7 @@ impl<'a> Emitter<'a> {
 
     /// Pushes the value of `expr`, or the values of the tuple that a call
     /// gives in the form it returns, when `expr` calls a function with
-    /// [`crate::ir::Func::spread`].
+    /// [`FuncCode::spread`].
     fn values(&mut self, f: &mut FuncState, expr: &Expr) -> Option<&'a Spread> {
         let Expr::Call {
             func,
@@ -1520,7 +1514,7 @@ impl<'a> Emitter<'a> {
     }
 
     /// Pushes the values of `value`, a new tuple of the class of `form`, in
-    /// the form `form`, as a function with [`crate::ir::Func::spread`] gives
+    /// the form `form`, as a function with [`FuncCode::spread`] gives
     /// them and [`Stmt::Spread`] takes them. The value gives each field
     /// that `form` spreads as a new tuple or a call of a function that
     /// spreads it.
@@ -1750,7 +1744,7 @@ impl<'a> Emitter<'a> {
 
     /// The function that a call of `func` runs, which is the one that
     /// `func` names as its alias, when it has one.
-    fn program_func(&self, func: FuncId) -> &'a Func {
+    fn program_func(&self, func: FuncId) -> &'a FuncCode {
         let program = self.program;
         let get = |func: FuncId| {
             program
@@ -1758,8 +1752,11 @@ impl<'a> Emitter<'a> {
                 .get(func.index())
                 .expect("a function of the program")
         };
-        let found = get(func);
-        found.alias.map_or(found, get)
+        let found = match get(func) {
+            Func::Alias(target) => get(*target),
+            code => code,
+        };
+        found.code().expect("a function with code of its own")
     }
 
     /// Pushes the value of `expr`, and nothing when its rep is `None`.
@@ -2747,7 +2744,7 @@ fn unbinds_ordered(program: &Program) -> BTreeSet<ModuleId> {
         }
         false
     };
-    let bodies = (program.funcs.iter().map(|func| &func.body))
+    let bodies = ((program.funcs.iter().filter_map(Func::code)).map(|func| &func.body))
         .chain([&program.body])
         .chain(&program.tests);
     for body in bodies {

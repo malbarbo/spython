@@ -387,7 +387,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let lowered = self.or_abandon(func, self.mark_prelude_error(lowered), || {
             self.prelude_funcs.borrow_mut().remove(&key);
         })?;
-        self.lowered.borrow_mut().insert(func.index(), lowered);
+        self.set_code(func, lowered);
         Ok(Some(func))
     }
 

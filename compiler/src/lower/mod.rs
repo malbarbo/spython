@@ -86,8 +86,8 @@ use ty_python_semantic::{Db, HasType, SemanticModel};
 use crate::cpython::names;
 use crate::cpython::traceback::FileLines;
 use crate::ir::{
-    ArrayType, ClassId, Expr, Func, FuncId, FuncTypeId, Identity, Import, ModuleId, Place, Program,
-    Raising, Rep, Site, SiteFrame, Stmt, ValueKind, VarId, Wasi,
+    ArrayType, ClassId, Expr, Func, FuncCode, FuncId, FuncTypeId, Identity, Import, ModuleId,
+    Place, Program, Raising, Rep, Role, Site, SiteFrame, Stmt, ValueKind, VarId, Wasi,
 };
 use crate::{Error, MainFile, Options, Unsupported};
 use build::{read, read_held};
@@ -255,13 +255,24 @@ fn lower_program(
     // method comes from the identity of its object, of any class.
     let func_identity =
         lowering.uniform_hash.get().is_some() && !lowering.func_types.borrow().list.is_empty();
-    let is_bound = |func: &Func| matches!(func.kind, ValueKind::Bound | ValueKind::BuiltinMethod);
-    if func_identity && funcs.iter().any(is_bound) {
+    let is_bound = |code: &FuncCode| {
+        use ValueKind::{Bound, BuiltinMethod};
+        matches!(
+            code.role,
+            Role::Value {
+                kind: Bound | BuiltinMethod,
+                ..
+            }
+        )
+    };
+    if func_identity && funcs.iter().filter_map(Func::code).any(is_bound) {
         lowering.identity.borrow_mut().mark(None);
     }
     // The lowering of a later function may order an earlier one.
     for (func, ordered) in funcs.iter_mut().zip(&lowering.funcs.borrow().ordered) {
-        func.ordered = *ordered;
+        if let Some(code) = func.code_mut() {
+            code.ordered = *ordered;
+        }
     }
     Ok(Program {
         body,

@@ -23,7 +23,7 @@ use super::{Loaded, Lowering, Module, TESTED, Unit, unsupported};
 use crate::Error;
 use crate::cpython::names;
 use crate::ir::{
-    Binding, Check, CmpOp, Expr, Func, FuncId, ModuleId, Place, Rep, Stmt, Undefined, VarId,
+    Binding, Check, CmpOp, Expr, FuncCode, FuncId, ModuleId, Place, Rep, Stmt, Undefined, VarId,
 };
 
 /// The number of frames of `importlib` between an import and the code of
@@ -511,8 +511,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let (id, _) = names.imports.get(name).expect("a declared submodule");
                 body.push(Stmt::Import(*id));
             }
-            let func = Func::new(true, 0, Vec::new(), Rep::None, body);
-            self.lowered.borrow_mut().insert(load.func.index(), func);
+            let code = FuncCode::new(true, 0, Vec::new(), Rep::None, body);
+            self.set_code(load.func, code);
         }
         Ok(())
     }

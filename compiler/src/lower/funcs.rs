@@ -15,7 +15,8 @@ use super::scope::{Locals, Scope};
 use super::shapes::{DefId, Shape, expr_shape, function_info};
 use super::{Lowering, unsupported};
 use crate::ir::{
-    Capture, ClassId, Expr, Func, FuncId, FuncTypeId, ModuleId, Rep, Stmt, ValueKind, Var,
+    Capture, ClassId, Expr, Func, FuncCode, FuncId, FuncTypeId, ModuleId, Rep, Role, Stmt,
+    ValueKind, Var,
 };
 use crate::{Docstring, Error};
 
@@ -23,7 +24,7 @@ use crate::{Docstring, Error};
 pub(super) struct Funcs<'a, 'db> {
     pub(super) ids: HashMap<DefId, FuncId>,
     pub(super) sigs: Vec<Sig<'a, 'db>>,
-    /// [`Func::ordered`] of each function, by its id.
+    /// [`FuncCode::ordered`] of each function, by its id.
     pub(super) ordered: Vec<Option<ModuleId>>,
     /// Whether a call of the function may raise, by the id of the function.
     pub(super) raises: Vec<bool>,
@@ -56,14 +57,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The body of the function, lowered in its own scope and in its file,
     /// with the reps of its type variables, together with `true` if the code
     /// has an instruction of the prelude that may raise, `false` otherwise.
-    pub(super) fn func(&self, id: FuncId) -> (Result<Func, Error>, bool) {
+    pub(super) fn func(&self, id: FuncId) -> (Result<FuncCode, Error>, bool) {
         let sig = self.funcs.borrow().get(id).clone();
         let context = self.context_in(sig.unit, sig.types.clone(), sig.ops.clone());
         let (func, context) = self.entering(context, || self.func_of(&sig));
         (sig.unit.name_file(func), context.raises.get())
     }
 
-    pub(super) fn func_of(&self, sig: &Sig<'a, 'db>) -> Result<Func, Error> {
+    pub(super) fn func_of(&self, sig: &Sig<'a, 'db>) -> Result<FuncCode, Error> {
         let def = sig.def.expect("a function with a def");
         let (mut scope, bindings) = self.def_scope(
             def,
@@ -112,7 +113,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             None => (scope.vars.vars.list, body),
         };
-        Ok(Func::new(frame, sig.params.len(), vars, sig.ret, body))
+        Ok(FuncCode::new(frame, sig.params.len(), vars, sig.ret, body))
     }
 
     /// The code of `def`, whose result has `ret`, in the scope of its body,
@@ -291,8 +292,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// [`Self::define`] of a function with a local of each rep of
     /// `locals` after the parameters.
     pub(super) fn define_with(&self, id: FuncId, frame: bool, locals: &[Rep], body: Vec<Stmt>) {
-        let func = self.func_of_sig(id, frame, locals, body);
-        self.lowered.borrow_mut().insert(id.index(), func);
+        self.set_code(id, self.func_of_sig(id, frame, locals, body));
+    }
+
+    /// Gives `code` to `id`, a function of [`Self::reserve`].
+    pub(super) fn set_code(&self, id: FuncId, code: FuncCode) {
+        (self.lowered.borrow_mut()).insert(id.index(), Func::Code(code));
     }
 
     /// [`Self::define`] of the code of a value of the type of function
@@ -305,18 +310,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         captures: &[Rep],
         body: Vec<Stmt>,
     ) {
-        let func = Func {
-            value: Some(ty),
-            kind,
-            captures: (captures.iter())
-                .map(|rep| Capture {
-                    rep: *rep,
-                    cell: false,
-                })
-                .collect(),
+        let captures = (captures.iter())
+            .map(|rep| Capture {
+                rep: *rep,
+                cell: false,
+            })
+            .collect();
+        let code = FuncCode {
+            role: Role::Value { ty, captures, kind },
             ..self.func_of_sig(id, false, &[], body)
         };
-        self.lowered.borrow_mut().insert(id.index(), func);
+        self.set_code(id, code);
     }
 
     /// `code`, which the lowering made for `id`, a function that it already
@@ -339,11 +343,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Makes `id`, a function of [`Self::reserve`], call `target` in its
     /// place.
     pub(super) fn alias(&self, id: FuncId, target: FuncId) {
-        let func = Func {
-            alias: Some(target),
-            ..self.func_of_sig(id, false, &[], Vec::new())
-        };
-        self.lowered.borrow_mut().insert(id.index(), func);
+        (self.lowered.borrow_mut()).insert(id.index(), Func::Alias(target));
     }
 
     /// The function `id` with `body`, whose variables are its parameters,
@@ -354,7 +354,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         frame: bool,
         locals: &[Rep],
         body: Vec<Stmt>,
-    ) -> Func {
+    ) -> FuncCode {
         let sig = self.funcs.borrow().get(id).clone();
         let params = sig.params.iter().map(|rep| (rep, false));
         let vars = params
@@ -367,7 +367,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 hidden,
             })
             .collect();
-        Func::new(frame, sig.params.len(), vars, sig.ret, body)
+        FuncCode::new(frame, sig.params.len(), vars, sig.ret, body)
     }
 
     /// Lowers the functions of the queue after the ones in `funcs`. The
@@ -389,7 +389,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let has_def = self.funcs.borrow().get(id).def.is_some();
             funcs.push(match lowered {
                 Some(func) => Some(func),
-                None if has_def => Some(self.func(id).0?),
+                None if has_def => Some(Func::Code(self.func(id).0?)),
                 None => None,
             });
             worked = true;
