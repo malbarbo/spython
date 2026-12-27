@@ -272,9 +272,12 @@ impl Lowering<'_, '_> {
                 let theirs = self.field_at(other(), class, i);
                 self.field_eq(self.own_field(class, i), theirs, site, shape)
             })
-            .collect::<Result<Vec<_>, Error>>()?
-            .into_iter()
-            .reduce(|before, eq| Expr::logic(LogicOp::And, before, eq));
+            .collect::<Result<Vec<_>, Error>>();
+        let equal = (self.or_abandon(func, equal, || {
+            self.classes.borrow_mut().get_mut(class).funcs.eq = None;
+        })?)
+        .into_iter()
+        .reduce(|before, eq| Expr::logic(LogicOp::And, before, eq));
         let body = Expr::logic(LogicOp::Or, same, equal.unwrap_or(Expr::Bool(true)));
         self.define(func, true, vec![Stmt::Return(Some(body))]);
         Ok(func)
