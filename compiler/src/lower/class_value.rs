@@ -3,15 +3,16 @@
 
 use std::collections::HashMap;
 
-use super::shapes::{ClassId as CheckerClass, Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::HasType;
 
 use super::binding::{Bound, unpacks};
+use super::build::{generated_call, load_global, param, read, widen};
 use super::call::is_builtins;
-use super::class::{InitDefault, Kind, Objects, generated_call, load_global, param, widen};
-use super::{Error, HeldNode, Lowering, Param, ParamKind, params_of, read, unsupported};
+use super::class::{InitDefault, Kind, Objects};
+use super::shapes::{ClassId as CheckerClass, Shape, expr_shape};
+use super::{Error, HeldNode, Lowering, Param, ParamKind, params_of, unsupported};
 use crate::cpython::Class;
 use crate::ir::{Binding, ClassId, Expr, FuncId, Literal, Place, Rep, Site, Stmt, VarId};
 

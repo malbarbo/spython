@@ -5,11 +5,10 @@ use std::collections::HashSet;
 
 use ruff_text_size::{Ranged, TextRange};
 
-use super::builtin_value::unwrap_first;
-use super::shapes::Shape;
-
-use super::class::{Kind, Options, generated_call, param, try_switch, widen};
+use super::build::{generated_call, param, try_switch, unwrap_first, widen};
+use super::class::{Kind, Options};
 use super::enums::{NAME, VALUE};
+use super::shapes::Shape;
 use super::{Error, Lowering, unsupported};
 use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};

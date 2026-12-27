@@ -1,6 +1,7 @@
 //! From the syntax tree and the types of the checker to the IR.
 
 mod binding;
+mod build;
 mod builtin_value;
 mod call;
 mod capture;
@@ -51,10 +52,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
 
-use self::shapes::{
-    DefId, Shape, class_info, declared_shape, expr_shape, function_info, named_shape,
-    shared_constraints, slot_shape,
-};
 use ruff_db::files::File;
 use ruff_db::parsed::{ParsedModuleRef, parsed_module};
 use ruff_db::source::{SourceText, source_text};
@@ -72,9 +69,9 @@ use crate::ir::{
     SiteFrame, Stmt, ValueKind, Var, VarId, Wasi,
 };
 use crate::{Docstring, Error, MainFile, Options, Unsupported};
+use build::{read, read_held};
 use builtin_value::BuiltinFunc;
-use capture::Captures;
-use capture::rebound;
+use capture::{Captures, rebound};
 use class::{Classes, MethodKind};
 use doctest::{DoctestScope, Tests};
 use flow::{
@@ -84,6 +81,10 @@ use flow::{
 use library::LibraryFrame;
 use name_error::{Suggestion, unbound_local};
 use resolve::TypeForm;
+use shapes::{
+    DefId, Shape, class_info, declared_shape, expr_shape, function_info, named_shape,
+    shared_constraints, slot_shape,
+};
 use special::{Op, Side};
 use yields::qualified_name;
 
@@ -293,7 +294,7 @@ fn lower_program(
     let loads = lowering.ordered_prelude_loads();
     let site = lowering.hidden_site();
     let calls = (loads.into_iter())
-        .map(|func| Stmt::Expr(class::generated_call(func, Vec::new(), Rep::None, site)));
+        .map(|func| Stmt::Expr(build::generated_call(func, Vec::new(), Rep::None, site)));
     body.splice(0..0, calls);
     let str_repr = str_repr.flatten();
     let func_repr = lowering.builtin_func_repr.get();
@@ -1334,7 +1335,7 @@ impl Fill {
     /// The value of the default of the parameter, a value of `rep`, and
     /// `None` for a parameter without one.
     fn load(self, rep: Rep) -> Option<Expr> {
-        self.default().map(|var| class::load_global(var, rep))
+        self.default().map(|var| build::load_global(var, rep))
     }
 
     /// Returns `true` if the parameter takes the arguments that bind to no
@@ -4194,15 +4195,6 @@ fn check_self(name: &str, rep: Rep, node: &impl Ranged) -> Result<(), Error> {
     }
 }
 
-/// The read of a variable that [`Lowering::hold`] gives.
-fn read((place, rep): (Place, Rep)) -> Expr {
-    Expr::Load {
-        place,
-        rep,
-        check: None,
-    }
-}
-
 /// A value that a hidden variable holds, and `None` for the value `None`,
 /// which needs no variable.
 type Held = Option<(Place, Rep)>;
@@ -4228,11 +4220,6 @@ fn is_plain(node: &ast::Expr) -> bool {
             | ast::Expr::NoneLiteral(_)
             | ast::Expr::EllipsisLiteral(_)
     )
-}
-
-/// The value of `held`.
-pub(super) fn read_held(held: Held) -> Expr {
-    held.map_or(Expr::None, read)
 }
 
 fn unsupported(node: &impl Ranged, what: &str) -> Error {

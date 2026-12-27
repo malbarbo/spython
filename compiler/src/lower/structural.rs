@@ -5,14 +5,15 @@
 //! has an arm for each class whose objects the type takes, and the arm
 //! converts the result to the rep of the function.
 
-use super::shapes::{Builtin, ClassId as CheckerClass, Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::KnownModule;
 
+use super::build::{generated_call, param, switch, widen};
 use super::call::is_module;
-use super::class::{MethodKind, generated_call, param, switch, widen};
+use super::class::MethodKind;
 use super::enums::VALUE;
+use super::shapes::{Builtin, ClassId as CheckerClass, Shape, expr_shape};
 use super::{Lowering, TypeArg, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};

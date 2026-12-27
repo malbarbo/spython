@@ -2,14 +2,14 @@
 //! `__int__` or `__float__` where a builtin asks for an `int` or a
 //! `float`.
 
-use super::shapes::{Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
-use super::class::{generated_call, switch, widen};
+use super::build::{generated_call, read, switch, widen};
 use super::expr::index_nodes;
 use super::prelude::arg_values;
-use super::{Error, Lowering, read};
+use super::shapes::{Shape, expr_shape};
+use super::{Error, Lowering};
 use crate::cpython::constants::is_constant;
 use crate::ir::{Expr, Rep, Site, Stmt};
 

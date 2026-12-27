@@ -1,26 +1,27 @@
 //! The functions of the prelude, which the lowering takes from the Python
 //! of the package of the prelude when a call reaches them.
 
-use super::shapes::{
-    ClassId as CheckerClass, DefId, Shape, call_bindings, expr_shape, function_info,
-};
+use std::collections::HashSet;
+use std::rc::Rc;
+
 use ruff_db::files::File;
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::{ImportingFile, ModuleName, resolve_module};
 use ty_python_semantic::Db;
 
-use std::collections::HashSet;
-use std::rc::Rc;
-
+use super::build::{generated_call, if_exact, if_rep, param, read, switch};
 use super::call::{in_place, one_arg, push_arg};
-use super::class::{MethodKind, generated_call, if_exact, param, switch};
+use super::class::MethodKind;
 use super::enums::StrTest;
 use super::expr::machine;
+use super::shapes::{
+    ClassId as CheckerClass, DefId, Shape, call_bindings, expr_shape, function_info,
+};
 use super::special::{class_pairs_body, same_pairs};
 use super::{
     Bindings, CopyArgs, Fill, Loaded, Lowering, Op, Param, ParamKind, PreludeParams, Side, Sig,
-    TypeArg, Unit, arg_rep, is_enum_def, is_plain, params_of, read, unsupported,
+    TypeArg, Unit, arg_rep, is_enum_def, is_plain, params_of, unsupported,
 };
 use crate::Error;
 use crate::cpython::{Class, names};
@@ -1490,7 +1491,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let class = exact.rep().class().expect("an object");
                 let func = this.method(class, name).expect("a method").func();
                 let ret = this.funcs.borrow().get(func).ret;
-                let receiver = super::class::widen(exact, this.self_rep(func));
+                let receiver = super::build::widen(exact, this.self_rep(func));
                 let number = generated_call(func, vec![receiver], ret, Site::NONE);
                 vec![Stmt::Return(Some(this.uniform(number)))]
             };
@@ -2227,20 +2228,6 @@ pub(super) fn primitive_tests(
         .into_iter()
         .map(|primitive| if_rep(value(), primitive, then(primitive)))
         .collect()
-}
-
-/// The statement that runs `then` when `value`, a uniform value, is a value
-/// of `rep`.
-pub(super) fn if_rep(value: Expr, rep: Rep, then: Vec<Stmt>) -> Stmt {
-    Stmt::If {
-        cond: Expr::IsInstance {
-            value: Box::new(value),
-            rep: Some(rep),
-            check: None,
-        },
-        then,
-        else_: Vec::new(),
-    }
 }
 
 /// The arguments of `call` in the order of the source.

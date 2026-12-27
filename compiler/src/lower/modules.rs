@@ -3,7 +3,6 @@
 
 use std::collections::HashSet;
 
-use super::shapes::{Shape, expr_shape, function_info};
 use ruff_db::files::File;
 use ruff_db::parsed::parsed_module;
 use ruff_python_ast as ast;
@@ -13,12 +12,13 @@ use ty_module_resolver::{ImportingFile, ModuleName, resolve_module};
 use ty_python_semantic::types::KnownClass;
 use ty_python_semantic::{Db, HasType, SemanticModel};
 
-use super::class::{generated_call, load_global};
+use super::build::{generated_call, load_global, read};
 use super::flow::{Bindings, imported_name, is_added_import, live_clauses};
 use super::module_names::is_reserved;
 use super::resolve::Named;
+use super::shapes::{Shape, expr_shape, function_info};
 use super::stmt::is_library;
-use super::{Imported, Loaded, Lowering, Scope, TESTED, Unit, read, unsupported};
+use super::{Imported, Loaded, Lowering, Scope, TESTED, Unit, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{

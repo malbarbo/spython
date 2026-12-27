@@ -1,17 +1,17 @@
 //! Expressions and their operators.
 
-use super::shapes::{Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
-use super::class::{generated_call, widen};
+use super::build::{generated_call, read, read_held, widen};
 use super::class_value::TYPE_FIELDS;
 use super::flow::{constant_truth, live_operands};
 use super::set::Other;
+use super::shapes::{Shape, expr_shape};
 use super::special::{Op, Side};
 use super::structural::{Kind, Method, Structure};
-use super::{Lowering, Substitute, read, read_held, unsupported};
+use super::{Lowering, Substitute, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::cpython::constants::is_constant;
@@ -3580,7 +3580,7 @@ mod tests {
     use ruff_text_size::TextRange;
 
     use super::*;
-    use crate::lower::class::param;
+    use crate::lower::build::param;
 
     #[test]
     fn a_machine_integer_and_an_array_have_no_truth() {

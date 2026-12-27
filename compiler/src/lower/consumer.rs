@@ -2,11 +2,12 @@
 //! `all` and `sorted`, which the modules `consumers` and `sort` of the
 //! prelude give, and the method `sort` of a list.
 
-use super::shapes::{Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
-use super::{Lowering, read, read_held, unsupported};
+use super::build::{read, read_held};
+use super::shapes::{Shape, expr_shape};
+use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::{CmpOp, Expr, MinMaxOp, Place, Rep, Site, Stmt};
 

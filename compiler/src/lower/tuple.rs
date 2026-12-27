@@ -1,14 +1,15 @@
 //! The tuples of a fixed length, each an object of a class that the
 //! compiler makes for the reps of its items.
 
-use super::shapes::{Shape, expr_shape, object_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
-use super::class::{Kind, generated_call, if_exact, param, switch};
+use super::build::{generated_call, if_exact, param, quiet_call, read, switch};
+use super::class::Kind;
 use super::expr::{float_value, int_of};
+use super::shapes::{Shape, expr_shape, object_shape};
 use super::special::{Operand, order_methods};
-use super::{Lowering, read, unsupported};
+use super::{Lowering, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{
@@ -1514,18 +1515,6 @@ pub(super) fn is_literal(expr: &ast::Expr) -> bool {
             ..
         }) => matches!(&**operand, ast::Expr::NumberLiteral(_)),
         _ => false,
-    }
-}
-
-/// The call of `func`, a function that never raises, with `args`.
-pub(super) fn quiet_call(func: FuncId, args: Vec<Expr>, rep: Rep) -> Expr {
-    Expr::Call {
-        func,
-        args,
-        order: None,
-        rep,
-        site: None,
-        check: None,
     }
 }
 

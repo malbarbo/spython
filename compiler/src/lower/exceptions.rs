@@ -1,16 +1,17 @@
 //! The functions that create the exceptions of the classes of
 //! `exceptions.py` of the prelude.
 
-use super::shapes::{ClassId as CheckerClass, Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_python_ast::helpers::ReturnStatementVisitor;
 use ruff_python_ast::statement_visitor::StatementVisitor;
 use ruff_text_size::Ranged;
 
 use super::binding::unpacks;
+use super::build::{generated_call, param, read, read_held, widen};
 use super::call::is_builtins;
-use super::class::{Method, generated_call, param, widen};
-use super::{HeldNode, Lowering, read, read_held, unsupported};
+use super::class::Method;
+use super::shapes::{ClassId as CheckerClass, Shape, expr_shape};
+use super::{HeldNode, Lowering, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{

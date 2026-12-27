@@ -1,19 +1,20 @@
 //! Statements.
 
-use super::shapes::{Shape, declared_shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
+use super::build::{read, read_held};
 use super::call::is_builtins;
 use super::class_value::Copies;
 use super::exceptions::set_cause;
 use super::expr::index_nodes;
 use super::flow::{Declared, imported_name, is_added_import, is_pattern, live_body, live_clauses};
+use super::shapes::{Shape, declared_shape, expr_shape};
 use super::special::is_not_implemented;
 use super::yields::yield_from_value;
 use super::{
-    ClassValue, HeldNode, Lowering, Substitute, check_type_params, dict_part, func_params, read,
-    read_held, unsupported,
+    ClassValue, HeldNode, Lowering, Substitute, check_type_params, dict_part, func_params,
+    unsupported,
 };
 use crate::Error;
 use crate::cpython::Class;

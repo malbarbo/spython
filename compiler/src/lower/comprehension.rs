@@ -2,13 +2,13 @@
 //! them (PEP 709). The names of a comprehension are variables of its own,
 //! and the traceback has no frame for it.
 
-use super::shapes::expr_shape;
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
+use super::build::generated_call;
 use super::capture::inner_reads;
-use super::class::generated_call;
 use super::flow::names_in;
+use super::shapes::expr_shape;
 use super::{Comprehension, ComprehensionVar, Lowering, OpenComprehension, unsupported};
 use crate::Error;
 use crate::ir::{CellStart, ClassId, Expr, Place, Rep, Stmt};

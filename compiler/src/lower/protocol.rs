@@ -5,21 +5,22 @@
 use std::cell::OnceCell;
 use std::rc::Rc;
 
-use super::shapes::{
-    Builtin, ClassId as CheckerClass, DefId, Shape, builtins_satisfying, class_info,
-    class_object_satisfies, expr_shape, function_info, satisfies,
-};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
-use super::class::{Method, MethodKind, is_special, param, try_switch};
-use super::prelude::{PRIMITIVES, if_rep};
+use super::build::{if_rep, param, read_held, try_switch};
+use super::class::{Method, MethodKind, is_special};
+use super::prelude::PRIMITIVES;
 use super::resolve::TypeForm;
+use super::shapes::{
+    Builtin, ClassId as CheckerClass, DefId, Shape, builtins_satisfying, class_info,
+    class_object_satisfies, expr_shape, function_info, satisfies,
+};
 use super::special::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};
 use super::structural::Kind;
 use super::tuple::is_literal;
-use super::{HeldNode, Lowering, Unit, check_type_params, params_of, read_held, unsupported};
+use super::{HeldNode, Lowering, Unit, check_type_params, params_of, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{ClassId, Expr, FuncTypeId, Place, Rep, Site, Stmt, VarId};

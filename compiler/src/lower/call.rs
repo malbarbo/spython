@@ -3,10 +3,6 @@
 use std::mem::take;
 use std::ops::Range;
 
-use super::shapes::{
-    ArgBinding, CallTarget, Shape, call_bindings, call_target, expr_shape, function_info,
-    slot_shape,
-};
 use ruff_db::files::File;
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
@@ -15,13 +11,18 @@ use ty_python_semantic::types::KnownClass;
 use ty_python_semantic::{Db, SemanticModel};
 
 use super::binding::unpacks;
-use super::class::{MethodKind, generated_call, param};
+use super::build::{generated_call, param, read, read_held};
+use super::class::MethodKind;
 use super::expr::float_value;
 use super::iterators::builtin_collection;
 use super::prelude::arg_values;
 use super::resolve::{Named, TypeForm};
+use super::shapes::{
+    ArgBinding, CallTarget, Shape, call_bindings, call_target, expr_shape, function_info,
+    slot_shape,
+};
 use super::structural::Method;
-use super::{Fill, Lowering, Sig, Unit, bound_param, params_of, read, read_held, unsupported};
+use super::{Fill, Lowering, Sig, Unit, bound_param, params_of, unsupported};
 use crate::Error;
 use crate::cpython::{ALIAS_CALL_FRAME, Class};
 use crate::ir::{

@@ -1,22 +1,25 @@
 //! Functions as values: the name of a function of the module, a `lambda`
 //! and a `def` inside a function, with the variables that they capture.
 
-use super::prelude::if_rep;
-use super::shapes::{Builtin, DefId, Param as CheckerParam, Shape, expr_shape, function_info};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
-use super::builtin_value::{BuiltinFunc, unwrap_first, when, when_is};
+use super::build::{
+    generated_call, if_rep, load_global, param, read, return_body, unwrap_first, when, when_is,
+    widen,
+};
+use super::builtin_value::BuiltinFunc;
 use super::capture::{free_names_of_def, free_names_of_lambda};
-use super::class::{Method, MethodKind, generated_call, is_special, load_global, param, widen};
+use super::class::{Method, MethodKind, is_special};
 use super::name_error::free_variable;
 use super::prelude::builtin_module;
 use super::resolve::Named;
+use super::shapes::{Builtin, DefId, Param as CheckerParam, Shape, expr_shape, function_info};
 use super::yields::qualified_name;
 use super::{
     Loaded, Locals, Lowering, ParamKind, Scope, ScopeCapture, ValueGetter, check_value_params,
-    params_of, read, unsupported,
+    params_of, unsupported,
 };
 use crate::Error;
 use crate::cpython::Class;
@@ -1223,15 +1226,6 @@ fn primitive_rep(shape: &Shape) -> Option<Rep> {
         Shape::Str => Rep::Str,
         _ => return None,
     })
-}
-
-/// The body of a function of `ret` that gives `value`. A function of
-/// `None` runs `value` and gives `None`.
-pub(super) fn return_body(value: Expr, ret: Rep) -> Vec<Stmt> {
-    match ret {
-        Rep::None => vec![Stmt::Expr(value), Stmt::Return(None)],
-        _ => vec![Stmt::Return(Some(value))],
-    }
 }
 
 /// The name of each parameter of `lambda`, which takes positional

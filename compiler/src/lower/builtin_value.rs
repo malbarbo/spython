@@ -5,17 +5,16 @@
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
+use super::build::{
+    generated_call, param, return_body, try_switch, unwrap_first, when, when_is, widen,
+};
 use super::call::is_builtins;
-use super::class::{generated_call, param, try_switch, widen};
-use super::closure::return_body;
 use super::enums::VALUE;
-use super::prelude::{PRIMITIVES, if_rep};
+use super::prelude::PRIMITIVES;
 use super::shapes::{Shape, expr_shape};
 use super::special::as_int;
 use super::{Error, Lowering};
-use crate::ir::{
-    Captured, ClassId, Expr, FuncId, FuncTypeId, Place, Rep, Site, Stmt, ValueKind, VarId,
-};
+use crate::ir::{Captured, ClassId, Expr, FuncId, FuncTypeId, Rep, Site, Stmt, ValueKind};
 
 /// A function of the builtins that the compiler takes as a value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -334,29 +333,5 @@ impl<'a> Lowering<'a, '_> {
             captures: Some(vec![Captured::Value(value)]),
             defaults: Vec::new(),
         })
-    }
-}
-
-/// The statement that returns `then` when `value` is a value of `rep`.
-pub(super) fn when(value: Expr, rep: Rep, then: Expr) -> Stmt {
-    if_rep(value, rep, vec![Stmt::Return(Some(then))])
-}
-
-/// The statement that gives the first parameter, a uniform value, the
-/// function that it calls when it is an adapter.
-pub(super) fn unwrap_first() -> Stmt {
-    Stmt::Assign {
-        targets: vec![Place::Local(VarId::new(0))],
-        value: Expr::Unwrap(Box::new(param(0, Rep::Uniform))),
-    }
-}
-
-/// The statement that returns `then` when the first parameter, a uniform
-/// value, is `object`.
-pub(super) fn when_is(object: Expr, then: Expr) -> Stmt {
-    Stmt::If {
-        cond: Expr::Is(Box::new(param(0, Rep::Uniform)), Box::new(object)),
-        then: vec![Stmt::Return(Some(then))],
-        else_: Vec::new(),
     }
 }

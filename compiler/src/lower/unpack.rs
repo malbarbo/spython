@@ -1,12 +1,13 @@
 //! The unpacking of a value into a tuple or a list of targets, as in
 //! `a, b = t`, `a, *rest = xs` and `for k, v in pairs`.
 
-use super::shapes::{Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
+use super::build::{read, read_held};
 use super::flow::{is_pattern, pattern_elts};
-use super::{Held, Lowering, read, read_held, unsupported};
+use super::shapes::{Shape, expr_shape};
+use super::{Held, Lowering, unsupported};
 use crate::Error;
 use crate::ir::{ArithOp, ClassId, Expr, Place, Rep, Stmt};
 

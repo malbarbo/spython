@@ -5,12 +5,7 @@
 //! nor of the annotations.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::convert::Infallible;
 
-use super::shapes::{
-    ArgBinding, ClassId as CheckerClass, ClassInfo, Shape, call_bindings, class_info,
-    declared_shape, declares_type_var, expr_shape, function_info,
-};
 use ruff_db::files::File;
 use ruff_python_ast as ast;
 use ruff_python_ast::helpers::ReturnStatementVisitor;
@@ -22,10 +17,13 @@ use ty_python_semantic::SemanticModel;
 use ty_python_semantic::types::KnownClass;
 
 use super::binding::unpacks;
+use super::build::{
+    generated_call, if_exact, if_has_value, load_global, own, param, read, read_held, return_body,
+    switch, try_switch, widen,
+};
 use super::call::is_module;
 use super::class_flow::{Flow, Held as HeldNames, attribute_names, changed_names, runs_in_body};
 use super::class_value::{TYPE_FIELDS, object_literals};
-use super::closure::return_body;
 use super::enums::{NAME, StrTest, VALUE};
 use super::expr::int_literal;
 use super::flow::{imported_name, names_in, reads_in};
@@ -36,12 +34,16 @@ use super::init::{
 use super::modules::without_literals;
 use super::prelude::prelude_fills;
 use super::resolve::{Named, TypeForm};
+use super::shapes::{
+    ArgBinding, ClassId as CheckerClass, ClassInfo, Shape, call_bindings, class_info,
+    declared_shape, declares_type_var, expr_shape, function_info,
+};
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
 use super::{
     ClassBody, ClassName, ClassValue, Comprehension, Fill, HashSet, Held, Imported, Locals,
     Lowering, ParamKind, Scope, Sig, TypeArg, Unit, bound_param, check_type_params, fill,
-    func_params, params_of, private, read, read_held, unsupported,
+    func_params, params_of, private, unsupported,
 };
 use crate::Error;
 use crate::cpython::dataclasses::{
@@ -8433,24 +8435,6 @@ fn is_conversion(name: &str) -> bool {
     matches!(name, "__str__" | "__repr__" | "__format__")
 }
 
-/// The object in the first parameter of a function of the compiler for an
-/// object of `class`.
-fn own(class: ClassId) -> Expr {
-    param(0, Rep::Object(class))
-}
-
-/// `object`, an object of a class, as a value of `rep`, an object of the
-/// class or of a class that it descends from.
-pub(super) fn widen(object: Expr, rep: Rep) -> Expr {
-    if object.rep() == rep {
-        return object;
-    }
-    Expr::Widen {
-        value: Box::new(object),
-        rep,
-    }
-}
-
 /// The value of each `return` of `def` that has one.
 pub(super) fn return_values(def: &ast::StmtFunctionDef) -> Vec<&ast::Expr> {
     let mut returns = ReturnStatementVisitor::default();
@@ -8458,103 +8442,6 @@ pub(super) fn return_values(def: &ast::StmtFunctionDef) -> Vec<&ast::Expr> {
     (returns.returns.into_iter())
         .filter_map(|ret| ret.value.as_deref())
         .collect()
-}
-
-/// The value of the global `var`, of `rep`.
-pub(super) fn load_global(var: VarId, rep: Rep) -> Expr {
-    Expr::Load {
-        place: Place::Global(var),
-        rep,
-        check: None,
-    }
-}
-
-/// The parameter at `i` of a function of the compiler, a value of `rep`.
-pub(super) fn param(i: usize, rep: Rep) -> Expr {
-    Expr::Load {
-        place: Place::Local(VarId::new(i)),
-        rep,
-        check: None,
-    }
-}
-
-/// The call of `func`, a function of the compiler, with `args`, which
-/// gives a value of `rep` and raises at `site`.
-pub(super) fn generated_call(func: FuncId, args: Vec<Expr>, rep: Rep, site: Site) -> Expr {
-    Expr::Call {
-        func,
-        args,
-        order: None,
-        rep,
-        site: Some(site),
-        check: None,
-    }
-}
-
-/// The [`Stmt::Switch`] of one arm that runs `then` when the class of
-/// `value()` is exactly `class`. `then` takes the value as an object of
-/// `class`.
-pub(super) fn if_exact(
-    value: impl Fn() -> Expr,
-    class: ClassId,
-    then: impl FnOnce(Expr) -> Vec<Stmt>,
-) -> Stmt {
-    switch(value, [(class, then)], |then, object| then(object))
-}
-
-/// The [`Stmt::Switch`] on `value()` with an arm for each class of
-/// `arms`. `arm` makes the code of an arm from what `arms` holds beside the
-/// class and the value as an object of the class.
-pub(super) fn switch<T>(
-    value: impl Fn() -> Expr,
-    arms: impl IntoIterator<Item = (ClassId, T)>,
-    mut arm: impl FnMut(T, Expr) -> Vec<Stmt>,
-) -> Stmt {
-    let Ok(stmt) = try_switch(value, arms, |item, object| {
-        Ok::<_, Infallible>(arm(item, object))
-    });
-    stmt
-}
-
-/// The statement that runs `then` when the field at `field` of `object`,
-/// an object of `class`, has a value, and `else_` otherwise.
-fn if_has_value(
-    object: Expr,
-    (class, field): (ClassId, u32),
-    then: Vec<Stmt>,
-    else_: Vec<Stmt>,
-) -> Stmt {
-    Stmt::If {
-        cond: Expr::HasValue {
-            object: Box::new(object),
-            class,
-            field,
-        },
-        then,
-        else_,
-    }
-}
-
-/// [`switch`] with an `arm` that may fail.
-pub(super) fn try_switch<T, E>(
-    value: impl Fn() -> Expr,
-    arms: impl IntoIterator<Item = (ClassId, T)>,
-    mut arm: impl FnMut(T, Expr) -> Result<Vec<Stmt>, E>,
-) -> Result<Stmt, E> {
-    let arms = (arms.into_iter())
-        .map(|(class, item)| {
-            let object = Expr::AsExact {
-                value: Box::new(value()),
-                class,
-            };
-            Ok((class, arm(item, object)?))
-        })
-        .collect::<Result<_, E>>()?;
-    Ok(Stmt::Switch {
-        value: value(),
-        arms,
-        complete: false,
-    })
 }
 
 /// The path of the module `reprlib` of CPython 3.13 on Linux.

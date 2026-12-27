@@ -1,14 +1,13 @@
 //! The identity of an object, which `id` gives.
 
-use super::shapes::{Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::KnownClass;
 
+use super::build::{generated_call, param, quiet_call, switch};
 use super::call::one_arg;
-use super::class::{generated_call, param, switch};
 use super::prelude::primitive_tests;
-use super::tuple::quiet_call;
+use super::shapes::{Shape, expr_shape};
 use super::{Error, Lowering, unsupported};
 use crate::ir::{ArithOp, ClassId, Expr, FuncId, LogicOp, Rep, Site, Stmt};
 

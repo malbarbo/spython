@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use ruff_text_size::{Ranged, TextRange};
 
-use super::class::generated_call;
+use super::build::generated_call;
 use super::{Context, Error, Lowering, Op, TypeArg, Unit};
 use crate::ir::{Expr, FuncId, Rep, Site, Stmt};
 

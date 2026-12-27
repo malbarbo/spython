@@ -1,12 +1,13 @@
 //! The `%` of `str`, which the module `percent` of the prelude reads. The
 //! compiler picks how the right operand gives its arguments, by its type.
 
-use super::shapes::expr_shape;
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
-use super::class::{Method, generated_call, param, try_switch};
-use super::{Lowering, read, unsupported};
+use super::build::{generated_call, param, read, try_switch};
+use super::class::Method;
+use super::shapes::expr_shape;
+use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
 

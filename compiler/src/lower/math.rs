@@ -1,13 +1,14 @@
 //! The names of `math`, which an import binds.
 
-use super::shapes::expr_shape;
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
+use super::build::read;
 use super::consumer::start_keyword;
 use super::expr::float_value;
 use super::imported::LibraryRead;
-use super::{Lowering, read, unsupported};
+use super::shapes::expr_shape;
+use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::{Choice, DivOp, Expr, FloatFunc2, MathFunc, MathFunc2, Rep, Stmt, Tolerance};
 

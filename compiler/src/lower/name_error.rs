@@ -5,14 +5,15 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
-use super::shapes::{Shape, expr_shape};
 use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
 
+use super::build::{param, read};
 use super::call::is_builtins;
-use super::class::{Holder, Listed, param};
-use super::{ClassValue, Lowering, Scope, Unit, read, unsupported};
+use super::class::{Holder, Listed};
+use super::shapes::{Shape, expr_shape};
+use super::{ClassValue, Lowering, Scope, Unit, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names, suggest};
 use crate::ir::{

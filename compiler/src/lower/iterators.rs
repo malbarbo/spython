@@ -3,15 +3,15 @@
 //! `for` over an iterator calls its method `next`, which gives `True` and
 //! the next item, or `False` past the last one.
 
-use super::shapes::{ClassId as CheckerClass, Shape, expr_shape, function_info};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_module_resolver::KnownModule;
 
+use super::build::{generated_call, param, read, read_held, widen};
 use super::call::{is_builtins, is_module};
-use super::class::{generated_call, param, widen};
+use super::shapes::{ClassId as CheckerClass, Shape, expr_shape, function_info};
 use super::structural::{Kind, Method, Structure, loop_item};
-use super::{Lowering, class, read, read_held, unsupported};
+use super::{Lowering, class, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};

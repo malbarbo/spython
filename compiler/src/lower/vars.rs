@@ -1,16 +1,17 @@
 //! Reads and writes of variables, with the check that a name has a value.
 
-use super::shapes::{Shape, expr_shape, is_definitely_bound, is_implicit_global};
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::HasType;
 
-use super::class::{Method, load_global};
+use super::build::{load_global, read};
+use super::class::Method;
 use super::flow::named_target;
 use super::name_error::may_suggest;
 use super::private::mangled;
 use super::resolve::{Named, TypeForm};
-use super::{ClassValue, Lowering, Scope, read, unbound_local, unsupported};
+use super::shapes::{Shape, expr_shape, is_definitely_bound, is_implicit_global};
+use super::{ClassValue, Lowering, Scope, unbound_local, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{Check, ClassId, Expr, Hinted, Place, Rep, Stmt, Undefined, VarId};

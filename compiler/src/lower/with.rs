@@ -4,7 +4,8 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
-use super::{Lowering, read, read_held, unsupported};
+use super::build::{read, read_held};
+use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::{Expr, Rep, Stmt};
 
