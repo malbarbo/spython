@@ -6,6 +6,7 @@ an `int`, a `float` and a `str` with it, for `format`, an f-string and `str.form
 from typing import NoReturn
 
 from __spython_prelude__.builtins import hex, in_base
+from __spython_prelude__.int import is_ascii_digit
 from __spython_prelude__.intrinsics import (
     code_point,
     decimal_value,
@@ -360,7 +361,7 @@ def float_with(x: float, spec: Spec) -> str:
         text = text[1:]
     n = len(text)
     i = 0
-    while i < n and 48 <= code_point(text, i) <= 57:
+    while i < n and is_ascii_digit(code_point(text, i)):
         i += 1
     point = i < n and code_point(text, i) == 46
     rest = i

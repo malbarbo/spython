@@ -163,7 +163,7 @@ def fromhex(string: str) -> float:
         # exponent past `limit` gives 0 or an overflow all the same.
         limit = 4 * len(s) + 1100
         e = 0
-        while i < end and 48 <= char_at(s, i) <= 57:
+        while i < end and is_ascii_digit(char_at(s, i)):
             d = char_at(s, i) - 48
             if e > (limit - d) // 10:
                 e = limit + 1
