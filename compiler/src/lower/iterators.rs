@@ -8,8 +8,9 @@ use ruff_text_size::Ranged;
 use ty_module_resolver::KnownModule;
 
 use super::build::{generated_call, param, read, read_held, widen};
-use super::call::{is_builtins, is_module};
-use super::shapes::{ClassId as CheckerClass, Shape, expr_shape, function_info};
+use super::shapes::{
+    ClassId as CheckerClass, Shape, expr_shape, function_info, is_builtins, is_module,
+};
 use super::structural::{Kind, Method, Structure, loop_item};
 use super::{Lowering, class, unsupported};
 use crate::Error;

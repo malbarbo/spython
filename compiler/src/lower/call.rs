@@ -3,12 +3,10 @@
 use std::mem::take;
 use std::ops::Range;
 
-use ruff_db::files::File;
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
-use ty_module_resolver::{KnownModule, Module, file_to_module};
+use ty_python_semantic::SemanticModel;
 use ty_python_semantic::types::KnownClass;
-use ty_python_semantic::{Db, SemanticModel};
 
 use super::binding::unpacks;
 use super::build::{generated_call, param, read, read_held};
@@ -19,7 +17,7 @@ use super::prelude::arg_values;
 use super::resolve::{Named, TypeForm};
 use super::shapes::{
     ArgBinding, CallTarget, Shape, call_bindings, call_target, expr_shape, function_info,
-    slot_shape,
+    is_builtins, is_site_builtins, slot_shape,
 };
 use super::structural::Method;
 use super::{Fill, Lowering, Sig, Unit, bound_param, params_of, unsupported};
@@ -1871,27 +1869,6 @@ pub(super) fn one_arg<'c>(call: &'c ast::ExprCall, what: &str) -> Result<&'c ast
         ([arg], []) => Ok(arg),
         _ => Err(unsupported(call, what)),
     }
-}
-
-/// Returns `true` if `file` is the `builtins` module, `false` otherwise.
-pub(super) fn is_builtins(db: &dyn Db, file: File) -> bool {
-    is_module(db, file, KnownModule::Builtins)
-}
-
-/// Returns `true` if `file` is the module `_sitebuiltins` of typeshed,
-/// `false` otherwise.
-fn is_site_builtins(db: &dyn Db, file: File) -> bool {
-    module_of(db, file).is_some_and(|m| m.name(db).as_str() == "_sitebuiltins")
-}
-
-/// Returns `true` if `file` is the module `known`, `false` otherwise.
-pub(super) fn is_module(db: &dyn Db, file: File, known: KnownModule) -> bool {
-    module_of(db, file).is_some_and(|m| m.is_known(db, known))
-}
-
-/// The module of `file`, if `file` is one.
-pub(super) fn module_of(db: &dyn Db, file: File) -> Option<Module<'_>> {
-    file_to_module(db, db.program_file(file).resolver_file(db))
 }
 
 /// The arguments of a call, the place among them of the argument of each

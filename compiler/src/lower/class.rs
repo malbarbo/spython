@@ -18,7 +18,6 @@ use super::build::{
     generated_call, if_exact, if_has_value, load_global, own, param, read, read_held, return_body,
     switch, try_switch, widen,
 };
-use super::call::is_module;
 use super::class_flow::{Flow, Held as HeldNames, attribute_names, changed_names, runs_in_body};
 use super::class_value::{TYPE_FIELDS, object_literals};
 use super::enums::{NAME, StrTest, VALUE};
@@ -36,7 +35,7 @@ use super::prelude::prelude_fills;
 use super::resolve::{Named, TypeForm};
 use super::shapes::{
     ArgBinding, ClassId as CheckerClass, ClassInfo, Shape, call_bindings, class_info,
-    declared_shape, declares_type_var, expr_shape, function_info,
+    declared_shape, declares_type_var, expr_shape, function_info, is_module,
 };
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;

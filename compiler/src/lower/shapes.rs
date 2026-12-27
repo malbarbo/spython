@@ -17,16 +17,14 @@
 
 use ruff_db::files::File;
 use ruff_python_ast as ast;
+use ty_module_resolver::{KnownModule, Module, file_to_module};
 use ty_python_semantic::types::lowering;
-use ty_python_semantic::{Db, HasType, SemanticModel};
-
 pub(super) use ty_python_semantic::types::lowering::{
     ArgBinding, Builtin, CallTarget, ClassId, ClassInfo, DefId, Field, FunctionInfo, Param, Shape,
     TypeVarShape, builtins_satisfying, class_object_satisfies, is_definitely_bound,
     is_implicit_global, object_shape, satisfies,
 };
-
-use super::call::module_of;
+use ty_python_semantic::{Db, HasType, SemanticModel};
 
 /// What a type is the type of.
 #[derive(Clone, Copy)]
@@ -202,4 +200,25 @@ fn is_of_prelude(db: &dyn Db, var: &TypeVarShape) -> bool {
         })
     };
     var.file.is_some_and(of_prelude)
+}
+
+/// Returns `true` if `file` is the `builtins` module, `false` otherwise.
+pub(super) fn is_builtins(db: &dyn Db, file: File) -> bool {
+    is_module(db, file, KnownModule::Builtins)
+}
+
+/// Returns `true` if `file` is the module `_sitebuiltins` of typeshed,
+/// `false` otherwise.
+pub(super) fn is_site_builtins(db: &dyn Db, file: File) -> bool {
+    module_of(db, file).is_some_and(|m| m.name(db).as_str() == "_sitebuiltins")
+}
+
+/// Returns `true` if `file` is the module `known`, `false` otherwise.
+pub(super) fn is_module(db: &dyn Db, file: File, known: KnownModule) -> bool {
+    module_of(db, file).is_some_and(|m| m.is_known(db, known))
+}
+
+/// The module of `file`, if `file` is one.
+pub(super) fn module_of(db: &dyn Db, file: File) -> Option<Module<'_>> {
+    file_to_module(db, db.program_file(file).resolver_file(db))
 }

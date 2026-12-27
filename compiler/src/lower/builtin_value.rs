@@ -8,10 +8,9 @@ use ruff_text_size::{Ranged, TextRange};
 use super::build::{
     generated_call, param, return_body, try_switch, unwrap_first, when, when_is, widen,
 };
-use super::call::is_builtins;
 use super::enums::VALUE;
 use super::prelude::PRIMITIVES;
-use super::shapes::{Shape, expr_shape};
+use super::shapes::{Shape, expr_shape, is_builtins};
 use super::special::as_int;
 use super::{Error, Lowering};
 use crate::ir::{Captured, ClassId, Expr, FuncId, FuncTypeId, Rep, Site, Stmt, ValueKind};
