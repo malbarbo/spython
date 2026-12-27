@@ -678,13 +678,6 @@ is the rest.
 
 ## Repeated decisions and long functions
 
-- **R048**, medium, `compiler/src/lower/expr.rs`: The shape of a comparison is
-  built by hand in each branch: four Expr::Compare tails in one function.
-  Seen: The tails, all in `compare_lowered`, differ in the rep that the
-  operands take, and one expect names a `list_compare` that does not exist. The
-  three loops of a chain are one now, `Lowering::chain`.
-  Proposal: A helper that coerces the operands to a rep and builds
-  Expr::Compare, for the four tails, with a correct text in the expect.
 - **R134**, medium, `compiler/src/emit/layout.rs:85`: The order of the types of
   the rec group is decided once in `Layout` and again in `Reprs::new`, joined
   by a tuple of four `usize`.

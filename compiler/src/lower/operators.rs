@@ -466,16 +466,8 @@ impl Lowering<'_, '_> {
             // with a value of another class or type.
             let rep = self
                 .join_all(operands.iter().map(|(lowered, _)| lowered.rep()))
-                .expect("list_compare takes a comparison of a list");
-            let mut operands = operands.into_iter().map(|(lowered, _)| {
-                self.coerce(lowered, rep)
-                    .expect("the join holds every operand")
-            });
-            let first = operands.next().expect("a comparison has a first operand");
-            return Ok(Expr::Compare(
-                Box::new(first),
-                ops.into_iter().zip(operands).collect(),
-            ));
+                .expect("the objects and the other values have a join");
+            return Ok(self.compare_as(ops, operands, rep));
         }
         // A function is equal to itself alone, and to an adapter of itself,
         // which has another type, as uniform values.
@@ -493,15 +485,7 @@ impl Lowering<'_, '_> {
                 true => rep,
                 false => Rep::Uniform,
             };
-            let mut operands = operands.into_iter().map(|(lowered, _)| {
-                self.coerce(lowered, rep)
-                    .expect("a uniform value holds a function")
-            });
-            let first = operands.next().expect("a comparison has a first operand");
-            return Ok(Expr::Compare(
-                Box::new(first),
-                ops.into_iter().zip(operands).collect(),
-            ));
+            return Ok(self.compare_as(ops, operands, rep));
         }
         // A union compares by the types of its values, which the module
         // tests when it runs.
@@ -521,19 +505,11 @@ impl Lowering<'_, '_> {
             return Err(unsupported(c, "an order of a union with an object"));
         }
         if operands.iter().any(union) {
-            let mut operands = operands.into_iter().map(|(lowered, _)| {
-                self.coerce(lowered, Rep::Uniform)
-                    .expect("a uniform value holds any value")
-            });
-            let first = operands.next().expect("a comparison has a first operand");
-            return Ok(Expr::Compare(
-                Box::new(first),
-                ops.into_iter().zip(operands).collect(),
-            ));
+            return Ok(self.compare_as(ops, operands, Rep::Uniform));
         }
         let is_str = |(lowered, _): &(Expr, _)| lowered.rep() == Rep::Str;
         let is_float = |(lowered, _): &(Expr, _)| lowered.rep() == Rep::Float;
-        let mut operands = if operands.iter().any(is_float) && !operands.iter().any(is_str) {
+        let operands = if operands.iter().any(is_float) && !operands.iter().any(is_str) {
             operands
                 .into_iter()
                 .map(|(lowered, operand)| float_value(lowered, operand))
@@ -547,13 +523,17 @@ impl Lowering<'_, '_> {
             operands.into_iter().map(|(lowered, _)| lowered).collect()
         } else {
             return Err(unsupported(c, "a comparison of two types"));
-        }
-        .into_iter();
-        let first = operands.next().expect("a comparison has a first operand");
-        Ok(Expr::Compare(
-            Box::new(first),
-            ops.into_iter().zip(operands).collect(),
-        ))
+        };
+        Ok(comparison(ops, operands))
+    }
+
+    /// The comparison with `ops` of `operands`, each one as a value of
+    /// `rep`, which holds them all.
+    fn compare_as(&self, ops: Vec<CmpOp>, operands: Vec<(Expr, &ast::Expr)>, rep: Rep) -> Expr {
+        let operands = (operands.into_iter())
+            .map(|(lowered, _)| self.coerce(lowered, rep).expect("a rep of every operand"))
+            .collect();
+        comparison(ops, operands)
     }
 
     /// The comparison `c`, with `ops` and the lowered `operands`, which has
@@ -1013,6 +993,14 @@ fn arith_op(op: ast::Operator) -> Option<ArithOp> {
         ast::Operator::RShift => Some(ArithOp::RShift),
         _ => None,
     }
+}
+
+/// The comparison with `ops` of `operands`, one more than the operators,
+/// which have one rep.
+fn comparison(ops: Vec<CmpOp>, operands: Vec<Expr>) -> Expr {
+    let mut operands = operands.into_iter();
+    let first = operands.next().expect("a comparison has a first operand");
+    Expr::Compare(Box::new(first), ops.into_iter().zip(operands).collect())
 }
 
 /// The method that the arithmetic operator `op` calls on the left object
