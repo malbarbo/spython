@@ -14,9 +14,8 @@ use super::params::{ParamKind, Sig, check_self, check_value_params, fill, params
 use super::resolve::TypeForm;
 use super::scope::Namespace;
 use super::shapes::{Shape, class_info, declared_shape, expr_shape, named_shape, slot_shape};
-use super::{
-    Lowering, Unit, dict_loop, module_names, private, structural, unpacked_shape, unsupported,
-};
+use super::unpack::{dict_loop, unpacked_shape};
+use super::{Lowering, Unit, module_names, private, structural, unsupported};
 use crate::Error;
 use crate::ir::{Expr, FuncId, Import, ImportId, ModuleId, Rep, Site};
 
