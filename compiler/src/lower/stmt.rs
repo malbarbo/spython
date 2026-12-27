@@ -69,7 +69,7 @@ impl<'a> Lowering<'a, '_> {
                 continue;
             }
             if let ast::Stmt::FunctionDef(def) = stmt
-                && self.scope.borrow().is_none()
+                && self.context.scope.borrow().is_none()
             {
                 lowered.extend(self.defaults(def)?);
             }
@@ -84,7 +84,7 @@ impl<'a> Lowering<'a, '_> {
                 None => self.with_names_at(stmt, || self.stmts(stmt))?,
             });
             if let ast::Stmt::FunctionDef(def) = stmt
-                && self.scope.borrow().is_none()
+                && self.context.scope.borrow().is_none()
             {
                 lowered.extend(self.bind_current(def));
             }
@@ -102,7 +102,9 @@ impl<'a> Lowering<'a, '_> {
             }
             stmt if is_added_import(stmt) => Ok(Vec::new()),
             ast::Stmt::Import(i) => self.import_modules(i),
-            ast::Stmt::ImportFrom(i) if let Some(module) = self.source_of(self.unit.get(), i) => {
+            ast::Stmt::ImportFrom(i)
+                if let Some(module) = self.source_of(self.context.unit.get(), i) =>
+            {
                 self.import_from(i, module)
             }
             ast::Stmt::ImportFrom(i) => self.import_library(i),
@@ -263,13 +265,13 @@ impl<'a> Lowering<'a, '_> {
             ) => {
                 let annotation = if self.in_prelude() && value.is_call_expr() {
                     self.rep_of(declared_shape(self.model(), ann))
-                        .map(|rep| (self.unit.get().file, value.range(), rep))
+                        .map(|rep| (self.context.unit.get().file, value.range(), rep))
                 } else {
                     None
                 };
-                let outer = self.annotation.replace(annotation);
+                let outer = self.context.annotation.replace(annotation);
                 let lowered = self.expr(value);
-                self.annotation.set(outer);
+                self.context.annotation.set(outer);
                 if let ast::Expr::Attribute(attr) = &**target {
                     return self.assign_field(attr, lowered?).map(Some);
                 }
@@ -364,7 +366,7 @@ impl<'a> Lowering<'a, '_> {
             // `declare_vars` and `func` read the names.
             ast::Stmt::Pass(_) | ast::Stmt::Global(_) => Ok(None),
             ast::Stmt::FunctionDef(def) => {
-                if self.scope.borrow().is_some() {
+                if self.context.scope.borrow().is_some() {
                     return self.inner_def(def).map(Some);
                 }
                 Ok(Some(Stmt::Def(self.def_func(def))))
@@ -539,7 +541,7 @@ impl<'a> Lowering<'a, '_> {
         if f.is_async {
             return Err(unsupported(f, "this statement"));
         }
-        let items = (self.scope.borrow().as_ref())
+        let items = (self.context.scope.borrow().as_ref())
             .and_then(|scope| scope.items.as_ref())
             .filter(|items| items.loops.contains(&f.range))
             .map(|items| items.vars.clone());
@@ -549,7 +551,7 @@ impl<'a> Lowering<'a, '_> {
             if let Ok(stmts) = self.for_items(f, &items) {
                 return Ok(stmts);
             }
-            let read = (self.scope.borrow().as_ref())
+            let read = (self.context.scope.borrow().as_ref())
                 .and_then(|scope| scope.items.as_ref())
                 .is_some_and(|items| items.tuple);
             if !read {
@@ -578,9 +580,9 @@ impl<'a> Lowering<'a, '_> {
             let loads = reads
                 .iter()
                 .map(|range| (*range, Substitute::Local(*var, *rep)));
-            self.substitutes.borrow_mut().extend(loads);
+            self.context.substitutes.borrow_mut().extend(loads);
             let body = self.body(&f.body);
-            (self.substitutes.borrow_mut()).retain(|(range, _)| !reads.contains(range));
+            (self.context.substitutes.borrow_mut()).retain(|(range, _)| !reads.contains(range));
             bodies.push(body?);
         }
         let else_ = self.body(&f.orelse)?;
@@ -1238,11 +1240,11 @@ impl<'a> Lowering<'a, '_> {
     }
 
     fn return_(&self, r: &ast::StmtReturn) -> Result<Stmt, Error> {
-        let yields = (self.scope.borrow().as_ref()).and_then(|scope| scope.yields);
+        let yields = (self.context.scope.borrow().as_ref()).and_then(|scope| scope.yields);
         if let Some(yields) = yields {
             return self.return_of_generator(r, yields);
         }
-        let (ret, not_implemented) = match self.scope.borrow().as_ref() {
+        let (ret, not_implemented) = match self.context.scope.borrow().as_ref() {
             Some(scope) if scope.doctest.is_none() => (scope.ret, scope.not_implemented),
             _ => return Err(unsupported(r, "a return outside a function")),
         };

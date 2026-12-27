@@ -9,7 +9,7 @@ use std::rc::Rc;
 use ruff_text_size::{Ranged, TextRange};
 
 use super::class::generated_call;
-use super::{Error, Lowering, Op, TypeArg, Unit};
+use super::{Context, Error, Lowering, Op, TypeArg, Unit};
 use crate::ir::{Expr, FuncId, Rep, Site, Stmt};
 
 /// The code of a [`Late`] function for the classes of the program, and
@@ -35,6 +35,9 @@ struct Asker<'a, 'db> {
     unit: &'a Unit<'a, 'db>,
     types: Vec<(String, TypeArg)>,
     ops: Vec<(String, Op)>,
+    /// The call or the subscript around the call of the function, whose range
+    /// a conversion in the code takes.
+    converting: Option<TextRange>,
     /// The expression of the program that asked for the function, with its
     /// file, where an error of a later round points.
     origin: Option<(&'a Unit<'a, 'db>, TextRange)>,
@@ -72,23 +75,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let reps = args.iter().map(Expr::rep).collect();
         let func = self.generated_in_scope(reps, ret, || body(self, found.clone()))?;
         if any {
-            // A later round writes the code again outside the call or the
-            // subscript, whose range a conversion in the code still takes.
-            let converting = self.converting.get();
-            let body = move |this: &Self, classes| {
-                let outer = this.converting.replace(converting);
-                let code = body(this, classes);
-                this.converting.set(outer);
-                code
-            };
             let asker = Asker {
-                unit: self.unit.get(),
-                types: self.types.borrow().clone(),
-                ops: self.ops.borrow().clone(),
+                unit: self.context.unit.get(),
+                types: self.context.types.borrow().clone(),
+                ops: self.context.ops.borrow().clone(),
+                converting: self.context.converting.get(),
                 origin: if self.in_prelude() {
-                    self.program_node.get()
+                    self.context.program_node.get()
                 } else {
-                    Some((self.unit.get(), node.range()))
+                    Some((self.context.unit.get(), node.range()))
                 },
             };
             self.push_late(func, false, Some(asker), Some(found), classes, body);
@@ -190,11 +185,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let code = match asker {
                 None => run(),
                 Some(asker) => {
-                    let node = self.program_node.replace(asker.origin);
-                    let raises = self.raises.get();
-                    let code = self.in_context(asker.unit, asker.types, asker.ops, run);
-                    self.raises.set(raises);
-                    self.program_node.set(node);
+                    let context = Context::new(asker.unit, asker.types, asker.ops, asker.origin);
+                    context.converting.set(asker.converting);
+                    let (code, _) = self.entering(context, run);
                     // No lowering of the program is under the rewrite, so an
                     // error of the prelude takes the expression that asked.
                     let code = match asker.unit.prelude() {

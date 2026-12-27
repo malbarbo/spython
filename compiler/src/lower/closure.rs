@@ -35,7 +35,7 @@ impl<'a> Lowering<'a, '_> {
         if self.in_doctest() {
             return Err(unsupported(expr, "a lambda in a doctest"));
         }
-        if (self.scope.borrow().as_ref()).is_some_and(|scope| scope.class.is_some()) {
+        if (self.context.scope.borrow().as_ref()).is_some_and(|scope| scope.class.is_some()) {
             return Err(unsupported(expr, "a lambda in the body of a class"));
         }
         let Some(Rep::Func(ty)) = self.rep_of(expr_shape(self.model(), expr)) else {
@@ -102,6 +102,7 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(def, "a def in a doctest"));
         }
         let (var, rep) = self
+            .context
             .scope
             .borrow()
             .as_ref()
@@ -122,7 +123,7 @@ impl<'a> Lowering<'a, '_> {
         let code = match scope.yields {
             Some(yields) => {
                 let captures = scope.captures.clone();
-                let name = qualified_name(self.unit.get().suite, def);
+                let name = qualified_name(self.context.unit.get().suite, def);
                 let (vars, body) =
                     self.generator_maker(name, (scope, body), (&params, Rep::Uniform), yields);
                 self.define_code_with(ty, (vars, params.len()), &captures, body)
@@ -264,7 +265,7 @@ impl<'a> Lowering<'a, '_> {
                 });
                 continue;
             }
-            let scope = self.scope.borrow();
+            let scope = self.context.scope.borrow();
             let Some(scope) = scope.as_ref() else {
                 continue;
             };
@@ -325,7 +326,7 @@ impl<'a> Lowering<'a, '_> {
     /// variable in a cell may change after the test that narrowed its type.
     pub(super) fn captured(&self, name: &ast::ExprName) -> Result<Option<Expr>, Error> {
         let id = name.id.as_str();
-        let found = (self.scope.borrow().as_ref()).and_then(|scope| {
+        let found = (self.context.scope.borrow().as_ref()).and_then(|scope| {
             let (index, capture) = scope.capture(id)?;
             Some((index, capture.clone()))
         });
@@ -364,7 +365,8 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if the function that the lowering is in captures
     /// `name`, `false` otherwise.
     pub(super) fn captures(&self, name: &str) -> bool {
-        self.scope
+        self.context
+            .scope
             .borrow()
             .as_ref()
             .is_some_and(|scope| scope.capture(name).is_some())
@@ -377,9 +379,13 @@ impl<'a> Lowering<'a, '_> {
         scope: Scope,
         lower: impl FnOnce() -> Result<T, Error>,
     ) -> (Scope, Result<T, Error>) {
-        let outer = self.scope.replace(Some(scope));
+        let outer = self.context.scope.replace(Some(scope));
         let result = lower();
-        let inner = self.scope.replace(outer).expect("the scope of the code");
+        let inner = self
+            .context
+            .scope
+            .replace(outer)
+            .expect("the scope of the code");
         (inner, result)
     }
 

@@ -59,7 +59,7 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if a target binds an attribute of the class whose body
     /// the code is, `false` otherwise.
     fn binds_attribute(&self) -> bool {
-        (self.scope.borrow().as_ref())
+        (self.context.scope.borrow().as_ref())
             .is_some_and(|scope| scope.class.is_some() && scope.comprehension.open.is_empty())
     }
 
@@ -113,7 +113,7 @@ impl<'a> Lowering<'a, '_> {
     /// the attribute of the class in the body of one, or else a global of
     /// the module.
     pub(super) fn find_var(&self, name: &str) -> Option<(Place, Rep)> {
-        match self.scope.borrow().as_ref() {
+        match self.context.scope.borrow().as_ref() {
             Some(Scope {
                 class: Some(body), ..
             }) => self
@@ -136,7 +136,7 @@ impl<'a> Lowering<'a, '_> {
     /// parameters.
     pub(super) fn named(&self, named: &ast::ExprNamed) -> Result<Expr, Error> {
         let name = named_target(named);
-        if let Some(scope) = self.scope.borrow().as_ref() {
+        if let Some(scope) = self.context.scope.borrow().as_ref() {
             if scope.class.is_some() {
                 return Err(unsupported(named, "a := in the body of a class"));
             }
@@ -190,7 +190,7 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if the code reads the names of the class, in its body,
     /// `false` otherwise. In a comprehension, only the first iterable does.
     pub(super) fn reads_class_names(&self) -> bool {
-        self.scope.borrow().as_ref().is_some_and(|scope| {
+        self.context.scope.borrow().as_ref().is_some_and(|scope| {
             scope.class.is_some() && !scope.comprehension.open.iter().any(|open| open.started)
         })
     }
@@ -200,7 +200,7 @@ impl<'a> Lowering<'a, '_> {
         if !self.reads_class_names() {
             return None;
         }
-        let scope = self.scope.borrow();
+        let scope = self.context.scope.borrow();
         let mut names = scope.as_ref()?.namespace.iter().rev();
         let value = names.find(|bound| bound.name == name)?.value;
         (!matches!(value, ClassValue::Missing)).then_some(value)
@@ -234,6 +234,7 @@ impl<'a> Lowering<'a, '_> {
             || (self.body_value(name)).is_some_and(|value| !matches!(value, ClassValue::Unread))
             || self.captures(name)
             || self
+                .context
                 .scope
                 .borrow()
                 .as_ref()
@@ -245,7 +246,7 @@ impl<'a> Lowering<'a, '_> {
     /// function with the name of the type parameter, and from a default,
     /// which runs outside the `def`.
     pub(super) fn reads_type_param(&self, name: &ast::ExprName) -> bool {
-        self.unit.get().names_type_param(name)
+        self.context.unit.get().names_type_param(name)
             && matches!(expr_shape(self.model(), name), Some(Shape::TypeForm))
     }
 
@@ -267,7 +268,13 @@ impl<'a> Lowering<'a, '_> {
             }
             return Ok(Expr::NotImplemented);
         }
-        if let Some((_, op)) = self.ops.borrow().iter().find(|(param, _)| param == id) {
+        if let Some((_, op)) = self
+            .context
+            .ops
+            .borrow()
+            .iter()
+            .find(|(param, _)| param == id)
+        {
             return Ok(Expr::Int(op.code()));
         }
         if let Some((place, rep)) = self.comprehension_var(id) {
@@ -299,7 +306,7 @@ impl<'a> Lowering<'a, '_> {
         if let Some(class) = self.class_of_cls(name) {
             return Ok(self.value_of_class(class, self.site(name.range())));
         }
-        let local = match self.scope.borrow().as_ref() {
+        let local = match self.context.scope.borrow().as_ref() {
             Some(scope) if scope.is_local(id) => Some(
                 scope
                     .vars
@@ -319,7 +326,7 @@ impl<'a> Lowering<'a, '_> {
         // `module_names` refuses a module that assigns it, so it always has
         // the name of the module.
         if id == "__name__" && !self.in_prelude() {
-            return Ok(Expr::Str(self.unit.get().name().to_owned()));
+            return Ok(Expr::Str(self.context.unit.get().name().to_owned()));
         }
         self.refuse_type(name)?;
         let global = match self.in_prelude() {
@@ -382,7 +389,8 @@ impl<'a> Lowering<'a, '_> {
         // The module may assign the global while a generator is stopped, and
         // the checker gives a name of a generator expression the type that
         // it has where the expression is.
-        let later = (self.scope.borrow().as_ref()).is_some_and(|scope| scope.yields.is_some())
+        let later = (self.context.scope.borrow().as_ref())
+            .is_some_and(|scope| scope.yields.is_some())
             && self.namespace().borrow().rebound.contains(id);
         match later {
             true => self.narrowed_place(name, load, "the global", name.range()),
@@ -433,11 +441,11 @@ impl<'a> Lowering<'a, '_> {
         // of the `except` loses its value, and the lowering reads the names
         // of a `del` the same way.
         let unbound =
-            (self.scope.borrow().as_ref()).is_some_and(|scope| scope.unbound.contains(id));
+            (self.context.scope.borrow().as_ref()).is_some_and(|scope| scope.unbound.contains(id));
         if !doctest && !unbound && is_definitely_bound(self.model(), name) {
             return Ok(None);
         }
-        if let Some(scope) = self.scope.borrow_mut().as_mut() {
+        if let Some(scope) = self.context.scope.borrow_mut().as_mut() {
             scope.vars.get_mut(var).flagged = true;
         }
         let error = if doctest {
@@ -534,7 +542,7 @@ impl<'a> Lowering<'a, '_> {
         let unbound = (self.namespace().borrow().unbound).contains(name.id.as_str());
         // It does not tell it in a comprehension either, nor in the bases of a
         // class with type parameters.
-        if self.scope.borrow().is_none()
+        if self.context.scope.borrow().is_none()
             && !unbound
             && (is_definitely_bound(self.model(), name)
                 || self.bound_before(name.id.as_str(), name.start()))
@@ -544,8 +552,8 @@ impl<'a> Lowering<'a, '_> {
         self.refuse_class_name(name)?;
         // The body of a class runs once, at the `class` statement, and the
         // checker does not tell which names of the module have a value there.
-        let class =
-            (self.scope.borrow().as_ref()).and_then(|scope| Some(scope.class.as_ref()?.start));
+        let class = (self.context.scope.borrow().as_ref())
+            .and_then(|scope| Some(scope.class.as_ref()?.start));
         if let Some(start) = class
             && !unbound
             && self.bound_before(name.id.as_str(), start)
@@ -556,7 +564,7 @@ impl<'a> Lowering<'a, '_> {
             // Without a value, the read takes the builtin of the name. The
             // module reads it in order, and a function or a class reads it
             // later, when the global almost always has its value.
-            if self.scope.borrow().is_none() {
+            if self.context.scope.borrow().is_none() {
                 return Err(unsupported(name, "a name that may be a builtin"));
             }
             let text = format!(
@@ -574,7 +582,7 @@ impl<'a> Lowering<'a, '_> {
         }
         // The `NameError` in the body of a class suggests a name of the
         // namespace of the class, which the compiler does not keep.
-        if let Some(scope) = self.scope.borrow().as_ref()
+        if let Some(scope) = self.context.scope.borrow().as_ref()
             && scope
                 .namespace
                 .iter()
@@ -586,7 +594,7 @@ impl<'a> Lowering<'a, '_> {
         // An object of an `Enum` has attributes such as `_value_` that the
         // compiler does not list.
         if name.id.starts_with('_')
-            && let Some(scope) = self.scope.borrow().as_ref()
+            && let Some(scope) = self.context.scope.borrow().as_ref()
             && let Some((_, Rep::Object(class))) = scope.self_var()
             && self.is_enum(class)
         {
@@ -594,7 +602,7 @@ impl<'a> Lowering<'a, '_> {
         }
         // The suggestion of `self.x` depends on whether `__init__` has
         // assigned the field `x` yet.
-        let self_class = (self.scope.borrow().as_ref()).and_then(Scope::self_var);
+        let self_class = (self.context.scope.borrow().as_ref()).and_then(Scope::self_var);
         if let Some((_, Rep::Object(class))) = self_class
             && self.may_lack_field(class, name)
         {

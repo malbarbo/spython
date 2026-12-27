@@ -114,9 +114,9 @@ impl Lowering<'_, '_> {
     /// The value of `lower`, with `node`, a call, a subscript or a
     /// statement on an item, as the node that converts its operands.
     pub(super) fn converting<T>(&self, node: &impl Ranged, lower: impl FnOnce() -> T) -> T {
-        let outer = self.converting.replace(Some(node.range()));
+        let outer = self.context.converting.replace(Some(node.range()));
         let value = lower();
-        self.converting.set(outer);
+        self.context.converting.set(outer);
         value
     }
 
@@ -124,6 +124,7 @@ impl Lowering<'_, '_> {
     /// `__float__`, which is the call or the subscript that holds it.
     pub(super) fn conversion_site(&self, operand: &impl Ranged) -> Site {
         let range = self
+            .context
             .converting
             .get()
             .filter(|range| range.contains_range(operand.range()))

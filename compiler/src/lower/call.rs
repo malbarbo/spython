@@ -176,7 +176,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(Named::Redefined(current, defs)) = &named {
             let known = match &target {
                 Some(CallTarget::Function(def))
-                    if call.func.is_name_expr() && self.scope.borrow().is_none() =>
+                    if call.func.is_name_expr() && self.context.scope.borrow().is_none() =>
                 {
                     self.funcs.borrow().ids.get(def).copied()
                 }

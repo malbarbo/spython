@@ -153,7 +153,7 @@ fn lower_program(
         outcome: vars.add_unnamed(Rep::Int),
     });
     let lowering = Lowering {
-        unit: Cell::new(unit),
+        context: Context::new(unit, Vec::new(), Vec::new(), None),
         units: &units,
         tests,
         options,
@@ -189,10 +189,6 @@ fn lower_program(
         method_names: RefCell::new(HashMap::new()),
         inner_defs: RefCell::new(HashMap::new()),
         prelude_loads: RefCell::new(Vec::new()),
-        module_handlers: Cell::new(0),
-        scope: RefCell::new(None),
-        comprehension: RefCell::default(),
-        substitutes: RefCell::default(),
         lines: RefCell::new(HashMap::new()),
         lowered: RefCell::new(HashMap::new()),
         prelude_funcs: RefCell::new(HashMap::new()),
@@ -200,9 +196,6 @@ fn lower_program(
         structurals: RefCell::default(),
         protocols: RefCell::default(),
         prelude_params: RefCell::new(HashMap::new()),
-        types: RefCell::new(Vec::new()),
-        ops: RefCell::new(Vec::new()),
-        raises: Cell::new(false),
         exception_news: RefCell::new(HashMap::new()),
         copy_news: RefCell::new(HashMap::new()),
         arg_str: Cell::new(None),
@@ -216,16 +209,13 @@ fn lower_program(
         module_hints: RefCell::default(),
         object_steps: RefCell::default(),
         identity: RefCell::new(Identity::Roots(Vec::new())),
-        converting: Cell::new(None),
         converts: Cell::new(false),
         object_str: Cell::new(false),
         any_args: Cell::new(false),
-        annotation: Cell::new(None),
         uniform_hash: Cell::new(None),
         late: RefCell::new(Vec::new()),
         late_seen: Cell::new((0, 0, 0, 0, false)),
         reads_classes: Cell::new(false),
-        program_node: Cell::new(None),
         program_iterators: Cell::new(false),
         sized_iterables: Cell::new(false),
     };
@@ -659,9 +649,103 @@ enum Substitute {
     Local(VarId, Rep),
 }
 
-struct Lowering<'a, 'db> {
+/// What the lowering knows of the code around the place that it is at. The
+/// lowering of other code, as a function of the prelude that an expression
+/// calls, runs in a context of its own, as [`Lowering::entering`] says.
+struct Context<'a, 'db> {
     /// The file of the code that the lowering is in.
     unit: Cell<&'a Unit<'a, 'db>>,
+    /// The number of handlers of a `try` around the code of the module.
+    module_handlers: Cell<usize>,
+    /// The function whose body the lowering is in, and `None` in the code
+    /// of the module.
+    scope: RefCell<Option<Scope>>,
+    /// The comprehensions around the code of the module.
+    comprehension: RefCell<Comprehension>,
+    /// The value that the lowering gives for each node, by its range, in
+    /// place of the lowering of the node.
+    substitutes: RefCell<Vec<(TextRange, Substitute)>>,
+    /// The rep of each type variable of the copy of a generic function of
+    /// the prelude whose signature or body the lowering is in.
+    types: RefCell<Vec<(String, TypeArg)>>,
+    /// The operator of each parameter of the type `Op` of the copy of a
+    /// function of the prelude whose body the lowering is in.
+    ops: RefCell<Vec<(String, Op)>>,
+    /// Whether the code of the function of the prelude that the lowering
+    /// is in has an instruction that may raise.
+    raises: Cell<bool>,
+    /// The range of the innermost call or subscript being lowered, which
+    /// CPython marks when it converts an operand by `__index__` or
+    /// `__float__`.
+    converting: Cell<Option<TextRange>>,
+    /// The file and the range of the value of the annotated assignment of
+    /// the prelude that the lowering is in, when the value is a call, with
+    /// the rep of its annotation. The checker gives no type to a call of
+    /// `array_new`, which takes the type of its array from the annotation
+    /// when the call is the value.
+    annotation: Cell<Option<(File, TextRange, Rep)>>,
+    /// The innermost expression of the program that the lowering is at,
+    /// where an error of the prelude points.
+    program_node: Cell<Option<(&'a Unit<'a, 'db>, TextRange)>>,
+}
+
+impl<'a, 'db> Context<'a, 'db> {
+    /// The context at the start of code in the file `unit`, with the reps of
+    /// the type variables `types` and the operators `ops`, that `program_node`
+    /// asked for.
+    fn new(
+        unit: &'a Unit<'a, 'db>,
+        types: Vec<(String, TypeArg)>,
+        ops: Vec<(String, Op)>,
+        program_node: Option<(&'a Unit<'a, 'db>, TextRange)>,
+    ) -> Self {
+        Self {
+            unit: Cell::new(unit),
+            module_handlers: Cell::new(0),
+            scope: RefCell::new(None),
+            comprehension: RefCell::default(),
+            substitutes: RefCell::default(),
+            types: RefCell::new(types),
+            ops: RefCell::new(ops),
+            raises: Cell::new(false),
+            converting: Cell::new(None),
+            annotation: Cell::new(None),
+            program_node: Cell::new(program_node),
+        }
+    }
+
+    /// Exchanges each field with the one of `other`. The pattern has every
+    /// field, so a new one does not compile until it is here.
+    fn swap(&self, other: &Self) {
+        let Self {
+            unit,
+            module_handlers,
+            scope,
+            comprehension,
+            substitutes,
+            types,
+            ops,
+            raises,
+            converting,
+            annotation,
+            program_node,
+        } = self;
+        unit.swap(&other.unit);
+        module_handlers.swap(&other.module_handlers);
+        scope.swap(&other.scope);
+        comprehension.swap(&other.comprehension);
+        substitutes.swap(&other.substitutes);
+        types.swap(&other.types);
+        ops.swap(&other.ops);
+        raises.swap(&other.raises);
+        converting.swap(&other.converting);
+        annotation.swap(&other.annotation);
+        program_node.swap(&other.program_node);
+    }
+}
+
+struct Lowering<'a, 'db> {
+    context: Context<'a, 'db>,
     /// The modules of the program by their [`ModuleId`], the main one first.
     units: &'a [Unit<'a, 'db>],
     /// The doctests of a program that tests its file.
@@ -746,16 +830,6 @@ struct Lowering<'a, 'db> {
     /// module in the prelude. [`Self::ordered_prelude_loads`] gives the
     /// order that they run.
     prelude_loads: RefCell<Vec<(usize, FuncId)>>,
-    /// The number of handlers of a `try` around the code of the module.
-    module_handlers: Cell<usize>,
-    /// The function whose body the lowering is in, and `None` in the code
-    /// of the module.
-    scope: RefCell<Option<Scope>>,
-    /// The comprehensions around the code of the module.
-    comprehension: RefCell<Comprehension>,
-    /// The value that the lowering gives for each node, by its range, in
-    /// place of the lowering of the node.
-    substitutes: RefCell<Vec<(TextRange, Substitute)>>,
     /// The line of the frame of each line of each function, and of the
     /// module, by the path and the name of the frame, and the number of the
     /// line.
@@ -779,15 +853,6 @@ struct Lowering<'a, 'db> {
     structurals: RefCell<Vec<structural::Structural>>,
     /// The protocols of the program, in the order of their statements.
     protocols: RefCell<Vec<protocol::Protocol<'a, 'db>>>,
-    /// The rep of each type variable of the copy of a generic function of
-    /// the prelude whose signature or body the lowering is in.
-    types: RefCell<Vec<(String, TypeArg)>>,
-    /// The operator of each parameter of the type `Op` of the copy of a
-    /// function of the prelude whose body the lowering is in.
-    ops: RefCell<Vec<(String, Op)>>,
-    /// Whether the code of the function of the prelude that the lowering
-    /// is in has an instruction that may raise.
-    raises: Cell<bool>,
     /// The function that creates an exception of each class of
     /// `exceptions.py` that the program raises, by the class.
     exception_news: RefCell<HashMap<ClassId, FuncId>>,
@@ -826,10 +891,6 @@ struct Lowering<'a, 'db> {
     /// Whether a class of the program has `__index__` or `__float__`.
     /// Without one, no operand of a call or a subscript converts.
     converts: Cell<bool>,
-    /// The range of the innermost call or subscript being lowered, which
-    /// CPython marks when it converts an operand by `__index__` or
-    /// `__float__`.
-    converting: Cell<Option<TextRange>>,
     /// Whether the program writes or gives the `str` of a value of
     /// `object`, which may be an object of a copy that the lowering makes
     /// later.
@@ -838,12 +899,6 @@ struct Lowering<'a, 'db> {
     /// not a `str` or with more than one argument, or assigns to `args` of
     /// an exception, whose `str` then needs the `str` of any value.
     any_args: Cell<bool>,
-    /// The file and the range of the value of the annotated assignment of
-    /// the prelude that the lowering is in, when the value is a call, with
-    /// the rep of its annotation. The checker gives no type to a call of
-    /// `array_new`, which takes the type of its array from the annotation
-    /// when the call is the value.
-    annotation: Cell<Option<(File, TextRange, Rep)>>,
     /// The function that gives the `hash` of a uniform value, once a table
     /// needs it.
     uniform_hash: Cell<Option<FuncId>>,
@@ -855,9 +910,6 @@ struct Lowering<'a, 'db> {
     /// Whether the lowering read the list of all the classes, which
     /// [`Lowering::reading_classes`] tells.
     reads_classes: Cell<bool>,
-    /// The innermost expression of the program that the lowering is at,
-    /// where an error of the prelude points.
-    program_node: Cell<Option<(&'a Unit<'a, 'db>, TextRange)>>,
     /// `true` when a class of the program has a `__next__`.
     program_iterators: Cell<bool>,
     /// `true` when a class of the program has `__iter__` and `__len__`,
@@ -1532,16 +1584,16 @@ impl Scope {
 
 impl<'a, 'db> Lowering<'a, 'db> {
     fn model(&self) -> &'a SemanticModel<'db> {
-        self.unit.get().model
+        self.context.unit.get().model
     }
 
     /// The names of the module that the lowering is in.
     fn namespace(&self) -> &'a RefCell<Namespace> {
-        &self.unit.get().names
+        &self.context.unit.get().names
     }
 
     fn source(&self) -> &'a str {
-        self.unit.get().source
+        self.context.unit.get().source
     }
 
     /// Declares the names of the modules of the program. Each kind of name
@@ -1675,7 +1727,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.declare_inner(def)?;
         }
         let keep = |name: &str| {
-            self.scope
+            self.context
+                .scope
                 .borrow()
                 .as_ref()
                 .is_none_or(|scope| scope.is_local(name))
@@ -1763,7 +1816,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares that the variable `name` of the scope of the code may lose
     /// its value after the checker sees that it has one.
     fn declare_unbound(&self, name: &str) {
-        match self.scope.borrow_mut().as_mut() {
+        match self.context.scope.borrow_mut().as_mut() {
             Some(scope) => scope.unbound.insert(name.to_string()),
             None => (self.namespace().borrow_mut().unbound).insert(name.to_string()),
         };
@@ -2049,7 +2102,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if let ast::Expr::Name(name) = target
                     && self.holds_type(*declared, value)
                 {
-                    if self.scope.borrow().is_some() {
+                    if self.context.scope.borrow().is_some() {
                         return Err(unsupported(value, "a type in a variable of a function"));
                     }
                     self.declare_var(name.id.as_str(), Rep::Bool, value)?;
@@ -2147,7 +2200,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     fn declare_var(&self, name: &str, rep: Rep, value: &impl Ranged) -> Result<(), Error> {
-        let mut scope = self.scope.borrow_mut();
+        let mut scope = self.context.scope.borrow_mut();
         let mut names = self.namespace().borrow_mut();
         let mut module = self.vars.borrow_mut();
         let (ids, vars) = match scope.as_mut() {
@@ -2219,7 +2272,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             id,
             Sig {
                 doctest,
-                ..Sig::new(self.unit.get(), Some(def), (params, fills, ret))
+                ..Sig::new(self.context.unit.get(), Some(def), (params, fills, ret))
             },
         );
         if let Some(first) = names.funcs.insert(name.to_owned(), func) {
@@ -2271,6 +2324,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let ty = self.func_type_with(params, ret, defaults);
         self.inner_defs.borrow_mut().insert(id, (def, ty));
         let local = self
+            .context
             .scope
             .borrow()
             .as_ref()
@@ -2469,30 +2523,38 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The body of the function, lowered in its own scope and in its file,
-    /// with the reps of its type variables.
-    fn func(&self, id: FuncId) -> Result<Func, Error> {
+    /// with the reps of its type variables, together with `true` if the code
+    /// has an instruction of the prelude that may raise, `false` otherwise.
+    fn func(&self, id: FuncId) -> (Result<Func, Error>, bool) {
         let sig = self.funcs.borrow().get(id).clone();
-        let (types, ops) = (sig.types.clone(), sig.ops.clone());
-        let func = self.in_context(sig.unit, types, ops, || self.func_of(&sig));
-        sig.unit.name_file(func)
+        let context = self.context_in(sig.unit, sig.types.clone(), sig.ops.clone());
+        let (func, context) = self.entering(context, || self.func_of(&sig));
+        (sig.unit.name_file(func), context.raises.get())
     }
 
-    /// Runs `f`, which lowers code of another file in the middle of an
-    /// expression, without what the lowering knows of the code around the
-    /// expression.
-    fn away<T>(&self, f: impl FnOnce() -> T) -> T {
-        let scope = self.scope.take();
-        let comprehension = self.comprehension.take();
-        let handlers = self.module_handlers.take();
-        let substitutes = self.substitutes.take();
-        let converting = self.converting.take();
+    /// Runs `f`, which lowers other code than the one that the lowering is
+    /// at, in `context`, and returns its result with the context at its end.
+    fn entering<T>(
+        &self,
+        context: Context<'a, 'db>,
+        f: impl FnOnce() -> T,
+    ) -> (T, Context<'a, 'db>) {
+        self.context.swap(&context);
         let value = f();
-        self.converting.set(converting);
-        self.substitutes.replace(substitutes);
-        self.module_handlers.set(handlers);
-        self.comprehension.replace(comprehension);
-        self.scope.replace(scope);
-        value
+        self.context.swap(&context);
+        (value, context)
+    }
+
+    /// The context of code in the file `unit`, with the reps of the type
+    /// variables `types` and the operators `ops`, that the expression of the
+    /// program that the lowering is at asked for.
+    fn context_in(
+        &self,
+        unit: &'a Unit<'a, 'db>,
+        types: Vec<(String, TypeArg)>,
+        ops: Vec<(String, Op)>,
+    ) -> Context<'a, 'db> {
+        Context::new(unit, types, ops, self.context.program_node.get())
     }
 
     /// Runs `f` in the file `unit`, a module of the program.
@@ -2504,8 +2566,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         unit.name_file(self.in_context(unit, Vec::new(), Vec::new(), f))
     }
 
-    /// Runs `f` in the file `unit`, with the reps of the type variables
-    /// `types` and the operators `ops`.
+    /// Runs `f` in the context of [`Self::context_in`]. The code that asked
+    /// for it may raise if `f` may.
     fn in_context<T>(
         &self,
         unit: &'a Unit<'a, 'db>,
@@ -2513,13 +2575,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         ops: Vec<(String, Op)>,
         f: impl FnOnce() -> T,
     ) -> T {
-        let outer = self.unit.replace(unit);
-        let types = self.types.replace(types);
-        let ops = self.ops.replace(ops);
-        let value = f();
-        self.ops.replace(ops);
-        self.types.replace(types);
-        self.unit.set(outer);
+        let (value, context) = self.entering(self.context_in(unit, types, ops), f);
+        if context.raises.get() {
+            self.context.raises.set(true);
+        }
         value
     }
 
@@ -2549,8 +2608,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some((first, count)) => Some(self.items(def, &sig.params, (first, count))?),
             None => None,
         };
-        *self.scope.borrow_mut() = Some(scope);
-        if (self.scope.borrow().as_ref())
+        *self.context.scope.borrow_mut() = Some(scope);
+        if (self.context.scope.borrow().as_ref())
             .and_then(|scope| scope.items.as_ref())
             .is_some_and(|items| items.tuple)
         {
@@ -2559,11 +2618,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let body = self.def_body(def, &bindings, sig.ret, sig.doctest)?;
         let rest = self.rest_tuple(sig);
         let body = rest.into_iter().chain(body).collect();
-        let scope = self.scope.take().expect("the scope of the function");
+        let scope = self
+            .context
+            .scope
+            .take()
+            .expect("the scope of the function");
         let frame = !self.in_prelude() || scope.frame.is_some();
         let (vars, body) = match scope.yields {
             Some(yields) => {
-                let name = qualified_name(self.unit.get().suite, def);
+                let name = qualified_name(self.context.unit.get().suite, def);
                 self.generator_maker(name, (scope, body), (&sig.params, sig.ret), yields)
             }
             None => (scope.vars.vars.list, body),
@@ -2603,7 +2666,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let ast::Expr::Name(name) = expr else {
             return false;
         };
-        (self.scope.borrow().as_ref())
+        (self.context.scope.borrow().as_ref())
             .and_then(|scope| scope.items.as_ref())
             .is_some_and(|items| items.name == name.id.as_str())
     }
@@ -2611,13 +2674,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Gives `*args` its variable, in a copy with a parameter for each
     /// item, once the function reads the tuple.
     pub(super) fn declare_rest_tuple(&self, node: &impl Ranged) -> Result<(), Error> {
-        let item = (self.scope.borrow().as_ref())
+        let item = (self.context.scope.borrow().as_ref())
             .and_then(|scope| scope.items.as_ref())
             .map(|items| items.item.clone())
             .expect("the items of *args");
         let rep = (self.rep_of(Some(Shape::TupleOf(Box::new(item)))))
             .ok_or_else(|| unsupported(node, "a parameter of this type"))?;
-        let mut scope = self.scope.borrow_mut();
+        let mut scope = self.context.scope.borrow_mut();
         let scope = scope.as_mut().expect("the scope of the function");
         let items = scope.items.as_mut().expect("the items of *args");
         items.tuple = true;
@@ -2630,7 +2693,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// reads the tuple.
     fn rest_tuple(&self, sig: &Sig<'a, 'db>) -> Option<Stmt> {
         let (first, count) = sig.rest_items?;
-        let (name, item) = (self.scope.borrow().as_ref())
+        let (name, item) = (self.context.scope.borrow().as_ref())
             .and_then(|scope| scope.items.as_ref())
             .filter(|items| items.tuple)
             .map(|items| (items.name.clone(), items.item.clone()))?;
@@ -2724,7 +2787,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(_) => None,
             None => self.yields_of(def)?,
         };
-        if let Some(scope) = self.scope.borrow_mut().as_mut() {
+        if let Some(scope) = self.context.scope.borrow_mut().as_mut() {
             scope.yields = yields;
         }
         self.declare_local_imports(bindings)?;
@@ -2785,7 +2848,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Some(none) => Stmt::Return(Some(none)),
                 // typeshed says that the function gives a value, as the
                 // comment at the end of `hsv_to_rgb` does.
-                None if self.unit.get().library.is_some() => {
+                None if self.context.unit.get().library.is_some() => {
                     let text = format!("{} of the library ended without a return", def.name);
                     self.raise_stmt(
                         Class::Limit,
@@ -2808,7 +2871,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// variable that needs one in a cell.
     fn declare_cells(&self, def: &ast::StmtFunctionDef) -> Result<(), Error> {
         let params: Vec<&str> = params_of(def).map(|param| param.name().as_str()).collect();
-        let mut scope = self.scope.borrow_mut();
+        let mut scope = self.context.scope.borrow_mut();
         let scope = scope.as_mut().expect("the scope of the function");
         let inner = capture::captures(
             &params,
@@ -2827,7 +2890,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// A new variable of `rep` that no name of the program reads, local to
     /// the function that the lowering is in, or global in the module.
     fn hidden_var(&self, rep: Rep) -> Place {
-        match self.scope.borrow_mut().as_mut() {
+        match self.context.scope.borrow_mut().as_mut() {
             Some(scope) => Place::Local(scope.vars.add_unnamed(rep)),
             None => Place::Global(self.vars.borrow_mut().add_unnamed(rep)),
         }
@@ -3053,9 +3116,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         lower: impl FnOnce() -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
         let reads = (held.iter()).map(|(range, held)| (*range, Substitute::Once(read_held(*held))));
-        self.substitutes.borrow_mut().extend(reads);
+        self.context.substitutes.borrow_mut().extend(reads);
         let value = lower();
-        let mut substitutes = self.substitutes.borrow_mut();
+        let mut substitutes = self.context.substitutes.borrow_mut();
         let count = substitutes.len();
         substitutes.retain(|(range, _)| held.iter().all(|(held, _)| held != range));
         let unread = substitutes.len() != count;
@@ -3070,7 +3133,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The value that [`Self::substitutes`] has for `node`, and `None` for
     /// a node without one. A value for one read leaves the list.
     fn substitute(&self, node: &impl Ranged) -> Option<Expr> {
-        let mut substitutes = self.substitutes.borrow_mut();
+        let mut substitutes = self.context.substitutes.borrow_mut();
         let i = (substitutes.iter()).position(|(range, _)| *range == node.range())?;
         if let Some((_, Substitute::Local(var, rep))) = substitutes.get(i) {
             return Some(read((Place::Local(*var), *rep)));
@@ -3226,7 +3289,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `fills`, which may raise when `raises` is `true`.
     fn reserve_with(&self, params: Vec<Rep>, ret: Rep, fills: Vec<Fill>, raises: bool) -> FuncId {
         self.funcs.borrow_mut().add_generated(
-            Sig::new(self.unit.get(), None, (params, fills, ret)),
+            Sig::new(self.context.unit.get(), None, (params, fills, ret)),
             raises,
         )
     }
@@ -3482,6 +3545,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.bound_type(func).map(Rep::Func)
             }
             Shape::TypeVar(var) => self
+                .context
                 .types
                 .borrow()
                 .iter()
@@ -3554,7 +3618,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// is in stands for what it stands for there.
     fn type_arg(&self, shape: Shape) -> Option<TypeArg> {
         if let Shape::TypeVar(var) = &shape {
-            let types = self.types.borrow();
+            let types = self.context.types.borrow();
             return types
                 .iter()
                 .find(|(name, _)| *name == var.name)
@@ -3641,7 +3705,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let has_def = self.funcs.borrow().get(id).def.is_some();
             funcs.push(match lowered {
                 Some(func) => func,
-                None if has_def => self.func(id)?,
+                None if has_def => self.func(id).0?,
                 None => Func::new(false, 0, Vec::new(), Rep::None, Vec::new()),
             });
         }
@@ -3666,8 +3730,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// lowering is in.
     fn site(&self, range: TextRange) -> Site {
         if self.in_prelude() {
-            self.raises.set(true);
-            let frame = self.scope.borrow().as_ref().and_then(|scope| scope.frame);
+            self.context.raises.set(true);
+            let frame = self
+                .context
+                .scope
+                .borrow()
+                .as_ref()
+                .and_then(|scope| scope.frame);
             return match frame {
                 Some(LibraryFrame {
                     call: Some((call, site)),
@@ -3706,10 +3775,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// instructions at `range`, in the code that the lowering is in, with the
     /// number of the line.
     fn site_key(&self, range: TextRange) -> (SiteKey, usize) {
-        let unit = self.unit.get();
+        let unit = self.context.unit.get();
         let range = unit.attr_ranges.get(&range).copied().unwrap_or(range);
         let number = traceback::line(&unit.lines, range);
-        let (path, name, number) = match self.scope.borrow().as_ref() {
+        let (path, name, number) = match self.context.scope.borrow().as_ref() {
             None => (unit.path.to_owned(), "<module>".to_owned(), number),
             // The code of an example is a file of its own, as in the
             // `doctest` of CPython.
@@ -3734,7 +3803,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// whose frame comes with the frames `after`.
     fn new_site(&self, key: &SiteKey, number: usize, after: &str) -> Site {
         let SiteKey { path, name, range } = key;
-        let text = traceback::frame(path, name, number, &self.unit.get().lines, *range);
+        let text = traceback::frame(path, name, number, &self.context.unit.get().lines, *range);
         self.add_site(format!("{path}\n{name}"), number, text + after)
     }
 
@@ -3743,7 +3812,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// standard library that a traceback shows after the frame of the
     /// module.
     fn site_with(&self, range: TextRange, after: &str) -> Site {
-        let unit = self.unit.get();
+        let unit = self.context.unit.get();
         let number = traceback::line(&unit.lines, range);
         let text = traceback::frame(unit.path, "<module>", number, &unit.lines, range);
         self.add_site(format!("{}\n<module>", unit.path), number, text + after)

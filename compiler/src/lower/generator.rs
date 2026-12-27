@@ -112,7 +112,7 @@ impl Lowering<'_, '_> {
             )
         });
         let ret = Rep::Object(self.class_of_generator(yields));
-        let around = Around::of(self.unit.get().suite, generator.range());
+        let around = Around::of(self.context.unit.get().suite, generator.range());
         let name = around.qualname + GENEXPR;
         let (vars, body) = self.generator_maker(name, (scope, body?), (&params, ret), yields);
         let ty = self.func_type(params.to_vec(), ret);

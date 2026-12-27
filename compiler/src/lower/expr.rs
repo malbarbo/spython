@@ -204,12 +204,12 @@ impl<'a> Lowering<'a, '_> {
         lower: impl FnOnce() -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
         let outer = (!self.in_prelude()).then(|| {
-            let node = (self.unit.get(), expr.range());
-            self.program_node.replace(Some(node))
+            let node = (self.context.unit.get(), expr.range());
+            self.context.program_node.replace(Some(node))
         });
         let lowered = lower();
         if let Some(outer) = outer {
-            self.program_node.set(outer);
+            self.context.program_node.set(outer);
         }
         let value = self.at_node(expr, lowered)?;
         Ok(self.read_as_checked(expr, value))
@@ -499,7 +499,8 @@ impl<'a> Lowering<'a, '_> {
             let value = self.expr(arg)?;
             if self.seen_tuple(&value).is_some() {
                 let value = self.items_only(value);
-                (self.substitutes.borrow_mut()).push((arg.range(), Substitute::Once(value)));
+                (self.context.substitutes.borrow_mut())
+                    .push((arg.range(), Substitute::Once(value)));
                 return self.call_expr(call, name);
             }
         }
@@ -516,13 +517,15 @@ impl<'a> Lowering<'a, '_> {
         }
         let value = self.expr(arg)?;
         let Some(reps) = self.union_reps(&value, arg) else {
-            self.substitutes
+            self.context
+                .substitutes
                 .borrow_mut()
                 .push((arg.range(), Substitute::Once(value)));
             return self.call_expr(call, name);
         };
         self.by_reps_as(expr, [(value, reps)], &|[value]| {
-            self.substitutes
+            self.context
+                .substitutes
                 .borrow_mut()
                 .push((arg.range(), Substitute::Once(value)));
             self.call_expr(call, name)
@@ -552,7 +555,8 @@ impl<'a> Lowering<'a, '_> {
         };
         let value = self.expr(first)?;
         if value.rep() != Rep::Uniform {
-            self.substitutes
+            self.context
+                .substitutes
                 .borrow_mut()
                 .push((first.range(), Substitute::Once(value)));
             return self.call_expr(call, Some(name)).map(Some);
@@ -569,7 +573,7 @@ impl<'a> Lowering<'a, '_> {
         let first = first.range();
         let value = self.protocol_op(call, &protocol, (args, 0, ret), move |this, mut ops| {
             let value = ops.swap_remove(0);
-            (this.substitutes.borrow_mut()).push((first, Substitute::Once(value)));
+            (this.context.substitutes.borrow_mut()).push((first, Substitute::Once(value)));
             this.substituting(&owned, &held, || this.call_expr(&owned, Some(name)))
         })?;
         Ok(Some(value))

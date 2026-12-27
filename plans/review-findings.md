@@ -464,34 +464,6 @@ is the rest.
 
 ## Types and state
 
-- **R232**, high, `compiler/src/lower/mod.rs:661`: The context of the code
-  being lowered is 13 separate cells, and each place that changes to other code
-  saves a different part of them.
-  Also: `compiler/src/lower/mod.rs:2480`, `compiler/src/lower/prelude.rs:1421`,
-  `compiler/src/lower/prelude.rs:2738`, `compiler/src/lower/late.rs:192` and 7
-  more.
-  Seen: All four bugs reproduce. `print([re.sub('a','z',s) for s in
-  ['banana']])` ends in a false AttributeError with exit 1. `print([len(a) > 0
-  for a in sys.argv])` ends in a null pointer trap. The program built for
-  repr_of of str.py ends in a null pointer trap. The one with zfill and a
-  comment of 18863 characters gives 'the compiler made an invalid module', and
-  with one byte of difference it is right. Both causes are as described:
-  load_prelude_globals takes the scope, so with_comprehension falls to the
-  comprehensions of the module of the program, and `substitute` compares only
-  the range, while prelude_copy lowers another file in the middle of the
-  expression. in_context replaces only unit, types and ops. set_use is also
-  keyed by the range alone, and conversion_site tests `converting` with
-  contains_range without a file.
-  Proposal: Two fixes first, each with its tests: load_prelude_globals and
-  prelude_copy take out and put back comprehension, module_handlers,
-  substitutes, set_use and converting along with the scope. The tests are `re`
-  and `sys.argv` in a comprehension of the module, and a program that computes
-  its offset from the source of the prelude. Then the struct Context in one
-  cell, with one `entering(context, f)` that replaces all of it, used by
-  in_context, prelude_copy, load_prelude_globals, func and define_late. The
-  caller names what crosses over: program_node, which an error of the prelude
-  needs, `converting` for a late function, and `raises`, which prelude_copy
-  reads after the body. Pass SetUse to `set` as an argument.
 - **R031**, medium, in part, `compiler/src/lower/class.rs:677`: Declared has
   the data of every kind of class side by side, with only comments to say which
   kind uses each field.

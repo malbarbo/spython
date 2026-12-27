@@ -80,7 +80,7 @@ impl Lowering<'_, '_> {
     /// a cleanup that ends gives the generator its value back, which a
     /// `return` that the cleanup drops may have changed.
     pub(super) fn keeping_result(&self, cleanup: Vec<Stmt>) -> Vec<Stmt> {
-        let yields = (self.scope.borrow().as_ref()).and_then(|scope| scope.yields);
+        let yields = (self.context.scope.borrow().as_ref()).and_then(|scope| scope.yields);
         let Some(yields) = yields.filter(|yields| yields.result != Rep::None) else {
             return cleanup;
         };
@@ -179,7 +179,7 @@ impl Lowering<'_, '_> {
     /// The `yield` of `value`, an item at `node` of the generator that the
     /// lowering is in, out of any `try` and any `with` of the generator.
     pub(super) fn yield_item(&self, node: &impl Ranged, value: Expr) -> Result<Stmt, Error> {
-        let item = (self.scope.borrow().as_ref())
+        let item = (self.context.scope.borrow().as_ref())
             .and_then(|scope| scope.yields)
             .map(|yields| yields.item)
             .ok_or_else(|| unsupported(node, "a yield here"))?;
@@ -261,9 +261,12 @@ impl Lowering<'_, '_> {
                 (Place::Global(_), _) => unreachable!("a yield from outside a function"),
             }
         };
-        self.substitutes.borrow_mut().push((node.range(), value));
+        self.context
+            .substitutes
+            .borrow_mut()
+            .push((node.range(), value));
         let lowered = lower();
-        (self.substitutes.borrow_mut()).retain(|(range, _)| *range != node.range());
+        (self.context.substitutes.borrow_mut()).retain(|(range, _)| *range != node.range());
         stmts.extend(lowered?);
         Ok(stmts)
     }
@@ -313,7 +316,7 @@ impl Lowering<'_, '_> {
     /// the program when one of the classes has no value yet.
     fn abandoned(&self, node: &impl Ranged) -> Result<Vec<Stmt>, Error> {
         let mut checks = Vec::new();
-        for stmt in Around::of(self.unit.get().suite, node.range()).stmts {
+        for stmt in Around::of(self.context.unit.get().suite, node.range()).stmts {
             let t = match stmt {
                 ast::Stmt::With(_) => return Err(unsupported(node, "a yield in a with")),
                 ast::Stmt::Try(t) if !t.finalbody.is_empty() => {
@@ -395,7 +398,7 @@ impl Lowering<'_, '_> {
     /// `name`, a global or a variable in a cell, `false` otherwise.
     fn is_shared(&self, name: &str) -> bool {
         match self.find_var(name) {
-            Some((Place::Local(var), _)) => (self.scope.borrow().as_ref())
+            Some((Place::Local(var), _)) => (self.context.scope.borrow().as_ref())
                 .and_then(|scope| scope.vars.vars.list.get(var.index()))
                 .is_some_and(|var| var.cell.is_some()),
             Some((Place::Global(_), _)) => true,

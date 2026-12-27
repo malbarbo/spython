@@ -38,7 +38,7 @@ impl Lowering<'_, '_> {
         if self.comprehension_var(name).is_some() {
             return None;
         }
-        let scope = self.scope.borrow();
+        let scope = self.context.scope.borrow();
         let scope = scope.as_ref()?;
         if let Some((index, capture)) = scope.capture(name) {
             return Some((Binding::Capture(index), capture.import.clone()?));
@@ -59,7 +59,7 @@ impl Lowering<'_, '_> {
         match binding {
             Binding::Local(var) => self.local_check(name, var),
             Binding::Capture(index) => {
-                let capture = (self.scope.borrow().as_ref())
+                let capture = (self.context.scope.borrow().as_ref())
                     .map(|scope| scope.capture_at(index).clone())
                     .expect("the scope of the function");
                 self.capture_check(name, &capture)
@@ -298,7 +298,7 @@ impl Lowering<'_, '_> {
             }
             _ => false,
         };
-        self.unit.get().suite.iter().any(imports)
+        self.context.unit.get().suite.iter().any(imports)
     }
 
     /// Returns `true` if `decorator` reads `final` or `override` of

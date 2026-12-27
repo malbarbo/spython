@@ -208,7 +208,7 @@ impl<'a> Lowering<'a, '_> {
     fn hidden_cell(&self, rep: Rep) -> Place {
         let place = self.hidden_var(rep);
         let cell = Some(CellStart::Stmt);
-        match (place, self.scope.borrow_mut().as_mut()) {
+        match (place, self.context.scope.borrow_mut().as_mut()) {
             (Place::Local(var), Some(scope)) => scope.vars.get_mut(var).cell = cell,
             (Place::Global(var), _) => self.vars.borrow_mut().get_mut(var).cell = cell,
             (Place::Local(_), None) => unreachable!("a local outside a function"),
@@ -266,9 +266,9 @@ impl<'a> Lowering<'a, '_> {
     /// `f` of the comprehensions around the code of the function, or of the
     /// module.
     pub(super) fn with_comprehension<R>(&self, f: impl FnOnce(&mut Comprehension) -> R) -> R {
-        match self.scope.borrow_mut().as_mut() {
+        match self.context.scope.borrow_mut().as_mut() {
             Some(scope) => f(&mut scope.comprehension),
-            None => f(&mut self.comprehension.borrow_mut()),
+            None => f(&mut self.context.comprehension.borrow_mut()),
         }
     }
 

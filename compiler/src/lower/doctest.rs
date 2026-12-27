@@ -47,7 +47,8 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if the lowering is in the code of the examples of a
     /// docstring, `false` otherwise.
     pub(super) fn in_doctest(&self) -> bool {
-        self.scope
+        self.context
+            .scope
             .borrow()
             .as_ref()
             .is_some_and(|scope| scope.doctest.is_some())
@@ -60,7 +61,7 @@ impl<'a> Lowering<'a, '_> {
         def: &'a ast::StmtFunctionDef,
         docstring: &Docstring,
     ) -> Result<Vec<Stmt>, Error> {
-        let lines = &self.unit.get().lines;
+        let lines = &self.context.unit.get().lines;
         let line_of = |stmt: &ast::Stmt| traceback::line(lines, stmt.range());
         let mut stmts = def.body.iter().peekable();
         let mut lowered = Vec::new();
@@ -88,6 +89,7 @@ impl<'a> Lowering<'a, '_> {
 
     fn set_example(&self, example: Option<(usize, usize)>) {
         if let Some(doctest) = self
+            .context
             .scope
             .borrow_mut()
             .as_mut()
@@ -198,7 +200,7 @@ impl<'a> Lowering<'a, '_> {
     /// that has it. An overload, the setter of a `property` and the code
     /// under a constant test that is false have none.
     fn documented(&self) -> HashMap<TextSize, TextSize> {
-        let bindings = Bindings::of(self.unit.get().suite);
+        let bindings = Bindings::of(self.context.unit.get().suite);
         let mut starts: HashMap<_, _> = (self.implementations(&bindings.defs).iter())
             .map(|def| (def.start(), def.start()))
             .collect();

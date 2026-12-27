@@ -145,7 +145,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut builtins = builtins_satisfying(self.model(), def);
         builtins.sort_by_key(|builtin| *builtin != Builtin::Bool);
         self.protocols.borrow_mut().push(Protocol {
-            unit: self.unit.get(),
+            unit: self.context.unit.get(),
             def,
             class,
             generic: def.type_params.is_some()

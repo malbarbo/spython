@@ -112,7 +112,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }),
                 Some(_) => None,
                 None => (!self.binds_locally(&name.id)).then(|| Origin {
-                    unit: self.unit.get(),
+                    unit: self.context.unit.get(),
                     name: name.id.to_string(),
                     import: None,
                 }),

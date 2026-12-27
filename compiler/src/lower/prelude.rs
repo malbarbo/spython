@@ -1738,9 +1738,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.prelude_funcs.borrow_mut().insert(key, func);
         // The body comes now, so the call knows whether the function may
         // raise. A call of the function in its own body takes that it may.
-        let raises = self.raises.replace(false);
-        let lowered = self.away(|| self.func(func));
-        let raises = self.raises.replace(raises);
+        let (lowered, raises) = self.func(func);
         if let Some(flag) = self.funcs.borrow_mut().raises.get_mut(func.index()) {
             *flag = raises;
         }
@@ -1794,7 +1792,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if self.in_prelude() {
             return result;
         }
-        self.unit.get().at_range(node.range(), result)
+        self.context.unit.get().at_range(node.range(), result)
     }
 
     /// `call`, a call of `i64`, as a machine integer of `rep`.
@@ -2165,8 +2163,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The type of the array of `call`, a call of an intrinsic that gives a
     /// new array, which the annotation of its target gives.
     fn annotated_array(&self, call: &ast::ExprCall) -> Result<ArrayId, Error> {
-        let annotated = self.annotation.get();
-        let file = self.unit.get().file;
+        let annotated = self.context.annotation.get();
+        let file = self.context.unit.get().file;
         match annotated.filter(|(at, range, _)| *at == file && *range == call.range()) {
             Some((_, _, Rep::Array(array))) => Ok(array),
             _ => Err(unsupported(call, "an array without an annotation")),
@@ -2177,7 +2175,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// the lowering is in, and `None` when the module has no such function
     /// without type variables and defaults.
     pub(super) fn prelude_def_value(&self, name: &str) -> Result<Option<Expr>, Error> {
-        let func = self.prelude_plain_func(self.unit.get(), name)?;
+        let func = self.prelude_plain_func(self.context.unit.get(), name)?;
         Ok(func.map(|func| self.value_of(func)))
     }
 
@@ -2201,7 +2199,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Returns `true` if the lowering is in the code of the prelude,
     /// `false` in the code of the program.
     pub(super) fn in_prelude(&self) -> bool {
-        self.unit.get().prelude().is_some()
+        self.context.unit.get().prelude().is_some()
     }
 }
 
@@ -3041,7 +3039,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// is assigns, or that it imports from another module of the prelude,
     /// with its rep.
     pub(super) fn prelude_global(&self, name: &str) -> Result<Option<(VarId, Rep)>, Error> {
-        let unit = self.unit.get();
+        let unit = self.context.unit.get();
         let (unit, name) = match prelude_import(unit.suite, name) {
             Some((module, name)) => match self.prelude_unit(module) {
                 Some(unit) => (unit, name),
@@ -3088,7 +3086,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             Ok(body)
         };
-        let body = self.away(|| self.in_unit(unit, load));
+        let body = self.in_unit(unit, load);
         self.define(func, false, self.mark_prelude_error(body)?);
         Ok(())
     }

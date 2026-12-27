@@ -28,7 +28,7 @@ impl Lowering<'_, '_> {
     /// have the name of a function of `re.py`, so the tables take the
     /// qualified name.
     pub(super) fn library_frame(&self, def: &ast::StmtFunctionDef) -> Option<LibraryFrame> {
-        let unit = self.unit.get();
+        let unit = self.context.unit.get();
         let qualname = qualified_name(unit.suite, def);
         let path = match unit.prelude()? {
             "sys" => return self.own_frame(CODECS, &codecs::FRAMES, &qualname),

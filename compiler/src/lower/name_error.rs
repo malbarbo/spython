@@ -38,10 +38,11 @@ impl<'a> Lowering<'a, '_> {
         let name = node.id.as_str();
         // CPython suggests `self.x` when `hasattr(self, "x")`, which runs
         // the getter of a `property` as it prints the traceback.
-        let self_class = (self.scope.borrow().as_ref()).and_then(|scope| match scope.self_var() {
-            Some((_, Rep::Object(class))) => Some(class),
-            _ => None,
-        });
+        let self_class =
+            (self.context.scope.borrow().as_ref()).and_then(|scope| match scope.self_var() {
+                Some((_, Rep::Object(class))) => Some(class),
+                _ => None,
+            });
         let descendants = self_class.map(|class| self.classes.borrow().descendants(class));
         if (descendants.iter().flatten())
             .any(|object| self.classes.borrow().is_property(*object, name))
@@ -55,8 +56,8 @@ impl<'a> Lowering<'a, '_> {
         if self.in_doctest() {
             return Ok(name_error(base, None));
         }
-        let first_globals = self.unit.get().first_globals();
-        let mut scope = self.scope.borrow_mut();
+        let first_globals = self.context.unit.get().first_globals();
+        let mut scope = self.context.scope.borrow_mut();
         let names = self.namespace().borrow();
         let mut vars = self.vars.borrow_mut();
         let mut funcs = self.funcs.borrow_mut();
@@ -429,7 +430,7 @@ impl<'a> Lowering<'a, '_> {
             steps
         });
         let Searches { public, all } = &*steps;
-        let mut scope = self.scope.borrow_mut();
+        let mut scope = self.context.scope.borrow_mut();
         let mut frame = Frame {
             scope: scope.as_mut(),
             range: attr.range(),

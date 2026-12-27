@@ -180,7 +180,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     where
         'a: 'n,
     {
-        (self.unit.get().private.get(&attr.attr.range())).map_or(attr.attr.as_str(), String::as_str)
+        (self.context.unit.get().private.get(&attr.attr.range()))
+            .map_or(attr.attr.as_str(), String::as_str)
     }
 
     /// Refuses the private attributes of the program that are another attribute

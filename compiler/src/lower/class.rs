@@ -1399,7 +1399,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let id = ClassId::new(classes.list.len());
         classes.list.push(Declared {
             statement: Some(def),
-            unit: Some(self.unit.get()),
+            unit: Some(self.context.unit.get()),
             flag,
             global_enum: global_enum.is_some(),
             base,
@@ -1729,7 +1729,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // `Raisable` is the class of `exceptions.py` without a base.
         let exception = || match base {
             Some(base) => self.descends(base, self.raisable()),
-            None => self.is_exceptions_file(self.unit.get().file),
+            None => self.is_exceptions_file(self.context.unit.get().file),
         };
         assert!(
             unset.is_empty() || unset.iter().all(|field| field == "args") && exception(),
@@ -1820,7 +1820,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares what each assignment to an attribute in the file gives an
     /// object, and adds the ones through a class to `class_stores`.
     fn declare_stores(&self, class_stores: &mut HashMap<ClassId, Vec<&'a str>>) {
-        for attr in written_attributes(self.unit.get().suite) {
+        for attr in written_attributes(self.context.unit.get().suite) {
             if attr.ctx.is_del() {
                 continue;
             }
@@ -1835,7 +1835,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares what each `del` of an attribute in the file takes from an
     /// object.
     fn declare_attribute_deletes(&self) {
-        for attr in written_attributes(self.unit.get().suite) {
+        for attr in written_attributes(self.context.unit.get().suite) {
             if !attr.ctx.is_del() {
                 continue;
             }
@@ -2128,7 +2128,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             name: name.to_owned(),
             shape,
             range: attr.range(),
-            path: self.unit.get().path,
+            path: self.context.unit.get().path,
         });
         declared.unset.push(name.to_owned());
     }
@@ -2466,7 +2466,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let declared = classes.get(class);
         if declared
             .unit
-            .is_none_or(|unit| unit.file != self.unit.get().file)
+            .is_none_or(|unit| unit.file != self.context.unit.get().file)
         {
             return false;
         }
@@ -2845,7 +2845,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Sig {
                 cls: (method.kind == MethodKind::Class).then_some(class),
                 declared: not_implemented.then_some(declared),
-                ..Sig::new(self.unit.get(), Some(def), (params, fills, ret))
+                ..Sig::new(self.context.unit.get(), Some(def), (params, fills, ret))
             },
         );
         Ok(func)
@@ -3095,7 +3095,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The class of `def`, a `class` statement that the lowering finds in
     /// the code.
     pub(super) fn class_of(&self, def: &ast::StmtClassDef) -> Result<ClassId, Error> {
-        if self.scope.borrow().is_some() {
+        if self.context.scope.borrow().is_some() {
             return Err(unsupported(def, "a class in a function"));
         }
         let classes = self.classes.borrow();
@@ -3135,7 +3135,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         ) {
             namespace.push(ClassName::unread("__doc__"));
         }
-        *self.scope.borrow_mut() = Some(Scope {
+        *self.context.scope.borrow_mut() = Some(Scope {
             params: 0,
             doctest: None,
             name: def.name.to_string(),
@@ -3165,7 +3165,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             yields: None,
         });
         let body = self.class_statements(def, class, &fields, &defaults, &attributes);
-        let scope = self.scope.take().expect("the scope of the class");
+        let scope = self.context.scope.take().expect("the scope of the class");
         let (body, mutable) = body?;
         let mut stmts = Vec::new();
         // The name of a base in the file of `def` always has a value.
@@ -3188,7 +3188,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let site = match &def.type_params {
                 Some(_) => {
                     let name = format!("<generic parameters of {}>", def.name);
-                    let Unit { path, lines, .. } = self.unit.get();
+                    let Unit { path, lines, .. } = self.context.unit.get();
                     let number = traceback::line(lines, range);
                     let inner = traceback::frame(path, &name, number, lines, range);
                     self.site_with(range, &inner)
@@ -3408,6 +3408,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .map(|(start, held)| (start, names(held)))
             .collect();
         if let Some(body) = self
+            .context
             .scope
             .borrow_mut()
             .as_mut()
@@ -3425,7 +3426,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// What `lower` gives for `stmt`, with the names that the namespace of
     /// the class has there when `stmt` is in the body of a class.
     pub(super) fn with_names_at<T>(&self, stmt: &ast::Stmt, lower: impl FnOnce() -> T) -> T {
-        let outer = (self.scope.borrow_mut().as_mut()).and_then(|scope| {
+        let outer = (self.context.scope.borrow_mut().as_mut()).and_then(|scope| {
             let names = scope.class.as_ref()?.names.get(&stmt.start())?;
             let outer = scope.namespace.len();
             scope.namespace.extend(names.iter().cloned());
@@ -3433,7 +3434,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         });
         let lowered = lower();
         if let Some(outer) = outer
-            && let Some(scope) = self.scope.borrow_mut().as_mut()
+            && let Some(scope) = self.context.scope.borrow_mut().as_mut()
         {
             scope.namespace.truncate(outer);
         }
@@ -3573,7 +3574,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Adds `name` to the namespace of the class whose body the lowering is
     /// in.
     fn add_class_name(&self, name: ClassName) {
-        let mut scope = self.scope.borrow_mut();
+        let mut scope = self.context.scope.borrow_mut();
         let scope = scope.as_mut().expect("the scope of the class body");
         scope.namespace.push(name);
     }
@@ -5531,7 +5532,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // `cls` stays the class of the call. The scope of a function
             // inside the method has no `cls`.
             MethodKind::Class => {
-                let cls = (self.scope.borrow().as_ref())
+                let cls = (self.context.scope.borrow().as_ref())
                     .and_then(|scope| scope.cls.as_ref())
                     .map(|(_, cls)| *cls);
                 return match (cls, found) {
@@ -5699,7 +5700,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return None;
         }
         let classes = self.classes.borrow();
-        let file = self.unit.get().file;
+        let file = self.context.unit.get().file;
         let mut own = (classes.list.iter().enumerate())
             .filter(|(_, declared)| declared.unit.is_some_and(|unit| unit.file == file));
         let (class, method) = own.find_map(|(i, declared)| {
@@ -5707,7 +5708,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .find(|method| method.def.range().contains_range(node.range()))
                 .map(|method| (ClassId::new(i), method))
         })?;
-        let scope = self.scope.borrow();
+        let scope = self.context.scope.borrow();
         let scope = scope.as_ref()?;
         // The code of an example of a docstring is in the range of the
         // `def` too.
@@ -6193,7 +6194,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let refuse = |name: &str| {
             let (node, path) = (self.ancestors(Some(class)).into_iter())
                 .find_map(|(unit, def)| Some((find_annotation(def, name)?.range(), unit.path)))
-                .unwrap_or((def.range(), self.unit.get().path));
+                .unwrap_or((def.range(), self.context.unit.get().path));
             unsupported(
                 &node,
                 "a field with init=False and without a default that __post_init__ may leave \
@@ -6656,7 +6657,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// lowering is in stands for a uniform value, which may be an object of
     /// any class, `false` otherwise.
     fn any_type_var(&self, name: &str) -> bool {
-        let types = self.types.borrow();
+        let types = self.context.types.borrow();
         types
             .iter()
             .any(|(var, arg)| var == name && arg.rep == Rep::Uniform)
@@ -7019,7 +7020,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if self.comprehension_var(id).is_some() {
             return None;
         }
-        let scope = self.scope.borrow();
+        let scope = self.context.scope.borrow();
         let (cls, class) = scope.as_ref()?.cls.as_ref()?;
         (cls == id).then_some(*class)
     }
@@ -7027,7 +7028,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The reads of `value`, the value of a type, that may raise, in order.
     /// Outside a function, a name that may have no value yet is refused.
     pub(super) fn type_reads(&self, value: &ast::Expr) -> Result<Vec<Stmt>, Error> {
-        let in_function = (self.scope.borrow().as_ref()).is_some_and(|scope| scope.class.is_none());
+        let in_function =
+            (self.context.scope.borrow().as_ref()).is_some_and(|scope| scope.class.is_none());
         let mut reads = Vec::new();
         let is_member = |expr: &ast::Expr| {
             (expr.as_attribute_expr()).is_some_and(|attr| self.module_of(&attr.value).is_some())
@@ -7041,7 +7043,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             };
             let id = name.id.as_str();
-            if self.unit.get().names_type_param(name) {
+            if self.context.unit.get().names_type_param(name) {
                 continue;
             }
             let local = self.local_import(id);
@@ -7701,7 +7703,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Returns `true` if `name` is the global of a `TypedDict`, `false`
     /// otherwise.
     pub(super) fn is_typed_dict_name(&self, name: &str) -> bool {
-        let origin = self.origin_of(self.unit.get(), name);
+        let origin = self.origin_of(self.context.unit.get(), name);
         origin.unit.names.borrow().type_forms.get(&origin.name) == Some(&TypeForm::TypedDict)
     }
 
@@ -7736,7 +7738,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The `class` statement of `def`, a `TypedDict`, which evaluates its
     /// bases and then gives its global a value.
     pub(super) fn typed_dict_stmt(&self, def: &ast::StmtClassDef) -> Result<Option<Stmt>, Error> {
-        if self.scope.borrow().is_some() {
+        if self.context.scope.borrow().is_some() {
             return Err(unsupported(def, "a class in a function"));
         }
         let bases = self.bases(def);
@@ -7761,7 +7763,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // `TypedDict` is no subclass of a class of the program.
         let args = [
             Expr::Str(name.to_owned()),
-            Expr::Str(self.unit.get().name().to_owned()),
+            Expr::Str(self.context.unit.get().name().to_owned()),
             Expr::Int(-1),
             Expr::Int(-2),
         ];
@@ -8032,7 +8034,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 name: attribute.name.clone(),
                 shape: attribute.shape.clone(),
                 range,
-                path: self.unit.get().path,
+                path: self.context.unit.get().path,
             });
         }
         // The setter of the class, or of the nearest class in the chain
@@ -8043,7 +8045,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .iter()
                 .find(|method| method.def.name.as_str() == name);
             if let Some(method) = own {
-                return Some((self.unit.get().path, method.setter()?.def));
+                return Some((self.context.unit.get().path, method.setter()?.def));
             }
             let (owner, _) = classes.find_method(base?, name)?;
             let setter = classes.own_setter(owner, name)?;
@@ -8174,7 +8176,7 @@ impl Lowering<'_, '_> {
     /// binds a name of an import. An import of a function hides the name.
     pub(super) fn imported_before(&self, name: &str, start: TextSize) -> bool {
         self.local_import(name).is_none()
-            && (self.unit.get().imported.get(name)).is_some_and(|end| *end <= start)
+            && (self.context.unit.get().imported.get(name)).is_some_and(|end| *end <= start)
     }
 
     /// Returns `true` if a statement of the code of the module, out of any
@@ -8182,7 +8184,8 @@ impl Lowering<'_, '_> {
     /// module runs each such statement before the code at `start`, and no
     /// statement takes the value of a name away.
     pub(super) fn bound_before(&self, name: &str, start: TextSize) -> bool {
-        self.unit
+        self.context
+            .unit
             .get()
             .bound
             .get(name)

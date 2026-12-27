@@ -282,12 +282,12 @@ impl<'a> Lowering<'a, '_> {
     /// Runs `change` on the number of handlers around the code, and
     /// returns what `change` returns.
     fn change_handlers<T>(&self, change: impl FnOnce(&mut usize) -> T) -> T {
-        match self.scope.borrow_mut().as_mut() {
+        match self.context.scope.borrow_mut().as_mut() {
             Some(scope) => change(&mut scope.handlers),
             None => {
-                let mut count = self.module_handlers.get();
+                let mut count = self.context.module_handlers.get();
                 let result = change(&mut count);
-                self.module_handlers.set(count);
+                self.context.module_handlers.set(count);
                 result
             }
         }
@@ -296,9 +296,9 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if the code is in a handler of a `try` of the same
     /// function, `false` otherwise.
     pub(super) fn in_handler(&self) -> bool {
-        match self.scope.borrow().as_ref() {
+        match self.context.scope.borrow().as_ref() {
             Some(scope) => scope.handlers > 0,
-            None => self.module_handlers.get() > 0,
+            None => self.context.module_handlers.get() > 0,
         }
     }
 

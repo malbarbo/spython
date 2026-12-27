@@ -458,7 +458,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (scope.order.iter().take(scope.params)).any(|param| param == name)
                     || scope.cls.as_ref().is_some_and(|(cls, _)| cls == name)
             };
-            if self.scope.borrow().as_ref().is_some_and(is_param) {
+            if self.context.scope.borrow().as_ref().is_some_and(is_param) {
                 return Err(unsupported(alias, "an import that binds a parameter"));
             }
             let Some(imported) = self.local_imported(alias, from)? else {
@@ -467,7 +467,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.declare_var(name, rep, alias)?;
                 continue;
             };
-            let mut scope = self.scope.borrow_mut();
+            let mut scope = self.context.scope.borrow_mut();
             let scope = scope.as_mut().expect("the scope of the function");
             match scope.imports.get(name) {
                 Some(known) if *known == imported => continue,
@@ -525,7 +525,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 },
             });
         };
-        let unit = self.unit.get();
+        let unit = self.context.unit.get();
         let Some(module) = self.source_of(unit, from) else {
             let module = from_module(unit.model, from)
                 .ok_or_else(|| unsupported(from, "an import from this module"))?;
@@ -589,7 +589,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// the same from the first import that gives it to the end of the
     /// program.
     pub(super) fn declare_member(&self, name: &str, alias: &ast::Alias) -> Result<(), Error> {
-        let origin = self.origin_of(self.unit.get(), name);
+        let origin = self.origin_of(self.context.unit.get(), name);
         if origin.import.is_none() {
             return Ok(());
         }
@@ -939,7 +939,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// fixed tuple whose items have one type `X` counts as `tuple[X, ...]`,
     /// since a read of that type converts it.
     pub(super) fn note_type(&self, name: &str, shape: Option<&Shape>) {
-        if self.units.len() == 1 || self.scope.borrow().is_some() {
+        if self.units.len() == 1 || self.context.scope.borrow().is_some() {
             return;
         }
         let Some(shape) = shape else {
