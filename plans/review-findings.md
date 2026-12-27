@@ -653,30 +653,6 @@ is the rest.
   rounded and rounded_to, which other code calls. Keep the refusal for a
   uniform operand that is no number, as a value of `object`. Put an unreachable
   in place of the deleted code first and run the tests.
-- **R056**, low, in part, `compiler/src/lower/prelude.rs:461`: bound_call and
-  copy_method_call each match the arguments of a call to the parameters of the
-  prelude, with different rules.
-  Also: `compiler/src/lower/prelude.rs:580`,
-  `compiler/src/lower/prelude.rs:648`.
-  Seen: The duplication is there: bound_call writes by hand the push of
-  push_arg and the test of in_place, both of which are in call.rs and used by
-  copy_method_call. The two loops over slots, keywords and defaults are alike.
-  The claim of a silent None is weaker than stated. The comment in
-  copy_method_call says that 'None stands for a default that is not a literal'.
-  The None then goes through prelude_args, so a parameter of int or float
-  refuses it. The checker has already rejected a missing required argument. The
-  defaults that I found in the methods of list.py and tuple.py are all None.
-  Only a uniform parameter could take the None with no message, and no method
-  does that today. Some differences are on purpose: bound_call takes the names
-  of the stubs through the bindings and has the case of join, and
-  copy_method_call picks the variants _or and _or_none and resolves the
-  function after the arguments.
-  Proposal: Use push_arg and in_place in bound_call. Move the fill of the
-  defaults to one helper, `fill_defaults(params, &mut slots, &mut args, &mut
-  kinds) -> Option<()>`, called by both, which refuses a parameter without a
-  literal default instead of giving None. Write `= None` in the def of any
-  prelude method that relied on it. Keep the two ways to find the parameter of
-  a keyword and the choice of the function in each caller.
 - **R060**, low, `compiler/src/lower/math.rs:43`: math_call lists the functions
   of math in `known` and again in the match below it.
   Also: `compiler/src/lower/math.rs:79`, `compiler/src/lower/math.rs:269`.

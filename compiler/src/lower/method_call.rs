@@ -696,14 +696,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             args.push(param, value);
             *kinds.get_mut(param).expect("a parameter") = self.arg_kind(arg.value());
         }
-        for (i, param) in params.iter().enumerate() {
-            if args.takes(i) {
-                let default = param.default().and_then(literal).ok_or_else(|| {
-                    unsupported(call, &format!("a call of this {what} with these arguments"))
-                })?;
-                args.push(i, default);
-            }
-        }
+        fill_defaults(&params, &mut args, || None).ok_or_else(|| {
+            unsupported(call, &format!("a call of this {what} with these arguments"))
+        })?;
         let (func, params) = self
             .prelude_for(call, unit, name, &args.reps(), &[])?
             .ok_or_else(|| unsupported(call, &format!("a call of this {what}")))?;
@@ -773,14 +768,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             given.push(param, self.expr(&keyword.value)?);
             *kinds.get_mut(param).expect("a parameter") = self.arg_kind(&keyword.value);
         }
-        // A missing argument takes the default of its parameter, and `None`
-        // stands for a default that is not a literal.
-        for (i, param) in params.iter().enumerate() {
-            if given.takes(i) {
-                let default = param.default().and_then(literal).unwrap_or(Expr::None);
-                given.push(i, default);
-            }
-        }
+        // `d.setdefault(key)` gives `None` to a parameter without a default.
+        fill_defaults(&params, &mut given, || Some(Expr::None)).ok_or_else(refused)?;
         let func = match method.func {
             Some(_) => self.dispatched(class, method),
             None => {
@@ -841,6 +830,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
             })
             .collect()
     }
+}
+
+/// Gives each parameter of `params`, the ones of a function of the prelude,
+/// without an argument in `args` its default, or the value of `other` when it
+/// has no literal default. `None` when `other` gives none either.
+fn fill_defaults(
+    params: &[Param],
+    args: &mut CallArgs,
+    other: impl Fn() -> Option<Expr>,
+) -> Option<()> {
+    for (i, param) in params.iter().enumerate() {
+        if args.takes(i) {
+            let default = param.default().and_then(literal);
+            args.push(i, default.or_else(&other)?);
+        }
+    }
+    Some(())
 }
 
 /// Returns `true` if a value of `rep`, a builtin type, has no attribute
