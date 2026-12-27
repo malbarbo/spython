@@ -733,7 +733,7 @@ impl<'a> Lowering<'a, '_> {
         let ([target @ ast::Expr::Name(to)], ast::Expr::Name(from)) = (targets, value) else {
             return None;
         };
-        let copies = self.tests.as_ref()?.copies;
+        let copies = self.tests.as_ref()?.input.copies;
         let copy = |name: &ast::ExprName| copies.iter().any(|copy| *copy == name.id.as_str());
         (copy(to) || copy(from)).then_some((target, from.id.as_str()))
     }

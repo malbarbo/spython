@@ -16,13 +16,21 @@ use crate::cpython::traceback;
 use crate::ir::{ArithOp, CmpOp, Expr, Place, Rep, Site, Stmt, VarId};
 use crate::{Docstring, Error, Example};
 
-/// What the lowering keeps for a program that tests its file.
-pub(super) struct Tests<'a> {
+/// What a program that tests its file runs.
+#[derive(Clone, Copy)]
+pub(crate) struct TestInput<'a> {
+    /// The docstrings of the file.
     pub docstrings: &'a [Docstring],
     /// The variables of the module that hold a copy of a name of the
     /// module for the examples.
     pub copies: &'a [String],
+    /// Whether the report has the examples that pass too.
     pub verbose: bool,
+}
+
+/// What the lowering keeps for a program that tests its file.
+pub(super) struct Tests<'a> {
+    pub input: TestInput<'a>,
     /// The variable of the module that counts the examples that run.
     pub total: VarId,
     /// The variable of the module that counts the examples that fail.
@@ -112,7 +120,7 @@ impl<'a> Lowering<'a, '_> {
             Expr::Str(example.want.clone()),
             Expr::Str(example.exc_msg.clone().unwrap_or_default()),
             Expr::Bool(example.exc_msg.is_some()),
-            Expr::Bool(tests.verbose),
+            Expr::Bool(tests.input.verbose),
         ];
         let site = self.hidden_site();
         let report = self.prelude_call_at("doctest", "example", args, site)?;
@@ -140,7 +148,7 @@ impl<'a> Lowering<'a, '_> {
     /// their names, as in the runner.
     pub(super) fn tests_driver(&self) -> Result<Vec<Stmt>, Error> {
         let tests = self.tests.as_ref().expect("a program that tests its file");
-        if tests.docstrings.is_empty() {
+        if tests.input.docstrings.is_empty() {
             return Ok(Vec::new());
         }
         let site = self.hidden_site();
@@ -158,7 +166,7 @@ impl<'a> Lowering<'a, '_> {
             zero(tests.errors),
             call("start", Vec::new())?,
         ];
-        let mut docstrings: Vec<&Docstring> = tests.docstrings.iter().collect();
+        let mut docstrings: Vec<&Docstring> = tests.input.docstrings.iter().collect();
         docstrings.sort_by_key(|docstring| (docstring.owner != "<module>", &docstring.owner));
         let documented = self.documented();
         for docstring in docstrings {

@@ -725,6 +725,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .collect();
         let doctest = self.tests.as_ref().and_then(|tests| {
             tests
+                .input
                 .docstrings
                 .iter()
                 .find(|docstring| docstring.function == name)

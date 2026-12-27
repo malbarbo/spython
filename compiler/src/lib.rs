@@ -211,7 +211,11 @@ pub fn compile_tests(
     module(lower::lower(
         db,
         main,
-        Some((docstrings, copies, verbose)),
+        Some(lower::TestInput {
+            docstrings,
+            copies,
+            verbose,
+        }),
         options,
     )?)
 }

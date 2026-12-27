@@ -86,11 +86,12 @@ use crate::ir::{
     ArrayType, Capture, ClassId, Expr, Func, FuncId, FuncTypeId, Identity, Import, ModuleId, Place,
     Program, Raising, Rep, Site, SiteFrame, Stmt, ValueKind, VarId, Wasi,
 };
-use crate::{Docstring, Error, MainFile, Options, Unsupported};
+use crate::{Error, MainFile, Options, Unsupported};
 use build::{read, read_held};
 use builtin_value::BuiltinFunc;
 use capture::rebound;
 use class::Classes;
+pub(crate) use doctest::TestInput;
 use doctest::Tests;
 use flow::{Bindings, global_names, has_annotation};
 use funcs::Funcs;
@@ -104,13 +105,12 @@ use shapes::{DefId, Shape, expr_shape, type_text};
 use sites::{SiteKey, attr_ranges};
 use split::{HeldNode, Substitute};
 
-/// The program of `main`. With `tests`, the docstrings of the file and
-/// whether the report shows every example, the program runs the doctests
-/// after the body of the file.
+/// The program of `main`, which runs the doctests of `tests` after the body
+/// of the file.
 pub(crate) fn lower(
     db: &dyn Db,
     main: MainFile,
-    tests: Option<(&[Docstring], &[String], bool)>,
+    tests: Option<TestInput>,
     options: Options,
 ) -> Result<Program, Error> {
     // The modules of such a program hide the ones of the library.
@@ -123,7 +123,7 @@ pub(crate) fn lower(
 fn lower_program(
     db: &dyn Db,
     MainFile { file, path, dir }: MainFile,
-    tests: Option<(&[Docstring], &[String], bool)>,
+    tests: Option<TestInput>,
     options: Options,
 ) -> Result<Program, Error> {
     let main = Loaded::new(db, file);
@@ -158,10 +158,8 @@ fn lower_program(
         .collect();
     let extended = extended(&prelude);
     let mut vars = Vars::default();
-    let tests = tests.map(|(docstrings, copies, verbose)| Tests {
-        docstrings,
-        copies,
-        verbose,
+    let tests = tests.map(|input| Tests {
+        input,
         total: vars.add_unnamed(Rep::Int),
         failed: vars.add_unnamed(Rep::Int),
         errors: vars.add_unnamed(Rep::Int),

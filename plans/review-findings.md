@@ -32,14 +32,6 @@ is the rest.
   NotImplementedError`. Each copy of Iter then has a body that raises, so check
   the size gate of the small programs; if it grows too much, `stop` with a
   message serves too.
-- **R043**, low, `compiler/src/lower/mod.rs:96`: The doctests go into `lower`
-  as a tuple of three values whose doc names two, though the struct `Tests` has
-  them.
-  Also: `compiler/src/lower/mod.rs:109`, `compiler/src/lower/mod.rs:90`,
-  `compiler/src/lower/mod.rs:146`, `compiler/src/lib.rs:207`.
-  Proposal: A `TestInput<'a> { docstrings, copies, verbose }` with a doc for
-  each field, built by compile_tests, taken by lower as Option<TestInput>, and
-  held by Tests beside its three variables.
 - **R140**, low, `compiler/src/emit/module/builtins.rs:149`: The linker of the
   builtins ignores a table and an indirect call instead of refusing them.
   Also: `compiler/src/emit/module/builtins.rs:132`,
