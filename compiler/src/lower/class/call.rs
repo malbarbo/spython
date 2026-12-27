@@ -609,13 +609,12 @@ impl<'a> Lowering<'a, '_> {
         }
         let classes = self.classes.borrow();
         let file = self.context.unit.get().file;
-        let mut own = (classes.list.iter().enumerate()).filter(|(_, declared)| {
-            (declared.source).is_some_and(|source| source.unit.file == file)
-        });
-        let (class, method) = own.find_map(|(i, declared)| {
-            (declared.methods.iter().flat_map(Method::accessors))
+        let mut own = (classes.all())
+            .filter(|id| (classes.get(*id).source).is_some_and(|source| source.unit.file == file));
+        let (class, method) = own.find_map(|id| {
+            (classes.get(id).methods.iter().flat_map(Method::accessors))
                 .find(|method| method.def.range().contains_range(node.range()))
-                .map(|method| (ClassId::new(i), method))
+                .map(|method| (id, method))
         })?;
         let scope = self.context.scope.borrow();
         let scope = scope.as_ref()?;

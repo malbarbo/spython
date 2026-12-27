@@ -737,15 +737,6 @@ is the rest.
   value of an int member are written in lower and again in emit, not in ir.rs;
   R163, The largest `int` and the message of a format past it are written by
   hand in each reader.
-- **R034**, low, `compiler/src/lower/class.rs:1348`: Each place that declares a
-  class computes the ClassId from the length of the list and pushes by hand.
-  Also: `compiler/src/lower/class.rs:1477`, `compiler/src/lower/class.rs:1574`,
-  `compiler/src/lower/class.rs:1615`, `compiler/src/lower/class.rs:508` and 2
-  more.
-  Proposal: Add `Classes::add(&mut self, declared) -> ClassId`,
-  `Classes::all(&self)` and `Classes::len(&self)`, and make `list` private. The
-  four declarations call `add`, the loops at 508, 517, 554, 601 and 604 and
-  `Lowering::all_classes` call `all`, and late.rs and mod.rs call `len`.
 - **R040**, low, in part, `compiler/src/lower/mod.rs:4131`: The items of a
   `dict` in a `for` have two functions of the same name, and the type and the
   rep of the target are decided apart.

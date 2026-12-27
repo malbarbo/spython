@@ -49,7 +49,7 @@ use init::InitCalls;
 pub(super) struct Classes<'a, 'db> {
     /// The class of each class of the checker.
     pub ids: HashMap<CheckerClass, ClassId>,
-    pub list: Vec<Declared<'a, 'db>>,
+    list: Vec<Declared<'a, 'db>>,
     /// `true` once the program declares a dataclass with `eq`, without
     /// which no object compares by the `__eq__` of a decorator.
     pub eq_dataclasses: bool,
@@ -220,6 +220,23 @@ impl Holder {
 pub(super) type Listed = BTreeMap<String, Option<Holder>>;
 
 impl<'a, 'db> Classes<'a, 'db> {
+    /// Adds `declared` to the classes, and gives its id.
+    pub fn add(&mut self, declared: Declared<'a, 'db>) -> ClassId {
+        let id = ClassId::new(self.list.len());
+        self.list.push(declared);
+        id
+    }
+
+    /// The number of the classes.
+    pub fn len(&self) -> usize {
+        self.list.len()
+    }
+
+    /// The ids of the classes, in their order.
+    pub fn all(&self) -> impl Iterator<Item = ClassId> + use<> {
+        (0..self.list.len()).map(ClassId::new)
+    }
+
     pub fn get(&self, id: ClassId) -> &Declared<'a, 'db> {
         self.list.get(id.index()).expect("a class of the module")
     }
@@ -491,8 +508,7 @@ impl<'a, 'db> Classes<'a, 'db> {
     /// The classes that are `class` or descend from it, in the order of
     /// their ids.
     pub fn descendants(&self, class: ClassId) -> Vec<ClassId> {
-        (0..self.list.len())
-            .map(ClassId::new)
+        self.all()
             .filter(|other| self.chain(*other).any(|c| c == class))
             .collect()
     }
@@ -500,8 +516,7 @@ impl<'a, 'db> Classes<'a, 'db> {
     /// Returns `true` if another class descends from `class`, `false`
     /// otherwise.
     pub fn has_subclass(&self, class: ClassId) -> bool {
-        (0..self.list.len())
-            .map(ClassId::new)
+        self.all()
             .any(|other| other != class && self.chain(other).any(|c| c == class))
     }
 
@@ -537,7 +552,7 @@ impl<'a, 'db> Classes<'a, 'db> {
     /// declares it first, in the order of the classes and of the fields.
     fn unset_fields(&self) -> Vec<(ClassId, String)> {
         let mut found: Vec<(ClassId, String)> = Vec::new();
-        for class in (0..self.list.len()).map(ClassId::new) {
+        for class in self.all() {
             for name in &self.get(class).unset {
                 let owner = (self.chain(class))
                     .filter(|class| self.declares(*class, name))
@@ -563,7 +578,7 @@ impl<'a, 'db> Classes<'a, 'db> {
         };
         // The struct of a subclass has the types of the fields of its base,
         // so the classes of a tree agree on how a field holds a reference.
-        let root = |id: usize| self.root(ClassId::new(id)).index();
+        let root = |id: ClassId| self.root(id).index();
         let objects = self.objects.as_ref().map(|objects| {
             let literals: Vec<Vec<Literal>> = (objects.classes.iter())
                 .map(|class| {
@@ -579,18 +594,16 @@ impl<'a, 'db> Classes<'a, 'db> {
             (objects.type_class, literals)
         });
         let mut plain_tree = vec![false; self.list.len()];
-        for (id, class) in self.list.iter().enumerate() {
-            if class.kind == Kind::Plain {
+        for id in self.all() {
+            if self.get(id).kind == Kind::Plain {
                 *plain_tree.get_mut(root(id)).expect("a class") = true;
             }
         }
-        let unset: Vec<bool> = (0..self.list.len())
+        let unset: Vec<bool> = (self.all())
             .map(|id| *plain_tree.get(root(id)).expect("a class"))
             .collect();
-        let dataclass_chain: Vec<bool> = (0..self.list.len())
-            .map(|id| {
-                (self.chain(ClassId::new(id))).any(|class| self.get(class).kind.is_dataclass())
-            })
+        let dataclass_chain: Vec<bool> = (self.all())
+            .map(|id| (self.chain(id)).any(|class| self.get(class).kind.is_dataclass()))
             .collect();
         let mut classes: Vec<UserClass> = self
             .list
@@ -1198,8 +1211,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // the class itself, directly or not.
         let id = {
             let mut classes = self.classes.borrow_mut();
-            let id = ClassId::new(classes.list.len());
-            classes.list.push(Declared {
+            let id = classes.add(Declared {
                 source: Some(Source { def, unit }),
                 copy: Some(ClassCopy {
                     file: unit.file,
@@ -1236,13 +1248,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(&class) = classes.tuples.get(&items) {
             return class;
         }
-        let id = ClassId::new(classes.list.len());
         let fields = items
             .iter()
             .enumerate()
             .map(|(i, rep)| Field::new(i.to_string(), *rep, None))
             .collect();
-        classes.list.push(Declared::new(Kind::Tuple, fields));
+        let id = classes.add(Declared::new(Kind::Tuple, fields));
         classes.tuples.insert(items, id);
         id
     }
@@ -1506,15 +1517,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(def, "a class in a function"));
         }
         let classes = self.classes.borrow();
-        classes
-            .list
-            .iter()
-            .position(|declared| {
-                declared
-                    .statement()
-                    .is_some_and(|own| std::ptr::eq(own, def))
-            })
-            .map(ClassId::new)
+        (classes.all())
+            .find(|id| (classes.get(*id).statement()).is_some_and(|own| std::ptr::eq(own, def)))
             .ok_or_else(|| unsupported(def, "a class in an if or a while"))
     }
 
@@ -1541,7 +1545,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The classes of the program, in the order of their ids.
     pub(super) fn all_classes(&self) -> impl Iterator<Item = ClassId> + use<> {
-        (0..self.classes.borrow().list.len()).map(ClassId::new)
+        self.classes.borrow().all()
     }
 
     /// The classes whose objects the program makes, in the order of their

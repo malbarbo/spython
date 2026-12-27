@@ -152,8 +152,7 @@ impl<'a> Lowering<'a, '_> {
         });
         declared.base = base;
         let mut classes = self.classes.borrow_mut();
-        let id = ClassId::new(classes.list.len());
-        classes.list.push(declared);
+        let id = classes.add(declared);
         if matches!(kind, Kind::Dataclass(options) if options.eq) {
             classes.eq_dataclasses = true;
         }

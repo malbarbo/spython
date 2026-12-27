@@ -143,8 +143,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(class) = *slot(&mut classes) {
             return class;
         }
-        let id = ClassId::new(classes.list.len());
-        classes.list.push(Declared::new(Kind::Enum, fields));
+        let id = classes.add(Declared::new(Kind::Enum, fields));
         *slot(&mut classes) = Some(id);
         id
     }

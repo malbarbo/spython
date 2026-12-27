@@ -397,9 +397,7 @@ impl<'a> Lowering<'a, '_> {
     /// call.
     fn qualified(&self, def: &ast::StmtFunctionDef) -> String {
         let classes = self.classes.borrow();
-        let owner = classes
-            .list
-            .iter()
+        let owner = (classes.all().map(|id| classes.get(id)))
             .find(|declared| (declared.methods.iter()).any(|method| std::ptr::eq(method.def, def)));
         match owner {
             Some(class) => format!("{}.{}", class.name(), def.name),

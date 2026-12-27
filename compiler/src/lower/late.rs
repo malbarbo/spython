@@ -235,6 +235,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     pub(super) fn class_count(&self) -> usize {
-        self.classes.borrow().list.len()
+        self.classes.borrow().len()
     }
 }
