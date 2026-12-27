@@ -230,7 +230,6 @@ fn lower_program(
         any_args: Cell::new(false),
         uniform_hash: Cell::new(None),
         late: RefCell::new(Vec::new()),
-        late_seen: Cell::new((0, 0, 0, 0, false)),
         reads_classes: Cell::new(false),
         program_iterators: Cell::new(false),
         sized_iterables: Cell::new(false),
@@ -246,58 +245,7 @@ fn lower_program(
         None => None,
     };
     let mut funcs: Vec<Func> = Vec::new();
-    lowering.lower_queue(&mut funcs)?;
-    // The `repr` of a uniform value may meet a `str` or an object of any
-    // class, whose functions go to the end of the queue. The function of a
-    // call through a value of a class waits for every call of a class,
-    // and its code may convert another object. The code of the `__eq__` of
-    // a copy may create the copy of another class of the prelude.
-    let mut str_repr = None;
-    // The classes up to here have the function of their `repr`, and of
-    // their `str`.
-    let mut with_repr = 0;
-    let mut with_str = 0;
-    let classes = || lowering.classes.borrow().list.len();
-    let pending = |str_repr: &Option<_>, with_repr| {
-        lowering.uniform_repr.get() && (str_repr.is_none() || with_repr < classes())
-    };
-    let pending_str = |with_str| lowering.object_str.get() && with_str < classes();
-    loop {
-        if pending(&str_repr, with_repr) {
-            let classes = classes();
-            str_repr = Some(lowering.uniform_reprs(with_repr..classes)?);
-            with_repr = classes;
-        }
-        if pending_str(with_str) {
-            let classes = classes();
-            for i in with_str..classes {
-                lowering.class_conversion(ClassId::new(i), false);
-            }
-            with_str = classes;
-        }
-        let resolved = lowering.resolve_slots()?;
-        let eqs = lowering.declare_copy_eqs();
-        let tuple_eqs = lowering.declare_tuple_eqs()?;
-        let late = lowering.define_late()?;
-        lowering.lower_queue(&mut funcs)?;
-        // The code of the round may create the first `SystemExit`, and the
-        // next round lowers `exit_code`.
-        let exits = raising.exit.is_none() && {
-            raising.exit = lowering.system_exit()?;
-            raising.exit.is_some()
-        };
-        if !resolved
-            && !exits
-            && !eqs
-            && !tuple_eqs
-            && !late
-            && !lowering.late_stale()
-            && !pending(&str_repr, with_repr)
-            && !pending_str(with_str)
-        {
-            break;
-        }
-    }
+    let str_repr = lowering.finish(&mut funcs, &mut raising)?;
     debug_assert!(
         lowering.lowered.borrow().is_empty(),
         "a function without code"
@@ -311,7 +259,6 @@ fn lower_program(
     let calls = (loads.into_iter())
         .map(|func| Stmt::Expr(build::generated_call(func, Vec::new(), Rep::None, site)));
     body.splice(0..0, calls);
-    let str_repr = str_repr.flatten();
     let func_repr = lowering.builtin_func_repr.get();
     let generator = lowering.generator_class(&funcs);
     let int_member = lowering.classes.borrow().int_member;
@@ -834,8 +781,6 @@ struct Lowering<'a, 'db> {
     /// The functions whose code tests a value against each class of the
     /// program.
     late: RefCell<Vec<late::Late<'a, 'db>>>,
-    /// What [`Lowering::define_late`] saw when it last ran.
-    late_seen: Cell<(usize, usize, usize, usize, bool)>,
     /// Whether the lowering read the list of all the classes, which
     /// [`Lowering::reading_classes`] tells.
     reads_classes: Cell<bool>,

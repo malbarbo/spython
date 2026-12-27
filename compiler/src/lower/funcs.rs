@@ -362,11 +362,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// end of the queue.
     /// A function that the compiler writes and has no code yet, as the
     /// function of a slot, keeps its place with an empty function until
-    /// the code comes.
-    pub(super) fn lower_queue(&self, funcs: &mut Vec<Func>) -> Result<(), Error> {
+    /// the code comes. Returns `true` if a function of `funcs` is new or has
+    /// new code, `false` otherwise.
+    pub(super) fn lower_queue(&self, funcs: &mut Vec<Func>) -> Result<bool, Error> {
+        let mut worked = false;
         for (i, func) in funcs.iter_mut().enumerate() {
             if let Some(lowered) = self.lowered.borrow_mut().remove(&i) {
                 *func = lowered;
+                worked = true;
             }
         }
         while funcs.len() < self.funcs.borrow().sigs.len() {
@@ -378,8 +381,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 None if has_def => self.func(id).0?,
                 None => Func::new(false, 0, Vec::new(), Rep::None, Vec::new()),
             });
+            worked = true;
         }
-        Ok(())
+        Ok(worked)
     }
 
     /// Makes the function that gives the `repr` of a `str` and of an object

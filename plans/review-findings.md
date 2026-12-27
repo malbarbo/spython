@@ -678,31 +678,6 @@ is the rest.
 
 ## Repeated decisions and long functions
 
-- **R041**, medium, `compiler/src/lower/mod.rs:248`: The loop of
-  `lower_program` that waits for late code lists its conditions apart from the
-  work, and only a debug build sees a miss.
-  Also: `compiler/src/lower/mod.rs:282`, `compiler/src/lower/mod.rs:294`,
-  `compiler/src/lower/mod.rs:3582`, `compiler/src/lower/mod.rs:856`.
-  Seen: The loop of lower_program has a step for each kind of late work and a
-  break of eight negated conditions, with `pending`, `pending_str`, with_repr,
-  with_str and late_seen beside it. lower_queue leaves an empty function for
-  one without code, and only a debug_assert on `lowered` looks at the end. For
-  233: late_state counts late functions, classes, instantiated classes, builtin
-  objects and any_args, and its doc says that nothing else matters, while the
-  keys of func_normalizer and is_function read func_types.list.len(), and
-  others read staticmethods, value_getters and classes.objects. Commits
-  7978d9de and 99a1af79 each had to add a missing term to late_state. No
-  program that reaches a missed round was found, so it is a trap for the next
-  change and not a known wrong result.
-  Proposal: As proposed: `finish(&self, ..)` with `while changed`, where each
-  step returns whether it did work. lower_queue must return true when it
-  lowered or replaced any function, since it runs after define_late and may add
-  a class, a type of function or a staticmethod. The last round then does
-  nothing, and late_seen, late_state and late_stale go away, because each Late
-  already compares its own key when define_late runs. lower_queue records the
-  reserved ids without code, and an `assert!` at the end names the ones left.
-  Joined: R233, late_state lists by hand what the late functions read, says
-  that they read nothing else, and leaves out four things that they read.
 - **R048**, medium, `compiler/src/lower/expr.rs`: The shape of a comparison is
   built by hand in each branch: four Expr::Compare tails in one function.
   Seen: The tails, all in `compare_lowered`, differ in the rep that the

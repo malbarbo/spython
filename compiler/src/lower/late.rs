@@ -11,7 +11,7 @@ use ruff_text_size::{Ranged, TextRange};
 use super::build::generated_call;
 use super::reps::TypeArg;
 use super::{Context, Error, Lowering, Op, Unit};
-use crate::ir::{Expr, FuncId, Rep, Site, Stmt};
+use crate::ir::{ClassId, Expr, Func, FuncId, Raising, Rep, Site, Stmt};
 
 /// The code of a [`Late`] function for the classes of the program, and
 /// `None` when the classes that the code tests did not change.
@@ -134,33 +134,58 @@ impl<'a, 'db> Lowering<'a, 'db> {
         });
     }
 
-    /// Returns `true` if the program has a class or a late function that
-    /// the last [`Self::define_late`] did not see, `false` otherwise.
-    pub(super) fn late_stale(&self) -> bool {
-        self.late_seen.get() != self.late_state()
-    }
-
-    /// The count of late functions, of classes, of classes whose objects
-    /// the program makes, and of builtins that it reads as values, together
-    /// with [`Self::any_args`]. The code of a late function depends on
-    /// nothing else, each count only grows, and the flag only turns on.
-    fn late_state(&self) -> (usize, usize, usize, usize, bool) {
-        let classes = self.classes.borrow();
-        let late = self.late.borrow().len();
-        let any_args = self.any_args.get();
-        (
-            late,
-            classes.list.len(),
-            classes.instantiated.len(),
-            classes.builtin_objects.len() + self.builtin_funcs.borrow().len(),
-            any_args,
-        )
+    /// Gives code to each function that the program calls, in `funcs`. The
+    /// code of a function may declare a class, a copy of the prelude or a
+    /// function that an earlier step did not see, so the steps run until a
+    /// round of them does no work. Returns the function that gives the
+    /// `repr` of a `str` for the `repr` of a uniform value, if any.
+    pub(super) fn finish(
+        &self,
+        funcs: &mut Vec<Func>,
+        raising: &mut Raising,
+    ) -> Result<Option<FuncId>, Error> {
+        let mut str_repr = None;
+        // The classes up to here have the function of their `repr`, and of
+        // their `str`.
+        let mut with_repr = 0;
+        let mut with_str = 0;
+        self.lower_queue(funcs)?;
+        let mut worked = true;
+        while worked {
+            worked = false;
+            // The `repr` of a uniform value may meet a `str` or an object of
+            // any class.
+            let classes = self.class_count();
+            if self.uniform_repr.get() && (str_repr.is_none() || with_repr < classes) {
+                str_repr = Some(self.uniform_reprs(with_repr..classes)?);
+                with_repr = classes;
+                worked = true;
+            }
+            let classes = self.class_count();
+            if self.object_str.get() && with_str < classes {
+                for class in (with_str..classes).map(ClassId::new) {
+                    self.class_conversion(class, false);
+                }
+                with_str = classes;
+                worked = true;
+            }
+            worked |= self.resolve_slots()?;
+            worked |= self.declare_copy_eqs();
+            worked |= self.declare_tuple_eqs()?;
+            worked |= self.define_late()?;
+            worked |= self.lower_queue(funcs)?;
+            // The code of the round may create the first `SystemExit`.
+            if raising.exit.is_none() {
+                raising.exit = self.system_exit()?;
+                worked |= raising.exit.is_some();
+            }
+        }
+        Ok(str_repr.flatten())
     }
 
     /// Writes again the code of each late function whose classes changed.
     /// Returns `true` if it writes one, `false` otherwise.
     pub(super) fn define_late(&self) -> Result<bool, Error> {
-        self.late_seen.set(self.late_state());
         let mut wrote = false;
         for i in 0.. {
             let Some(late) = self.late.borrow().get(i).cloned() else {
