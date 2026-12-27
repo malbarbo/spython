@@ -306,21 +306,6 @@ is the rest.
   Decimal holds its digits in a Buffer<17>, and repr writes to a
   Buffer<REPR_MAX> that it copies to `out` at the end, as `digits` already
   does. Writer and Decimal::push go.
-- **R200**, low, `compiler/src/lower/class.rs:8304`: The functions that build
-  IR nodes are in nine files of other subjects, which puts 22 files of lower/
-  in one import cycle and hides them from who needs them.
-  Also: `compiler/src/lower/class.rs:8310`, `compiler/src/lower/class.rs:8330`,
-  `compiler/src/lower/class.rs:8339`, `compiler/src/lower/class.rs:8349` and 21
-  more.
-  Proposal: Create lower/build.rs with own, widen, load_global, param,
-  generated_call, quiet_call, if_exact, switch, try_switch, if_has_value, when,
-  when_is, if_rep, return_body, read and the other pure builders of Expr and
-  Stmt that more than one file uses. Leave a helper with one user in its file.
-  Delete uniform of structural.rs and load_int of doctest.rs in favour of widen
-  and load_global, and call param at mod.rs:2614. first_bindings and its
-  neighbours go as R211 says.
-  Joined: R033, The builders of IR that all of lower/ uses, and the first
-  bindings of a module, live in the file of the classes.
 - **R201**, low, `compiler/src/lower/call.rs:1871`: The queries on the module
   of a checker type are in call.rs, though shapes.rs says that every such
   question goes through it, and shapes.rs imports call.rs back.

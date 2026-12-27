@@ -69,7 +69,7 @@ use crate::ir::{
     SiteFrame, Stmt, ValueKind, Var, VarId, Wasi,
 };
 use crate::{Docstring, Error, MainFile, Options, Unsupported};
-use build::{read, read_held};
+use build::{param, read, read_held};
 use builtin_value::BuiltinFunc;
 use capture::{Captures, rebound};
 use class::{Classes, MethodKind};
@@ -2700,12 +2700,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let items = (first..first + count)
             .map(|i| {
                 let rep = *sig.params.get(i).expect("a parameter for each item");
-                let load = Expr::Load {
-                    place: Place::Local(VarId::new(i)),
-                    rep,
-                    check: None,
-                };
-                self.coerce_item(load, item)
+                self.coerce_item(param(i, rep), item)
                     .expect("a uniform value holds an item")
             })
             .collect();

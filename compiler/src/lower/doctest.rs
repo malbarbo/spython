@@ -8,6 +8,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextSize};
 
 use super::Lowering;
+use super::build::load_global;
 use super::class::MethodKind;
 use super::flow::Bindings;
 use super::resolve::Named;
@@ -119,7 +120,7 @@ impl<'a> Lowering<'a, '_> {
         // raises.
         let count = |counter, counted| {
             let counts = Expr::Compare(
-                Box::new(load_int(outcome)),
+                Box::new(load_global(outcome, Rep::Int)),
                 vec![(CmpOp::Eq, Expr::Int(counted))],
             );
             add_to(counter, Expr::BoolAsInt(Box::new(counts)), site)
@@ -189,7 +190,10 @@ impl<'a> Lowering<'a, '_> {
             });
         }
         let args = [tests.total, tests.failed, tests.errors];
-        let args = args.into_iter().map(load_int).collect();
+        let args = args
+            .into_iter()
+            .map(|var| load_global(var, Rep::Int))
+            .collect();
         let failures = self.prelude_call_at("doctest", "summary", args, site)?;
         stmts.push(Stmt::Exit(failures));
         Ok(stmts)
@@ -252,7 +256,7 @@ impl<'a> Lowering<'a, '_> {
                     .and_then(|place| i32::try_from(place).ok())
                     .expect("the def of the docstring");
                 let is_current = Expr::Compare(
-                    Box::new(load_int(*current)),
+                    Box::new(load_global(*current, Rep::Int)),
                     vec![(CmpOp::Eq, Expr::Int(place))],
                 );
                 when(is_current, run)
@@ -274,22 +278,13 @@ impl<'a> Lowering<'a, '_> {
     }
 }
 
-/// The value of `var`, a global `int` of the doctests that always has one.
-fn load_int(var: VarId) -> Expr {
-    Expr::Load {
-        place: Place::Global(var),
-        rep: Rep::Int,
-        check: None,
-    }
-}
-
 /// The code that adds `amount` to the variable `counter` of the module.
 fn add_to(counter: VarId, amount: Expr, site: Site) -> Stmt {
     Stmt::Assign {
         targets: vec![Place::Global(counter)],
         value: Expr::Arith {
             op: ArithOp::Add,
-            left: Box::new(load_int(counter)),
+            left: Box::new(load_global(counter, Rep::Int)),
             right: Box::new(amount),
             site,
         },
