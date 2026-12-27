@@ -473,8 +473,6 @@ impl Reprs {
                     Rep::Int => self.int.absent(),
                     // `False` and `True` are 0 and 1.
                     Rep::Bool => Absent::I32(2),
-                    // A null object stands for a `None` that a field got
-                    // after the test that narrows it.
                     Rep::StrOrNone | Rep::Uniform | Rep::Object(_) | Rep::ObjectOrNone(_) => {
                         let ty = self.local_type(rep).expect("a field has a value");
                         Absent::Sentinel(
@@ -1379,8 +1377,8 @@ impl Reprs {
     }
 
     /// The type of a value of `rep` on the stack, and `None` for a rep that
-    /// has no value. An object may be null, which stands for a `None` that
-    /// a field got after the test that narrows it.
+    /// has no value. The type of an object takes null, since a local of it
+    /// starts as null, but no value of the rep is null.
     pub fn value_type(&self, rep: Rep) -> Option<ValType> {
         match rep {
             Rep::Str => Some(self.str.val_type(false)),
@@ -1489,7 +1487,7 @@ impl Reprs {
             (Rep::StrOrNone, Rep::Str) => {
                 f.ins().ref_as_non_null();
             }
-            // An object may be null.
+            // The two have one type, so nothing tests for a null here.
             (Rep::ObjectOrNone(a), Rep::Object(b)) if a == b => {}
             (Rep::Object(a) | Rep::ObjectOrNone(a), Rep::Object(b) | Rep::ObjectOrNone(b))
                 if self.layout.descends(b, a) =>
@@ -2701,7 +2699,6 @@ impl Reprs {
                 self.str.literal(m, f, "None");
                 self.str.write(f);
             }
-            // An object may be null.
             Rep::Object(class) | Rep::ObjectOrNone(class) => {
                 let value = f.temp(self.class(class).ref_to(true));
                 f.ins().local_tee(value).ref_is_null();

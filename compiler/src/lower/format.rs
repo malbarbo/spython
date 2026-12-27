@@ -338,8 +338,7 @@ impl Lowering<'_, '_> {
     }
 
     /// The function that gives the `str` of a value of `rep`, for an object
-    /// or an object or `None`, and `None` for the other reps. An object may
-    /// be null.
+    /// or an object or `None`, and `None` for the other reps.
     pub(super) fn object_str(&self, rep: Rep) -> Result<Option<FuncId>, Error> {
         match rep {
             Rep::Object(class) | Rep::ObjectOrNone(class) => {

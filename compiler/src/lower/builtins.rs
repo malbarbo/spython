@@ -744,7 +744,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             },
             Rep::Str => self.prelude_call_exact_at(("str", "repr_of"), vec![value], site)?,
             rep if self.list_or_none(rep).is_some() => self.list_repr(value, site)?,
-            // An object may be null.
             Rep::Object(class) | Rep::ObjectOrNone(class) => generated_call(
                 self.or_none_str_or_repr(class, true)?,
                 vec![value],

@@ -885,9 +885,9 @@ pub(crate) enum Expr {
     /// A `float` rounded to the nearest whole value, with a tie going to
     /// the even one, as `round` does.
     FloatRound(Box<Expr>),
-    /// The object that `value` gives. A value of an object may be null,
-    /// because a call may assign `None` to a field after the test that
-    /// narrows the field, and a null raises `AttributeError` with `text` at
+    /// The object that `value` gives, the one place where a value of an
+    /// object may be null, because a call may assign `None` to a field
+    /// after the test that narrows the field. A null raises `AttributeError` with `text` at
     /// the site, as an attribute of `None` does in CPython.
     NotNone {
         value: Box<Expr>,
@@ -1828,7 +1828,9 @@ pub(crate) enum Rep {
     StrOrNone,
     /// A value of any of the other reps, as a union of types holds.
     Uniform,
-    /// An object of the class.
+    /// An object of the class. A value of the rep is never null, but the
+    /// operand of an [`Expr::NotNone`] may be, for the `None` that a call
+    /// put in the place of the object after the test of its type.
     Object(ClassId),
     /// An object of the class or `None`.
     ObjectOrNone(ClassId),

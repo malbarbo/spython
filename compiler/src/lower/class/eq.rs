@@ -214,7 +214,6 @@ impl Lowering<'_, '_> {
         if let (Some(a), Some(b)) = (left.rep().class(), right.rep().class())
             && a == b
         {
-            // An object may be null, which `__eq__` does not take.
             let rep = Rep::ObjectOrNone(a);
             let coerced = |value| self.coerce(value, rep).expect("an object or None");
             return Ok(generated_call(
