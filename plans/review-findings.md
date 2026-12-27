@@ -207,14 +207,6 @@ is the rest.
   test of `substitute` that `lower_expr` does first, by putting it in
   `lowered_with`, so that a display that a split holds is not lowered twice.
   `set` takes `Option<SetUse>`, and the field goes.
-- **R061**, low, `compiler/src/lower/prelude.rs:2240`: OperatorIntrinsic::of
-  gives SameClass for any name that it does not know.
-  Also: `compiler/src/lower/prelude.rs:1621`.
-  Proposal: Make `OperatorIntrinsic::of(name: &str) -> Option<fn(Op) -> Self>`
-  for the five names that take an operator. In `intrinsic`, use one arm for
-  "same_class" and one `_ if let Some(make) = OperatorIntrinsic::of(name)`, and
-  move the code after the choice of the intrinsic, which reads the shapes and
-  makes the late call, to a helper that both arms call.
 - **R063**, low, `compiler/src/lower/prelude.rs:1944`: The kinds that kind_of
   gives are bare numbers in the lowering and in five modules of the prelude.
   Also: `compiler/src/lower/prelude.rs:1201`,

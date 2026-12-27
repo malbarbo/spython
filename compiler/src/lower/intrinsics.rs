@@ -39,7 +39,8 @@ impl OperatorIntrinsic {
             ("inplace", Some(op)) => Self::Special(op, Side::Inplace),
             ("reflected_first", Some(op)) => Self::ReflectedFirst(op),
             ("object_eq", Some(op)) => Self::ObjectEq(op),
-            _ => Self::SameClass,
+            ("same_class", None) => Self::SameClass,
+            _ => unreachable!("the intrinsic {name} of two operands"),
         }
     }
 
