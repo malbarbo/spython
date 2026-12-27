@@ -302,7 +302,7 @@ impl<'a> Lowering<'a, '_> {
         let (def, kind, own_repr) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
-            (declared.statement, declared.kind, declared.own_repr)
+            (declared.statement(), declared.kind, declared.own_repr)
         };
         if let Some(func) = own_repr {
             return Ok(func);

@@ -11,7 +11,7 @@ use ty_python_semantic::types::KnownClass;
 use super::dataclass::{FieldOptions, dataclass_fields, field_declaration};
 use super::enum_members::{Boundary, member_fields};
 use super::init::InitCalls;
-use super::{Attribute, Declared, Field, Kind, Method, MethodKind, SHARED};
+use super::{Attribute, Declared, Field, Kind, Method, MethodKind, SHARED, Source};
 use crate::Error;
 use crate::ir::{ClassId, FuncId, Rep, Site};
 use crate::lower::build::param;
@@ -205,8 +205,10 @@ impl<'a> Lowering<'a, '_> {
         let mut classes = self.classes.borrow_mut();
         let id = ClassId::new(classes.list.len());
         classes.list.push(Declared {
-            statement: Some(def),
-            unit: Some(self.context.unit.get()),
+            source: Some(Source {
+                def,
+                unit: self.context.unit.get(),
+            }),
             flag,
             global_enum: global_enum.is_some(),
             base,
@@ -260,7 +262,7 @@ impl<'a> Lowering<'a, '_> {
         (self.all_classes())
             .filter(|class| {
                 let declared = classes.get(*class);
-                declared.unit.is_some() && declared.copy.is_none()
+                declared.source.is_some() && declared.copy.is_none()
             })
             .collect()
     }
@@ -537,7 +539,8 @@ impl<'a> Lowering<'a, '_> {
             (classes.chain(class))
                 .map(|class| {
                     let declared = classes.get(class);
-                    Some((declared.unit?, declared.statement?))
+                    let Source { def, unit } = declared.source?;
+                    Some((unit, def))
                 })
                 .collect::<Option<_>>()
                 .unwrap_or_default()
@@ -720,7 +723,8 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<(), Error> {
         let classes = self.classes.borrow();
         let bases: Vec<_> = (base.into_iter().flat_map(|base| classes.chain(base)))
-            .filter_map(|class| Some((classes.get(class).unit?, classes.get(class).statement?)))
+            .filter_map(|class| classes.get(class).source)
+            .map(|source| (source.unit, source.def))
             .collect();
         if bases.iter().any(|(_, def)| {
             find_annotation(def, &name.id).is_some()
@@ -794,7 +798,7 @@ impl<'a> Lowering<'a, '_> {
                 let bound = |class| {
                     classes
                         .get(class)
-                        .statement
+                        .statement()
                         .and_then(|def| statement_name(def, name))
                 };
                 let hidden = (descendants.iter())

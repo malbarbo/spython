@@ -239,7 +239,7 @@ impl<'a> Lowering<'a, '_> {
             }]
         };
         if let Some(class) = names.classes.get(name).and_then(|classes| classes.last()) {
-            let last = self.classes.borrow().get(*class).statement;
+            let last = self.classes.borrow().get(*class).statement();
             // Each `class` runs, since none is under a condition.
             return match last.map(Ranged::start) == Some(statement) {
                 true => run,

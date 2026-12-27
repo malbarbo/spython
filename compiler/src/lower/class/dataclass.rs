@@ -1296,7 +1296,7 @@ impl<'a> Lowering<'a, '_> {
             let (kind, def) = {
                 let classes = self.classes.borrow();
                 let declared = classes.get(class);
-                (declared.kind, declared.statement)
+                (declared.kind, declared.statement())
             };
             let Kind::Dataclass(options) = kind else {
                 return false;

@@ -743,7 +743,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let given: Vec<&str> = {
             let classes = self.classes.borrow();
             let defs: Vec<_> = (base.into_iter().flat_map(|base| classes.chain(base)))
-                .filter_map(|class| classes.get(class).statement)
+                .filter_map(|class| classes.get(class).statement())
                 .chain([def])
                 .collect();
             let gives = |name: &str| {

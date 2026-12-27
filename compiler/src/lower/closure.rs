@@ -945,8 +945,8 @@ impl<'a> Lowering<'a, '_> {
         class: ClassId,
         method: Method<'a>,
     ) -> Result<(), Error> {
-        let program =
-            self.copy_file(class).is_none() && self.classes.borrow().get(class).statement.is_some();
+        let program = self.copy_file(class).is_none()
+            && self.classes.borrow().get(class).statement().is_some();
         if !program {
             return Err(unsupported(attr, "a method of this type as a value"));
         }

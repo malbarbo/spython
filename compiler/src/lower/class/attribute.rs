@@ -32,8 +32,8 @@ impl<'a> Lowering<'a, '_> {
         let classes = self.classes.borrow();
         let declared = classes.get(class);
         if declared
-            .unit
-            .is_none_or(|unit| unit.file != self.context.unit.get().file)
+            .source
+            .is_none_or(|source| source.unit.file != self.context.unit.get().file)
         {
             return false;
         }

@@ -347,7 +347,7 @@ impl Lowering<'_, '_> {
         if let Some(func) = self.classes.borrow().get(owner).own_hash {
             return Ok(func);
         }
-        let def = self.classes.borrow().get(owner).statement;
+        let def = self.classes.borrow().get(owner).statement();
         let fields = self.hashed_fields(owner);
         let source = self.hash_source(owner);
         // The `__hash__` that the module `dataclasses` writes has a frame.

@@ -240,7 +240,7 @@ impl<'a, 'db> Classes<'a, 'db> {
             || (name == "__annotations__"
                 && self.chain(class).any(|class| {
                     self.get(class)
-                        .statement
+                        .statement()
                         .is_some_and(|def| def.body.iter().any(ast::Stmt::is_ann_assign_stmt))
                 }))
             || (names::OBJECT_ATTRIBUTES.binary_search(&name).is_ok()
@@ -318,7 +318,7 @@ impl<'a, 'db> Classes<'a, 'db> {
     /// The names that `dir` lists for `class`, or for an object of exactly
     /// `class` when `instance` is `true`, as CPython writes them.
     pub fn listed(&self, class: ClassId, instance: bool) -> Listed {
-        let defs = || (self.chain(class)).filter_map(|class| self.get(class).statement);
+        let defs = || (self.chain(class)).filter_map(|class| self.get(class).statement());
         let mut listed: Listed = (names::OBJECT_ATTRIBUTES.iter())
             .map(|name| ((*name).to_owned(), None))
             .collect();
@@ -346,7 +346,7 @@ impl<'a, 'db> Classes<'a, 'db> {
                 .filter(|init_var| init_var.default.is_some())
                 .map(|init_var| init_var.name.as_str());
             let written = names::DATACLASS_ATTRIBUTES.iter().copied();
-            let annotations = (declared.statement)
+            let annotations = (declared.statement())
                 .is_some_and(|def| def.body.iter().any(ast::Stmt::is_ann_assign_stmt))
                 .then_some("__annotations__");
             let always = methods
@@ -659,11 +659,9 @@ type Checked = Vec<(String, Shape)>;
 
 /// A class of the module, with what the lowering knows of it.
 pub(super) struct Declared<'a, 'db> {
-    /// The `class` statement of the class, and `None` for the class of a
-    /// tuple, which the compiler makes.
-    pub statement: Option<&'a ast::StmtClassDef>,
-    /// The file of `statement`.
-    pub unit: Option<&'a Unit<'a, 'db>>,
+    /// The `class` statement of the class, and `None` for a class that the
+    /// compiler makes, as the class of a tuple.
+    pub source: Option<Source<'a, 'db>>,
     /// As [`crate::ir::Var::ordered`].
     pub ordered: Option<ModuleId>,
     pub kind: Kind,
@@ -762,8 +760,7 @@ impl Declared<'_, '_> {
     /// method or a function of the compiler yet.
     fn new(kind: Kind, fields: Vec<Field>) -> Self {
         Declared {
-            statement: None,
-            unit: None,
+            source: None,
             ordered: None,
             kind,
             base: None,
@@ -797,6 +794,13 @@ impl Declared<'_, '_> {
             copy: None,
         }
     }
+}
+
+/// The `class` statement of a class and its file.
+#[derive(Clone, Copy)]
+pub(super) struct Source<'a, 'db> {
+    pub def: &'a ast::StmtClassDef,
+    pub unit: &'a Unit<'a, 'db>,
 }
 
 /// A field of an object of a class.
@@ -921,14 +925,20 @@ impl<'a, 'db> Declared<'a, 'db> {
             && (self.methods.iter()).any(|method| method.def.name.as_str() == "__init__")
     }
 
+    /// The `class` statement of the class, and `None` for a class that the
+    /// compiler makes.
+    pub fn statement(&self) -> Option<&'a ast::StmtClassDef> {
+        self.source.map(|source| source.def)
+    }
+
     /// The `class` statement of a class that is not the class of a tuple.
     pub fn def(&self) -> &'a ast::StmtClassDef {
-        self.statement.expect("a class with a class statement")
+        self.statement().expect("a class with a class statement")
     }
 
     /// The file of a class that is not the class of a tuple.
     pub fn unit(&self) -> &'a Unit<'a, 'db> {
-        self.unit.expect("a class with a class statement")
+        self.source.expect("a class with a class statement").unit
     }
 
     /// The name of a class of the program after the name of its module.
@@ -938,7 +948,7 @@ impl<'a, 'db> Declared<'a, 'db> {
 
     /// The name of the class, which is `tuple` for the class of a tuple.
     pub fn name(&self) -> &str {
-        self.statement.map_or("tuple", |def| def.name.as_str())
+        self.statement().map_or("tuple", |def| def.name.as_str())
     }
 
     /// The function that gives the `repr` of an object or `None` when
@@ -1127,8 +1137,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let mut classes = self.classes.borrow_mut();
             let id = ClassId::new(classes.list.len());
             classes.list.push(Declared {
-                statement: Some(def),
-                unit: Some(unit),
+                source: Some(Source { def, unit }),
                 copy: Some(ClassCopy {
                     file: unit.file,
                     types: types.clone(),
@@ -1441,7 +1450,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         classes
             .list
             .iter()
-            .position(|declared| declared.statement.is_some_and(|own| std::ptr::eq(own, def)))
+            .position(|declared| {
+                declared
+                    .statement()
+                    .is_some_and(|own| std::ptr::eq(own, def))
+            })
             .map(ClassId::new)
             .ok_or_else(|| unsupported(def, "a class in an if or a while"))
     }
