@@ -52,26 +52,20 @@ pub fn digits(x: f64, mode: i32, n: i32, out: &mut [u8; DIGITS_TEXT_MAX]) -> usi
     } else if mode == 0 {
         let mut buffer = ryu::Buffer::new();
         let d = Decimal::parse(buffer.format_finite(x.abs()).as_bytes());
-        for &c in d.digits.iter().take(d.len) {
-            text.push(c);
-        }
-        i64::from(d.point)
+        let (digits, point) = d.parts();
+        text.extend(digits);
+        i64::from(point)
     } else {
-        rounded(x.abs(), mode, n, &mut text)
+        let point = rounded(x.abs(), mode, n, &mut text);
+        text.trim_zeros();
+        point
     };
-    while text.bytes().last() == Some(&b'0') && text.len > 1 {
-        text.len -= 1;
-    }
     text.push(b'e');
     if point < 0 {
         text.push(b'-');
     }
     text.decimal(u32::try_from(point.unsigned_abs()).unwrap_or(u32::MAX));
-    let len = text.len;
-    for (slot, &c) in out.iter_mut().zip(text.bytes()) {
-        *slot = c;
-    }
-    len
+    text.copy_to(out)
 }
 
 /// Writes to `text` the digits of `x`, a positive finite float, rounded as
@@ -90,17 +84,13 @@ fn rounded(x: f64, mode: i32, n: i32, text: &mut Buffer<DIGITS_TEXT_MAX>) -> i64
         return -i64::from(n);
     };
     let Some(kept) = digits.get(..keep) else {
-        for &c in digits {
-            text.push(c);
-        }
+        text.extend(digits);
         return point;
     };
     // A spot in front for a carry out of the first digit.
     let mut work = Buffer::<{ DIGITS + 1 }>::new();
     work.push(b'0');
-    for &c in kept {
-        work.push(c);
-    }
+    work.extend(kept);
     if rounds_up(digits, keep) {
         carry(work.bytes_mut());
     }
@@ -142,9 +132,7 @@ pub fn round(x: f64, n: i32) -> f64 {
     // A spot in front for a carry out of the first digit, or for a 0 when
     // no digit stays.
     text.push(b'0');
-    for &c in kept {
-        text.push(c);
-    }
+    text.extend(kept);
     if up {
         carry(text.bytes_mut());
     }

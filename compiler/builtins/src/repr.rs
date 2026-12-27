@@ -1,5 +1,7 @@
 //! The `repr` of a float, from the shortest digits of ryu.
 
+use crate::buffer::Buffer;
+
 /// The longest `repr` of a float, `-2.2250738585072014e-308`.
 pub const REPR_MAX: usize = 24;
 
@@ -20,26 +22,25 @@ pub unsafe extern "C" fn f64_repr(f: f64, out: *mut [u8; REPR_MAX]) -> usize {
 /// `-4..16`, and in scientific notation otherwise, with a sign and at least
 /// two digits in the exponent.
 pub fn repr(f: f64, out: &mut [u8; REPR_MAX]) -> usize {
-    let mut w = Writer { out, len: 0 };
+    let mut text = Buffer::<REPR_MAX>::new();
     if f.is_nan() {
-        w.str(b"nan");
+        text.extend(b"nan");
     } else if f.is_infinite() {
-        w.str(if f < 0.0 { b"-inf" } else { b"inf" });
+        text.extend(if f < 0.0 { b"-inf" } else { b"inf" });
     } else {
         let mut buffer = ryu::Buffer::new();
         let d = Decimal::parse(buffer.format_finite(f).as_bytes());
-        d.write(&mut w);
+        d.write(&mut text);
     }
-    w.len
+    text.copy_to(out)
 }
 
 /// A finite float as `0.d1d2...dn * 10^point`, with no zero at either end of
 /// the digits. Zero has no digits.
 pub struct Decimal {
     negative: bool,
-    pub digits: [u8; 17],
-    pub len: usize,
-    pub point: i32,
+    digits: Buffer<17>,
+    point: i32,
 }
 
 impl Decimal {
@@ -48,8 +49,7 @@ impl Decimal {
     pub fn parse(s: &[u8]) -> Decimal {
         let mut d = Decimal {
             negative: false,
-            digits: [0; 17],
-            len: 0,
+            digits: Buffer::new(),
             point: 0,
         };
         let mut before_point = true;
@@ -71,17 +71,15 @@ impl Decimal {
                         d.point += 1;
                     }
                     if c == b'0' {
-                        if d.len == 0 {
+                        if d.digits.bytes().is_empty() {
                             d.point -= 1;
                         } else {
                             zeros += 1;
                         }
                     } else {
-                        for _ in 0..zeros {
-                            d.push(b'0');
-                        }
+                        d.digits.zeros(zeros);
                         zeros = 0;
-                        d.push(c);
+                        d.digits.push(c);
                     }
                 }
             }
@@ -90,87 +88,56 @@ impl Decimal {
         d
     }
 
-    fn push(&mut self, c: u8) {
-        if let Some(slot) = self.digits.get_mut(self.len) {
-            *slot = c;
-            self.len += 1;
-        }
+    /// The digits, and the place of the point.
+    pub fn parts(&self) -> (&[u8], i32) {
+        (self.digits.bytes(), self.point)
     }
 
-    fn write(&self, w: &mut Writer) {
+    fn write(&self, text: &mut Buffer<REPR_MAX>) {
         if self.negative {
-            w.byte(b'-');
+            text.push(b'-');
         }
-        let digits = self.digits.iter().take(self.len).copied();
-        if self.len == 0 {
-            w.str(b"0.0");
+        let digits = self.digits.bytes();
+        if digits.is_empty() {
+            text.extend(b"0.0");
             return;
         }
         let e = self.point - 1;
         if (-4..16).contains(&e) {
             if self.point <= 0 {
-                w.str(b"0.");
-                w.zeros(-self.point);
-                digits.for_each(|c| w.byte(c));
+                text.extend(b"0.");
+                text.zeros(self.point.unsigned_abs() as usize);
+                text.extend(digits);
             } else {
-                let mut left = self.point;
-                for c in digits {
-                    if left == 0 {
-                        w.byte(b'.');
+                // `point` is from 1 to 16.
+                let whole = self.point.unsigned_abs() as usize;
+                match digits.split_at_checked(whole) {
+                    Some((whole, fraction)) if !fraction.is_empty() => {
+                        text.extend(whole);
+                        text.push(b'.');
+                        text.extend(fraction);
                     }
-                    w.byte(c);
-                    left -= 1;
-                }
-                if left >= 0 {
-                    w.zeros(left);
-                    w.str(b".0");
+                    _ => {
+                        text.extend(digits);
+                        text.zeros(whole - digits.len());
+                        text.extend(b".0");
+                    }
                 }
             }
         } else {
-            for (i, c) in digits.enumerate() {
-                if i == 1 {
-                    w.byte(b'.');
-                }
-                w.byte(c);
+            let (first, rest) = digits.split_at_checked(1).unwrap_or_default();
+            text.extend(first);
+            if !rest.is_empty() {
+                text.push(b'.');
+                text.extend(rest);
             }
-            w.str(if e < 0 { b"e-" } else { b"e+" });
+            text.extend(if e < 0 { b"e-" } else { b"e+" });
             let e = e.unsigned_abs();
             if e >= 100 {
-                w.digit(e / 100);
+                text.push(b'0' + (e / 100) as u8);
             }
-            w.digit(e / 10 % 10);
-            w.digit(e % 10);
+            text.push(b'0' + (e / 10 % 10) as u8);
+            text.push(b'0' + (e % 10) as u8);
         }
-    }
-}
-
-struct Writer<'a> {
-    out: &'a mut [u8; REPR_MAX],
-    len: usize,
-}
-
-impl Writer<'_> {
-    fn byte(&mut self, c: u8) {
-        if let Some(slot) = self.out.get_mut(self.len) {
-            *slot = c;
-            self.len += 1;
-        }
-    }
-
-    fn str(&mut self, s: &[u8]) {
-        for &c in s {
-            self.byte(c);
-        }
-    }
-
-    fn zeros(&mut self, n: i32) {
-        for _ in 0..n {
-            self.byte(b'0');
-        }
-    }
-
-    fn digit(&mut self, d: u32) {
-        // `d` is below 10, so the cast keeps it.
-        self.byte(b'0' + d as u8);
     }
 }

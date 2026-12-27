@@ -51,22 +51,6 @@ is the rest.
   and `nonlocal`, and one for the bindings that nothing reads.
   check_unused_variables stays in the checker and builds the diagnostics. Do it
   together with the change of R169, which adds to the same type.
-- **R194**, low, in part, `compiler/builtins/src/lib.rs:50`: The `repr` of a
-  float is in the root of the crate, and `round.rs` uses its private parser and
-  has a second byte buffer.
-  Also: `compiler/builtins/src/lib.rs:84`, `compiler/builtins/src/lib.rs:187`,
-  `compiler/builtins/src/round.rs:57`, `compiler/builtins/src/round.rs:310`.
-  Seen: repr, Decimal and Writer fill lib.rs while every other builtin has a
-  module. round.rs reads the private fields of Decimal, and Writer::byte,
-  Buffer::push and Decimal::push are the same bounded push. The proposed buffer
-  over a borrowed array does not fit two of the uses: `exact` returns its
-  Buffer by value, and Decimal owns its digits, so both would need storage
-  passed in by the caller.
-  Proposal: Move repr, REPR_MAX, f64_repr and Decimal to repr.rs. Keep one
-  owned Buffer<N>, with push, extend, zeros and decimal, in a small module.
-  Decimal holds its digits in a Buffer<17>, and repr writes to a
-  Buffer<REPR_MAX> that it copies to `out` at the end, as `digits` already
-  does. Writer and Decimal::push go.
 - **R214**, low, in part, `compiler/src/emit/layout.rs:7`: In emit, layout,
   repr, dispatch and runtime import each other for a few types of values.
   Also: `compiler/src/emit/layout.rs:8`, `compiler/src/emit/dispatch.rs:13`,
