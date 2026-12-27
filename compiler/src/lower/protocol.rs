@@ -12,13 +12,13 @@ use ty_python_semantic::HasType;
 use super::build::{if_rep, param, read_held, try_switch};
 use super::class::{Method, MethodKind, is_special};
 use super::class_test::PRIMITIVES;
+use super::operators::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};
 use super::params::{check_type_params, params_of};
 use super::resolve::TypeForm;
 use super::shapes::{
     Builtin, ClassId as CheckerClass, DefId, Shape, builtins_satisfying, class_info,
     class_object_satisfies, expr_shape, function_info, satisfies,
 };
-use super::special::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};
 use super::split::HeldNode;
 use super::structural::Kind;
 use super::tuple::is_literal;

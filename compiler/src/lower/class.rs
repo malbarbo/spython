@@ -32,6 +32,7 @@ use super::init::{
     Base, Init, SetterCall, check_enum_init, check_init, check_post_init, may_override,
 };
 use super::modules::without_literals;
+use super::operators::COMPARE;
 use super::params::{
     Fill, ParamKind, Sig, bound_param, check_type_params, fill, func_params, params_of,
 };
@@ -43,7 +44,7 @@ use super::shapes::{
     ArgBinding, ClassId as CheckerClass, ClassInfo, Shape, call_bindings, class_info,
     declared_shape, declares_type_var, expr_shape, function_info, is_module,
 };
-use super::special::{COMPARE, order_methods};
+use super::special::order_methods;
 use super::tuple::is_literal;
 use super::{HashSet, Held, Lowering, Unit, private, unsupported};
 use crate::Error;

@@ -38,6 +38,7 @@ mod module_names;
 mod modules;
 mod name_error;
 mod number;
+mod operators;
 mod params;
 mod percent;
 mod prelude;
@@ -89,12 +90,12 @@ use doctest::Tests;
 use flow::{Bindings, global_names, has_annotation};
 use funcs::Funcs;
 use name_error::{Suggestion, unbound_local};
+use operators::{Op, Side};
 use params::{MAX_PARAMS, Sig};
 use reps::{Arrays, FuncTypes, TypeArg};
 use scope::{Comprehension, Namespace, Scope, Vars, extended};
 use shapes::{DefId, Shape, expr_shape};
 use sites::{SiteKey, attr_ranges};
-use special::{Op, Side};
 use split::{HeldNode, Substitute};
 
 /// The program of `main`. With `tests`, the docstrings of the file and

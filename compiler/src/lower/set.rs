@@ -6,8 +6,8 @@ use ruff_text_size::Ranged;
 
 use super::build::{generated_call, read};
 use super::list::first_starred;
+use super::operators::{arith_methods, inplace_method};
 use super::shapes::{Shape, expr_shape};
-use super::special::{arith_methods, inplace_method};
 use super::{Lowering, unsupported};
 use crate::Error;
 use crate::cpython::constants::is_constant;

@@ -5,8 +5,8 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
 use super::build::{generated_call, read};
+use super::operators::{Op, Side};
 use super::shapes::{Shape, expr_shape};
-use super::special::{Op, Side};
 use super::{Lowering, unsupported};
 use crate::Error;
 use crate::cpython::Class;

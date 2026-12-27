@@ -6,10 +6,10 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::class::MethodKind;
 use super::flow::Bindings;
+use super::operators::Op;
 use super::reps::TypeArg;
 use super::scope::Vars;
 use super::shapes::{DefId, Shape, function_info};
-use super::special::Op;
 use super::{Lowering, Unit, build, unsupported};
 use crate::ir::{ClassId, Expr, Rep, VarId};
 use crate::{Docstring, Error};
