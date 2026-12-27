@@ -4,7 +4,7 @@
 use std::mem::take;
 
 use ruff_python_ast as ast;
-use ruff_text_size::Ranged;
+use ruff_text_size::{Ranged, TextSize};
 
 use super::build::{generated_call, param, read, widen};
 use super::class::{Key, Method, MethodKind};
@@ -403,6 +403,29 @@ impl<'a> Lowering<'a, '_> {
             Some(class) => format!("{}.{}", class.name(), def.name),
             None => def.name.to_string(),
         }
+    }
+
+    /// Returns `true` if an import in the code of the module, out of any
+    /// `if` or `while`, binds `name` before `start`, `false` otherwise. A
+    /// `class` statement or a decorator reads the name when it runs, and
+    /// the read raises `NameError` before the import. No other statement
+    /// binds a name of an import. An import of a function hides the name.
+    pub(super) fn imported_before(&self, name: &str, start: TextSize) -> bool {
+        self.local_import(name).is_none()
+            && (self.context.unit.get().imported.get(name)).is_some_and(|end| *end <= start)
+    }
+
+    /// Returns `true` if a statement of the code of the module, out of any
+    /// `if` or `while`, binds `name` before `start`, `false` otherwise. The
+    /// module runs each such statement before the code at `start`, and no
+    /// statement takes the value of a name away.
+    pub(super) fn bound_before(&self, name: &str, start: TextSize) -> bool {
+        self.context
+            .unit
+            .get()
+            .bound
+            .get(name)
+            .is_some_and(|end| *end <= start)
     }
 }
 

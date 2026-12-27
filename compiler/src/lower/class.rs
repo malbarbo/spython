@@ -8,9 +8,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ruff_db::files::File;
 use ruff_python_ast as ast;
-use ruff_python_ast::helpers::ReturnStatementVisitor;
-use ruff_python_ast::statement_visitor::StatementVisitor;
-use ruff_python_ast::visitor::{Visitor, walk_expr};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use ty_module_resolver::KnownModule;
 use ty_python_semantic::SemanticModel;
@@ -26,7 +23,10 @@ use super::class_flow::{Flow, Held as HeldNames, attribute_names, changed_names,
 use super::class_value::{TYPE_FIELDS, object_literals};
 use super::enums::{NAME, StrTest, VALUE};
 use super::expr::int_literal;
-use super::flow::{imported_name, names_in, reads_in};
+use super::flow::{
+    body_attribute, first_assignment, names_in, reads_in, return_values, statement_name,
+    written_attributes,
+};
 use super::imported::LibraryRead;
 use super::init::{
     Base, Init, SetterCall, check_enum_init, check_init, check_post_init, may_override,
@@ -8170,31 +8170,6 @@ fn or_null(mut object: Expr) -> Expr {
     object
 }
 
-impl Lowering<'_, '_> {
-    /// Returns `true` if an import in the code of the module, out of any
-    /// `if` or `while`, binds `name` before `start`, `false` otherwise. A
-    /// `class` statement or a decorator reads the name when it runs, and
-    /// the read raises `NameError` before the import. No other statement
-    /// binds a name of an import. An import of a function hides the name.
-    pub(super) fn imported_before(&self, name: &str, start: TextSize) -> bool {
-        self.local_import(name).is_none()
-            && (self.context.unit.get().imported.get(name)).is_some_and(|end| *end <= start)
-    }
-
-    /// Returns `true` if a statement of the code of the module, out of any
-    /// `if` or `while`, binds `name` before `start`, `false` otherwise. The
-    /// module runs each such statement before the code at `start`, and no
-    /// statement takes the value of a name away.
-    pub(super) fn bound_before(&self, name: &str, start: TextSize) -> bool {
-        self.context
-            .unit
-            .get()
-            .bound
-            .get(name)
-            .is_some_and(|end| *end <= start)
-    }
-}
-
 /// Returns `true` if `expr`, a type to the checker, raises `TypeError`
 /// when CPython evaluates it, `false` otherwise. These builtins take no
 /// brackets, and `|` takes no string and no two `None`.
@@ -8210,25 +8185,6 @@ fn raises_as_type(expr: &ast::Expr) -> bool {
         }
         _ => false,
     }
-}
-
-/// The attributes that each assignment or `del` of `suite` assigns or
-/// deletes, in the functions and the classes of `suite` too.
-fn written_attributes(suite: &[ast::Stmt]) -> Vec<&ast::ExprAttribute> {
-    struct Writes<'a>(Vec<&'a ast::ExprAttribute>);
-    impl<'a> Visitor<'a> for Writes<'a> {
-        fn visit_expr(&mut self, expr: &'a ast::Expr) {
-            if let ast::Expr::Attribute(attr) = expr
-                && (attr.ctx.is_store() || attr.ctx.is_del())
-            {
-                self.0.push(attr);
-            }
-            walk_expr(self, expr);
-        }
-    }
-    let mut writes = Writes(Vec::new());
-    writes.visit_body(suite);
-    writes.0
 }
 
 /// The type of the value that `stmt`, a statement of the body of a class,
@@ -8262,71 +8218,6 @@ fn body_shapes(model: &SemanticModel, def: &ast::StmtClassDef, name: &str) -> Ve
         }
     }
     shapes
-}
-
-/// The name `name` that a statement of the body of `def` binds or deletes,
-/// other than an assignment to the name alone.
-fn statement_name<'d>(def: &'d ast::StmtClassDef, name: &str) -> Option<&'d ast::ExprName> {
-    (def.body.iter())
-        .filter(|stmt| match stmt {
-            ast::Stmt::AnnAssign(_) => false,
-            ast::Stmt::Assign(a) => !matches!(&*a.targets, [ast::Expr::Name(_)]),
-            _ => true,
-        })
-        .flat_map(changed_names)
-        .find(|changed| changed.id == name)
-}
-
-/// The first statement of the body of `def` that gives the class the
-/// attribute `name`, and the name there.
-fn body_attribute<'d>(
-    def: &'d ast::StmtClassDef,
-    name: &str,
-) -> Option<(&'d ast::Stmt, &'d ast::ExprName)> {
-    (def.body.iter()).find_map(|stmt| {
-        let mut names = attribute_names(stmt).into_iter();
-        Some((stmt, names.find(|bound| bound.id == name)?))
-    })
-}
-
-/// The end of the first statement of `suite` that binds each name, out of
-/// any `if` or `while`, first for the imports alone and then for every
-/// statement.
-pub(super) fn first_bindings(
-    suite: &[ast::Stmt],
-) -> (HashMap<&str, TextSize>, HashMap<&str, TextSize>) {
-    let (mut imported, mut bound) = (HashMap::new(), HashMap::new());
-    for stmt in suite {
-        let mut names = Vec::new();
-        match stmt {
-            ast::Stmt::FunctionDef(def) => names.push(def.name.as_str()),
-            ast::Stmt::ClassDef(def) => names.push(def.name.as_str()),
-            ast::Stmt::Assign(a) => names.extend(a.targets.iter().filter_map(name_of)),
-            ast::Stmt::AnnAssign(a) if a.value.is_some() => names.extend(name_of(&a.target)),
-            ast::Stmt::AugAssign(a) => names.extend(name_of(&a.target)),
-            ast::Stmt::Import(ast::StmtImport { names: aliases, .. })
-            | ast::Stmt::ImportFrom(ast::StmtImportFrom { names: aliases, .. }) => {
-                names.extend(aliases.iter().map(imported_name));
-            }
-            _ => {}
-        }
-        let import = matches!(stmt, ast::Stmt::Import(_) | ast::Stmt::ImportFrom(_));
-        for name in names {
-            if import {
-                imported.entry(name).or_insert(stmt.end());
-            }
-            bound.entry(name).or_insert(stmt.end());
-        }
-    }
-    (imported, bound)
-}
-
-/// The name that `target` binds when it is a plain name.
-fn name_of(target: &ast::Expr) -> Option<&str> {
-    match target {
-        ast::Expr::Name(name) => Some(name.id.as_str()),
-        _ => None,
-    }
 }
 
 /// Adds the field `name` to `fields`, the name of each field of a dataclass
@@ -8435,61 +8326,12 @@ fn is_conversion(name: &str) -> bool {
     matches!(name, "__str__" | "__repr__" | "__format__")
 }
 
-/// The value of each `return` of `def` that has one.
-pub(super) fn return_values(def: &ast::StmtFunctionDef) -> Vec<&ast::Expr> {
-    let mut returns = ReturnStatementVisitor::default();
-    returns.visit_body(&def.body);
-    (returns.returns.into_iter())
-        .filter_map(|ret| ret.value.as_deref())
-        .collect()
-}
-
 /// The path of the module `reprlib` of CPython 3.13 on Linux.
 const REPRLIB: &str = crate::cpython::lib_path!("reprlib.py");
 
 /// The path of the module `collections` of CPython 3.13 on Linux, which
 /// writes the methods of a `NamedTuple`.
 const COLLECTIONS: &str = crate::cpython::lib_path!("collections/__init__.py");
-
-/// The target of the first assignment of the field `name` on the first
-/// parameter of a method of `methods`.
-fn first_assignment(methods: &[Method], name: &str) -> Option<TextRange> {
-    struct Finder<'n> {
-        receiver: &'n str,
-        name: &'n str,
-        found: Option<TextRange>,
-    }
-    impl<'a> Visitor<'a> for Finder<'_> {
-        fn visit_expr(&mut self, expr: &'a ast::Expr) {
-            if self.found.is_some() {
-                return;
-            }
-            match expr {
-                ast::Expr::Attribute(attr)
-                    if attr.ctx.is_store()
-                        && attr.attr.as_str() == self.name
-                        && matches!(&*attr.value, ast::Expr::Name(n) if n.id.as_str() == self.receiver) =>
-                {
-                    self.found = Some(attr.range());
-                }
-                expr => walk_expr(self, expr),
-            }
-        }
-    }
-    methods
-        .iter()
-        .flat_map(Method::accessors)
-        .find_map(|method| {
-            let receiver = params_of(method.def).next()?.name().as_str();
-            let mut finder = Finder {
-                receiver,
-                name,
-                found: None,
-            };
-            finder.visit_body(&method.def.body);
-            finder.found
-        })
-}
 
 /// The node of each field of `def`, a dataclass of the accepted form, in
 /// order.

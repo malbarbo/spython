@@ -2,12 +2,17 @@
 //! the body binds, their order in the code, and whether the body always
 //! returns, raises or breaks.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ruff_python_ast as ast;
+use ruff_python_ast::helpers::ReturnStatementVisitor;
 use ruff_python_ast::statement_visitor::{self, StatementVisitor};
 use ruff_python_ast::visitor::{Visitor, walk_except_handler, walk_expr, walk_pattern, walk_stmt};
-use ruff_text_size::{Ranged, TextRange};
+use ruff_text_size::{Ranged, TextRange, TextSize};
+
+use super::class::Method;
+use super::class_flow::{attribute_names, changed_names};
+use super::params_of;
 
 /// The name that `alias` binds. `import a.b` binds `a`.
 pub(super) fn imported_name(alias: &ast::Alias) -> &str {
@@ -875,4 +880,159 @@ pub(super) fn has_annotation(suite: &[ast::Stmt]) -> bool {
     let mut annotation = Annotation(false);
     annotation.visit_body(suite);
     annotation.0
+}
+
+/// The attributes that each assignment or `del` of `suite` assigns or
+/// deletes, in the functions and the classes of `suite` too.
+pub(super) fn written_attributes(suite: &[ast::Stmt]) -> Vec<&ast::ExprAttribute> {
+    struct Writes<'a>(Vec<&'a ast::ExprAttribute>);
+    impl<'a> Visitor<'a> for Writes<'a> {
+        fn visit_expr(&mut self, expr: &'a ast::Expr) {
+            if let ast::Expr::Attribute(attr) = expr
+                && (attr.ctx.is_store() || attr.ctx.is_del())
+            {
+                self.0.push(attr);
+            }
+            walk_expr(self, expr);
+        }
+    }
+    let mut writes = Writes(Vec::new());
+    writes.visit_body(suite);
+    writes.0
+}
+
+/// The name `name` that a statement of the body of `def` binds or deletes,
+/// other than an assignment to the name alone.
+pub(super) fn statement_name<'d>(
+    def: &'d ast::StmtClassDef,
+    name: &str,
+) -> Option<&'d ast::ExprName> {
+    (def.body.iter())
+        .filter(|stmt| match stmt {
+            ast::Stmt::AnnAssign(_) => false,
+            ast::Stmt::Assign(a) => !matches!(&*a.targets, [ast::Expr::Name(_)]),
+            _ => true,
+        })
+        .flat_map(changed_names)
+        .find(|changed| changed.id == name)
+}
+
+/// The first statement of the body of `def` that gives the class the
+/// attribute `name`, and the name there.
+pub(super) fn body_attribute<'d>(
+    def: &'d ast::StmtClassDef,
+    name: &str,
+) -> Option<(&'d ast::Stmt, &'d ast::ExprName)> {
+    (def.body.iter()).find_map(|stmt| {
+        let mut names = attribute_names(stmt).into_iter();
+        Some((stmt, names.find(|bound| bound.id == name)?))
+    })
+}
+
+/// The end of the first statement of `suite` that binds each name, out of
+/// any `if` or `while`, first for the imports alone and then for every
+/// statement.
+pub(super) fn first_bindings(
+    suite: &[ast::Stmt],
+) -> (HashMap<&str, TextSize>, HashMap<&str, TextSize>) {
+    let (mut imported, mut bound) = (HashMap::new(), HashMap::new());
+    for stmt in suite {
+        let mut names = Vec::new();
+        match stmt {
+            ast::Stmt::FunctionDef(def) => names.push(def.name.as_str()),
+            ast::Stmt::ClassDef(def) => names.push(def.name.as_str()),
+            ast::Stmt::Assign(a) => names.extend(a.targets.iter().filter_map(name_of)),
+            ast::Stmt::AnnAssign(a) if a.value.is_some() => names.extend(name_of(&a.target)),
+            ast::Stmt::AugAssign(a) => names.extend(name_of(&a.target)),
+            ast::Stmt::Import(ast::StmtImport { names: aliases, .. })
+            | ast::Stmt::ImportFrom(ast::StmtImportFrom { names: aliases, .. }) => {
+                names.extend(aliases.iter().map(imported_name));
+            }
+            _ => {}
+        }
+        let import = matches!(stmt, ast::Stmt::Import(_) | ast::Stmt::ImportFrom(_));
+        for name in names {
+            if import {
+                imported.entry(name).or_insert(stmt.end());
+            }
+            bound.entry(name).or_insert(stmt.end());
+        }
+    }
+    (imported, bound)
+}
+
+/// The name that `target` binds when it is a plain name.
+fn name_of(target: &ast::Expr) -> Option<&str> {
+    match target {
+        ast::Expr::Name(name) => Some(name.id.as_str()),
+        _ => None,
+    }
+}
+
+/// The value of each `return` of `def` that has one.
+pub(super) fn return_values(def: &ast::StmtFunctionDef) -> Vec<&ast::Expr> {
+    let mut returns = ReturnStatementVisitor::default();
+    returns.visit_body(&def.body);
+    (returns.returns.into_iter())
+        .filter_map(|ret| ret.value.as_deref())
+        .collect()
+}
+
+/// The target of the first assignment of the field `name` on the first
+/// parameter of a method of `methods`.
+pub(super) fn first_assignment(methods: &[Method], name: &str) -> Option<TextRange> {
+    struct Finder<'n> {
+        receiver: &'n str,
+        name: &'n str,
+        found: Option<TextRange>,
+    }
+    impl<'a> Visitor<'a> for Finder<'_> {
+        fn visit_expr(&mut self, expr: &'a ast::Expr) {
+            if self.found.is_some() {
+                return;
+            }
+            match expr {
+                ast::Expr::Attribute(attr)
+                    if attr.ctx.is_store()
+                        && attr.attr.as_str() == self.name
+                        && matches!(&*attr.value, ast::Expr::Name(n) if n.id.as_str() == self.receiver) =>
+                {
+                    self.found = Some(attr.range());
+                }
+                expr => walk_expr(self, expr),
+            }
+        }
+    }
+    methods
+        .iter()
+        .flat_map(Method::accessors)
+        .find_map(|method| {
+            let receiver = params_of(method.def).next()?.name().as_str();
+            let mut finder = Finder {
+                receiver,
+                name,
+                found: None,
+            };
+            finder.visit_body(&method.def.body);
+            finder.found
+        })
+}
+
+/// The bindings of the body of each `def` of `defs` and of the bodies of
+/// `classes`, and of each `def` inside them, directly or not. A `global` of
+/// any of them names a variable of the module.
+pub(super) fn bindings_within<'a>(
+    defs: &[&'a ast::StmtFunctionDef],
+    classes: &[&'a ast::StmtClassDef],
+) -> Vec<Bindings<'a>> {
+    let methods = (classes.iter())
+        .flat_map(|class| (class.body.iter()).filter_map(ast::Stmt::as_function_def_stmt));
+    let mut pending: Vec<_> = defs.iter().copied().chain(methods).collect();
+    let mut all = Vec::new();
+    while let Some(def) = pending.pop() {
+        let bindings = Bindings::of(&def.body);
+        pending.extend(&bindings.defs);
+        all.push(bindings);
+    }
+    all
 }

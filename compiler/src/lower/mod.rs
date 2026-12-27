@@ -75,8 +75,8 @@ use capture::{Captures, rebound};
 use class::{Classes, MethodKind};
 use doctest::{DoctestScope, Tests};
 use flow::{
-    Assigned, Bindings, Declared, always_returns, global_names, has_annotation, is_pattern,
-    pattern_elts,
+    Assigned, Bindings, Declared, always_returns, bindings_within, global_names, has_annotation,
+    is_pattern, pattern_elts,
 };
 use library::LibraryFrame;
 use name_error::{Suggestion, unbound_local};
@@ -439,7 +439,7 @@ impl<'a, 'db> Unit<'a, 'db> {
                 _ => None,
             })
             .collect();
-        let (imported, bound) = class::first_bindings(loaded.module.suite());
+        let (imported, bound) = flow::first_bindings(loaded.module.suite());
         let lines = match loaded.library {
             Some(module) => FileLines::of_library(module),
             None => FileLines::new(loaded.source.as_str()),
@@ -4139,25 +4139,6 @@ impl Lowering<'_, '_> {
 
 /// The assignments of `None`, by the name of the variable and the value.
 type Nones<'a> = Vec<(&'a str, &'a ast::Expr)>;
-
-/// The bindings of the body of each `def` of `defs` and of the bodies of
-/// `classes`, and of each `def` inside them, directly or not. A `global` of
-/// any of them names a variable of the module.
-fn bindings_within<'a>(
-    defs: &[&'a ast::StmtFunctionDef],
-    classes: &[&'a ast::StmtClassDef],
-) -> Vec<Bindings<'a>> {
-    let methods = (classes.iter())
-        .flat_map(|class| (class.body.iter()).filter_map(ast::Stmt::as_function_def_stmt));
-    let mut pending: Vec<_> = defs.iter().copied().chain(methods).collect();
-    let mut all = Vec::new();
-    while let Some(def) = pending.pop() {
-        let bindings = Bindings::of(&def.body);
-        pending.extend(&bindings.defs);
-        all.push(bindings);
-    }
-    all
-}
 
 /// Returns `true` if `def`, in the file of `model`, is an `Enum`, `false`
 /// otherwise. A class without bases is not one, which saves the checker a

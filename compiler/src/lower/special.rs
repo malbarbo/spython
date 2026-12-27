@@ -5,9 +5,9 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{generated_call, param, switch, try_switch, widen};
-use super::class::return_values;
 use super::enums::VALUE;
 use super::expr::bit_op;
+use super::flow::return_values;
 use super::shapes::{Shape, expr_shape};
 use super::{Lowering, arg_rep, unsupported};
 use crate::Error;

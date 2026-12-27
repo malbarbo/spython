@@ -380,30 +380,6 @@ is the rest.
   lower/library.rs.
   Joined: R109, imported.rs holds the lowering of `overload` and of the
   decorators of `typing`, which its header does not name.
-- **R211**, low, in part, `compiler/src/lower/class.rs:8159`: Questions on the
-  statements of a body are in class.rs and mod.rs, with a second list of what a
-  statement binds beside the one of flow.rs.
-  Also: `compiler/src/lower/flow.rs:86`, `compiler/src/lower/class.rs:8081`,
-  `compiler/src/lower/class.rs:8133`, `compiler/src/lower/class.rs:8146` and 5
-  more.
-  Seen: The place is right: first_bindings (class.rs:8159) has one user,
-  mod.rs:450, and written_attributes, statement_name, body_attribute, name_of
-  and first_assignment ask only the syntax tree. The merge is not.
-  first_bindings takes only the statements at the top of the module that always
-  bind a plain name, with the end of the statement, and it leaves out `if`,
-  `while`, `for`, `with` and an unpacking on purpose, since bound_before means
-  that the name surely has a value. Bindings::add goes into the `if`s, the
-  loops and the `try`s, counts a declaration without a value and a `del` as
-  assigned, and keeps no position, so a first_bindings over it would say that a
-  name bound under an `if` is bound. A kind of statement missing from
-  first_bindings is only a more careful answer, not an error. imported_before
-  and bound_before are methods of Lowering over the unit, not questions of the
-  tree.
-  Proposal: Move first_bindings, name_of, written_attributes, statement_name,
-  body_attribute, return_values and first_assignment to flow.rs, and
-  bindings_within of mod.rs too. Keep first_bindings with its own match, and
-  say in its doc that it takes only the statements that always bind a name.
-  imported_before and bound_before can go to binding.rs.
 - **R212**, low, `compiler/src/lower/expr.rs:766`: expr.rs holds the displays
   of list, dict and set, the f-string and the operators, while set.rs,
   format.rs and special.rs hold the other half of each.
