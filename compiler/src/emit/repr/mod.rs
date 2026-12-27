@@ -29,7 +29,7 @@ use float::FloatRepr;
 use int::IntRepr;
 use str::{StrRepr, Text};
 pub(super) use uniform::UNIFORM;
-use uniform::UniformRepr;
+use uniform::{BOXED, UniformRepr};
 
 /// The `hash` of `None`, a constant since CPython 3.12.
 const NONE_HASH: i64 = 4238894112;
@@ -757,13 +757,10 @@ impl Reprs {
         f.ins().return_();
         f.end();
         let str = self.str.type_index().heap_type();
-        let tests: Vec<(Rep, HeapType)> = self
-            .uniform
-            .boxes(m)
-            .into_iter()
-            .chain([(Rep::Str, str)])
-            .collect();
-        for (rep, ty) in tests {
+        // A member of an `IntEnum` is an object here, with the `str` of its
+        // class, so the test of an `int` is only the one of its box.
+        let boxes = BOXED.map(|rep| (rep, self.uniform.box_type(m, rep)));
+        for (rep, ty) in boxes.into_iter().chain([(Rep::Str, str)]) {
             f.ins().local_get(value).ref_test(ty);
             f.if_(BlockType::Empty);
             f.ins().local_get(value);
@@ -1333,24 +1330,6 @@ impl Reprs {
         self.layout.class(class)
     }
 
-    /// Pushes the `bool` of whether the uniform value in `value` is a value
-    /// of `rep`, whose box or array has the type `ty`.
-    fn test_uniform(
-        &mut self,
-        m: &mut ModuleState,
-        f: &mut FuncState,
-        value: LocalIdx,
-        rep: Rep,
-        ty: HeapType,
-    ) {
-        match rep {
-            Rep::Int | Rep::Float | Rep::Bool => self.test_box(m, f, value, rep),
-            _ => {
-                f.ins().local_get(value).ref_test(ty);
-            }
-        }
-    }
-
     /// Pops a uniform value and pushes the `bool` of whether it is an
     /// object of `class`, the base of each `IntEnum`.
     fn is_int_member(&self, f: &mut FuncState, class: ClassId) {
@@ -1860,18 +1839,35 @@ impl Reprs {
         f.if_(BlockType::Empty);
         f.ins().i32_const(0).return_();
         f.end();
-        let str = (Rep::Str, self.str.type_index().heap_type());
-        for (rep, ty) in self.uniform.boxes(m).into_iter().chain([str]) {
-            self.test_uniform(m, &mut f, value, rep, ty);
+        self.return_scalar(m, &mut f, value, Self::truth);
+        f.ins().i32_const(1);
+        m.add_func(ty, f.finish())
+    }
+
+    /// Returns what `on` gives for the uniform value in `value` when it is
+    /// a number, a `bool` or a `str`, and goes on otherwise. `on` finds the
+    /// value on the stack in the form of its rep.
+    fn return_scalar(
+        &mut self,
+        m: &mut ModuleState,
+        f: &mut FuncState,
+        value: LocalIdx,
+        on: fn(&mut Self, &mut ModuleState, &mut FuncState, Rep),
+    ) {
+        for rep in BOXED.into_iter().chain([Rep::Str]) {
+            if rep == Rep::Str {
+                let str = self.str.type_index().heap_type();
+                f.ins().local_get(value).ref_test(str);
+            } else {
+                self.test_box(m, f, value, rep);
+            }
             f.if_(BlockType::Empty);
             f.ins().local_get(value);
-            self.narrow(m, &mut f, Rep::Uniform, rep);
-            self.truth(m, &mut f, rep);
+            self.narrow(m, f, Rep::Uniform, rep);
+            on(self, m, f, rep);
             f.ins().return_();
             f.end();
         }
-        f.ins().i32_const(1);
-        m.add_func(ty, f.finish())
     }
 
     /// Pops an `int`, a `float` or a `bool`, as `rep` says, and pushes its
@@ -2394,16 +2390,7 @@ impl Reprs {
         f.if_(BlockType::Empty);
         f.ins().i64_const(NONE_HASH).return_();
         f.end();
-        let str = (Rep::Str, self.str.type_index().heap_type());
-        for (rep, ty) in self.uniform.boxes(m).into_iter().chain([str]) {
-            self.test_uniform(m, &mut f, value, rep, ty);
-            f.if_(BlockType::Empty);
-            f.ins().local_get(value);
-            self.narrow(m, &mut f, Rep::Uniform, rep);
-            self.hash(m, &mut f, rep);
-            f.ins().return_();
-            f.end();
-        }
+        self.return_scalar(m, &mut f, value, Self::hash);
         if self.func_identity {
             self.hash_func(m, &mut f, value);
         }
@@ -2832,10 +2819,9 @@ impl Reprs {
         });
         // An object is equal to itself alone, and a bound method to one of
         // the same object and name.
-        let boxes = self.uniform.boxes(m);
         for value in [a, b] {
-            for (i, (rep, _)) in boxes.iter().enumerate() {
-                self.test_box(m, &mut f, value, *rep);
+            for (i, rep) in BOXED.into_iter().enumerate() {
+                self.test_box(m, &mut f, value, rep);
                 if i > 0 {
                     f.ins().i32_or();
                 }
@@ -2880,10 +2866,7 @@ impl Reprs {
     /// an `f64`.
     fn uniform_as_f64(&mut self, m: &mut ModuleState, f: &mut FuncState, value: LocalIdx) {
         let mut ends = 0;
-        for (rep, _) in self.uniform.boxes(m) {
-            if rep == Rep::Float {
-                continue;
-            }
+        for rep in BOXED.into_iter().filter(|rep| *rep != Rep::Float) {
             self.test_box(m, f, value, rep);
             f.if_(BlockType::Result(ValType::F64));
             f.ins().local_get(value);

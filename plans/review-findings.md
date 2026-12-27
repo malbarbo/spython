@@ -502,17 +502,6 @@ is the rest.
   for every rep but Str. Remove the list in enum_init_fields and refuse only a
   field without a rep. Add tests with a list, a `str | None`, an object and a
   function as fields. Leave Reprs::global as it is.
-- **R125**, low, `compiler/src/emit/repr/mod.rs:1348`: The test of the type of
-  a uniform value has four forms, and only some of them know that a member of
-  an IntEnum is an int.
-  Also: `compiler/src/emit/repr/mod.rs:1378`,
-  `compiler/src/emit/repr/mod.rs:1557`, `compiler/src/emit/repr/mod.rs:773`,
-  `compiler/src/emit/repr/mod.rs:1915` and 2 more.
-  Proposal: Delete test_uniform and its `ty`. Give truth and hash one walk over
-  Int, Float, Bool and Str that calls test_box for the first three and ref_test
-  for Str, which avoids the extra local that `has` would add. Make the reps of
-  the boxes a constant list, take the type with box_type in the dispatch, and
-  add the comment about the IntEnum member there.
 - **R131**, low, `compiler/src/emit/generator.rs:76`: The locals of a variable
   and the start of a parameter are written once for a function and again for a
   generator.

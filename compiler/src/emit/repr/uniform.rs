@@ -19,6 +19,10 @@ pub(in crate::emit) const UNIFORM: ValType = ValType::Ref(RefType {
     heap_type: EQ,
 });
 
+/// The reps whose values have a box. `None` and a `str` have none of their
+/// own.
+pub(super) const BOXED: [Rep; 3] = [Rep::Int, Rep::Float, Rep::Bool];
+
 pub(super) struct UniformRepr {
     float: Option<TypeIdx>,
     bool: Option<Bools>,
@@ -69,14 +73,7 @@ impl UniformRepr {
             .get_or_insert_with(|| m.struct_type(&[(StorageType::Val(ValType::F64), false)]))
     }
 
-    /// The rep of a boxed value of a type other than `str`, with the type
-    /// of its box. `None` and a `str` have no box of their own.
-    pub fn boxes(&mut self, m: &mut ModuleState) -> [(Rep, HeapType); 3] {
-        [Rep::Int, Rep::Float, Rep::Bool].map(|rep| (rep, self.box_type(m, rep)))
-    }
-
-    /// The type of the box of a value of `rep`, an `int`, a `float` or a
-    /// `bool`.
+    /// The type of the box of a value of `rep`, one of [`BOXED`].
     pub fn box_type(&mut self, m: &mut ModuleState, rep: Rep) -> HeapType {
         match rep {
             Rep::Int => HeapType::Abstract {
