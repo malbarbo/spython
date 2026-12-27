@@ -920,8 +920,9 @@ declare_lint! {
 
 declare_lint! {
     /// ## What it does
-    /// Rejects `list` used as a type annotation without a parameter. Write
-    /// `list[int]` (or whatever element type you mean) instead of bare `list`.
+    /// Rejects a generic class, such as `list` or `dict`, used as a type
+    /// annotation without its parameters. Write `list[int]` (or whatever
+    /// element type you mean) instead of bare `list`.
     ///
     /// ## Why is this bad?
     /// `list` by itself doesn't say what element type the list holds, which
@@ -931,7 +932,8 @@ declare_lint! {
     ///
     /// The check fires anywhere a type appears: function parameters, return
     /// types, variable annotations, class attributes, and nested generic
-    /// arguments (e.g. `dict[str, list]` flags the inner `list`).
+    /// arguments (e.g. `dict[str, list]` flags the inner `list`). An
+    /// annotation with `Any` is a `dynamic-type` instead.
     ///
     /// ## Example
     /// ```python

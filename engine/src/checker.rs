@@ -21,12 +21,16 @@ use ruff_python_stdlib::str as stdlib_str;
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use ty_module_resolver::{ImportingFile, KnownModule, ModuleName, file_to_module, resolve_module};
 use ty_project::Db;
+use ty_python_core::definition::DefinitionKind;
 use ty_python_semantic::lint::LintMetadata;
 use ty_python_semantic::types::lowering::{
     CallTarget, Shape, call_bindings, call_target, expr_shape, slot_shape,
 };
 use ty_python_semantic::types::{KnownClass, KnownFunction, Type};
-use ty_python_semantic::{HasType, SemanticModel, is_suppression_comment};
+use ty_python_semantic::{
+    HasType, ImportAliasResolution, ResolvedDefinition, SemanticModel, definitions_for_attribute,
+    definitions_for_name, is_suppression_comment,
+};
 
 use crate::lints::{
     BARE_EXPRESSION, BOOL_AS_NUMBER, BOOL_IN_ARITHMETIC, CHAINED_COMPARISON, DYNAMIC_TYPE,
@@ -1239,16 +1243,12 @@ impl Checker<'_> {
         }
     }
 
-    /// Report all that the lints find in `expr`, the expression of a type.
-    fn check_type_expr(&mut self, expr: &Expr) {
-        self.check_annotation(expr);
-        self.check_dynamic_annotation(expr);
-    }
-
     /// Report the parts of the annotation `expr` where a dynamic type
     /// appears first, and return `true` if `expr` has a dynamic type,
     /// `false` otherwise.
-    fn check_dynamic_annotation(&mut self, expr: &Expr) -> bool {
+    /// The parts are type expressions, so the lints of an expression do not
+    /// see them.
+    fn check_type_expr(&mut self, expr: &Expr) -> bool {
         let Some(ty) = expr.inferred_type(self.model) else {
             return false;
         };
@@ -1267,9 +1267,11 @@ impl Checker<'_> {
         // first dynamic one.
         let mut dynamic_part = false;
         for part in parts {
-            dynamic_part |= self.check_dynamic_annotation(part);
+            dynamic_part |= self.check_type_expr(part);
         }
-        if !dynamic_part {
+        if !dynamic_part && let Some(message) = self.missing_parameter(expr, ty) {
+            self.push(&MISSING_TYPE_PARAMETER, expr.range(), message);
+        } else if !dynamic_part {
             let ty = self.display(ty);
             self.push(
                 &DYNAMIC_TYPE,
@@ -1281,6 +1283,41 @@ impl Checker<'_> {
             );
         }
         true
+    }
+
+    /// The message for `expr`, whose type `ty` is dynamic, when it is the name
+    /// of a generic class without type arguments, and `None` for another one.
+    fn missing_parameter(&self, expr: &Expr, ty: Type) -> Option<String> {
+        // typeshed has `Any` as a class.
+        if matches!(ty, Type::Dynamic(_)) {
+            return None;
+        }
+        let (name, definitions) = match expr {
+            Expr::Name(name) => {
+                let resolve = ImportAliasResolution::ResolveAliases;
+                (
+                    &name.id,
+                    definitions_for_name(self.model, &name.id, name.into(), resolve),
+                )
+            }
+            Expr::Attribute(attribute) => (
+                &attribute.attr.id,
+                definitions_for_attribute(self.model, attribute),
+            ),
+            _ => return None,
+        };
+        let db = self.model.db();
+        let is_class = (definitions.iter())
+            .filter_map(ResolvedDefinition::definition)
+            .any(|definition| matches!(definition.kind(db), DefinitionKind::Class(_)));
+        let example = match name.as_str() {
+            _ if !is_class => return None,
+            "list" => "a parameter, e.g. `list[int]`",
+            "dict" => "parameters, e.g. `dict[str, int]`",
+            "tuple" => "parameters, e.g. `tuple[int, str]`",
+            _ => "a type for each of its parameters",
+        };
+        Some(format!("Type `{name}` requires {example}"))
     }
 
     /// Returns `true` if `import` names a module that the student did not
@@ -1313,46 +1350,6 @@ impl Checker<'_> {
                 alias.range(),
                 format!("`{name}` has type `{ty}`; spython needs to know the type of every value"),
             );
-        }
-    }
-
-    /// Walk a type annotation expression and flag bare generic types (only
-    /// `list` for now) that appear without a type parameter. Recurses into
-    /// `Subscript` slices, union (`BinOp`), tuple, and starred expressions so
-    /// nested annotations like `dict[str, list]` and `int | list` are
-    /// checked. Does NOT call `visit_expr`, because annotations are type
-    /// expressions, not runtime expressions, so the expression-level lints
-    /// shouldn't fire here.
-    fn check_annotation(&mut self, expr: &Expr) {
-        match expr {
-            Expr::Name(n) if n.id.as_str() == "list" => {
-                self.push(
-                    &MISSING_TYPE_PARAMETER,
-                    n.range(),
-                    "Type `list` requires a parameter, e.g. `list[int]`".to_owned(),
-                );
-            }
-            Expr::Subscript(sub) => {
-                // `list[...]` is fine, so don't flag the bare `list` here.
-                // Other generic bases (e.g. `dict`) recurse normally so a
-                // nested bare `list` still fires. The slice is always
-                // recursed into.
-                if !matches!(sub.value.as_ref(), Expr::Name(n) if n.id.as_str() == "list") {
-                    self.check_annotation(&sub.value);
-                }
-                self.check_annotation(&sub.slice);
-            }
-            Expr::BinOp(b) => {
-                self.check_annotation(&b.left);
-                self.check_annotation(&b.right);
-            }
-            Expr::Tuple(t) => {
-                for e in &t.elts {
-                    self.check_annotation(e);
-                }
-            }
-            Expr::Starred(s) => self.check_annotation(&s.value),
-            _ => {}
         }
     }
 
@@ -3544,7 +3541,7 @@ C = Callable[[int], int]\n";
         assert_eq!(count(&diags, "redefined-function-or-class"), 0, "{diags:?}");
     }
 
-    // -- missing-type-parameter (bare `list` annotation) ---------------------
+    // -- missing-type-parameter ---------------------------------------------
 
     #[test]
     fn bare_list_in_param_annotation_is_flagged() {
@@ -3601,6 +3598,31 @@ C = Callable[[int], int]\n";
             Level::Full,
         );
         assert_eq!(count(&diags, "missing-type-parameter"), 1, "{diags:?}");
+    }
+
+    /// Only `Any` says that a type is dynamic. A generic class without type
+    /// arguments misses them, under any name.
+    #[test]
+    fn each_bare_generic_class_is_flagged() {
+        let source = indoc! {"
+            import typing
+            from typing import Any, Sequence as Items
+
+
+            class Box[T]:
+                v: T
+
+
+            def f(a: dict, b: tuple, c: Box, d: Items, e: typing.Sequence) -> None:
+                pass
+
+
+            def g(a: Any, b: dict[str, Any]) -> None:
+                pass
+        "};
+        let diags = check(source, Level::Full);
+        assert_eq!(count(&diags, "missing-type-parameter"), 5, "{diags:?}");
+        assert_eq!(count(&diags, "dynamic-type"), 2, "{diags:?}");
     }
 
     #[test]
@@ -3717,7 +3739,15 @@ C = Callable[[int], int]\n";
             class C[T: dict]:
                 pass
         "};
-        assert_eq!(check(source, Level::Full), ["dynamic-type"; 4]);
+        assert_eq!(
+            check(source, Level::Full),
+            [
+                "dynamic-type",
+                "dynamic-type",
+                "dynamic-type",
+                "missing-type-parameter"
+            ]
+        );
     }
 
     #[test]

@@ -160,17 +160,6 @@ is the rest.
   the captures of a function, without the names in `global` and `nonlocal`, and
   drop the calls of check_assign_target_names from visit_stmt. unused-variable
   keeps reading only the kinds it reports today.
-- **R173**, low, `engine/src/checker.rs:1296`: `missing-type-parameter` finds
-  bare `list` by its name, though `dynamic-type` finds every bare generic, and
-  it hides the other reports.
-  Also: `engine/src/checker.rs:1221`, `engine/src/checker.rs:1093`,
-  `engine/src/checker.rs:1110`, `engine/src/checker.rs:2018` and 2 more.
-  Proposal: Remove check_annotation. In check_dynamic_annotation, when the
-  innermost dynamic part is a name or an attribute of a generic class without
-  arguments, report MISSING_TYPE_PARAMETER with the name of the class. Any
-  other part stays DYNAMIC_TYPE. Leave drop_dynamic_types_beside_errors as it
-  is. Update the doc of the lint, which speaks of `list` alone, and the
-  snapshots and tests that expect dynamic-type for a bare `dict` or `tuple`.
 - **R184**, low, in part, `engine/src/check/native.rs:96`: The steps of a check
   are written twice, for a file on disk and for a source in memory, with two
   result types.
