@@ -239,6 +239,11 @@ standard library meets it, or after plan 014.
 - `make test-rs` takes about 4 minutes, and the default test command
   should take under one. Its slow tests have to move behind a target of
   their own.
+- `output_within_limit` in `compiler/tests/run/main.rs` stops a program after 10
+  seconds of the clock, so a test may fail on a machine that is busy with
+  something else: with a load of 77 to 93, one run of `make test-rs` gave "deno
+  run [...] a_new_type_gives_back_its_argument.wasm [...] ran for more than
+  10s", and the test alone passes in 0.31 seconds.
 
 ## The compiler, left for later
 
