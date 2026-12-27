@@ -228,19 +228,6 @@ is the rest.
   global_flag_repr, named_tuple_repr and the arms of a plain class and of an
   Enum return only that. dataclass_repr returns the body of the wrapper and
   keeps its inner function to itself. Leave the other caches as they are.
-- **R016**, low, `compiler/prelude/__spython_prelude__/list.py:300`: Each
-  search of a container is written twice, once for `T` and once for `object`,
-  though one generic function serves both.
-  Also: `compiler/prelude/__spython_prelude__/list.py:287`,
-  `compiler/prelude/__spython_prelude__/list.py:217`,
-  `compiler/prelude/__spython_prelude__/list.py:239`,
-  `compiler/prelude/__spython_prelude__/list.py:208` and 12 more.
-  Proposal: `find_item[T, U]` and `count_item[T, U]` in list.py and tuple.py, a
-  `holds[U]` in `DictValues` and a `has_pair[A, B]` in `DictItems`. The methods
-  that the lowering finds by name (`__contains__`, `index`, `count`,
-  `contains_object`, `index_object`, `count_object`, `contains_pair`) stay as
-  calls of one line. Measure `x in xs` of a list, since its loop goes behind a
-  call.
 - **R106**, low, in part, `compiler/src/lower/modules.rs:706`: The case of a
   missing name of a module is chosen twice, once for `ImportError` and once for
   `AttributeError`.

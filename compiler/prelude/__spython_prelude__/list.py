@@ -78,13 +78,7 @@ class List[T]:
     def __contains__(self, x: T) -> bool:
         """Returns `True` if an item is equal to `x`, `False` otherwise. The comparison has the
         item on the left. An item that is `x` itself is equal to it without the comparison."""
-        i = 0
-        while i < self.length:
-            y = array_get(self.items, i)
-            if same(y, x) or y == x:
-                return True
-            i += 1
-        return False
+        return find_item(self, x, 0, self.length) >= 0
 
     def __add__(self, other: List[T]) -> List[T]:
         """A new list with the items of `self` and then the items of `other`."""
@@ -215,37 +209,23 @@ class List[T]:
         return i
 
     def count(self, x: T) -> int:
-        n = 0
-        i = 0
-        while i < self.length:
-            y = array_get(self.items, i)
-            if same(y, x) or y == x:
-                n += 1
-            i += 1
-        return n
+        return count_item(self, x)
 
     def contains_object(self, x: object) -> bool:
         """`x in self`, for an `x` outside the type of the items, which a `Sequence` gives."""
-        return find_object(self, x, 0, self.length) >= 0
+        return find_item(self, x, 0, self.length) >= 0
 
     def index_object(self, x: object, start: int | None, stop: int | None) -> int:
         """`index`, for an `x` outside the type of the items, which a `Sequence` gives."""
         n = self.length
-        i = find_object(self, x, slice_start(start, n), slice_end(stop, n))
+        i = find_item(self, x, slice_start(start, n), slice_end(stop, n))
         if i < 0:
             raise ValueError(repr(x) + " is not in list")
         return i
 
     def count_object(self, x: object) -> int:
         """`count`, for an `x` outside the type of the items, which a `Sequence` gives."""
-        n = 0
-        i = 0
-        while i < self.length:
-            y: object = array_get(self.items, i)
-            if same(y, x) or y == x:
-                n += 1
-            i += 1
-        return n
+        return count_item(self, x)
 
     def remove(self, x: T) -> None:
         """Removes the first item equal to `x`."""
@@ -286,7 +266,7 @@ def concat_into[T, U](zs: List[T | U], xs: List[T], ys: List[U]) -> None:
     zs.length = n + m
 
 
-def find_item[T](xs: List[T], x: T, start: int, last: int) -> int:
+def find_item[T, U](xs: List[T], x: U, start: int, last: int) -> int:
     """The index of the first item of `xs` equal to `x`, from `start` up to `last`, or -1. The
     comparison has the item on the left, and a comparison that shortens `xs` ends the search
     sooner."""
@@ -299,15 +279,16 @@ def find_item[T](xs: List[T], x: T, start: int, last: int) -> int:
     return -1
 
 
-def find_object[T](xs: List[T], x: object, start: int, last: int) -> int:
-    """`find_item`, for an `x` of any type."""
-    i = start
-    while i < last and i < xs.length:
-        y: object = array_get(xs.items, i)
+def count_item[T, U](xs: List[T], x: U) -> int:
+    """How many items of `xs` are equal to `x`, with the comparison of `find_item`."""
+    n = 0
+    i = 0
+    while i < xs.length:
+        y = array_get(xs.items, i)
         if same(y, x) or y == x:
-            return i
+            n += 1
         i += 1
-    return -1
+    return n
 
 
 def slice_of[T](xs: List[T], start: int | None, stop: int | None) -> List[T]:

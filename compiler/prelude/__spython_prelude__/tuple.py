@@ -126,37 +126,23 @@ class Tuple[T]:
         return i
 
     def count(self, x: T) -> int:
-        n = 0
-        i = 0
-        while i < array_len(self.items):
-            y = array_get(self.items, i)
-            if same(y, x) or y == x:
-                n += 1
-            i += 1
-        return n
+        return count_item(self, x)
 
     def contains_object(self, x: object) -> bool:
         """`x in self`, for an `x` outside the type of the items, which a `Sequence` gives."""
-        return find_object(self, x, 0, array_len(self.items)) >= 0
+        return find_item(self, x, 0, array_len(self.items)) >= 0
 
     def index_object(self, x: object, start: int | None, stop: int | None) -> int:
         """`index`, for an `x` outside the type of the items, which a `Sequence` gives."""
         n = array_len(self.items)
-        i = find_object(self, x, slice_start(start, n), slice_end(stop, n))
+        i = find_item(self, x, slice_start(start, n), slice_end(stop, n))
         if i < 0:
             raise ValueError("tuple.index(x): x not in tuple")
         return i
 
     def count_object(self, x: object) -> int:
         """`count`, for an `x` outside the type of the items, which a `Sequence` gives."""
-        n = 0
-        i = 0
-        while i < array_len(self.items):
-            y: object = array_get(self.items, i)
-            if same(y, x) or y == x:
-                n += 1
-            i += 1
-        return n
+        return count_item(self, x)
 
 
 def tuple_of[T](it: Iter[T]) -> Tuple[T]:
@@ -179,7 +165,7 @@ def items_repr[T](xs: Tuple[T]) -> str:
     return "(" + ", ".join(parts) + end
 
 
-def find_item[T](xs: Tuple[T], x: T, start: int, last: int) -> int:
+def find_item[T, U](xs: Tuple[T], x: U, start: int, last: int) -> int:
     """The index of the first item of `xs` equal to `x`, from `start` up to `last`, or -1. The
     comparison has the item on the left."""
     i = start
@@ -191,15 +177,16 @@ def find_item[T](xs: Tuple[T], x: T, start: int, last: int) -> int:
     return -1
 
 
-def find_object[T](xs: Tuple[T], x: object, start: int, last: int) -> int:
-    """`find_item`, for an `x` of any type."""
-    i = start
-    while i < last and i < array_len(xs.items):
-        y: object = array_get(xs.items, i)
+def count_item[T, U](xs: Tuple[T], x: U) -> int:
+    """How many items of `xs` are equal to `x`, with the comparison of `find_item`."""
+    n = 0
+    i = 0
+    while i < array_len(xs.items):
+        y = array_get(xs.items, i)
         if same(y, x) or y == x:
-            return i
+            n += 1
         i += 1
-    return -1
+    return n
 
 
 def slice_of[T](xs: Tuple[T], start: int | None, stop: int | None) -> Tuple[T]:

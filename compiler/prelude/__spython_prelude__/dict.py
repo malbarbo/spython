@@ -799,21 +799,19 @@ class DictValues[K, V](DictView[K, V]):
     """The view of the values of a `dict`."""
 
     def __contains__(self, x: V) -> bool:
+        return self.holds(x)
+
+    def contains_object(self, x: object) -> bool:
+        """`x in self`, for an `x` outside the type of the values, which a `ValuesView` gives."""
+        return self.holds(x)
+
+    def holds[U](self, x: U) -> bool:
+        """Returns `True` if a value is equal to `x`, `False` otherwise. The comparison has the
+        value on the left. A value that is `x` itself is equal to it without the comparison."""
         it = DictValueIter(self.d)
         found, value = it.next()
         while found:
             if same(value, x) or value == x:
-                return True
-            found, value = it.next()
-        return False
-
-    def contains_object(self, x: object) -> bool:
-        """`x in self`, for an `x` outside the type of the values, which a `ValuesView` gives."""
-        it = DictValueIter(self.d)
-        found, value = it.next()
-        while found:
-            y: object = value
-            if same(y, x) or y == x:
                 return True
             found, value = it.next()
         return False
@@ -841,11 +839,7 @@ class DictItems[K, V](DictSetView[K, V, tuple[K, V]]):
         """Returns `True` if the `dict` has the key of `x` with a value equal to the value of `x`,
         `False` otherwise, as `dictitems_contains` gives."""
         key, y = x
-        ix = self.d.find(key, hash_of(key))
-        if ix < 0:
-            return False
-        value = array_get(self.d.value_array, ix)
-        return same(value, y) or value == y
+        return self.has_pair(key, y)
 
     def contains_object(self, x: object) -> bool:
         """`x in self`, for an `x` that is not a pair of the types of the view, which an
@@ -859,6 +853,10 @@ class DictItems[K, V](DictSetView[K, V, tuple[K, V]]):
     def contains_pair(self, key: object, x: object) -> bool:
         """Returns `True` if the view has the pair `(key, x)`, of any types, `False` otherwise. An
         `ItemsView` calls it with a pair outside the type of its pairs."""
+        return self.has_pair(key, x)
+
+    def has_pair[A, B](self, key: A, x: B) -> bool:
+        """Returns `True` if the `dict` has `key` with a value equal to `x`, `False` otherwise."""
         ix = self.d.find(key, hash_of(key))
         if ix < 0:
             return False
