@@ -764,17 +764,6 @@ is the rest.
   the for. list_field stays as the one helper that both use, and the closure
   `field` goes away. The for keeps its conversion of a tuple of a fixed length
   before the call.
-- **R084**, low, `compiler/src/lower/identity.rs:98`: Which values CPython may
-  share is decided by two lists in identity.rs, one for id and one for is.
-  Also: `compiler/src/lower/identity.rs:142`,
-  `compiler/src/lower/identity.rs:155`.
-  Proposal: In has_identity keep the tests of the shape alone (a structural
-  type and `object`) and ask `!self.is_shared_class(class)` for each class of
-  classes_in. Check two cases with tests: `id(range(3))` and `id(frozenset())`
-  must stay refused, which needs classes_in to give the copy of the class, and
-  `id` of a value of a Protocol now also looks at FrozenSet and Range among the
-  classes made so far, so it may refuse more programs, as it does today for
-  tuples.
 - **R088**, low, `compiler/src/lower/stmt.rs:1034`: The message of an `assert`
   has its own rule for its argument, narrower than the one of `raise`.
   Also: `compiler/src/lower/stmt.rs:380`, `compiler/src/lower/stmt.rs:1162`,

@@ -5950,6 +5950,9 @@ fn id_of_a_value_without_identity_is_unsupported() {
         ("x = (1, 2)", "x", "tuple[Literal[1], Literal[2]]"),
         ("x = frozenset([1])", "x", "frozenset[int]"),
         ("x = range(3)", "x", "range"),
+        ("x = 1", "range(3)", "range"),
+        ("x = 1", "frozenset([1])", "frozenset[int]"),
+        ("x = 1", "tuple([1])", "tuple[int, ...]"),
         ("def f() -> None:\n    pass", "f", "def f() -> None"),
         (
             "from typing import NamedTuple\nclass N(NamedTuple):\n    a: int\nx = N(1)",

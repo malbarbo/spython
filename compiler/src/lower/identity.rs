@@ -232,17 +232,9 @@ impl Lowering<'_, '_> {
             | Shape::SubclassOf(_) => true,
             Shape::Instance(class, _) => {
                 !self.is_structural(class)
-                    && !matches!(
-                        class.known,
-                        Some(
-                            KnownClass::Object
-                                | KnownClass::Tuple
-                                | KnownClass::FrozenSet
-                                | KnownClass::Range
-                        )
-                    )
-                    && (self.classes_in(Some(shape.clone())).into_iter())
-                        .all(|class| !self.is_tuple_like(class))
+                    && class.known != Some(KnownClass::Object)
+                    && !(self.classes_in(Some(shape.clone())).into_iter())
+                        .any(|class| self.is_shared_class(class))
             }
             _ => false,
         }
