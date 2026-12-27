@@ -1058,13 +1058,6 @@ is the rest.
   `compiler/prelude/__spython_prelude__/str.py:314`,
   `compiler/prelude/__spython_prelude__/str.py:895`.
   Proposal: Delete found_at_most and call `starts_at(s, old, i, n)` in replace.
-- **R239**, low, `compiler/src/lower/prelude.rs:35`: "special" is both a method
-  of an operator and a builtin method that the compiler lowers itself.
-  Also: `compiler/src/lower/prelude.rs:214`,
-  `compiler/src/lower/prelude.rs:228`, `compiler/src/lower/special.rs:54`,
-  `compiler/src/lower/special.rs:536` and 3 more.
-  Proposal: Rename the enum to `LoweredMethod`, `special_method` to
-  `lowered_method` and `special_call` to `lowered_method_call`.
 - **R241**, low, `compiler/src/lower/prelude.rs:794`: module_call, module_args
   and module_global are the prelude, while the other module_* are the modules
   of the program.

@@ -24,7 +24,7 @@ use crate::ir::{Binding, ClassId, Expr, Rep, Site, Stmt};
 /// A method of a list, a `dict`, a `set` or a view of a `dict` whose calls
 /// the compiler lowers itself.
 #[derive(Clone, Copy)]
-pub(super) enum Special {
+pub(super) enum LoweredMethod {
     ListExtend,
     DictUpdate,
     FromKeys,
@@ -88,8 +88,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 && let Some(file) = self.prelude_file(copy)
             {
                 let receiver = self.expr(first)?;
-                if let Some(special) = self.special_method(copy, name) {
-                    return self.special_call(call, (special, name), (first, receiver), rest);
+                if let Some(method) = self.lowered_method(copy, name) {
+                    return self.lowered_method_call(call, (method, name), (first, receiver), rest);
                 }
                 return self.copy_method_call(call, (attr, rest), receiver, (copy, file));
             }
@@ -162,40 +162,40 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The method `name` of `class` when the compiler lowers its calls
     /// itself, and `None` otherwise.
-    fn special_method(&self, class: ClassId, name: &str) -> Option<Special> {
+    fn lowered_method(&self, class: ClassId, name: &str) -> Option<LoweredMethod> {
         let dict = self.is_prelude_class(class, PreludeClass::Dict);
         match name {
             "extend" if self.is_prelude_class(class, PreludeClass::List) => {
-                Some(Special::ListExtend)
+                Some(LoweredMethod::ListExtend)
             }
-            "update" if dict => Some(Special::DictUpdate),
-            "fromkeys" if dict => Some(Special::FromKeys),
-            "isdisjoint" if self.is_set_view(class) => Some(Special::ViewIsDisjoint),
-            _ if self.is_set_iterable_method(class, name) => Some(Special::SetIterable),
+            "update" if dict => Some(LoweredMethod::DictUpdate),
+            "fromkeys" if dict => Some(LoweredMethod::FromKeys),
+            "isdisjoint" if self.is_set_view(class) => Some(LoweredMethod::ViewIsDisjoint),
+            _ if self.is_set_iterable_method(class, name) => Some(LoweredMethod::SetIterable),
             _ => None,
         }
     }
 
-    /// The call `call` of the method `name`, which `special_method` gives
-    /// as `special`, on `receiver`, the value of `node`, with `args`.
-    fn special_call(
+    /// The call `call` of the method `name`, which `lowered_method` gives
+    /// as `method`, on `receiver`, the value of `node`, with `args`.
+    fn lowered_method_call(
         &self,
         call: &ast::ExprCall,
-        (special, name): (Special, &str),
+        (method, name): (LoweredMethod, &str),
         (node, receiver): (&ast::Expr, Expr),
         args: &[ast::Expr],
     ) -> Result<Expr, Error> {
-        match special {
-            Special::ListExtend => self.list_extend(call, (node, receiver), args),
-            Special::DictUpdate => self.dict_update(call, receiver, args),
+        match method {
+            LoweredMethod::ListExtend => self.list_extend(call, (node, receiver), args),
+            LoweredMethod::DictUpdate => self.dict_update(call, receiver, args),
             // `fromkeys` of a `dict` makes a new `dict` of the type of the
             // call.
-            Special::FromKeys => {
+            LoweredMethod::FromKeys => {
                 let dict = self.dict_fromkeys(call)?;
                 Ok(Expr::block(vec![Stmt::Expr(receiver)], dict))
             }
-            Special::ViewIsDisjoint => self.view_isdisjoint(call, (node, receiver), args),
-            Special::SetIterable => self.set_iterable_method(call, name, receiver, args),
+            LoweredMethod::ViewIsDisjoint => self.view_isdisjoint(call, (node, receiver), args),
+            LoweredMethod::SetIterable => self.set_iterable_method(call, name, receiver, args),
         }
     }
 
@@ -432,11 +432,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             );
         }
         if let Some(class) = receiver.rep().class()
-            && let Some(special) = self.special_method(class, name)
+            && let Some(method) = self.lowered_method(class, name)
         {
-            return self.special_call(
+            return self.lowered_method_call(
                 call,
-                (special, name),
+                (method, name),
                 (&attr.value, receiver),
                 &call.arguments.args,
             );
