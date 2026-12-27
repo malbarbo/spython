@@ -159,22 +159,6 @@ is the rest.
   Error::Stub keeps only the text of a statement. Put file.path in the panic of
   modules(). The test what_the_join_does_not_take_is_an_error changes with
   them, and gets the case of the decorator, which it does not have.
-- **R149**, low, `compiler/src/cpython/re.rs:17`: The tables of the frames of
-  the standard library are tuples of strings, with a different order in each
-  file.
-  Also: `compiler/src/cpython/re.rs:133`, `compiler/src/cpython/enums.rs:10`,
-  `compiler/src/cpython/codecs.rs:12`, `compiler/src/cpython/dataclasses.rs:48`
-  and 1 more.
-  Proposal: In cpython/mod.rs, define a struct with named fields for a row
-  (own, path, name, line, code, and an Option of a struct for the call with
-  other marks). Use it for re, enums and codecs, with one lookup in
-  library_frame by module and qualified name, and delete own_frame and CALLS.
-  For REPLACE_FRAMES use only the part without `own`, as a struct of path,
-  name, line and code that the row contains. Let traceback::frame and
-  library_site share the function that writes the File line. The macro frame!
-  stays, since it works in concat!.
-  Joined: R051, The tables of frames of the standard library are tuples of
-  strings whose first field means another thing in each table.
 - **R160**, low, `compiler/prelude/__spython_prelude__/percent.py:45`:
   `Percent` keeps the same pause in three different numberings: the result of
   `need`, `wanted` and `stage`.

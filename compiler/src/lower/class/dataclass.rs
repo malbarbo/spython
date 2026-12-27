@@ -10,7 +10,7 @@ use super::declare::{annotation_of, find_annotation};
 use super::form::is_filler;
 use super::{Checked, Field, InitField, InitVar, Kind, Method};
 use crate::Error;
-use crate::cpython::dataclasses::{DATACLASSES, REPLACE_FRAMES};
+use crate::cpython::dataclasses::REPLACE_FRAMES;
 use crate::ir::{ClassId, Expr, FieldId, FuncId, Place, Rep, Site, Stmt, VarId};
 use crate::lower::binding::Bound;
 use crate::lower::build::{generated_call, load_global, own, param, read, try_switch, widen};
@@ -580,8 +580,7 @@ impl<'a> Lowering<'a, '_> {
             let value = self.coerce(value, rep).ok_or_else(refuse)?;
             Ok(Some(value))
         };
-        let [outer_site, inner_site] = REPLACE_FRAMES
-            .map(|(name, line, code)| self.library_site(DATACLASSES, name, line, code));
+        let [outer_site, inner_site] = REPLACE_FRAMES.map(|frame| self.library_site(&frame));
         let object = || param(0, Rep::Object(class));
         let arms = (self.descendants(class).into_iter()).map(|exact| (exact, exact));
         let switch = try_switch(object, arms, |exact, _| {

@@ -1,5 +1,7 @@
 //! The texts of the module `dataclasses` of CPython 3.13 on Linux.
 
+use super::frames::LibraryFrame;
+
 /// The frames of `dataclasses.py` under the decorator of a class, when the
 /// field of a default that is an object of a dataclass raises `ValueError`.
 /// The decorator without arguments calls `wrap` from `dataclass`.
@@ -40,21 +42,26 @@ pub(crate) fn mutable_default(field: &str) -> (String, String) {
 }
 
 /// The path of the module `dataclasses` of CPython 3.13 on Linux.
-pub(crate) const DATACLASSES: &str = lib_path!("dataclasses.py");
+const DATACLASSES: &str = lib_path!("dataclasses.py");
 
 /// The frames of `dataclasses.py` under which a call of `replace` runs the
-/// `__init__` of the class, each as the name of its function, its line and
-/// the code of the line.
-pub(crate) const REPLACE_FRAMES: [(&str, usize, &str); 2] = [
-    ("replace", 1596, "    return _replace(obj, **changes)\n"),
-    (
-        "_replace",
-        1630,
-        concat!(
+/// `__init__` of the class.
+pub(crate) const REPLACE_FRAMES: [LibraryFrame; 2] = [
+    LibraryFrame {
+        path: DATACLASSES,
+        name: "replace",
+        line: 1596,
+        code: "    return _replace(obj, **changes)\n",
+    },
+    LibraryFrame {
+        path: DATACLASSES,
+        name: "_replace",
+        line: 1630,
+        code: concat!(
             "    return self.__class__(**changes)\n",
             "           ~~~~~~~~~~~~~~^^^^^^^^^^^\n",
         ),
-    ),
+    },
 ];
 
 /// The names that the namespace of a class has before its first

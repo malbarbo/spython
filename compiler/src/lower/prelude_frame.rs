@@ -6,9 +6,8 @@ use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use super::Lowering;
 use super::around::qualified_name;
-use crate::cpython::codecs::{self, CODECS};
-use crate::cpython::enums::{self, ENUM};
-use crate::cpython::re::{self, CALLS, INIT, PARSER};
+use crate::cpython::frames::{LibraryFrame, prelude_function};
+use crate::cpython::traceback;
 use crate::ir::Site;
 
 /// The frame of a function of the prelude that a traceback shows as a
@@ -24,44 +23,23 @@ pub(super) struct PreludeFrame {
 
 impl Lowering<'_, '_> {
     /// The frame of `def` when a traceback shows it as a function of the
-    /// standard library, and `None` otherwise. A method of `Pattern` may
-    /// have the name of a function of `re.py`, so the tables take the
-    /// qualified name.
+    /// standard library, and `None` otherwise.
     pub(super) fn prelude_frame(&self, def: &ast::StmtFunctionDef) -> Option<PreludeFrame> {
         let unit = self.context.unit.get();
-        let qualname = qualified_name(unit.suite, def);
-        let path = match unit.prelude()? {
-            "sys" => return self.own_frame(CODECS, &codecs::FRAMES, &qualname),
-            "enum" => return self.own_frame(ENUM, &enums::FRAMES, &qualname),
-            "re" => INIT,
-            "re_parser" => PARSER,
-            _ => return None,
-        };
-        let (_, name, line, code) = (re::FRAMES.iter())
-            .find(|(own_path, own, ..)| *own_path == path && *own == qualname)?;
-        let call = (CALLS.iter())
-            .find(|(own, ..)| own == name)
-            .map(|(_, line, text, code)| {
-                let range = self.text_range(def.range(), text);
-                (range, self.library_site(path, name, *line, code))
-            });
+        let function = prelude_function(unit.prelude()?, &qualified_name(unit.suite, def))?;
+        let call = function.call.as_ref().map(|call| {
+            let frame = LibraryFrame {
+                line: call.line,
+                code: call.code,
+                ..function.frame
+            };
+            let range = self.text_range(def.range(), call.text);
+            (range, self.library_site(&frame))
+        });
         Some(PreludeFrame {
-            site: self.library_site(path, name, *line, code),
+            site: self.library_site(&function.frame),
             call,
         })
-    }
-
-    /// The frame of the function `qualname` of the table `frames` of the
-    /// module at `path`, and `None` when the table does not have it.
-    fn own_frame(
-        &self,
-        path: &str,
-        frames: &[(&str, &str, usize, &str)],
-        qualname: &str,
-    ) -> Option<PreludeFrame> {
-        let (_, name, line, code) = frames.iter().find(|(own, ..)| *own == qualname)?;
-        let site = self.library_site(path, name, *line, code);
-        Some(PreludeFrame { site, call: None })
     }
 
     /// The range of the first `text` inside `range` of the source.
@@ -71,13 +49,15 @@ impl Lowering<'_, '_> {
         TextRange::at(range.start() + start, TextSize::of(text))
     }
 
-    /// The site of the line `line` of the function `name` of the file
-    /// `path` of the standard library, whose code is `code`.
-    pub(super) fn library_site(&self, path: &str, name: &str, line: usize, code: &str) -> Site {
-        self.add_site(
-            format!("{path}\n{name}"),
+    /// The site of the line of `frame`.
+    pub(super) fn library_site(&self, frame: &LibraryFrame) -> Site {
+        let LibraryFrame {
+            path,
+            name,
             line,
-            format!("  File \"{path}\", line {line}, in {name}\n{code}"),
-        )
+            code,
+        } = *frame;
+        let text = traceback::file_line(path, line, name) + code;
+        self.add_site(format!("{path}\n{name}"), line, text)
     }
 }

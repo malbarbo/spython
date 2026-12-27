@@ -25,10 +25,13 @@ pub(crate) fn frame(
     file: &FileLines,
     range: TextRange,
 ) -> String {
-    format!(
-        "  File \"{path}\", line {number}, in {name}\n{}",
-        source_lines(file, range)
-    )
+    file_line(path, number, name) + &source_lines(file, range)
+}
+
+/// The line that opens a frame of the function `name` at the line `number`
+/// of the file at `path`.
+pub(crate) fn file_line(path: &str, number: usize, name: &str) -> String {
+    format!("  File \"{path}\", line {number}, in {name}\n")
 }
 
 /// The number of the line where `range` of `file` starts, from 1.
