@@ -12,9 +12,9 @@ use crate::cpython::{Class, traceback};
 use crate::ir::{Binding, ClassId, Expr, Func, Place, Rep, Stmt, VarId};
 use crate::lower::build::{generated_call, load_global};
 use crate::lower::class_flow::{Flow, Held as HeldNames, changed_names};
-use crate::lower::scope::{BodyName, ClassBody, ClassName, Comprehension, Locals, Scope};
+use crate::lower::scope::{BodyName, ClassBody, ClassName, Scope};
 use crate::lower::shapes::{Shape, expr_shape};
-use crate::lower::{HashSet, Lowering, Unit, unsupported};
+use crate::lower::{Lowering, Unit, unsupported};
 
 impl<'a> Lowering<'a, '_> {
     /// Runs `f` in the file of `class`, a class of the program.
@@ -57,35 +57,13 @@ impl<'a> Lowering<'a, '_> {
         ) {
             namespace.push(ClassName::unread("__doc__"));
         }
-        *self.context.scope.borrow_mut() = Some(Scope {
-            params: 0,
-            doctest: None,
-            name: def.name.to_string(),
-            ret: Rep::None,
-            locals: HashSet::new(),
-            order: Vec::new(),
-            unbound: HashSet::new(),
-            resuming: Vec::new(),
-            assigns_self: false,
-            handlers: 0,
-            expression: false,
-            vars: Locals::default(),
+        let body = ClassBody {
+            id: class,
+            start: def.start(),
             namespace,
-            imports: HashMap::new(),
-            class: Some(ClassBody {
-                id: class,
-                start: def.start(),
-                names: HashMap::new(),
-            }),
-            inner: Default::default(),
-            captures: Vec::new(),
-            comprehension: Comprehension::default(),
-            cls: None,
-            frame: None,
-            not_implemented: false,
-            items: None,
-            yields: None,
-        });
+            names: HashMap::new(),
+        };
+        *self.context.scope.borrow_mut() = Some(Scope::class_body(def.name.to_string(), body));
         let body = self.class_statements(def, class, &fields, &attributes);
         let scope = self.context.scope.take().expect("the scope of the class");
         let (body, mutable) = body?;
@@ -349,16 +327,18 @@ impl<'a> Lowering<'a, '_> {
         lower: impl FnOnce() -> T,
     ) -> T {
         let outer = (self.context.scope.borrow_mut().as_mut()).and_then(|scope| {
-            let names = scope.class.as_ref()?.names.get(&stmt.start())?;
-            let outer = scope.namespace.len();
-            scope.namespace.extend(names.iter().cloned());
+            let class = scope.class.as_mut()?;
+            let names = class.names.get(&stmt.start())?;
+            let outer = class.namespace.len();
+            class.namespace.extend(names.iter().cloned());
             Some(outer)
         });
         let lowered = lower();
         if let Some(outer) = outer
             && let Some(scope) = self.context.scope.borrow_mut().as_mut()
+            && let Some(class) = scope.class.as_mut()
         {
-            scope.namespace.truncate(outer);
+            class.namespace.truncate(outer);
         }
         lowered
     }
@@ -501,8 +481,8 @@ impl<'a> Lowering<'a, '_> {
     /// in.
     fn add_class_name(&self, name: ClassName) {
         let mut scope = self.context.scope.borrow_mut();
-        let scope = scope.as_mut().expect("the scope of the class body");
-        scope.namespace.push(name);
+        let class = scope.as_mut().and_then(|scope| scope.class.as_mut());
+        (class.expect("the scope of the body of a class").namespace).push(name);
     }
 
     /// Returns `true` if a value of `shape` may be a list or another object

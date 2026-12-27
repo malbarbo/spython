@@ -196,17 +196,6 @@ is the rest.
   keeping the `repr` of the object for the message, and remove `int_of`. Do it
   together with R014, which changes `index_object`. `kind_of` stays in
   percent.py and enum.py.
-- **R042**, low, `compiler/src/lower/mod.rs:1321`: The names of the body of a
-  class are a field of every `Scope`, so the scope of a class is a literal of
-  all the fields.
-  Also: `compiler/src/lower/mod.rs:1328`, `compiler/src/lower/mod.rs:1351`,
-  `compiler/src/lower/class.rs:3082`, `compiler/src/lower/vars.rs:204` and 1
-  more.
-  Proposal: Move `namespace` into `ClassBody`, and add `Scope::class_body(name,
-  body)` built on `Scope::function` with empty locals and `Rep::None`. The
-  readers go through `scope.class.as_ref()`. `with_names_at` takes
-  `class.as_mut()` and borrows `names` and `namespace` as two separate fields
-  of it.
 - **R044**, low, `compiler/src/lower/expr.rs:493`: split_call and
   protocol_builtin push Substitute::Once by hand, without the removal and the
   check that substituting makes.

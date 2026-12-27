@@ -203,7 +203,7 @@ impl<'a> Lowering<'a, '_> {
             return None;
         }
         let scope = self.context.scope.borrow();
-        let mut names = scope.as_ref()?.namespace.iter().rev();
+        let mut names = (scope.as_ref()?.class.as_ref()?.namespace.iter()).rev();
         let value = names.find(|bound| bound.name == name)?.value;
         (!matches!(value, BodyName::Missing)).then_some(value)
     }
@@ -585,7 +585,8 @@ impl<'a> Lowering<'a, '_> {
         // The `NameError` in the body of a class suggests a name of the
         // namespace of the class, which the compiler does not keep.
         if let Some(scope) = self.context.scope.borrow().as_ref()
-            && scope
+            && let Some(class) = &scope.class
+            && class
                 .namespace
                 .iter()
                 .filter(|bound| !matches!(bound.value, BodyName::Missing))

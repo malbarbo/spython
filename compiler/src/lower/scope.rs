@@ -233,16 +233,12 @@ pub(super) struct Scope {
     /// expression, whose code is an expression.
     pub(super) expression: bool,
     pub(super) vars: Locals,
-    /// The names that the namespace of the class has, in the body of a
-    /// class, where the scope has no variables. The last one of a name is
-    /// the one that the body reads.
-    pub(super) namespace: Vec<ClassName>,
     /// What each name that an import of the function binds stands for. The
     /// name has a variable of `bool` whose value no code reads, which tells
     /// whether the import ran. A name that takes the value of a variable of
     /// a module is a variable as any other, and is not here.
     pub(super) imports: HashMap<String, Imported>,
-    /// The class, in the body of a class.
+    /// The class, in the body of a class, where the scope has no variables.
     pub(super) class: Option<ClassBody>,
     /// The variables of the function that live in a cell, and what each
     /// function inside it captures.
@@ -270,6 +266,9 @@ pub(super) struct ClassBody {
     pub(super) id: ClassId,
     /// Where the `class` statement starts.
     pub(super) start: TextSize,
+    /// The names that the namespace of the class has. The last one of a name
+    /// is the one that the body reads.
+    pub(super) namespace: Vec<ClassName>,
     /// The names of the namespace at each statement in the statement that
     /// the lowering is in, as [`class_flow::Flow::at`] gives them.
     pub(super) names: HashMap<TextSize, Vec<ClassName>>,
@@ -394,7 +393,6 @@ impl Scope {
             handlers: 0,
             expression: false,
             vars,
-            namespace: Vec::new(),
             imports: HashMap::new(),
             class: None,
             inner: Captures::default(),
@@ -405,6 +403,21 @@ impl Scope {
             not_implemented: false,
             items: None,
             yields: None,
+        }
+    }
+
+    /// The scope of the body of `class`, whose name is `name`.
+    pub(super) fn class_body(name: String, class: ClassBody) -> Scope {
+        Scope {
+            class: Some(class),
+            ..Scope::function(
+                name,
+                0,
+                Rep::None,
+                Locals::default(),
+                Vec::new(),
+                Vec::new(),
+            )
         }
     }
 

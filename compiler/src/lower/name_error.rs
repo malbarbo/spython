@@ -506,8 +506,8 @@ impl<'a> Lowering<'a, '_> {
         let Some(scope) = frame.scope.as_ref() else {
             return Ok(None);
         };
-        if scope.class.is_some() {
-            let bound = scope
+        if let Some(class) = &scope.class {
+            let bound = class
                 .namespace
                 .iter()
                 .rev()
