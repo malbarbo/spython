@@ -882,7 +882,6 @@ fn re_run(name: &str, copies: usize) -> (Duration, Duration, Duration) {
     let source = RE_LEXER.replace("COPIES", &copies.to_string());
     let file = path(name, "py");
     std::fs::write(&file, &source).expect("the program written to disk");
-    // The checker reads `re` with the library of the wasmgc backend alone.
     let module = compile_file(&file).expect("the program to compile");
     std::fs::write(path(name, "wasm"), &module.bytes).expect("the module written to disk");
     let ours = shortest_deno_run(name);

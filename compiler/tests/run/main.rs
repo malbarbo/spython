@@ -271,12 +271,12 @@ fn python(file: &Path) -> Output {
     python_output(python_command(file))
 }
 
-/// Runs the program in `file` in CPython 3.14, which does not evaluate an
-/// annotation when the statement that has it runs.
-fn python_314(file: &Path) -> Output {
+/// The command that runs the program in `file` in CPython 3.14, which does not
+/// evaluate an annotation when the statement that has it runs.
+fn python_314_command(file: &Path) -> Command {
     let mut command = cpython_314_command();
     command.arg(file);
-    python_output(command)
+    command
 }
 
 fn python_output(command: Command) -> Output {
@@ -544,15 +544,44 @@ fn read_in_thread(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
 /// Asserts that the compiled `source` prints what CPython prints, and exits
 /// as CPython exits.
 fn same_as_cpython(name: &str, source: &str) {
-    assert_same(&run(name, source), &cpython(name, source));
+    let (file, module) = written(name, source);
+    same_as(python_command(&file), name, &module, Input::default());
 }
 
 /// [`same_as_cpython`] for a program that runs to its end, as
 /// [`assert_runs_to_the_end`] says.
 fn succeeds_as_cpython(name: &str, source: &str) {
-    let theirs = cpython(name, source);
-    assert_same(&run(name, source), &theirs);
+    let (file, module) = written(name, source);
+    let theirs = same_as(python_command(&file), name, &module, Input::default());
     assert_runs_to_the_end(&theirs);
+}
+
+/// [`same_as_cpython`] for a program that runs with `input`.
+fn same_as_cpython_with(name: &str, source: &str, input: Input) {
+    let (file, module) = written(name, source);
+    let mut python = python_command(&file);
+    python.env("PYTHONIOENCODING", "utf-8:strict");
+    same_as(python, name, &module, input);
+}
+
+/// Writes `source` to the file of the test `name`, and compiles it. Returns
+/// the path of the file and the module.
+fn written(name: &str, source: &str) -> (PathBuf, compiler::Module) {
+    let file = path(name, "py");
+    std::fs::write(&file, source).expect("the program written to disk");
+    let module = compile(source, &file).expect("the program to compile");
+    (file, module)
+}
+
+/// Asserts that `module`, the one of the test `name`, prints with `input` what
+/// `python`, the command of a CPython with the same program, prints, and exits
+/// as it exits. Returns the output of CPython.
+fn same_as(mut python: Command, name: &str, module: &compiler::Module, input: Input) -> Output {
+    let ours = run_module_with(name, module, input);
+    python.args(input.args);
+    let theirs = python_output_with(python, input.stdin);
+    assert_same(&ours, &theirs);
+    theirs
 }
 
 /// Asserts that CPython runs a program to its end, whose output is
@@ -563,12 +592,10 @@ fn assert_runs_to_the_end(theirs: &Output) {
     assert!(theirs.status.success(), "CPython: {stderr}");
 }
 
-/// [`same_as_cpython`] with CPython 3.14, as [`python_314`] says.
+/// [`same_as_cpython`] with CPython 3.14, as [`python_314_command`] says.
 fn same_as_cpython_314(name: &str, source: &str) {
-    let ours = run(name, source);
-    let path = path(name, "py");
-    std::fs::write(&path, source).expect("the program written to disk");
-    assert_same(&ours, &python_314(&path));
+    let (file, module) = written(name, source);
+    same_as(python_314_command(&file), name, &module, Input::default());
 }
 
 /// Asserts that the two outputs and the two exit codes are the same, apart
@@ -617,13 +644,6 @@ fn run(name: &str, source: &str) -> Output {
     run_module(name, &module)
 }
 
-/// Compiles the program in `file`, as [`compile_file`] says, and runs it
-/// as [`run`] does.
-fn run_file(name: &str, file: &Path) -> Output {
-    let module = compile_file(file).expect("the program to compile");
-    run_module(name, &module)
-}
-
 /// Runs `module` in deno, as [`deno`] says.
 fn run_module(name: &str, module: &compiler::Module) -> Output {
     run_module_with(name, module, Input::default())
@@ -660,22 +680,6 @@ fn with_trap(name: &str, module: &compiler::Module, mut output: Output) -> Outpu
         .unwrap_or_else(|| panic!("the module of `{name}` stopped: {error}"));
     output.stderr.extend(traceback.into_bytes());
     output
-}
-
-/// Asserts that `source`, the file of the test `name`, which the checker
-/// reads with the library of the wasmgc backend, prints with `input` what
-/// CPython prints, and exits as CPython exits.
-fn same_as_cpython_with(name: &str, source: &str, input: Input) {
-    let file = path(name, "py");
-    std::fs::write(&file, source).expect("the program written to disk");
-    let module = compile_file(&file).expect("the program to compile");
-    let ours = run_module_with(name, &module, input);
-    let mut command = python_command(&file);
-    command
-        .args(input.args)
-        .env("PYTHONIOENCODING", "utf-8:strict");
-    let theirs = python_output_with(command, input.stdin);
-    assert_same(&ours, &theirs);
 }
 
 /// Runs `module`, the module of the test `name`, in the deno on the
@@ -730,9 +734,7 @@ fn deno_command_of(wasm: &Path, argv0: &Path) -> Command {
 /// output that `stdout` gives, writes to the standard error what CPython
 /// writes, and exits as CPython exits.
 fn writes_as_cpython(name: &str, source: &str, stdout: impl Fn() -> Stdio) {
-    let file = path(name, "py");
-    let module = compile(source, &file).expect("the program to compile");
-    std::fs::write(&file, source).expect("the program written to disk");
+    let (file, module) = written(name, source);
     let theirs = in_debian_layout(output_with_stdout(python_command(&file), stdout()));
     let ours = output_with_stdout(module_command(name, &module), stdout());
     assert_eq!(
@@ -746,27 +748,10 @@ fn writes_as_cpython(name: &str, source: &str, stdout: impl Fn() -> Stdio) {
 /// Asserts that the compiled `source`, run in deno with both outputs in
 /// one pipe, writes there what CPython writes.
 fn merges_as_cpython(name: &str, source: &str) {
-    let file = path(name, "py");
-    let module = compile(source, &file).expect("the program to compile");
-    std::fs::write(&file, source).expect("the program written to disk");
-    merges_as(name, &file, &module);
-}
-
-/// [`merges_as_cpython`] for a program that the checker reads with the
-/// library of the wasmgc backend.
-fn merges_as_cpython_file(name: &str, source: &str) {
-    let file = path(name, "py");
-    std::fs::write(&file, source).expect("the program written to disk");
-    let module = compile_file(&file).expect("the program to compile");
-    merges_as(name, &file, &module);
-}
-
-/// Asserts that `module`, run in deno with both outputs in one pipe,
-/// writes there what CPython writes for `file`.
-fn merges_as(name: &str, file: &Path, module: &compiler::Module) {
-    let theirs = merged_output(python_command(file));
+    let (file, module) = written(name, source);
+    let theirs = merged_output(python_command(&file));
     let theirs = String::from_utf8(debian_layout(theirs.as_bytes())).expect("the output in UTF-8");
-    assert_eq!(merged_output(module_command(name, module)), theirs);
+    assert_eq!(merged_output(module_command(name, &module)), theirs);
 }
 
 /// Asserts that the compiled `source` prints `stdout`, then stops with the

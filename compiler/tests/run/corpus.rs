@@ -14,7 +14,7 @@ use ruff_db::diagnostic::Severity;
 use super::doctests::{docstrings, runner};
 use super::{
     compile_main, cpython_314_command, cpython_command, deno, masked, program_dir, python,
-    python_314,
+    python_314_command, python_output,
 };
 
 /// Each program of the corpus that the checker accepts at the level of its
@@ -347,7 +347,7 @@ pub(super) fn run_at(file: &Path, level: Level) -> Ran {
             return ran;
         }
         let theirs = theirs.get_or_init(|| match needs_314(file) {
-            true => python_314(file),
+            true => python_output(python_314_command(file)),
             false => python(file),
         });
         if (

@@ -4,7 +4,8 @@ use indoc::{formatdoc, indoc};
 
 use super::modules::write_files;
 use super::{
-    assert_same, compile_file_with, python, run, run_module, same_as_cpython, unsupported_at,
+    Input, compile_file_with, python_command, run, run_module, same_as, same_as_cpython,
+    unsupported_at,
 };
 
 /// Each function of the builtins is one object that takes a value of any
@@ -627,7 +628,7 @@ fn an_object_of_object_is_a_sentinel() {
     "#};
     let main = write_files(name, &[("main.py", source)]);
     let module = compile_file_with(&main, &["is-comparison"]).expect("the program to compile");
-    assert_same(&run_module(name, &module), &python(&main));
+    same_as(python_command(&main), name, &module, Input::default());
 }
 
 /// CPython may keep one object for two equal immutable values, so `is` of two

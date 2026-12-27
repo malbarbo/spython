@@ -8,7 +8,7 @@ use indoc::{formatdoc, indoc};
 
 use super::corpus::{Outcome, run_at};
 use super::doctests::same_as_the_runner;
-use super::{compile, cpython, deno, path, run, same_as_cpython};
+use super::{path, run, same_as_cpython};
 
 /// An uncaught `SystemExit` writes nothing for a code of `None` or of an
 /// `int`, and ends with the code. Linux keeps the low 8 bits of the code.
@@ -106,12 +106,7 @@ fn a_code_from_126_on_ends_deno_as_cpython() {
             print('before')
             raise SystemExit({code})
         "};
-        let module = compile(&source, &path(&name, "py")).expect("the program to compile");
-        let ours = deno(&name, &module);
-        let theirs = cpython(&name, &source);
-        assert_eq!(ours.stdout, theirs.stdout, "stdout");
-        assert_eq!(ours.stderr, theirs.stderr, "stderr");
-        assert_eq!(ours.status.code(), theirs.status.code(), "exit code");
+        same_as_cpython(&name, &source);
     }
 }
 

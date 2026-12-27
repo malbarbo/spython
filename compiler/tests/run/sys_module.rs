@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{Input, compile_file, merges_as_cpython_file, path, refused, same_as_cpython_with};
+use super::{Input, compile_file, merges_as_cpython, path, refused, same_as_cpython_with};
 
 #[test]
 fn argv_has_the_path_of_the_program_and_its_arguments() {
@@ -140,7 +140,7 @@ fn a_write_to_stderr_flushes_at_a_line() {
         print('r')
         sys.stderr.write('end')
     "};
-    merges_as_cpython_file("sys_stderr_lines", source);
+    merges_as_cpython("sys_stderr_lines", source);
 }
 
 /// CPython flushes the standard error and then the standard output after
@@ -155,7 +155,7 @@ fn the_end_of_the_module_flushes_stderr_first() {
         ("sys_end_exit_code", "raise SystemExit(3)"),
     ] {
         let source = format!("import sys\n\nprint('p')\nsys.stderr.write('w')\n{end}\n");
-        merges_as_cpython_file(name, &source);
+        merges_as_cpython(name, &source);
     }
 }
 

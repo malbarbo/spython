@@ -1,27 +1,13 @@
 //! The module `re` of the prelude, as a program sees it.
 
 use std::path::Path;
-use std::process::Output;
 
 use indoc::{formatdoc, indoc};
 
 use super::{
-    assert_same, compile_file, cpython_command, path, python, python_output, run_file, run_module,
+    Input, compile_file, cpython_command, path, python_command, python_output, run, same_as,
+    same_as_cpython,
 };
-
-/// Runs `source` as the file of the test `name`, which the checker reads
-/// with the library of the wasmgc backend.
-fn run(name: &str, source: &str) -> Output {
-    let file = path(name, "py");
-    std::fs::write(&file, source).expect("the program written to disk");
-    run_file(name, &file)
-}
-
-/// Asserts that [`run`] gives what CPython gives.
-fn same_as_cpython(name: &str, source: &str) {
-    let ours = run(name, source);
-    assert_same(&ours, &python(&path(name, "py")));
-}
 
 #[test]
 fn a_match_has_the_groups_and_the_places_of_cpython() {
@@ -576,5 +562,5 @@ fn the_compiled_engine_matches_random_patterns_as_cpython() {
         String::from_utf8_lossy(&output.stderr)
     );
     let module = compile_file(&program).expect("the program to compile");
-    assert_same(&run_module(name, &module), &python(&program));
+    same_as(python_command(&program), name, &module, Input::default());
 }

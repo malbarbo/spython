@@ -1,13 +1,13 @@
 //! Programs of more than one file.
 
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Command, Output};
 
 use indoc::{formatdoc, indoc};
 
 use crate::{
-    assert_runs_to_the_end, assert_same, compile_file, path, python, python_314, refused, run_file,
-    run_module,
+    Input, assert_runs_to_the_end, compile_file, path, python, python_314_command, python_command,
+    refused, run_module, same_as,
 };
 
 /// Writes `files`, each a path and its text, to an empty directory of the
@@ -32,15 +32,21 @@ pub(super) fn write_files(name: &str, files: &[(&str, &str)]) -> PathBuf {
 /// output of CPython.
 pub(super) fn same_as_cpython_files(name: &str, files: &[(&str, &str)]) -> Output {
     let main = write_files(name, files);
-    let theirs = python(&main);
-    assert_same(&run_file(name, &main), &theirs);
-    theirs
+    same_files(python_command(&main), name, &main)
 }
 
-/// [`same_as_cpython_files`] with CPython 3.14, as [`python_314`] says.
+/// [`same_as_cpython_files`] with CPython 3.14, as [`python_314_command`]
+/// says.
 fn same_as_cpython_314_files(name: &str, files: &[(&str, &str)]) {
     let main = write_files(name, files);
-    assert_same(&run_file(name, &main), &python_314(&main));
+    same_files(python_314_command(&main), name, &main);
+}
+
+/// Asserts that the program in `main` runs as `python`, the command of a
+/// CPython with it, as [`same_as`] says.
+fn same_files(python: Command, name: &str, main: &Path) -> Output {
+    let module = compile_file(main).expect("the program to compile");
+    same_as(python, name, &module, Input::default())
 }
 
 /// What the compiler refuses in the program of `files`, whose first file is
@@ -3466,7 +3472,7 @@ fn a_main_file_behind_a_link_imports_from_its_own_directory() {
     let link = dir.join("other/link.py");
     std::os::unix::fs::symlink(&main, &link).expect("the link made");
     let module = compile_file(&link).expect("the program to compile");
-    assert_same(&run_module(name, &module), &python(&link));
+    same_as(python_command(&link), name, &module, Input::default());
 }
 
 #[test]

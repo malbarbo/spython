@@ -159,18 +159,6 @@ is the rest.
 
 ## Tests
 
-- **R265**, low, `compiler/tests/run/main.rs:81`: The tests have two ways to
-  check, compile and run a program, kept apart by a difference in the checker
-  that no longer exists.
-  Also: `compiler/tests/run/main.rs:95`, `compiler/tests/run/main.rs:526`,
-  `compiler/tests/run/main.rs:617`, `compiler/tests/run/main.rs:688` and 5
-  more.
-  Proposal: Delete run and same_as_cpython of re_module.rs and
-  merges_as_cpython_file, use those of main.rs, and correct the comments. Then
-  join the bodies that write the file, compile, run and compare in one function
-  over a small Program { name, files, input, python }, with the same_as_*
-  helpers as calls of it. Keep compile_file for programs of more than one file
-  and for the tests that need a file on disk.
 - **R266**, low, `compiler/tests/run/main.rs:715`: The assertion that a program
   stops with a limit is written by hand in dozens of tests, and 25 or so do not
   check the exit code.
