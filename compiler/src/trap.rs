@@ -29,25 +29,39 @@ impl Module {
     /// one of a `MemoryError` when the program asked for more memory than its
     /// heap holds, and the one of a `RecursionError` when the calls filled
     /// the native stack. A value of another type than the checker gives it
-    /// stops the program as a limit does. A function with large frames fills the stack before
-    /// the recursion limit, so the traceback has fewer frames than the one
-    /// of CPython. `error` is the line that the runner wrote for the trap,
-    /// or the standard error of wasmtime.
+    /// stops the program as a limit does. A function with large frames fills
+    /// the stack before the recursion limit, so the traceback has fewer
+    /// frames than the one of CPython. `error` is the line that the runner
+    /// wrote for the trap, or the standard error of wasmtime. Without the
+    /// frames, as [`Self::trap_frames`] says, the text is the last line of
+    /// the traceback alone.
     ///
-    /// Returns `None` for any other error, when a frame stopped in code
-    /// without a site, and when the backtrace lacks the frame of the
-    /// module. A cast has no site, so its frame goes without one, and the
-    /// traceback starts at the caller. The code that passes an exception on to the caller has no
-    /// site, and neither has the code that builds the literals. Wasmtime
-    /// keeps 20 frames of the backtrace unless `-D max-backtrace` asks for
-    /// more.
+    /// Returns `None` for any other error, which no program causes.
     pub fn trap_traceback(&self, error: &str) -> Option<String> {
         let (trap, offsets) = runner_trap(error).or_else(|| wasmtime_trap(error))?;
         let message = match trap {
             Trap::Memory => &MEMORY_ERROR,
             Trap::Stack => &RECURSION_ERROR,
             Trap::Cast => &CAST_ERROR,
-        };
+        }
+        .line();
+        Some(match self.trap_frames(trap, offsets) {
+            Some(frames) => uncaught(&frames, &message),
+            None => format!("{message}\n"),
+        })
+    }
+
+    /// The frames of the traceback of `trap`, from the outermost, each as
+    /// [`uncaught`] takes it. `offsets` has the ones of the backtrace, from
+    /// the innermost.
+    ///
+    /// Returns `None` when a frame stopped in code without a site, and when
+    /// the backtrace lacks the frame of the module. A cast has no site, so
+    /// its frame goes without one, and the traceback starts at the caller.
+    /// The code that passes an exception on to the caller has no site, and
+    /// neither has the code that builds the literals. Wasmtime keeps 20
+    /// frames of the backtrace unless `-D max-backtrace` asks for more.
+    fn trap_frames(&self, trap: Trap, offsets: Vec<u32>) -> Option<Vec<(u32, &str)>> {
         let mut frames = Vec::new();
         let mut outermost = None;
         for offset in offsets {
@@ -69,7 +83,7 @@ impl Module {
             return None;
         }
         frames.reverse();
-        Some(uncaught(&frames, &message.line()))
+        Some(frames)
     }
 }
 

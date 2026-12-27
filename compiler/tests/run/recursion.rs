@@ -1,5 +1,7 @@
 //! The recursion limit and the traceback of a recursion.
 
+use std::path::Path;
+
 use indoc::{formatdoc, indoc};
 
 use super::{compile, cpython, deno, path, same_as_cpython};
@@ -228,4 +230,20 @@ fn a_constructor_at_the_limit_raises_recursion_error() {
             );
         }
     }
+}
+
+/// A trap whose frames give no traceback ends with the last line alone, and
+/// an error that is no trap of a program has no text.
+#[test]
+fn a_trap_without_frames_has_the_last_line_alone() {
+    let module = compile("print(1)\n", Path::new("main.py")).expect("the program to compile");
+    assert_eq!(
+        module.trap_traceback("wasm trap: stack\n").as_deref(),
+        Some("RecursionError: maximum recursion depth exceeded\n")
+    );
+    assert_eq!(
+        module.trap_traceback("wasm trap: memory 0x1\n").as_deref(),
+        Some("MemoryError\n")
+    );
+    assert_eq!(module.trap_traceback("RuntimeError: divide by zero"), None);
 }
