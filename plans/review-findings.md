@@ -507,18 +507,6 @@ is the rest.
   value of an int member are written in lower and again in emit, not in ir.rs;
   R163, The largest `int` and the message of a format past it are written by
   hand in each reader.
-- **R088**, low, `compiler/src/lower/stmt.rs:1034`: The message of an `assert`
-  has its own rule for its argument, narrower than the one of `raise`.
-  Also: `compiler/src/lower/stmt.rs:380`, `compiler/src/lower/stmt.rs:1162`,
-  `compiler/tests/run/raise.rs:167`.
-  Proposal: Take the `[arg]` arm of `raised` out as `exception_with_arg(class,
-  arg, site) -> Result<Expr, Error>`, with the test of KeyError inside, and
-  call it from `raised` and from the Assert arm. In the Assert arm the value of
-  new_with_args has the rep of its class, so coerce it to the root of the
-  exceptions, as raised_object does, before Stmt::Raise with the site of the
-  condition. Delete exception_arg. Turn the test of the refusal into
-  comparisons with CPython for an int, None, a tuple and an object of the
-  program as the message.
 - **R106**, low, in part, `compiler/src/lower/modules.rs:706`: The case of a
   missing name of a module is chosen twice, once for `ImportError` and once for
   `AttributeError`.

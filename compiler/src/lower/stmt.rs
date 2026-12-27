@@ -338,24 +338,7 @@ impl<'a> Lowering<'a, '_> {
             ast::Stmt::Return(r) => self.return_(r).map(Some),
             ast::Stmt::Raise(r) => self.raise(r).map(Some),
             ast::Stmt::Try(t) => self.try_(t).map(Some),
-            ast::Stmt::Assert(a) => {
-                let arg = a
-                    .msg
-                    .as_deref()
-                    .map(|msg| self.exception_arg(msg))
-                    .transpose()?;
-                // The traceback marks the condition, and the program
-                // evaluates the text only when the condition is false.
-                Ok(Some(Stmt::If {
-                    cond: self.truth_of(&a.test)?,
-                    then: Vec::new(),
-                    else_: vec![self.raise_object(
-                        self.cached_exception("AssertionError"),
-                        arg,
-                        self.site(a.test.range()),
-                    )],
-                }))
-            }
+            ast::Stmt::Assert(a) => self.assert(a).map(Some),
             // CPython deletes each target in order, after the targets
             // before it.
             ast::Stmt::Delete(d) => {
@@ -686,15 +669,6 @@ impl<'a> Lowering<'a, '_> {
         let copies = self.tests.as_ref()?.input.copies;
         let copy = |name: &ast::ExprName| copies.iter().any(|copy| *copy == name.id.as_str());
         (copy(to) || copy(from)).then_some((target, from.id.as_str()))
-    }
-
-    /// The text of an exception that `arg` gives, which has to be a `str`.
-    fn exception_arg(&self, arg: &ast::Expr) -> Result<Expr, Error> {
-        let lowered = self.expr(arg)?;
-        if lowered.rep() != Rep::Str {
-            return Err(unsupported(arg, "an exception with this argument"));
-        }
-        Ok(lowered)
     }
 
     fn return_(&self, r: &ast::StmtReturn) -> Result<Stmt, Error> {

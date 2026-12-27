@@ -163,11 +163,44 @@ fn an_assert_that_fails_raises_assertion_error_at_the_condition() {
     }
 }
 
+/// The message is the one argument of the exception, a tuple too, and runs
+/// only when the condition is false.
 #[test]
-fn an_assert_with_a_text_that_is_not_a_str_is_unsupported() {
-    assert_eq!(
-        unsupported("x = 1\nassert x > 1, x\n"),
-        "an exception with this argument"
+fn an_assert_takes_a_message_of_any_type() {
+    same_as_cpython(
+        "an_assert_takes_a_message_of_any_type",
+        indoc! {"
+            class P:
+                def __repr__(self) -> str:
+                    return 'P()'
+
+
+            def text(s: str) -> str:
+                print('runs', s)
+                return s
+
+
+            def f(x: int) -> None:
+                assert x != 0, text('zero')
+                assert x != 1, 10
+                assert x != 2, None
+                assert x != 3, (1, 'a')
+                assert x != 4, P()
+                assert x != 5, [x, x]
+                assert x != 6, 1.5
+                assert x != 7, ValueError('v')
+                assert x != 8, ()
+                assert x != 9
+                assert x != 10, 'a' if x > 10 else x
+
+
+            for i in range(12):
+                try:
+                    f(i)
+                except AssertionError as e:
+                    print(i, repr(e), str(e))
+            f(3)
+        "},
     );
 }
 

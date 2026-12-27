@@ -1025,6 +1025,41 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
+    /// A new object of `class`, a builtin exception, with the one argument
+    /// `arg`.
+    fn exception_with_arg(
+        &self,
+        class: ClassId,
+        arg: &ast::Expr,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let value = self.expr(arg)?;
+        let key = self.is_key_error(class);
+        if value.rep() == Rep::Str && !key {
+            return Ok(self.exception_object(class, Some(value), site));
+        }
+        let args = self.tuple_of_args(vec![(arg, value)], key)?;
+        Ok(self.new_with_args(class, args))
+    }
+
+    /// `a`, an `assert`, which raises `AssertionError` at the condition when
+    /// it is false. The message runs only then.
+    pub(super) fn assert(&self, a: &ast::StmtAssert) -> Result<Stmt, Error> {
+        let site = self.site(a.test.range());
+        let class = self.cached_exception("AssertionError");
+        let value = match a.msg.as_deref() {
+            Some(msg) => self.exception_with_arg(class, msg, site)?,
+            None => self.exception_object(class, None, site),
+        };
+        let root = Rep::Object(self.raisable());
+        let value = self.coerce(value, root).expect("an exception");
+        Ok(Stmt::If {
+            cond: self.truth_of(&a.test)?,
+            then: Vec::new(),
+            else_: vec![Stmt::Raise { value, site }],
+        })
+    }
+
     /// The first phase of the `raise` of `exc` at `site`, which evaluates
     /// `exc`. A call of a class and a builtin class create their object
     /// here. A class of the program and a class value wait for
@@ -1048,14 +1083,7 @@ impl<'a> Lowering<'a, '_> {
                 Raised::Object(match args {
                     [] if !keywords => self.exception_object(class, None, site),
                     [arg] if !keywords && !arg.is_starred_expr() => {
-                        let value = self.expr(arg)?;
-                        let key = self.is_key_error(class);
-                        if value.rep() == Rep::Str && !key {
-                            self.exception_object(class, Some(value), site)
-                        } else {
-                            let args = self.tuple_of_args(vec![(arg, value)], key)?;
-                            self.new_with_args(class, args)
-                        }
+                        self.exception_with_arg(class, arg, site)?
                     }
                     _ => {
                         let call = call.expect("a call, since a class alone has no argument");
