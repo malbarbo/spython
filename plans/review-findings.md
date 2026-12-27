@@ -587,16 +587,6 @@ is the rest.
   iterable gives before falling to `rep_of(shape)`. Rename the method of
   stmt.rs to `dict_iterable`, and add the `for k, *v in d.items()` program as a
   test.
-- **R068**, low, `compiler/src/lower/special.rs:478`: special_of and
-  special_code each gather the arms of a special method, and special_of repeats
-  which arms exist.
-  Also: `compiler/src/lower/special.rs:512`,
-  `compiler/src/lower/special.rs:482`, `compiler/src/lower/special.rs:567`.
-  Proposal: Add `struct SpecialArms { fixed, with, builtins, tuples }` with
-  `is_empty`, made by one `special_arms(node, method, reps, (classes,
-  others))`. special_of reads `with` and `fixed` for its direct call and then
-  gives the struct to special_body, and special_code is special_arms followed
-  by special_body.
 - **R080**, low, `compiler/src/lower/unpack.rs:27`: assign_all lowers a single
   target by one path and several targets by another that knows less.
   Also: `compiler/src/lower/unpack.rs:34`, `compiler/src/lower/unpack.rs:47`,

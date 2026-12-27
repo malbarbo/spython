@@ -489,26 +489,24 @@ impl Lowering<'_, '_> {
         (y, others): (Expr, Vec<ClassId>),
     ) -> Result<Expr, Error> {
         let reps = [x.rep(), y.rep()];
-        let (fixed, with) = self.special_methods(method, reps[1], &classes, &others);
+        let arms = self.special_arms(node, method, reps, (&classes, &others))?;
         let site = self.site(node.range());
-        let builtins = self.builtin_arms(node, method, reps, (&classes, &others))?;
-        let tuples = self.tuple_arm(node, method, reps, (&classes, &others))?;
-        if with.is_empty() && builtins.is_empty() && tuples.is_none() {
+        if arms.is_empty() {
             return Ok(Expr::after(x, Expr::after(y, Expr::NotImplemented)));
         }
         // The method of an object of a known class takes the operand
         // directly, unless the operand needs a test of its class.
-        if let [(_, found), ..] = *with
+        if let [(_, found), ..] = *arms.with
             && matches!(x.rep(), Rep::Object(_))
-            && with.len() == classes.len()
-            && with.iter().all(|(_, other)| *other == found)
+            && arms.with.len() == classes.len()
+            && arms.with.iter().all(|(_, other)| *other == found)
             && !self.tests_operand(found.0, y.rep())
         {
             let y = std::cell::Cell::new(Some(y));
             let other = || y.take().expect("the operand, read once");
-            return self.operator_arm(node, (found, fixed), x, &other, site);
+            return self.operator_arm(node, (found, arms.fixed), x, &other, site);
         }
-        let body = self.special_body(node, reps, (fixed, with), builtins, tuples)?;
+        let body = self.special_body(node, reps, arms)?;
         let func = self.operands_func(reps, Rep::Uniform, body);
         Ok(self.operands_call(func, [x, y], Rep::Uniform, site))
     }
@@ -523,37 +521,19 @@ impl Lowering<'_, '_> {
         reps: [Rep; 2],
         (classes, others): (&[ClassId], &[ClassId]),
     ) -> Result<Vec<Stmt>, Error> {
-        let (fixed, with) = self.special_methods(method, reps[1], classes, others);
-        let builtins = self.builtin_arms(node, method, reps, (classes, others))?;
-        let tuples = self.tuple_arm(node, method, reps, (classes, others))?;
-        self.special_body(node, reps, (fixed, with), builtins, tuples)
+        let arms = self.special_arms(node, method, reps, (classes, others))?;
+        self.special_body(node, reps, arms)
     }
 
-    /// The arms of `method` for the operands of `reps` that are values of
-    /// builtin types, as [`Self::builtin_order`] and
-    /// [`Self::sequence_order`] give them.
-    fn builtin_arms(
+    /// The arms of `method` for two operands of `reps`, the first one of
+    /// `classes` and the second one of `others`.
+    fn special_arms(
         &self,
         node: &impl Ranged,
         method: (Op, Side),
         reps: [Rep; 2],
-        classes: (&[ClassId], &[ClassId]),
-    ) -> Result<Vec<Stmt>, Error> {
-        let mut arms = self.builtin_order(method, reps)?;
-        arms.extend(self.sequence_order(node, method, reps, classes)?);
-        Ok(arms)
-    }
-
-    /// The method of `method` of each class of `classes` that has one, for
-    /// an operand of `rep` that is one of `others`, together with `true`
-    /// if a tuple of a fixed length takes the place of a `Tuple`.
-    fn special_methods(
-        &self,
-        method: (Op, Side),
-        rep: Rep,
-        classes: &[ClassId],
-        others: &[ClassId],
-    ) -> (bool, Vec<Found>) {
+        (classes, others): (&[ClassId], &[ClassId]),
+    ) -> Result<SpecialArms, Error> {
         // The `__eq__` of `Tuple` takes no tuple of a fixed length, which
         // the `==` of two uniform values takes.
         let fixed = matches!(method.0, Op::Compare(CmpOp::Eq | CmpOp::Ne))
@@ -565,27 +545,37 @@ impl Lowering<'_, '_> {
             .iter()
             .filter(|class| {
                 method.1 != Side::Reflected
-                    || self.reaches_reflected(method.0, (rep, others), **class)
+                    || self.reaches_reflected(method.0, (reps[1], others), **class)
             })
             .filter_map(|class| {
                 self.operator_method(*class, method)
                     .map(|found| (*class, found))
             })
             .collect();
-        (fixed, with)
+        let mut builtins = self.builtin_order(method, reps)?;
+        builtins.extend(self.sequence_order(node, method, reps, (classes, others))?);
+        let tuples = self.tuple_arm(node, method, reps, (classes, others))?;
+        Ok(SpecialArms {
+            fixed,
+            with,
+            builtins,
+            tuples,
+        })
     }
 
-    /// The code of [`Self::special_code`], with the arms `builtins` of the
-    /// builtin values, the method of each class of `with`, and the value
-    /// `tuples` of [`Self::tuple_arm`].
+    /// The code of [`Self::special_code`] with `arms`.
     fn special_body(
         &self,
         node: &impl Ranged,
         reps: [Rep; 2],
-        (fixed, with): (bool, Vec<Found>),
-        mut body: Vec<Stmt>,
-        tuples: Option<Expr>,
+        arms: SpecialArms,
     ) -> Result<Vec<Stmt>, Error> {
+        let SpecialArms {
+            fixed,
+            with,
+            builtins: mut body,
+            tuples,
+        } = arms;
         body.push(try_switch(
             || operand_param(reps, 0),
             with,
@@ -1459,9 +1449,29 @@ impl Lowering<'_, '_> {
     }
 }
 
-/// A class together with its method of an operator, as
-/// [`Lowering::operator_method`] finds it.
-type Found = (ClassId, (FuncId, bool));
+/// The ways in which the method of an operator gives a value for two
+/// operands, in the order in which the code tries them.
+struct SpecialArms {
+    /// The arms for two values of builtin types, as `builtin_order` and
+    /// `sequence_order` give them.
+    builtins: Vec<Stmt>,
+    /// The method of each class that has one, as `operator_method` finds it.
+    with: Vec<(ClassId, (FuncId, bool))>,
+    /// `true` if a tuple of a fixed length takes the place of a `Tuple` in
+    /// the methods of `with`.
+    fixed: bool,
+    /// The value for the operands that no arm takes, as `tuple_arm` gives
+    /// it, and `None` for `NotImplemented`.
+    tuples: Option<Expr>,
+}
+
+impl SpecialArms {
+    /// Returns `true` if every pair of operands gives `NotImplemented`,
+    /// `false` otherwise.
+    fn is_empty(&self) -> bool {
+        self.with.is_empty() && self.builtins.is_empty() && self.tuples.is_none()
+    }
+}
 
 /// The method that `op` calls on the left object and the reflected one
 /// that it calls on the right object, and `None` when `op` is no order.
