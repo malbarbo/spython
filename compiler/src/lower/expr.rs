@@ -67,19 +67,6 @@ impl<'a> Lowering<'a, '_> {
         self.truth_of_shape(lowered, node, || expr_shape(self.model(), operand))
     }
 
-    /// The truth of `lowered`, a value of `shape`, at `node`, as a `bool`.
-    pub(super) fn truth_of_shape(
-        &self,
-        lowered: Expr,
-        node: &impl Ranged,
-        shape: impl FnOnce() -> Option<Shape>,
-    ) -> Result<Expr, Error> {
-        match self.special_truth(node, lowered, shape)? {
-            Ok(truth) => Ok(truth),
-            Err(lowered) => truth(lowered, node),
-        }
-    }
-
     /// `and` or `or` where only the truth matters, with each operand
     /// lowered by `operand` to a `bool`.
     fn bool_op(
@@ -661,7 +648,7 @@ fn logic_op(op: ast::BoolOp) -> LogicOp {
 
 /// The truth of `lowered` at `node` as a `bool`, for a value that calls no
 /// special method.
-fn truth(lowered: Expr, node: &impl Ranged) -> Result<Expr, Error> {
+pub(super) fn plain_truth(lowered: Expr, node: &impl Ranged) -> Result<Expr, Error> {
     match lowered.rep() {
         Rep::Bool => Ok(lowered),
         Rep::I64 | Rep::I32 | Rep::Array(_) => Err(unsupported(node, "the truth of this type")),
@@ -709,15 +696,15 @@ pub(super) fn is_literal(expr: &ast::Expr) -> bool {
 mod tests {
     use ruff_text_size::TextRange;
 
-    use super::truth;
+    use super::plain_truth;
     use crate::ir::Rep;
     use crate::lower::build::param;
 
     #[test]
     fn a_machine_integer_and_an_array_have_no_truth() {
         let node = TextRange::default();
-        assert!(truth(param(0, Rep::I64), &node).is_err());
-        assert!(truth(param(0, Rep::Array(crate::ir::ArrayId::new(0))), &node).is_err());
-        assert!(truth(param(0, Rep::Int), &node).is_ok());
+        assert!(plain_truth(param(0, Rep::I64), &node).is_err());
+        assert!(plain_truth(param(0, Rep::Array(crate::ir::ArrayId::new(0))), &node).is_err());
+        assert!(plain_truth(param(0, Rep::Int), &node).is_ok());
     }
 }

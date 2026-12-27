@@ -6,6 +6,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{generated_call, param, switch, try_switch, widen};
 use super::class::enum_members::VALUE;
+use super::expr::plain_truth;
 use super::flow::return_values;
 use super::operators::{Op, Side, arith_methods, bit_op, inplace_method};
 use super::reps::arg_rep;
@@ -1035,31 +1036,30 @@ impl Lowering<'_, '_> {
         self.prelude_call(call, ("int", "length"), vec![as_int(len)])
     }
 
-    /// The truth of `value`, an object, an object or `None` or a value of
-    /// a union, at `node`, as a `bool`, where `shape` gives the type of a
-    /// value of a union, and `Err` with `value` back when no class of the
-    /// value has `__bool__` or `__len__`. `None` is false.
-    pub(super) fn special_truth(
+    /// The truth of `value`, a value of `shape`, at `node`, as a `bool`. An
+    /// object of a class with `__bool__` or `__len__` calls it, and `None`
+    /// is false.
+    pub(super) fn truth_of_shape(
         &self,
-        node: &impl Ranged,
         value: Expr,
+        node: &impl Ranged,
         shape: impl FnOnce() -> Option<Shape>,
-    ) -> Result<Result<Expr, Expr>, Error> {
+    ) -> Result<Expr, Error> {
         let rep = value.rep();
         if rep == Rep::Uniform {
             return self.uniform_truth(node, value, shape());
         }
         let Some(class) = rep.class() else {
-            return Ok(Err(value));
+            return plain_truth(value, node);
         };
         let classes = self.descendants(class);
         if !classes.iter().any(|class| self.has_truth(*class)) {
-            return Ok(Err(value));
+            return plain_truth(value, node);
         }
         let func = self.class_truth(class);
         let site = self.site(node.range());
         if let Rep::Object(_) = rep {
-            return Ok(Ok(generated_call(func, vec![value], Rep::Bool, site)));
+            return Ok(generated_call(func, vec![value], Rep::Bool, site));
         }
         let object = Expr::Narrow {
             value: Box::new(param(0, rep)),
@@ -1074,34 +1074,31 @@ impl Lowering<'_, '_> {
             Stmt::Return(Some(generated_call(func, vec![object], Rep::Bool, site))),
         ];
         let func = self.generated(vec![rep], Rep::Bool, body);
-        Ok(Ok(generated_call(func, vec![value], Rep::Bool, site)))
+        Ok(generated_call(func, vec![value], Rep::Bool, site))
     }
 
-    /// The truth of `value`, a value of a union of `shape`, at `node`, and
-    /// `Err` with `value` back when no class of the union has `__bool__`
-    /// or `__len__`. An object of a class with one of them calls it, and
-    /// the rest of the values take the truth of their type.
+    /// [`Self::truth_of_shape`] of `value`, a value of a union, where the
+    /// values that are no object take the truth of their type.
     fn uniform_truth(
         &self,
         node: &impl Ranged,
         value: Expr,
         shape: Option<Shape>,
-    ) -> Result<Result<Expr, Expr>, Error> {
+    ) -> Result<Expr, Error> {
         let classes =
             move |this: &Self| this.uniform_classes(shape.clone(), |class| this.has_truth(class));
         let found = self.reading_classes(|| classes(self));
         if let ([], false) = (&*found.0, found.1) {
-            return Ok(Err(value));
+            return plain_truth(value, node);
         }
         let site = self.site(node.range());
-        let truth = self.late_call(
+        self.late_call(
             node,
             (vec![value], Rep::Bool, site),
             found,
             classes,
             move |this, classes| this.uniform_truth_body(classes, site),
-        )?;
-        Ok(Ok(truth))
+        )
     }
 
     /// The code of a function that gives the truth of a uniform value, which

@@ -212,15 +212,6 @@ is the rest.
   without data. get_arm reads the default from the enum. may_reach matches it
   and returns true for Types::None on a Sequence, so that an arm that does not
   lower refuses the program in place of a trap.
-- **R070**, low, `compiler/src/lower/special.rs:1040`: special_truth and
-  uniform_truth return `Result<Result<Expr, Expr>, Error>`, where the inner Err
-  is not an error.
-  Also: `compiler/src/lower/special.rs:1082`, `compiler/src/lower/expr.rs:114`.
-  Proposal: Move the fallback into the callee: make the free `truth` of expr.rs
-  pub(super) under a name that differs from the method, such as `plain_truth`;
-  special_truth and uniform_truth return Result<Expr, Error> and call it where
-  they give Ok(Err(value)) today. special_truth then takes the place of
-  truth_of_shape, with its name and its order of parameters.
 - **R082**, low, `compiler/src/lower/set.rs:27`: SetMethod loses which test the
   method is, so the name of the method goes on as a string and is parsed twice.
   Also: `compiler/src/lower/set.rs:40`, `compiler/src/lower/set.rs:54`,
