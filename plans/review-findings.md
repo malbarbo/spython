@@ -547,13 +547,6 @@ is the rest.
   and the use in values.py, and `as_int` and `as_float` of math.py to
   `int_or_raise` and `float_or_raise`. `number.as_float`, which only widens,
   and the intrinsics keep their names. The ASCII digit goes with R157.
-- **R166**, low, `compiler/prelude/__spython_prelude__/str.py:328`:
-  `found_at_most` has a name that says nothing of its rule, and it is
-  `starts_at` again.
-  Also: `compiler/prelude/__spython_prelude__/str.py:252`,
-  `compiler/prelude/__spython_prelude__/str.py:314`,
-  `compiler/prelude/__spython_prelude__/str.py:895`.
-  Proposal: Delete found_at_most and call `starts_at(s, old, i, n)` in replace.
 
 ## Tests
 

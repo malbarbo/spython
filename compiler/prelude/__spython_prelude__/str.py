@@ -311,7 +311,7 @@ def replace(s: str, old: str, new: str, count: int | None = None) -> str:
     done = 0
     i = 0
     while i < n:
-        if done < k and found_at_most(s, old, i):
+        if done < k and starts_at(s, old, i, n):
             at = put(b, at, new)
             done += 1
             if m > 0:
@@ -323,11 +323,6 @@ def replace(s: str, old: str, new: str, count: int | None = None) -> str:
     if done < k:
         put(b, at, new)
     return builder_done(b)
-
-
-def found_at_most(s: str, sub: str, i: int) -> bool:
-    """Returns `True` if `sub` is in `s` from `i` on, `False` otherwise."""
-    return i + len(sub) <= len(s) and found_at(s, sub, i)
 
 
 def split(s: str, sep: str | None = None, maxsplit: int = -1) -> list[str]:
