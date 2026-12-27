@@ -67,7 +67,6 @@ a lambda of this type
 a literal outside the range of this type
 a machine integer of a value of this type
 a machine integer with a value of another type
-a method index or count with these parameters
 a method of a subclass with this result
 a method without self
 a module in a type

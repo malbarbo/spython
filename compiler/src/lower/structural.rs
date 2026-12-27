@@ -477,7 +477,9 @@ impl Lowering<'_, '_> {
     /// each class of `made`, whose objects the method takes.
     /// The checker passes an object whose items the compiler does not
     /// convert, as a tuple that may be a `NamedTuple` or a function, and
-    /// the code is unsupported at `node` when such a class has no arm.
+    /// the code is unsupported at `node` when such a class has no arm. A
+    /// method of a `Sequence` that converts no value does not know the items,
+    /// so an object of such a class stops the program when it gets there.
     fn structural_body(
         &self,
         call: &Call,
@@ -506,16 +508,21 @@ impl Lowering<'_, '_> {
                 value: Box::new(value()),
                 class,
             };
-            match self.structural_arm(call, &object, node) {
-                Ok(Some(arm)) => arms.push((class, arm)),
-                Ok(None) if self.may_reach(class, call) => {
-                    return Err(unsupported(&node, "an iterable whose items do not convert"));
-                }
+            let arm = self.structural_arm(call, &object, node).and_then(|arm| {
+                arm.ok_or_else(|| unsupported(&node, "an iterable whose items do not convert"))
+            });
+            match arm {
+                Ok(arm) => arms.push((class, Stmt::Return(Some(arm)))),
                 Err(error) if self.may_reach(class, call) => return Err(error),
-                Ok(None) | Err(_) => {}
+                Err(Error::Unsupported(error))
+                    if call.kind == Kind::Sequence && matches!(call.types, Types::None) =>
+                {
+                    arms.push((class, self.limit_unsupported(&error.what, Site::Caller)));
+                }
+                Err(_) => {}
             }
         }
-        body.push(switch(value, arms, |arm, _| vec![Stmt::Return(Some(arm))]));
+        body.push(switch(value, arms, |arm, _| vec![arm]));
         body.push(Stmt::Unreachable);
         Ok(body)
     }
@@ -994,8 +1001,7 @@ impl Lowering<'_, '_> {
     /// value of the structural type of `call`, `false` otherwise.
     fn may_reach(&self, class: ClassId, call: &Call) -> bool {
         let item = match &call.types {
-            // Each class of a `Sequence` has the method.
-            Types::None => return call.kind == Kind::Sequence,
+            Types::None => return false,
             Types::Item(item) => item,
             Types::Mapping { key, value, .. } => {
                 return self.copy_args(class).is_some_and(|args| match &args[..] {

@@ -847,3 +847,43 @@ fn a_field_narrowed_to_a_tuple_keeps_a_named_tuple() {
         "#},
     );
 }
+
+/// The `count` of `P` does not take the `int` of the calls. The first call
+/// never gets a `P`, and the second one stops the program when it does.
+#[test]
+fn a_count_that_does_not_take_the_value_stops_only_its_class() {
+    let output = run(
+        "a_count_that_does_not_take_the_value_stops_only_its_class",
+        indoc! {"
+            from typing import NamedTuple, Sequence
+
+
+            class P(NamedTuple):
+                a: str
+                b: str
+
+                def count(self, x: str) -> int:
+                    return 7
+
+
+            def f(xs: Sequence[int]) -> int:
+                return xs.count(1)
+
+
+            def g(xs: Sequence[object]) -> int:
+                return xs.count(1)
+
+
+            print(f([1, 2]), g([1, 1]), P('a', 'b').count('a'))
+            g(P('a', 'b'))
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "1 2 7\n", "stdout");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.ends_with(
+            "spython: the wasmgc backend does not support a method index or count with these parameters\n"
+        ),
+        "{stderr}"
+    );
+}
