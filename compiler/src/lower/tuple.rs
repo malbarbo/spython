@@ -67,7 +67,7 @@ impl Lowering<'_, '_> {
     /// Returns `true` if `class` is the class of a tuple of a fixed length
     /// or `Tuple`, `false` otherwise.
     pub(super) fn is_tuple_like(&self, class: ClassId) -> bool {
-        self.is_fixed_tuple(class) || self.any_tuple_or_none(Rep::Object(class)).is_some()
+        self.is_fixed_tuple(class) || self.is_prelude_class(class, PreludeClass::Tuple)
     }
 
     /// The rep of the items of a tuple of `class`, a `Tuple`.
@@ -613,7 +613,7 @@ impl Lowering<'_, '_> {
         }];
         for field in 0..reps.len() {
             let at = i32::try_from(field).expect("fewer than 2^31 items");
-            let item = self.field_at(param(0, Rep::Object(class)), class, FieldId::new(field));
+            let item = self.param_field(0, class, FieldId::new(field));
             body.push(Stmt::If {
                 cond: compare(CmpOp::Eq, at),
                 then: vec![Stmt::Return(Some(

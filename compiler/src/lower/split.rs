@@ -338,7 +338,7 @@ impl Lowering<'_, '_> {
             // An object of a class passes the test of the class when its
             // constraint is a base of the class too, and a `NamedTuple` is
             // a value of a constraint of a tuple.
-            let is_tuple = rep.class().is_some_and(|class| self.is_fixed_tuple(class));
+            let is_tuple = self.holds_fixed_tuple(rep);
             let takes =
                 |of: Rep| self.holds(of, rep) || (is_tuple && self.any_tuple_or_none(of).is_some());
             let left: Vec<_> = (constraints.iter())

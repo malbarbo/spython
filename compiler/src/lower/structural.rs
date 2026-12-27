@@ -555,7 +555,7 @@ impl Lowering<'_, '_> {
             }
             Kind::Sequence => {
                 self.is_tuple_like(class)
-                    || self.list_only(Rep::Object(class)).is_some()
+                    || self.is_prelude_class(class, PreludeClass::List)
                     || self.is_prelude_class(class, PreludeClass::Range)
             }
             _ => kind
@@ -848,11 +848,7 @@ impl Lowering<'_, '_> {
     ) -> Option<Expr> {
         let x = || arg(call, 0);
         let with = |x: Expr| std::iter::once(x).chain(rest()).collect();
-        if object()
-            .rep()
-            .class()
-            .is_some_and(|class| self.is_fixed_tuple(class))
-        {
+        if self.holds_fixed_tuple(object().rep()) {
             let args = std::iter::once(self.uniform(object()))
                 .chain(with(self.uniform(x())))
                 .collect();

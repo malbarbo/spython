@@ -9,6 +9,7 @@ use super::class::enum_members::VALUE;
 use super::expr::plain_truth;
 use super::flow::return_values;
 use super::operators::{Op, Side, arith_methods, bit_op, inplace_method};
+use super::prelude_class::PreludeClass;
 use super::reps::arg_rep;
 use super::shapes::{Shape, expr_shape};
 use super::special_form::{SpecialForm, special_form};
@@ -685,7 +686,7 @@ impl Lowering<'_, '_> {
         let mut arms = Vec::new();
         for &class in classes {
             let mut then = Vec::new();
-            if self.list_only(Rep::Object(class)).is_some() && others.contains(&class) {
+            if self.is_prelude_class(class, PreludeClass::List) && others.contains(&class) {
                 let args = vec![exact(0, class), exact(1, class)];
                 let value = self.prelude_call_at(node, ("list", name), args, Site::Caller)?;
                 then.push((class, vec![Stmt::Return(Some(self.uniform(value)))]));
@@ -803,7 +804,7 @@ impl Lowering<'_, '_> {
         let receiver = self.receiver(func);
         let builtin = self.is_builtin(Rep::Object(receiver));
         let value = other();
-        if fixed && self.any_tuple_or_none(Rep::Object(receiver)).is_some() {
+        if fixed && self.is_prelude_class(receiver, PreludeClass::Tuple) {
             let uniform = |value| Box::new(self.uniform(value));
             let eq = Expr::Compare(uniform(object), vec![(CmpOp::Eq, *uniform(value))]);
             return finish(eq);
