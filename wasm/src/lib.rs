@@ -120,8 +120,8 @@ fn check_and_report(source: &str, level: engine::Level, use_color: bool) -> bool
             print_type_errors(&te.db, &te.diagnostics, use_color);
             false
         }
-        Ok(warnings) => {
-            warnings.show(use_color);
+        Ok(checked) => {
+            checked.show(use_color);
             true
         }
     }

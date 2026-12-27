@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::panic::RefUnwindSafe;
 
 use ruff_db::Db as SourceDb;
-use ruff_db::diagnostic::{Diagnostic, DisplayDiagnosticConfig};
+use ruff_db::diagnostic::{Diagnostic, DisplayDiagnosticConfig, Severity};
 use ruff_db::files::{File, system_path_to_file};
 use ruff_db::parsed::parsed_module;
 use ruff_db::system::{InMemorySystem, MemoryFileSystem, System, SystemPath, SystemPathBuf};
@@ -38,7 +38,7 @@ pub(crate) use repl::{ReplProject, infer_expression_type, type_check_repl_input}
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{CheckedFile, check_file, check_file_keeping_db, import_dir};
+pub use native::{check_file, import_dir};
 
 /// The directory of [`USER_FILE`], which no search path includes. The code
 /// in the REPL and on the page is not a module at run time, so no import
@@ -60,29 +60,62 @@ pub struct TypeErrors {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// What a check found that does not stop the file, with the database that
-/// prints it. A check that found nothing carries an empty one.
-pub struct Warnings {
+/// A program that passed the check, with the database that checked it.
+pub struct Checked {
     pub db: ProjectDatabase,
-    /// The file that holds the checked source.
+    /// The file of the program in `db`.
     pub file: File,
-    pub diagnostics: Vec<Diagnostic>,
+    /// The warnings, which do not stop the program.
+    diagnostics: Vec<Diagnostic>,
     /// The doctests of the file, when it has an example.
-    pub doctests: Option<DoctestProgram>,
+    doctests: Option<DoctestProgram>,
 }
 
-impl Warnings {
+impl Checked {
+    /// The program `file` of `db`, for which [`check_files`] gave
+    /// `diagnostics` and `doctests`, or its errors.
+    fn new(
+        db: ProjectDatabase,
+        file: File,
+        (diagnostics, doctests): (Vec<Diagnostic>, Option<DoctestProgram>),
+    ) -> Result<Self, Box<TypeErrors>> {
+        if has_errors(&diagnostics) {
+            return Err(Box::new(TypeErrors {
+                db,
+                file,
+                diagnostics,
+            }));
+        }
+        Ok(Checked {
+            db,
+            file,
+            diagnostics,
+            doctests,
+        })
+    }
+
     /// The doctests of the file as a program, which has no docstring when
     /// the file has no example.
     pub fn into_doctests(self) -> DoctestProgram {
-        DoctestProgram::or_empty(self.doctests, self.db, self.file)
+        self.doctests.unwrap_or_else(|| DoctestProgram {
+            db: self.db,
+            file: self.file,
+            docstrings: Vec::new(),
+            copies: Vec::new(),
+        })
     }
 
-    /// Print what the check found, and nothing when it found nothing.
+    /// Print the warnings, and nothing when there is none.
     pub fn show(&self, use_color: bool) {
         print_type_errors(&self.db, &self.diagnostics, use_color);
     }
 }
+
+/// Returns `true` if one of `diagnostics` is an error, `false` otherwise.
+fn has_errors(diagnostics: &[Diagnostic]) -> bool {
+    (diagnostics.iter()).any(|diagnostic| diagnostic.severity() == Severity::Error)
+}
+
 /// A project rooted at `cwd`, over `system`, with spython's rules applied.
 ///
 /// Promotes a few ty rules from `Ignore`/`Warn` to `Error` for the teaching
@@ -234,33 +267,19 @@ pub fn check_source(
     source: &str,
     level: Level,
     backend: Backend,
-) -> Result<Warnings, Box<TypeErrors>> {
-    let (db, user_file) = in_memory_project(source, &[], backend);
-    let (diagnostics, doctests) = check_project(&db, user_file, level, None, backend);
-    let has_errors = diagnostics
-        .iter()
-        .any(|d| d.severity() == ruff_db::diagnostic::Severity::Error);
-    if has_errors {
-        Err(Box::new(TypeErrors {
-            db,
-            file: user_file,
-            diagnostics,
-        }))
-    } else {
-        Ok(Warnings {
-            db,
-            file: user_file,
-            diagnostics,
-            doctests,
-        })
-    }
+) -> Result<Checked, Box<TypeErrors>> {
+    let (db, file) = in_memory_project(source, &[], backend);
+    let found = check_files(&db, file, SystemPath::new(SOURCE_DIR), level, None, backend);
+    Checked::new(db, file, found)
 }
-/// What the checks find in `db`, whose user file is `user_file`, and the
-/// doctests of that file. `repl_input` is where the REPL input starts in
-/// that file, and `None` for a file.
-fn check_project(
+/// What the checks find in the files of `db` that the student wrote, and the
+/// doctests of `main`, one of them. The imports resolve from `root`.
+/// `repl_input` is where the REPL input starts in `main`, and `None` for a
+/// file.
+fn check_files(
     db: &ProjectDatabase,
-    user_file: File,
+    main: File,
+    root: &SystemPath,
     level: Level,
     repl_input: Option<TextSize>,
     backend: Backend,
@@ -274,10 +293,13 @@ fn check_project(
     // Skip in REPL context, where incremental input doesn't have docstrings.
     let mut doctests = None;
     if repl_input.is_none() {
-        let (found, program) =
-            check_file_doctests(db, user_file, SystemPath::new(SOURCE_DIR), level, backend);
-        diagnostics.extend(found);
-        doctests = program;
+        for file in user_files(db) {
+            let (found, program) = check_file_doctests(db, file, root, level, backend);
+            diagnostics.extend(found);
+            if file == main {
+                doctests = program;
+            }
+        }
     }
     checker::drop_dynamic_types_beside_errors(&mut diagnostics);
     (diagnostics, doctests)
@@ -296,7 +318,7 @@ fn run_checks(
     repl_input: Option<TextSize>,
     backend: Backend,
 ) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
-    let deep = deep_expressions(db, &user_files(db, db.project().files(db).into_iter()));
+    let deep = deep_expressions(db, &user_files(db));
     if !deep.is_empty() {
         return Err(deep);
     }
@@ -312,7 +334,7 @@ pub fn annotation_check(
     backend: Backend,
 ) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
-    for file in user_files(db, db.project().files(db).into_iter()) {
+    for file in user_files(db) {
         diagnostics.extend(checker::check_file_annotations(
             db, file, level, repl_input, backend,
         ));
@@ -320,12 +342,12 @@ pub fn annotation_check(
     diagnostics
 }
 
-/// The files among `files` the student wrote, sorted by path. The embedded
-/// spython library is not one of them. The sets these files come from are
+/// The files of `db` that the student wrote, sorted by path. The embedded
+/// spython library is not one of them. The set these files come from is
 /// backed by hashes, whose order is not the same from one platform to the
 /// next, and the diagnostics follow that order into the snapshot tests.
-fn user_files(db: &ProjectDatabase, files: impl Iterator<Item = File>) -> Vec<File> {
-    let mut files: Vec<File> = files
+fn user_files(db: &ProjectDatabase) -> Vec<File> {
+    let mut files: Vec<File> = (db.project().files(db).into_iter())
         .filter(|f| {
             !f.path(db)
                 .as_system_path()
@@ -474,18 +496,6 @@ pub struct DoctestProgram {
     /// The variables of the module where the source copies a name of the
     /// module for the examples.
     pub copies: Vec<String>,
-}
-
-impl DoctestProgram {
-    /// `program`, or a program of `file` in `db` without docstrings.
-    fn or_empty(program: Option<Self>, db: ProjectDatabase, file: File) -> Self {
-        program.unwrap_or_else(|| DoctestProgram {
-            db,
-            file,
-            docstrings: Vec::new(),
-            copies: Vec::new(),
-        })
-    }
 }
 
 /// The function of the synthetic source that has the examples of a
@@ -657,7 +667,6 @@ fn visit_module(
 /// Print type errors to stderr. Pass `use_color = true` in WASM (ansi.ts renders
 /// the ANSI codes), or `stderr().is_terminal()` from the CLI binary.
 pub fn print_type_errors(db: &ProjectDatabase, diagnostics: &[Diagnostic], use_color: bool) {
-    use ruff_db::diagnostic::Severity;
     use ruff_db::diagnostic::render::{FullRenderer, Renderer};
     use std::fmt::Write;
     if diagnostics.is_empty() {

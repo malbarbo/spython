@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 
 use compiler::NOT_SUPPORTED;
-use engine::check::{check_file_keeping_db, import_dir};
-use engine::{Backend, Level, SpythonError, read_file};
+use engine::check::{check_file, import_dir};
+use engine::{Backend, Level, SpythonError, color_stderr, read_file};
 
 /// Checks `file` at `level`, compiles it, and runs the module with `args`
 /// after the path of `file` in `sys.argv`. An argument that is not UTF-8
@@ -21,7 +21,8 @@ pub fn run(file: &Path, level: Level, args: &[OsString]) -> Result<(), SpythonEr
             "the argument {arg:?} of the program is not UTF-8"
         )));
     }
-    let checked = check_file_keeping_db(file, level, Backend::WasmGc)?;
+    let checked = check_file(file, level, Backend::WasmGc)?;
+    checked.show(color_stderr());
     let name = file.to_string_lossy();
     let main = compiler::MainFile {
         file: checked.file,
@@ -43,8 +44,12 @@ pub fn test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), Spytho
     // No file runs before the checker accepts every file.
     let checked = files
         .iter()
-        .map(|file| check_file_keeping_db(file, level, Backend::WasmGc))
-        .collect::<Result<Vec<_>, _>>()?;
+        .map(|file| {
+            let checked = check_file(file, level, Backend::WasmGc)?;
+            checked.show(color_stderr());
+            Ok(checked)
+        })
+        .collect::<Result<Vec<_>, SpythonError>>()?;
     let mut passed = true;
     for (file, checked) in files.iter().zip(checked) {
         let name = file.to_string_lossy();
@@ -224,7 +229,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("a directory");
         let file = dir.path().join("main.py");
         std::fs::write(&file, "print(1)\n").expect("the program written to disk");
-        let checked = check_file_keeping_db(&file, Level::Full, Backend::WasmGc)
+        let checked = check_file(&file, Level::Full, Backend::WasmGc)
             .unwrap_or_else(|_| panic!("a program that the checker accepts"));
         let main = compiler::MainFile {
             file: checked.file,

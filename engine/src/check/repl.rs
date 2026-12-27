@@ -17,7 +17,7 @@ use ty_python_semantic::{HasType, SemanticModel};
 
 use crate::{Backend, Level};
 
-use super::{USER_FILE, check_project, in_memory_project, print_type_errors};
+use super::{SOURCE_DIR, USER_FILE, check_files, has_errors, in_memory_project, print_type_errors};
 
 /// The REPL input alone, which a type error of the REPL points into.
 const INPUT_FILE: &str = "/source/<repl>";
@@ -100,18 +100,16 @@ pub(crate) fn type_check_repl_input(
     let input_start = TextSize::try_from(input_offset).unwrap_or(TextSize::new(u32::MAX));
 
     project.write(USER_FILE, &combined);
-    let (diagnostics, _) = check_project(
+    let (diagnostics, _) = check_files(
         &project.db,
         project.user_file,
+        SystemPath::new(SOURCE_DIR),
         level,
         Some(input_start),
         Backend::RustPython,
     );
     // Warnings don't block execution.
-    if !diagnostics
-        .iter()
-        .any(|d| d.severity() == ruff_db::diagnostic::Severity::Error)
-    {
+    if !has_errors(&diagnostics) {
         return true;
     }
     let input_file = project.write(INPUT_FILE, new_input);

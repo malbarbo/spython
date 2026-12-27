@@ -7,7 +7,7 @@ use std::process::Output;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use engine::check::check_file_keeping_db;
+use engine::check::check_file;
 use engine::{Backend, Level, SpythonError};
 use ruff_db::diagnostic::Severity;
 
@@ -266,7 +266,7 @@ impl Ran {
 /// Checks `file`, compiles its doctests and runs them, and runs them with
 /// the runner of spython too, in each mode of [`modes`].
 fn tests_from_corpus(file: &Path) -> Ran {
-    let checked = match check_file_keeping_db(file, level(file), Backend::WasmGc) {
+    let checked = match check_file(file, level(file), Backend::WasmGc) {
         Ok(checked) => checked,
         Err(error) => return Ran::rejected(&error),
     };
@@ -327,7 +327,7 @@ fn run_from_corpus(file: &Path) -> Ran {
 /// Checks `file` at `level`, compiles and runs it, and runs it in CPython
 /// too, in each mode of [`modes`].
 pub(super) fn run_at(file: &Path, level: Level) -> Ran {
-    let checked = match check_file_keeping_db(file, level, Backend::WasmGc) {
+    let checked = match check_file(file, level, Backend::WasmGc) {
         Ok(checked) => checked,
         Err(error) => return Ran::rejected(&error),
     };

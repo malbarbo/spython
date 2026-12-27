@@ -704,8 +704,7 @@ fn measure_corpus() {
     let mut size = 0;
     let mut time = Duration::ZERO;
     for file in corpus() {
-        let Ok(checked) =
-            engine::check::check_file_keeping_db(&file, level(&file), engine::Backend::WasmGc)
+        let Ok(checked) = engine::check::check_file(&file, level(&file), engine::Backend::WasmGc)
         else {
             continue;
         };

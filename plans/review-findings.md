@@ -149,31 +149,6 @@ is the rest.
   the captures of a function, without the names in `global` and `nonlocal`, and
   drop the calls of check_assign_target_names from visit_stmt. unused-variable
   keeps reading only the kinds it reports today.
-- **R184**, low, in part, `engine/src/check/native.rs:96`: The steps of a check
-  are written twice, for a file on disk and for a source in memory, with two
-  result types.
-  Also: `engine/src/check.rs:234`, `engine/src/check.rs:262`,
-  `engine/src/check.rs:64`, `engine/src/check/native.rs:23`.
-  Seen: check_file_keeping_db (native.rs) and check_project plus check_source
-  (check.rs) run the same steps in the same order: annotation_check,
-  type_check, check_file_doctests, drop_dynamic_types_beside_errors, then the
-  test for Severity::Error. into_doctests is copied, and native.rs prints the
-  warnings to stderr from inside the engine. The copy is about ten lines and
-  has not drifted. The compiler tests use both paths: check_file_keeping_db in
-  corpus.rs, main.rs and measure.rs, and check_source elsewhere. So a check
-  added to one path only would not go unseen as claimed. The proposed
-  check_files takes the db by value, but type_check_repl_input lends
-  &project.db to check_project and keeps the project, so that signature breaks
-  the REPL.
-  Proposal: Keep one borrowed function, check_files(db: &ProjectDatabase, main,
-  files, root, level, repl_input, backend) -> (Vec<Diagnostic>,
-  Option<DoctestProgram>), which has the steps. check_source,
-  check_file_keeping_db and the REPL call it. Add one type Checked { db, file,
-  diagnostics, doctests } in place of Warnings and CheckedFile. Its constructor
-  gives Err(TypeErrors) when a diagnostic is an error, and it has the one
-  into_doctests and show. The callers in the CLI and in run/native.rs call
-  show(color_stderr()). check_file, which only the interpreter needs for its
-  result, computes modules_beside from the db.
 - **R187**, low, in part, `cli/src/wasmgc.rs:57`: The conversion of the
   doctests of the engine to the ones of the compiler is written in the CLI and
   again in the tests.

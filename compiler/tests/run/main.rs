@@ -9,7 +9,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use engine::check::{TypeErrors, check_file_keeping_db, check_source};
+use engine::check::{TypeErrors, check_file, check_source};
 use engine::{Backend, Level, SpythonError};
 use ruff_db::diagnostic::Severity;
 use ruff_db::files::File;
@@ -101,7 +101,7 @@ fn compile_file(file: &Path) -> Result<compiler::Module, compiler::Error> {
 fn compile_file_with(file: &Path, lints: &[&str]) -> Result<compiler::Module, compiler::Error> {
     let path = file.to_str().expect("a path in utf-8");
     let dir = program_dir(file);
-    match check_file_keeping_db(file, Level::Full, engine::Backend::WasmGc) {
+    match check_file(file, Level::Full, engine::Backend::WasmGc) {
         Ok(checked) => compile_main(
             &checked.db,
             (checked.file, path, &dir),

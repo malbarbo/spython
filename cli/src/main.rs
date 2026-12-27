@@ -12,7 +12,7 @@ mod wasmgc;
 
 #[cfg(feature = "interpreter")]
 use engine::run;
-use engine::{Backend, Level, SpythonError, check, format, show_error};
+use engine::{Backend, Level, SpythonError, check, color_stderr, format, show_error};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -309,7 +309,7 @@ fn run_command() -> ExitCode {
             backend,
         } => backend_of(backend.as_deref())
             .and_then(|backend| check::check_file(&file, level, backend))
-            .map(drop),
+            .map(|checked| checked.show(color_stderr())),
         Command::Format { check, paths } => format::run(check, &paths),
         Command::Test {
             files,
