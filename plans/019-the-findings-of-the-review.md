@@ -460,6 +460,8 @@ three findings that wait for the user; without them the file is deleted.
   the finding would refuse it. The wasmgc backend has no `match` yet, so the
   second runs only on the interpreter. Options: refuse them, as `Y = x` is, or
   leave them. Suggestion: leave them, and only correct `global` and `nonlocal`.
+  Closed on 2026-12-27: they stay. The user chose that the lints of style of
+  level 5 become warnings (plan 020), so the rule does not grow.
 - R255: the exit code when the compiler itself is wrong, as a module that is
   not valid. Today it is 1, the code of an error of the program, while a panic
   of the CLI gives 101. Options: 1 or 101. Suggestion: 101, with the text that a

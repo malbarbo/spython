@@ -1,0 +1,173 @@
+# 020: The lints of style are warnings at level 5
+
+Status: reviewed, on 2026-12-27, by a subagent, which ran more than 100 programs
+without the lints against CPython, and checked the table, the places that report
+or show a diagnostic, and the tests and docs that change. It found the two bugs
+below, the warning that shows twice, and decisions 2 and 3.
+
+## Goal
+
+Level 5 is the whole language and the default of the CLI, and the compiler is of
+general use. Today each lint of spython is an error, so a program that CPython
+runs, and that the compiler takes, does not run because of a name such as `Y` in
+a function. At level 5 the lints that are only of style become warnings: the
+message shows and the program runs. At the levels 0 to 4 these lints stay errors,
+and a comparison takes only two values of the same type, which is new.
+
+The user decided it on 2026-12-27. It reopens decision 2 of plan 014, which kept
+the lints of level 5 for the code of a user. The library of CPython already has
+no lint of style.
+
+The work starts after plan 019, which changes the same files.
+
+## The lints
+
+A lint is of style when the program without the change that it asks for gives
+the result of CPython, and no part of the compiler or of the checker needs it.
+The lints of the left column run at every level today.
+
+| Warning at level 5 | Error at each level where it runs |
+|---|---|
+| `invalid-function-name` | `missing-parameter-annotation`, `missing-return-annotation`, `missing-attribute-annotation` |
+| `invalid-class-name` | `missing-type-parameter`, `dynamic-type`, `unchecked-code` |
+| `invalid-argument-name` | `unavailable-module`, `shadowed-module` |
+| `non-lowercase-variable-in-function` | `unsupported-sys-member`, `deep-expression` |
+| `non-uppercase-enum-member` | `reserved-name`, `ignore-comment` |
+| `invalid-first-argument-name-for-method` | `is-comparison`, whose result depends on the implementation |
+| `none-comparison`, `true-false-comparison` | `float-exponent`, which guards a complex result |
+| `not-in-test`, `not-is-test` | the seven `doctest-*` lints, for examples that would not run as written |
+| `needless-bool` | the errors of ty |
+| `f-string-missing-placeholders` | |
+| `unnecessary-pass` | |
+
+The other lints do not run at level 5: each `forbidden-*`,
+`non-boolean-condition`, `bool-in-arithmetic`, `int-as-float`, `bool-as-number`,
+`chained-comparison`, `bare-expression`, `unused-variable` and
+`redefined-function-or-class`.
+
+## What the compiler does without the lints
+
+The review ran more than 100 small programs without the lints, and compared them
+with CPython 3.13.5. The checker skips every file under a directory
+`_spython_lib/spython/` (`is_lib_path` in `engine/src/spython_lib.rs`), and the
+compiler still takes it, so no build was needed.
+
+Two programs that the lints refuse today give a wrong result:
+
+- `a == True` with `a: int`. ty narrows `a` to `Literal[True]`, and the compiler
+  then reads the `int` as a `bool`: `if a == True: print(a, a + 1)` prints
+  `False 1` for 1, where CPython prints `1 2`. `while a == True: a = a + 1` does
+  not end. `a == False` prints `False` for 0. The lint hides only a part of the
+  bug: `a == t` with `t: bool` passes the check at levels 4 and 5 today and
+  prints the same wrong values.
+- A member `mro` of an `Enum`, an `IntEnum`, a `StrEnum` or a `Flag`. CPython
+  raises `ValueError` at the class, and the compiler runs the program.
+  `enum_members` in `compiler/src/lower/class/enum_members.rs` refuses only the
+  names that start with `_`.
+
+These gave the result of CPython: `== None` and `!= None` with an `__eq__` or an
+`__ne__` of the program and with values of the builtins; `not x in y` and
+`not x is y`; a first parameter with another name, in a method, a property, a
+special method, a dataclass and a `classmethod`; an f-string without a place,
+also as a default, a key and in the place of a docstring; `pass` anywhere;
+members in lower case, also `name`, `value` and the methods of `str` and `int`;
+a class with the name of a builtin, such as `list` or `property`; and a
+parameter or a variable with the name of a class.
+
+The compiler refuses these with a message, and they stay so: `==` of a `str` and
+a `bool`, an f-string as the value of a member, a member that starts with `_`,
+`_value_: int` in an `Enum`, and a function inside a `classmethod` that captures
+its first parameter when the name is `self`.
+
+## Steps
+
+1. Correct the two bugs, each in a commit of its own that starts with a failing
+   test. The one of `a == t` needs no lint off, so it does not wait for this
+   plan: the correction is in the fork of ruff. A test of `a == True` or of `mro` needs `compile_file_with` of
+   `compiler/tests/run/main.rs`, which lets lints through, until step 2. `mro`
+   is refused with a message.
+2. A function of the lint and the level gives the severity, and
+   `make_lint_diagnostic` takes the level, so no place that reports a lint
+   decides alone. Its callers are `Checker::push` and `check_unused_variables`
+   in `checker.rs`, `problem_diagnostic` in `doctests.rs` and `deep_expressions`
+   in `depth.rs`; the last two have no level today. A test of the engine goes
+   over each lint of the left column at levels 4 and 5. The groups of programs
+   above become tests of the compiler.
+3. A warning shows on the standard error of `run`, `test` and `check`, and does
+   not change the exit code. `Checked::show` does it today for the warnings of
+   ty. One thing is wrong there: `spython test a.py helper.py`, where `a.py`
+   imports `helper`, shows each warning of `helper.py` twice, because each file
+   of the command is checked with its imports. `test` shows a warning once for
+   each place. Tests in `cli/tests/cli.rs` cover the three commands, the exit
+   code and this case.
+4. The user guide has no text on these lints today. `cli.md` and `web.md`, in
+   `docs/en/` and `docs/pt-br/`, get a section that lists them and says that
+   they are warnings at level 5. The docs of each lint of the left column in
+   `lints.rs` say it too.
+
+5. A lint for the levels 0 to 4, `comparison-of-two-types`, refuses `==`, `!=`,
+   `<`, `<=`, `>` and `>=` between values of two types, and `in` and `not in`
+   between a value and items of another type. Today level 4 takes `int == str`,
+   `int == float`, `int < bool` and `list[int] == tuple[int, ...]`. The message
+   names the two types, and comes in place of `true-false-comparison` when the
+   other side is no `bool`.
+    - An `int` and a `float` are two types, so `x == 0` with `x: float` is an
+      error, and `x == 0.0` is the way to write it.
+    - A side with a union, such as `int | None`, compares with a value of one of
+      its types. Two classes compare when one is a base of the other.
+    - Before the lint lands, a run over `cli/tests/inputs` and the corpus at
+      their levels counts the programs that it refuses, and the count goes to
+      the user.
+    - `needless-bool` and `true-false-comparison` report only a `bool`, and
+      `needless-bool` with another type leaves the program to
+      `non-boolean-condition` at the levels that have it.
+
+## What does not change
+
+- `remap_diagnostics` keeps the severity of a diagnostic of a doctest, and drops
+  the ones in the copy of the module, so a file and its doctests do not repeat a
+  warning.
+- `drop_dynamic_types_beside_errors` looks only at errors. A lint of style no
+  longer hides a `dynamic-type` at level 5, which is right, since it does not
+  cause one.
+- `type_errors_text` counts only the errors, and shows the warnings beside them.
+- The page shows the warnings, by `Checked::show` in `wasm/src/lib.rs`.
+
+## Tests that change
+
+- `level5_still_flags_invalid_names` in `engine/tests/levels.rs` expects an
+  error at level 5. It is the only one there; the others of the left column run
+  at levels 0 to 4.
+- `the_tests_of_cpython_pass` in `compiler/tests/run/library.rs` no longer lets
+  `invalid-class-name` and `invalid-function-name` through.
+- The tests in `checker.rs` compare only the names of the lints, and stay.
+- No snapshot changes: none has a lint of the left column, and the files of
+  `cli/tests/inputs` run at level 4. No expected refusal of the probes or of the
+  corpus has one either.
+
+## Options
+
+- Warnings at level 5 (chosen by the user).
+- The lints of style off at level 5. The user loses an advice that costs
+  nothing.
+- Errors, as today. Each lint refuses valid programs.
+
+## Decisions of the user
+
+1. R171 of `plans/review-findings.md`: `needless-bool` and
+   `true-false-comparison` give an advice that changes the program when the
+   value is not a `bool`. Decided on 2026-12-27: at the levels 0 to 4 a value is
+   compared only with one of its own type, so `n == True` with `n: int` stays an
+   error, with a message that names the two types (step 5). At level 5 the two
+   lints report only a value of the type `bool`.
+2. A variable of a doctest. `>>> Y = 1` gives
+   `non-lowercase-variable-in-function`, because the check puts the examples in
+   a function, but CPython runs them as code of a module, where the lint says
+   nothing. Suggestion: no lint there, at every level.
+3. A way to turn a warning off. There is none: `ignore-comment` refuses the
+   comments, and the CLI has no option. A program shows its warnings at each
+   run. Suggestion: none in this plan.
+4. The REPL drops the warnings of an input without errors
+   (`type_check_repl_input`), so at level 5 these lints would say nothing there.
+   Suggestion: leave it so while the interpreter is off, with a line in
+   `PENDING.md`.

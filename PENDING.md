@@ -20,6 +20,12 @@ against the tree on 2026-12-27, at the commit that edits this line.
   in progress. The wave below waits for its end. R022, R171 and R172 of
   `plans/review-findings.md` go against a recorded decision and wait for the
   user.
+- **The lints of style as warnings at level 5**
+  (`plans/020-the-lints-of-style-are-warnings-at-level-5.md`): reviewed,
+  with three decisions of the user open, for after plan 019.
+- **A directory `_spython_lib/spython/` of the user**: the checker skips each
+  file in it (`is_lib_path` in `engine/src/spython_lib.rs`), and the compiler
+  takes it.
 - **Wave C of the generics**
   (`plans/016-generic-functions-and-classes.md`): from step 14 on,
   `bisect`, `graphlib` and `heapq`.

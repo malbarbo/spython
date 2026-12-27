@@ -19,30 +19,6 @@ can meet, or a design that already made a change wrong. Medium is a wrong result
 that only a rare program meets, or what costs time in most changes near it. Low
 is the rest.
 
-## Repeated decisions and long functions
-
-- **R169**, low, in part, `engine/src/checker.rs:1451`: Four functions walk the
-  targets of an assignment, and the lint of variable names knows fewer binding
-  forms than the scope walker.
-  Also: `engine/src/checker.rs:1470`, `engine/src/checker.rs:2547`,
-  `engine/src/checker.rs:2561`, `engine/src/checker.rs:1486` and 2 more.
-  Seen: visit_assign_target_subexprs and visit_target_reads have the same body
-  on two visitors, and the lint of names misses the walrus: a program with `(Y
-  := x)` in a function gives no naming error, and `Y = x` does. The recursions
-  are about eight lines each. The lint also has a fault that the finding does
-  not name: `global X` and then `X = 2` in a function is refused as "Variable
-  `X` in function should be lowercase", though X is a name of the module. The
-  bindings of the walker cannot be used as they are. They hold the names of
-  nested `def` and `class`, which have lints of their own, and the captures of
-  a pattern and the imports go only to locals, without a range.
-  Proposal: Write one free function that gives the names of a target and one
-  that gives its subscripts and attributes, and use them in both visitors. Have
-  the scope walker record each binding with its range and its kind (variable,
-  def or class, import, capture). Run the lint of names over the variables and
-  the captures of a function, without the names in `global` and `nonlocal`, and
-  drop the calls of check_assign_target_names from visit_stmt. unused-variable
-  keeps reading only the kinds it reports today.
-
 ## Against a recorded decision
 
 Only the user reopens the decision.

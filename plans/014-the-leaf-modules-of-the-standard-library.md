@@ -441,6 +441,7 @@ On 2026-12-14:
    README and the help of the CLI change at the next release.
 2. The lints of level 5 stay as they are for the code of a user. The plan of
    the dynamic values splits what the compiler needs from what is style.
+   Reopened on 2026-12-27: the lints of style become warnings (plan 020).
 3. Generic functions and classes have a plan of their own, with item 39 of
    slice 7. `bisect` and `heapq` wait for it, since they ran before only with
    types written by hand that are not the ones of typeshed.
