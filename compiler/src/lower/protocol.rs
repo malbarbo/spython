@@ -2,7 +2,7 @@
 //! uniform value, and a protocol has no class of its own when the program
 //! runs.
 
-use std::cell::{Cell, OnceCell};
+use std::cell::OnceCell;
 use std::rc::Rc;
 
 use super::shapes::{
@@ -896,7 +896,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         arm: &impl Fn(&Self, Vec<Expr>) -> Result<Expr, Error>,
     ) -> Result<Vec<Stmt>, Error> {
         let value = || param(at, Rep::Uniform);
-        let failed = Cell::new(false);
         let site = self.site(node);
         let limit = || {
             let text = "the compiler does not take this operation of a Protocol on a value of this builtin type";
@@ -927,10 +926,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let value = match arm(self, operands) {
                 Ok(value) => value,
                 Err(error) if program => return Err(error),
-                Err(_) => {
-                    failed.set(true);
-                    return Ok(Vec::new());
-                }
+                Err(_) => return Ok(Vec::new()),
             };
             let value = match generic {
                 true => self.converted(value, ret),
@@ -970,18 +966,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let arms = (classes.iter().map(|&class| (class, true)))
             .chain(copies.into_iter().map(|class| (class, false)));
-        let mut switch = try_switch(value, arms, |program, object| give(object, program))?;
-        // A value of the protocol is an object of a class of `classes` or of
-        // `copies` when it is no builtin.
-        if let Stmt::Switch { complete, .. } = &mut switch {
-            *complete = true;
-        }
+        let switch = try_switch(value, arms, |program, object| give(object, program))?;
         body.push(switch);
-        body.push(if failed.get() {
-            limit()
-        } else {
-            Stmt::Unreachable
-        });
+        // An overload may give the parameter a value that is not of the
+        // protocol, as a `float` of `Self`, which the checker does not see
+        // when another overload comes before it.
+        body.push(limit());
         Ok(body)
     }
 

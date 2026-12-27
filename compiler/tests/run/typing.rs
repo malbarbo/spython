@@ -827,3 +827,41 @@ fn a_call_of_a_class_in_a_union_with_callable_stops() {
         "a call of a class as a function",
     );
 }
+
+/// A `float` is no `CanAdd`, since its annotation is `int | float`, and the
+/// checker does not see it when another overload comes first.
+#[test]
+fn an_overload_with_a_type_outside_the_protocol_stops() {
+    stops_with_a_limit(
+        "an_overload_with_a_type_outside_the_protocol_stops",
+        indoc! {"
+            from typing import Protocol, Self, overload
+
+
+            class CanAdd(Protocol):
+                def __add__(self, other: Self, /) -> Self: ...
+
+
+            @overload
+            def add[T: CanAdd](a: T, b: T, /) -> T: ...
+            @overload
+            def add(a: float, b: float, /) -> float: ...
+            def add(a: CanAdd, b: CanAdd, /) -> CanAdd:
+                return a + b
+
+
+            print(add(1, 2), add('a', 'b'))
+            print(add(1.5, 2.5))
+        "},
+        "3 ab\n",
+        indoc! {r#"
+              File "{file}", line 17, in <module>
+                print(add(1.5, 2.5))
+                      ~~~^^^^^^^^^^
+              File "{file}", line 13, in add
+                return a + b
+                       ~~^~~
+        "#},
+        "the compiler does not take this operation of a Protocol on a value of this builtin type",
+    );
+}
