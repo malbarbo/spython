@@ -60,6 +60,11 @@ impl<'a> Scope<'a> {
         })
     }
 
+    /// The names that a `global` or a `nonlocal` takes from another scope.
+    pub fn outer_names(&self) -> impl Iterator<Item = &'a str> {
+        self.globals.iter().chain(&self.nonlocals).copied()
+    }
+
     /// Returns `false` if `name` is a name of another scope, which that
     /// scope may read, `true` otherwise.
     fn is_own(&self, name: &str) -> bool {

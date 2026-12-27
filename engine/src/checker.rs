@@ -15,8 +15,8 @@ use ruff_python_ast::token::{TokenKind, Tokens};
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{
     ArgOrKeyword, CmpOp, Decorator, Expr, ExprAttribute, ExprCall, ExprContext, ExprList,
-    ExprListComp, ExprName, ExprSet, ExprSetComp, ExprTuple, Identifier, Keyword, Number, Operator,
-    Parameter, Parameters, Stmt, StmtAssign, StmtClassDef, StmtFunctionDef, UnaryOp,
+    ExprListComp, ExprName, ExprSet, ExprSetComp, ExprTuple, Keyword, Number, Operator, Parameter,
+    Parameters, Stmt, StmtAssign, StmtClassDef, StmtFunctionDef, UnaryOp,
 };
 use ruff_python_stdlib::str as stdlib_str;
 use ruff_text_size::{Ranged, TextRange, TextSize};
@@ -433,8 +433,8 @@ enum Block {
         /// The type of the return annotation, at the levels that check the
         /// numbers of a `return`, and `None` without the annotation.
         return_type: Option<Shape>,
-        /// The names that a `global` or a `nonlocal` before the current
-        /// statement takes from another scope.
+        /// The names that a `global` or a `nonlocal` takes from another
+        /// scope.
         outer_names: Vec<Name>,
     },
 }
@@ -1528,13 +1528,6 @@ impl Checker<'_> {
         }
     }
 
-    /// Note that `names` are of a scope outside the current function.
-    fn take_outer_names(&mut self, names: &[Identifier]) {
-        if let Block::Function { outer_names, .. } = &mut self.block {
-            outer_names.extend(names.iter().map(|name| name.id.clone()));
-        }
-    }
-
     /// E711 / E712: flag `== None`, `!= None`, `== True`, `== False`, etc.
     /// A chained comparison like `a == None == b` would visit the middle
     /// `None` from both pairs, so we dedupe by source position.
@@ -1833,8 +1826,9 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 if !synthetic {
                     self.check_function_name(func);
                 }
+                let scope = Scope::of(&func.body);
                 if self.level.is_teaching() && !synthetic {
-                    check_unused_variables(&func.body, self.file, &mut self.diagnostics);
+                    check_unused_variables(&scope, self.file, &mut self.diagnostics);
                 }
                 let return_type = (func.returns.as_ref())
                     .filter(|_| self.level.is_teaching())
@@ -1843,7 +1837,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 self.in_doctest |= synthetic;
                 let block = Block::Function {
                     return_type,
-                    outer_names: Vec::new(),
+                    outer_names: scope.outer_names().map(Name::new).collect(),
                 };
                 self.visit_block(block, &func.body);
                 self.in_doctest = outside;
@@ -1993,11 +1987,9 @@ impl<'a> Visitor<'a> for Checker<'_> {
             }
             Stmt::Global(s) => {
                 self.require(Level::Full, &FORBIDDEN_CONSTRUCT, s.range(), "`global`");
-                self.take_outer_names(&s.names);
             }
             Stmt::Nonlocal(s) => {
                 self.require(Level::Full, &FORBIDDEN_CONSTRUCT, s.range(), "`nonlocal`");
-                self.take_outer_names(&s.names);
             }
             Stmt::Delete(s) => {
                 self.require(Level::Full, &FORBIDDEN_CONSTRUCT, s.range(), "`del`");
@@ -2488,8 +2480,8 @@ fn single_return_bool(body: &[Stmt]) -> Option<bool> {
 }
 
 /// F841: report local variables that are assigned but never read.
-fn check_unused_variables(body: &[Stmt], file: File, diagnostics: &mut Vec<Diagnostic>) {
-    for (name, range) in Scope::of(body).unread() {
+fn check_unused_variables(scope: &Scope, file: File, diagnostics: &mut Vec<Diagnostic>) {
+    for (name, range) in scope.unread() {
         if !name.starts_with('_') {
             diagnostics.push(make_lint_diagnostic(
                 &UNUSED_VARIABLE,
