@@ -689,6 +689,29 @@ fn a_for_over_a_dict_its_keys_and_its_values_runs() {
 /// A `for` over a `dict` that changes raises `RuntimeError` at the
 /// iterable, as in CPython, even when the change comes in the last turn.
 #[test]
+fn a_for_over_the_items_of_a_dict_takes_any_pattern() {
+    same_as_cpython(
+        "a_for_over_the_items_of_a_dict_takes_any_pattern",
+        indoc! {"
+            d = {'a': 1, 'b': 2}
+            for k, *v in d.items():
+                print(k, v)
+            for *a, b in d.items():
+                print(a, b)
+            for [x, y] in d.items():
+                print(x, y)
+            print([(k, v) for k, *v in d.items()])
+            for (p, q), r in {(1, 2): 3}.items():
+                print(p, q, r)
+            for p, q in {(1, 2): 3}:
+                print(p, q)
+            for p, *t in {'xyz'}:
+                print(p, t)
+        "},
+    );
+}
+
+#[test]
 fn a_for_over_a_dict_that_changes_raises_runtime_error() {
     for (name, body) in [
         ("grows", "d[k + k] = 0"),

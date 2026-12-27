@@ -9,7 +9,6 @@ use super::prelude_class::PreludeClass;
 use super::scope::BodyName;
 use super::shapes::{Shape, declared_shape, expr_shape};
 use super::special::is_not_implemented;
-use super::unpack::dict_part;
 use super::yields::yield_from_value;
 use super::{Lowering, unsupported};
 use crate::Error;
@@ -505,18 +504,16 @@ impl<'a> Lowering<'a, '_> {
         }])
     }
 
-    /// The iterator of a `for` with `target` over `seq`, the value of
-    /// `iter`, a uniform value of one of `reps`. Each type gives its own
-    /// iterator, as a copy of `Iter` for the items of the target, which
-    /// [`Self::loop_iter`] gives.
+    /// The iterator of a `for` over `seq`, the value of `iter`, a uniform
+    /// value of one of `reps`. Each type gives its own iterator, as a copy
+    /// of `Iter` for the items of `iter`, which [`Self::loop_iter`] gives.
     fn union_iter(
         &self,
-        target: &ast::Expr,
         (iter, twice): (&ast::Expr, bool),
         (seq, reps): (Expr, Vec<Rep>),
         site: Site,
     ) -> Result<Expr, Error> {
-        self.loop_item_shape(target, iter)
+        self.iterated_shape(iter)
             .and_then(|shape| self.type_arg(shape))
             .ok_or_else(|| self.unsupported_type(iter, "a for over this type"))?;
         let class = Rep::Object(self.prelude_class(PreludeClass::Iter));
@@ -545,14 +542,14 @@ impl<'a> Lowering<'a, '_> {
                 .map(|stmt| vec![stmt]);
         }
         let site = self.site(iter.range());
-        if self.for_dict(iter).is_some() {
+        if self.is_dict_or_set(iter) {
             let value = self.loop_iterable(iter)?;
             let it = self.iter_from(iter, value, site)?;
             return self.for_iter((target, iter), it, site, body, else_);
         }
         let mut seq = self.loop_iterable(iter)?;
         if let Some(reps) = self.union_reps(&seq, iter) {
-            let it = self.union_iter(target, (iter, twice), (seq, reps), site)?;
+            let it = self.union_iter((iter, twice), (seq, reps), site)?;
             return self.for_iter((target, iter), it, site, body, else_);
         }
         // A loop over a list or a tuple reads the items by an index, which
@@ -669,19 +666,21 @@ impl<'a> Lowering<'a, '_> {
         ])
     }
 
-    /// The `dict` or `set` of `iter` and the part of the `dict` that a loop
-    /// over `iter` goes over, when the loop takes the iterator of the
-    /// prelude: `d` and `Some("items")` for `d.items()`, and `s` and `None`
-    /// for a `set` `s`. `None` for another `iter`.
-    pub(super) fn for_dict<'e>(
-        &self,
-        iter: &'e ast::Expr,
-    ) -> Option<(&'e ast::Expr, Option<&'e str>)> {
-        let (value, part) = dict_part(iter);
-        match expr_shape(self.model(), value) {
-            Some(Shape::Dict(..)) => Some((value, Some(part))),
-            Some(Shape::Set(_)) if part == "keys" => Some((value, None)),
-            _ => None,
+    /// Returns `true` if `iter` is a `dict`, a call of `keys`, `values` or
+    /// `items` of one, or a `set`, whose iterator the prelude gives, `false`
+    /// otherwise.
+    fn is_dict_or_set(&self, iter: &ast::Expr) -> bool {
+        let is_dict =
+            |value: &ast::Expr| matches!(expr_shape(self.model(), value), Some(Shape::Dict(..)));
+        match iter {
+            ast::Expr::Call(call)
+                if call.arguments.is_empty()
+                    && let ast::Expr::Attribute(attr) = &*call.func
+                    && matches!(attr.attr.as_str(), "keys" | "values" | "items") =>
+            {
+                is_dict(&attr.value)
+            }
+            _ => is_dict(iter) || matches!(expr_shape(self.model(), iter), Some(Shape::Set(_))),
         }
     }
 

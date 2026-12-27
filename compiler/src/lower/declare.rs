@@ -16,7 +16,7 @@ use super::params::{ParamKind, Sig, check_self, check_value_params, fill, params
 use super::resolve::TypeForm;
 use super::scope::Namespace;
 use super::shapes::{Shape, class_info, declared_shape, expr_shape, named_shape, slot_shape};
-use super::unpack::{dict_loop, unpacked_shape};
+use super::unpack::unpacked_shape;
 use super::{Lowering, Unit, module_names, private, structural, unsupported};
 use crate::Error;
 use crate::ir::{Expr, FieldId, FuncId, Import, ImportId, ModuleId, Rep, Site};
@@ -282,66 +282,37 @@ impl<'a, 'db> Lowering<'a, 'db> {
         keep: impl Fn(&str) -> bool,
     ) -> Result<(), Error> {
         for (target, iter) in loops {
-            let targets = match dict_loop(self.model(), target, iter) {
-                Some(targets) => targets
-                    .into_iter()
-                    .map(|(target, shape)| {
-                        let shape = slot_shape(self.model(), target).unwrap_or(shape);
-                        (target, self.rep_of(Some(shape)))
-                    })
-                    .collect(),
-                None => {
-                    let rep = match slot_shape(self.model(), target) {
-                        Some(shape) => self.rep_of(Some(shape)),
-                        None if self.range_call(iter).is_some() => Some(Rep::Int),
-                        // The tuple of `*args` in a copy with a parameter for
-                        // each item may have no class, and the type of an
-                        // item gives the rep.
-                        None if self.is_rest_of_copy(iter) => {
-                            self.rep_of(self.loop_item_shape(target, iter))
-                        }
-                        None => match self.rep_of(expr_shape(self.model(), *iter)) {
-                            Some(Rep::Str) => Some(Rep::Str),
-                            Some(rep) => self
-                                .list_item_of(rep)
-                                .or_else(|| self.iterator_item(rep))
-                                .or_else(|| self.rep_of(self.loop_item_shape(target, iter))),
-                            None => None,
-                        },
-                    };
-                    vec![(*target, rep)]
-                }
-            };
-            for (target, rep) in targets {
-                if is_pattern(target) {
-                    let shape = self.loop_item_shape(target, iter);
-                    self.declare_pattern(target, shape, &keep, iter)?;
-                } else if let ast::Expr::Name(name) = target
-                    && keep(name.id.as_str())
-                {
-                    let shape = slot_shape(self.model(), target)
-                        .or_else(|| self.loop_item_shape(target, iter));
-                    self.declare_typed(name.id.as_str(), shape.as_ref(), rep, iter)?;
-                }
+            if is_pattern(target) {
+                self.declare_pattern(target, self.iterated_shape(iter), &keep, iter)?;
+                continue;
             }
+            let ast::Expr::Name(name) = target else {
+                continue;
+            };
+            if !keep(name.id.as_str()) {
+                continue;
+            }
+            let slot = slot_shape(self.model(), target);
+            let rep = match &slot {
+                Some(shape) => self.rep_of(Some(shape.clone())),
+                None if self.range_call(iter).is_some() => Some(Rep::Int),
+                // The tuple of `*args` in a copy with a parameter for each
+                // item may have no class, and the type of an item gives the
+                // rep.
+                None if self.is_rest_of_copy(iter) => self.rep_of(self.iterated_shape(iter)),
+                None => match self.rep_of(expr_shape(self.model(), *iter)) {
+                    Some(Rep::Str) => Some(Rep::Str),
+                    Some(rep) => self
+                        .list_item_of(rep)
+                        .or_else(|| self.iterator_item(rep))
+                        .or_else(|| self.rep_of(self.iterated_shape(iter))),
+                    None => None,
+                },
+            };
+            let shape = slot.or_else(|| self.iterated_shape(iter));
+            self.declare_typed(name.id.as_str(), shape.as_ref(), rep, iter)?;
         }
         Ok(())
-    }
-
-    /// The type of the items that `target`, the target of a `for` over
-    /// `iter` or a part of one, takes.
-    pub(super) fn loop_item_shape(&self, target: &ast::Expr, iter: &ast::Expr) -> Option<Shape> {
-        match dict_loop(self.model(), target, iter) {
-            // The targets of `items` are the key and the value, and the
-            // item is the pair of them.
-            Some(targets) => match targets.iter().find(|(t, _)| std::ptr::eq(*t, target)) {
-                Some((_, shape)) => Some(shape.clone()),
-                None => Some(Shape::Tuple(
-                    targets.into_iter().map(|(_, shape)| shape).collect(),
-                )),
-            },
-            None => self.iterated_shape(iter),
-        }
     }
 
     /// The type of the items that the iteration of `iter` gives.
@@ -379,7 +350,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .iter()
                     .all(|rep| rep.class().is_some_and(|class| self.is_tuple_like(class)))
         };
-        let shape = self.loop_item_shape(target, iter);
+        let shape = self.iterated_shape(iter);
         match self.rep_of(shape.clone()) {
             Some(rep)
                 if rep != from

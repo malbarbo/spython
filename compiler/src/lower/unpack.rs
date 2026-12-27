@@ -3,7 +3,6 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
-use ty_python_semantic::SemanticModel;
 
 use super::build::{read, read_held};
 use super::flow::{is_pattern, pattern_elts};
@@ -526,32 +525,6 @@ fn is_read(value: &Expr) -> bool {
     }
 }
 
-/// Each name of `target`, the target of a `for` over `iter`, with the type
-/// of its values, when `iter` is a `dict`, its `keys()`, its `values()`,
-/// or its `items()` with two names as the target, or a `set`. `None` for
-/// another `for`.
-pub(super) fn dict_loop<'e>(
-    model: &SemanticModel<'_>,
-    target: &'e ast::Expr,
-    iter: &ast::Expr,
-) -> Option<Vec<(&'e ast::Expr, Shape)>> {
-    let (value, part) = dict_part(iter);
-    let (key, value) = match expr_shape(model, value)? {
-        Shape::Dict(key, value) => (key, value),
-        Shape::Set(item) if part == "keys" => return Some(vec![(target, *item)]),
-        _ => return None,
-    };
-    match (part, target) {
-        ("keys", target) => Some(vec![(target, *key)]),
-        ("values", target) => Some(vec![(target, *value)]),
-        ("items", ast::Expr::Tuple(tuple)) => match &tuple.elts[..] {
-            [k, v] => Some(vec![(k, *key), (v, *value)]),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
 /// The type of the item of a value of the type `value` that the target
 /// `elts[i]` of an unpacking takes, and the type of a list of such items
 /// for a `*` target. A `*` target that takes no item of a tuple takes a
@@ -576,22 +549,5 @@ pub(super) fn unpacked_shape(value: &Shape, elts: &[ast::Expr], i: usize) -> Opt
         Shape::Str | Shape::StrLit(_) if star == Some(i) => Some(Shape::List(Box::new(Shape::Str))),
         Shape::Str | Shape::StrLit(_) => Some(Shape::Str),
         _ => None,
-    }
-}
-
-/// The value of `iter`, the iterable of a `for`, that may be a `dict`, and
-/// what the loop takes of it: `keys` for the value itself, and `keys`,
-/// `values` or `items` for a call of the method of the name without
-/// arguments.
-pub(super) fn dict_part(iter: &ast::Expr) -> (&ast::Expr, &str) {
-    match iter {
-        ast::Expr::Call(call)
-            if call.arguments.is_empty()
-                && let ast::Expr::Attribute(attr) = &*call.func
-                && matches!(attr.attr.as_str(), "keys" | "values" | "items") =>
-        {
-            (&*attr.value, attr.attr.as_str())
-        }
-        value => (value, "keys"),
     }
 }

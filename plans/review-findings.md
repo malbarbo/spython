@@ -507,27 +507,6 @@ is the rest.
   value of an int member are written in lower and again in emit, not in ir.rs;
   R163, The largest `int` and the message of a format past it are written by
   hand in each reader.
-- **R040**, low, in part, `compiler/src/lower/mod.rs:4131`: The items of a
-  `dict` in a `for` have two functions of the same name, and the type and the
-  rep of the target are decided apart.
-  Also: `compiler/src/lower/mod.rs:1776`, `compiler/src/lower/mod.rs:1784`,
-  `compiler/src/lower/mod.rs:1824`, `compiler/src/lower/stmt.rs:973`.
-  Seen: Both functions named `dict_loop` exist, and `declare_loops` finds the
-  rep by one chain and the type by `loop_item_shape`. `for k, *v in d.items()`
-  is refused with "a variable of this type", and `for k, *v in list(d.items())`
-  gives what CPython gives. `iterator_item_shape` already gives the key, the
-  value or the pair for the views, so the free function is redundant. One part
-  of the proposal is not safe: the chain takes the rep from the class of the
-  iterable, and it differs from `rep_of` of the type for an item of `Never`,
-  which `type_arg` makes Uniform and `rep_of` does not take (PENDING.md records
-  that split).
-  Proposal: Delete the free `dict_loop`, and let a loop over a `dict`, a `set`
-  or a view take its item from `iterated_shape`, so a pattern goes to
-  `declare_pattern`, which handles the `*` target. In `declare_loops`, compute
-  the shape once, and keep the rep that the list or the iterator of the
-  iterable gives before falling to `rep_of(shape)`. Rename the method of
-  stmt.rs to `dict_iterable`, and add the `for k, *v in d.items()` program as a
-  test.
 - **R081**, low, `compiler/src/lower/unpack.rs:15`: How to read the length and
   an item of a list, a tuple or a str in place is written in unpack.rs and
   again in the for loop.
