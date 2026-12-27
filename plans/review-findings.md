@@ -1725,17 +1725,6 @@ is the rest.
 
 ## Comments and docs
 
-- **R036**, low, `compiler/src/lower/class.rs:7827`: Comments on the forms of a
-  class say what was true before the later kinds and special methods.
-  Also: `compiler/src/lower/class.rs:7338`, `compiler/src/lower/class.rs:694`,
-  `compiler/src/lower/class.rs:783`, `compiler/src/lower/init.rs:162` and 1
-  more.
-  Proposal: On both guards: "Nothing would call the method, so the class would
-  change in silence". Name NamedTuple and the copies of the prelude in
-  `checked`, and the ClassVars of a dataclass in `attributes`. In Check::init,
-  say that None stands for the code of a setter, of the __init__ of an Enum and
-  of a __post_init__. Move the first comment of 7169 to `if !agrees`. If R032
-  lands first, the guards and their comments go with it.
 - **R059**, low, `compiler/src/lower/prelude.rs:1879`: The doc of type_map is
   on the constant PRIMITIVES, and part of it says what the code does not do.
   Also: `compiler/src/lower/prelude.rs:1954`.

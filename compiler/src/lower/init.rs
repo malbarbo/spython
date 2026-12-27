@@ -161,8 +161,8 @@ struct Check<'s, 'a> {
     /// The fields of [`Base::given`].
     given: &'a [&'a str],
     /// The base and the setters of `__init__`, and `None` in the code of a
-    /// setter, where `super()` and an assignment to a `property` let
-    /// `self` escape.
+    /// setter, of the `__init__` of an `Enum` or of a `__post_init__`, where
+    /// `super()` and an assignment to a `property` let `self` escape.
     init: Option<(Base<'a>, Setters<'s, 'a>)>,
     /// Whether `self` escaped somewhere.
     escaped: Cell<bool>,

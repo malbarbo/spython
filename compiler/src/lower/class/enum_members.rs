@@ -326,14 +326,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 aliases: Vec::new(),
             });
         }
-        // The checker reasons about another Enum when it computes a value
-        // otherwise.
         // The checker has no members for an `Enum` without them.
         let checked = checked.unwrap_or_default();
         let agrees = checked.len() == members.len()
             && (checked.iter().zip(&members)).all(|((name, shape), member)| {
                 *name == member.name && agrees(shape, &member.value)
             });
+        // The checker reasons about another Enum when it computes a value
+        // otherwise.
         if !agrees {
             return Err(unsupported(
                 def,

@@ -694,8 +694,9 @@ pub(super) struct Declared<'a, 'db> {
     /// Each call of a setter on `self` in the own `__init__` of a class of
     /// [`Kind::Plain`].
     pub init_calls: InitCalls,
-    /// The fields that the body of a dataclass or of a class of
-    /// [`Kind::Plain`] annotates, in the order of the body.
+    /// The fields that the body of a dataclass, of a `NamedTuple` or of a
+    /// class of [`Kind::Plain`], a copy too, annotates, in the order of the
+    /// body.
     pub checked: Checked,
     /// Each `InitVar` of a dataclass and of the classes that it descends
     /// from, in order.
@@ -715,7 +716,9 @@ pub(super) struct Declared<'a, 'db> {
     pub fields: Vec<Field>,
     /// The methods of the class, in the order of the body.
     pub methods: Vec<Method<'a>>,
-    /// The attributes that the body of a class of [`Kind::Plain`] assigns.
+    /// The attributes of a class of [`Kind::Plain`] or of a dataclass: the
+    /// ones that its body assigns, but for the default of a field, the
+    /// `ClassVar`s, and the ones that an assignment through the class gives.
     pub attributes: Vec<Attribute>,
     /// What the class copies, for a copy of a generic class of the prelude.
     pub copy: Option<ClassCopy>,
