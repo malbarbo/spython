@@ -206,21 +206,6 @@ is the rest.
   comparison with wasm. Tests that a level allows a program and check its
   output can become checks without a run.
 
-## Comments and docs
-
-- **R264**, low, `PENDING.md:43`: PENDING.md lists as open several cases that
-  the compiler already runs as CPython.
-  Also: `PENDING.md:60`, `PENDING.md:106`, `PENDING.md:150`, `PENDING.md:171`
-  and 3 more.
-  Proposal: Delete the items at lines 171 and 361. Narrow these: line 43 to the
-  order of a union of tuples, after a check of it; line 60 to a `type[T]`
-  without a bound; F9 to the generic NamedTuple; line 150 to the program with
-  dict[str, object]. Name the assertion on params_of in signature_of in place
-  of the line number, and correct the date after a check of the whole file. Put
-  each open program that compiles or is refused in compiler/tests/probes, with
-  its outcome in EXPECTED of probes.rs. Before adding the ones that trap or end
-  in an internal error, check that Outcome can describe them.
-
 ## Against a recorded decision
 
 Only the user reopens the decision.

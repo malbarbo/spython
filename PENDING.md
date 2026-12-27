@@ -3,7 +3,7 @@
 What is open, one line each, with where its detail lives. This file is an
 index: the plan or doc it cites is the source of truth. The commit that
 closes an item deletes its line; the commit that opens one adds it. Checked
-against the tree on 2026-11-27, at the commit that edits this line.
+against the tree on 2026-12-27, at the commit that edits this line.
 
 ## Next
 
@@ -44,11 +44,12 @@ against the tree on 2026-11-27, at the commit that edits this line.
   8 of `plans/014-the-leaf-modules-of-the-standard-library.md`).
 - **Slice 7b, tuples**: items 14 to 18 are done. The probe S2 of the plan
   still has to measure a tuple of a fixed length against a
-  `tuple[T, ...]`. A union of tuples, as `t: tuple[int, str] |
-  tuple[str, int]` or the items of `[(1, 'a'), (2, 3)]`, has no `len`,
-  index, order or unpacking yet.
+  `tuple[T, ...]`.
 
 ## Found on the way, not fixed
+
+The items that a small program shows have it in `compiler/tests/probes`, with
+its outcome in `EXPECTED` of `compiler/tests/run/probes.rs`.
 
 The user closed plan 013 on 2026-12-14 with its waves 5 to 7 not done
 (`plans/done/013-the-findings-on-the-way.md`). Their findings stay here,
@@ -61,9 +62,9 @@ standard library meets it, or after plan 014.
   arguments, is refused as "a class with type arguments as a value". ty gives
   its type, where `C.of(x)` has `Unknown` in it. After `A = C[int]`, `A.of(x)`
   and `B = A` are refused as "a type as a value".
-- A `type[T]` is refused in a field ("a field of this type") and as the class
-  of an `isinstance` ("isinstance with this class"), and its call, `c()`, runs
-  only when `T` has a class of the program as its bound.
+- A `type[T]` is refused in a field ("a field of this type"). When `T` has no
+  class of the program as its bound, it is refused also as the class of an
+  `isinstance` ("isinstance with this class") and in a call, `c()`.
 - A class other than `str` given to a `Callable`, as `app(int, "3")` or
   `app(Point, 1)`, is refused as "an argument of this type". In a container
   of functions, as `fs: list[Callable[[str], int]] = [int]`, and in a union, as
@@ -124,11 +125,9 @@ standard library meets it, or after plan 014.
   the ones of CPython. So a `copy.py` is the error `shadowed-module`, and an
   `os.py` passes the check and stops in the compiler. One list, of CPython,
   can serve both (the /simplify of plan 015).
-- (F9) A tuple of the types of the fields of a `NamedTuple` has no conversion
-  to a wider tuple, as `tuple[int | str, int]`, since it may be the
-  `NamedTuple`; the compiler refuses it with the message of the place,
-  as "an argument of this type". A `P[int, str]` of a generic `NamedTuple`
-  has none to `tuple[int, str]` either, since its fields are uniform values.
+- (F9) A `P[int, str]` of a generic `NamedTuple` has no conversion to
+  `tuple[int, str]`, since its fields are uniform values. The compiler refuses
+  it with the message of the place, as "an argument of this type".
 - A union narrowed to a tuple that holds a `NamedTuple` of other types stops
   with a limit where the program may see its class. `isinstance`, `type`, a
   chain of comparisons and `a, b = c = v` could take the uniform value, as
@@ -171,8 +170,8 @@ standard library meets it, or after plan 014.
   type". Found in the same probes.
 - `def f(o: object)` that tests `isinstance(o, dict)` and gives `o` to a
   parameter `dict[str, object]`, when the call is `f({1: 1})`, stops the program
-  with a limit, since the keys are not `str`, and the checker does not see it
-  (the trial of plan 014).
+  with a limit where it uses a key as a `str`. CPython raises the error of the
+  use, and the checker does not see it (the trial of plan 014).
 - `def f(**kwargs: Unpack[K])`, with `K` a `TypedDict`, is refused as "a
   parameter with Unpack" (plan 014, wave 3).
 - A compiled program that fills the heap of V8 ends with the fatal error
@@ -186,9 +185,6 @@ standard library meets it, or after plan 014.
 - `s.translate(table)` takes a `dict` alone. CPython takes any object with
   `__getitem__`, as a `list` or an object of a class of the program, which
   are "an argument of this type".
-- `print(f(p=lambda s: s.isspace()) if c else '')` is an error of
-  `dynamic-type`: ty gives no type to the parameter of a `lambda` inside a
-  conditional expression that is an argument. Outside of it, it does.
 - `o is Cor.RED` with `o: object` is an error of the checker at level 5,
   while `o is True` is not, though a member of an enum is one object too.
   `check_is_comparison` would have one rule for both.
@@ -307,7 +303,7 @@ standard library meets it, or after plan 014.
   union, so `abs`, `round`, `int` and `float` of a union `A | B` of
   classes stay refused. The arithmetic of a protocol copies the
   table of CPython in `builtins_have` and `type_error_text`, where the
-  order goes to `richcompare`; arms of arithmetic in `builtin_arms`
+  order goes to `richcompare`; arms of arithmetic in `special_arms`
   would leave it to `binary_op` of the prelude. An arm that does not
   lower refuses the program for a class of the program and stops it
   for another type, and arms chosen by what lowers, as `may_reach` does,
@@ -368,7 +364,7 @@ standard library meets it, or after plan 014.
   value of another type, as `7` before `v = 's' if c else [1, 2]`, and
   `len(a.v)` stops as a failed cast, without the frame of the read. A test
   of each member in `expect_type` gave false limits, since
-  `member_reps` does not tell every member apart, as a tuple (step 25 of
+  `type_reps` does not tell every member apart, as a tuple (step 25 of
   the pygments port).
 - `Rep::I32` and `Rep::I64` go together in 12 patterns, and 100 places
   name one of them. One variant for a machine int, with its width, would
@@ -391,14 +387,6 @@ standard library meets it, or after plan 014.
   can split the value by type where it meets one it does not take, and
   the list of names in `split_call` goes away (the /simplify of step 25,
   finding 9).
-- `note_type` takes a fixed tuple whose items have one type as
-  `tuple[X, ...]` by its shape, while a read converts a tuple by
-  `converts`, which also takes `tuple[int, bool]` to `tuple[int, ...]`.
-  So `t = (1, True)` and then `t = tuple([1])` in a module is refused
-  as a variable with values of two types. The rule can compare the reps
-  by `converts`, once it says which of the two types the checker gives
-  the read at the end of the module (the /simplify of step 25, finding
-  8).
 - `Reprs` in `compiler/src/emit/repr/mod.rs` has about 20 methods that
   only forward to `self.exc`, as `begin_try`, `catch`, `reraise`,
   `throw` and `captured`, each with a copy of the doc of the method it

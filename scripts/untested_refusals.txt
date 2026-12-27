@@ -156,11 +156,9 @@ divmod of these types
 float of this type
 fsum of an iterable of this type
 in between values that are not strs
-int of this type
 int with a base of this type
 is between values that are not objects
 isinstance of this type
-isinstance with this class
 issubclass of this class
 items of two types
 methods of an operator with results of two types
