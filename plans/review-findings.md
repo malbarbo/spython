@@ -213,16 +213,6 @@ is the rest.
   str_set and float_digits, use temporaries as str_slice does. If the extra
   locals are not wanted before the variant exists, keep a comment there that
   names the assumption.
-- **R127**, low, `compiler/src/emit/repr/mod.rs:51`: How an optional field
-  shows that it has no value is decided in needs_flag and again in mark_absent,
-  and None in a place means three things.
-  Also: `compiler/src/emit/repr/mod.rs:483`,
-  `compiler/src/emit/repr/mod.rs:131`, `compiler/src/emit/repr/mod.rs:950`,
-  `compiler/src/emit/repr/mod.rs:1032`.
-  Proposal: One `absence(rep)` that both layout.rs and mark_absent use, with
-  needs_flag as `absence(rep) == Flag`. Rename empty_fields to `places` with a
-  named struct for the place. Fill the kind of each place in one step after the
-  sentinels exist, or keep Option<Absent> with a doc that says what None means.
 - **R130**, low, `compiler/src/emit/mod.rs:812`: The exit of a finally is a
   bare i32, and leave_loop takes every value but WHICH_BREAK for a continue.
   Also: `compiler/src/emit/mod.rs:389`, `compiler/src/emit/mod.rs:877`,

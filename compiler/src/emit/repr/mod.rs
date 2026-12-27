@@ -34,33 +34,51 @@ use uniform::{BOXED, UniformRepr};
 /// The `hash` of `None`, a constant since CPython 3.12.
 const NONE_HASH: i64 = 4238894112;
 
-/// How an optional field without a flag shows that it has no value. The
-/// field holds a value that no value of its rep is.
-#[derive(Clone, Copy)]
-pub(super) enum Absent {
+/// How an optional field of a rep shows that it has no value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Absence {
+    /// A flag beside the field, because each value of its type may be a
+    /// value of the rep.
+    Flag,
     /// Null, for a rep whose values are never null.
     Null,
-    /// An `i32` outside the values of the rep.
+    /// The number of [`IntRepr::absent`].
+    Int,
+    /// An `i32` that is no `bool`.
+    Bool,
+    /// An object that nothing else holds.
+    Sentinel,
+}
+
+/// How an optional field of `rep` shows that it has no value.
+pub(super) fn absence(rep: Rep) -> Absence {
+    match rep {
+        Rep::Float | Rep::I64 | Rep::I32 | Rep::Array(_) | Rep::Func(_) => Absence::Flag,
+        Rep::Str | Rep::Object(_) => Absence::Null,
+        Rep::Int => Absence::Int,
+        Rep::Bool => Absence::Bool,
+        Rep::StrOrNone | Rep::Uniform | Rep::ObjectOrNone(_) => Absence::Sentinel,
+        Rep::None => unreachable!("an optional field of None"),
+    }
+}
+
+/// The value of the place of an optional field without a flag that shows
+/// that the field has no value, which no value of its rep is.
+#[derive(Clone, Copy)]
+enum Absent {
+    Null,
     I32(i32),
-    /// The object that the global holds, which nothing else holds.
+    /// The object that the global holds.
     Sentinel(GlobalIdx),
 }
 
-/// Returns `true` if an optional field of `rep` needs a flag beside it,
-/// because each value of its type may be a value of the rep, `false`
-/// otherwise.
-pub(super) fn needs_flag(rep: Rep) -> bool {
-    match rep {
-        Rep::Float | Rep::I64 | Rep::I32 | Rep::Array(_) | Rep::Func(_) => true,
-        Rep::Int
-        | Rep::Bool
-        | Rep::Str
-        | Rep::None
-        | Rep::StrOrNone
-        | Rep::Uniform
-        | Rep::Object(_)
-        | Rep::ObjectOrNone(_) => false,
-    }
+/// A place of the struct of a class, of a field or of its flag.
+#[derive(Clone, Copy)]
+struct FieldPlace {
+    ty: ValType,
+    /// `None` for a flag, for a field with a flag beside it, and for a
+    /// field that is not optional.
+    absent: Option<Absent>,
 }
 
 /// A function on uniform values that the module gets at its first use.
@@ -131,10 +149,8 @@ pub(crate) struct Reprs {
     adapters: Vec<(TypeIdx, u32)>,
     exc: Exceptions,
     layout: Layout,
-    /// The type of each place of the struct of each class after the id,
-    /// with how the place of an optional field without a flag shows that
-    /// the field has no value.
-    empty_fields: Vec<Vec<(ValType, Option<Absent>)>>,
+    /// The places of the struct of each class after the header.
+    places: Vec<Vec<FieldPlace>>,
     /// The global of each member of each class, which `_start` fills.
     members: Vec<Vec<GlobalIdx>>,
     /// The functions of the program that the module calls, once
@@ -273,7 +289,7 @@ impl Reprs {
             exc,
             layout,
             members: Vec::new(),
-            empty_fields: Vec::new(),
+            places: Vec::new(),
             funcs: None,
             array_items: arrays.iter().map(|array| array.item).collect(),
             repr_stack: None,
@@ -292,7 +308,7 @@ impl Reprs {
             ty.expect("a field has a value")
         };
         // A flag is an `i32`, 1 when its field has a value.
-        let empty_fields: Vec<Vec<(ValType, Option<Absent>)>> = (classes.iter().zip(0..))
+        let places: Vec<Vec<FieldPlace>> = (classes.iter().zip(0..))
             .map(|(class, i)| {
                 let id = ClassId::new(i);
                 (class.fields.iter().enumerate())
@@ -301,12 +317,12 @@ impl Reprs {
                         let value =
                             (reprs.layout.slot(id, field)).map(|_| field_type(class, declared.rep));
                         let flag = reprs.layout.flag(id, field).map(|_| ValType::I32);
-                        value.into_iter().chain(flag).map(|ty| (ty, None))
+                        (value.into_iter().chain(flag)).map(|ty| FieldPlace { ty, absent: None })
                     })
                     .collect()
             })
             .collect();
-        reprs.empty_fields = empty_fields;
+        reprs.places = places;
         let of_kind = |kind| {
             (closures.iter().enumerate())
                 .filter(move |(_, (_, _, other))| *other == kind)
@@ -370,9 +386,9 @@ impl Reprs {
         let layout = &self.layout;
         let mut group = m.rec_group();
         group.push(layout.root(), &layout.root_struct(), None, false);
-        let structs: Vec<Composite> = (types.classes.iter().zip(&self.empty_fields).zip(0..))
-            .map(|((class, fields), i)| {
-                let types: Vec<ValType> = fields.iter().map(|(ty, _)| *ty).collect();
+        let structs: Vec<Composite> = (types.classes.iter().zip(&self.places).zip(0..))
+            .map(|((class, places), i)| {
+                let types: Vec<ValType> = places.iter().map(|place| place.ty).collect();
                 layout.class_struct(ClassId::new(i), &types, class.mutable)
             })
             .collect();
@@ -463,26 +479,21 @@ impl Reprs {
             let optional = (class.fields.iter().enumerate()).filter(|(_, field)| field.optional);
             for (field, &ir::Field { rep, .. }) in optional {
                 let field = FieldId::new(field);
-                if self.layout.flag(id, field).is_some() {
-                    continue;
-                }
-                let absent = match rep {
-                    Rep::Str | Rep::Object(_) => Absent::Null,
-                    Rep::Int => self.int.absent(),
+                let absent = match absence(rep) {
+                    Absence::Flag => continue,
+                    Absence::Null => Absent::Null,
+                    Absence::Int => Absent::I32(self.int.absent()),
                     // `False` and `True` are 0 and 1.
-                    Rep::Bool => Absent::I32(2),
-                    Rep::StrOrNone | Rep::Uniform | Rep::ObjectOrNone(_) => {
+                    Absence::Bool => Absent::I32(2),
+                    Absence::Sentinel => {
                         let ty = self.local_type(rep).expect("a field has a value");
                         Absent::Sentinel(
                             *sentinels.entry(ty).or_insert_with(|| self.sentinel(m, rep)),
                         )
                     }
-                    Rep::None | Rep::Float | Rep::I64 | Rep::I32 | Rep::Array(_) | Rep::Func(_) => {
-                        unreachable!("a field of {rep:?} without a flag")
-                    }
                 };
                 let slot = self.layout.slot(id, field).expect("a field with a value");
-                self.place_mut(id, slot).1 = Some(absent);
+                self.place_mut(id, slot).absent = Some(absent);
             }
         }
     }
@@ -505,8 +516,8 @@ impl Reprs {
             }
             Rep::ObjectOrNone(class) => {
                 self.header(&mut ins, Some(class));
-                for (ty, _) in self.empty_fields.get(class.index()).expect("a class") {
-                    zero(&mut ins, *ty, str);
+                for place in self.places.get(class.index()).expect("a class") {
+                    zero(&mut ins, place.ty, str);
                 }
                 ins.struct_new(self.layout.exact(class));
             }
@@ -911,24 +922,25 @@ impl Reprs {
     /// the null or the zero of their types.
     pub fn empty_object(&self, f: &mut FuncState, class: ClassId) {
         self.push_class_id(f, class);
-        let fields = self.empty_fields.get(class.index()).expect("a class");
-        for place in fields {
+        for place in self.places.get(class.index()).expect("a class") {
             self.push_absent(f, *place);
         }
         f.ins().struct_new(self.layout.exact(class));
     }
 
-    /// Pushes the value of a place of `ty` that has no value, as `absent`
-    /// shows, or the null or the zero of `ty` without `absent`.
-    fn push_absent(&self, f: &mut FuncState, (ty, absent): (ValType, Option<Absent>)) {
-        match absent {
+    /// Pushes the value of `place` that shows that it has no value, or the
+    /// null or the zero of its type when it does not show it.
+    fn push_absent(&self, f: &mut FuncState, place: FieldPlace) {
+        match place.absent {
             Some(Absent::I32(value)) => {
                 f.ins().i32_const(value);
             }
             Some(Absent::Sentinel(sentinel)) => {
                 f.ins().global_get(sentinel);
             }
-            Some(Absent::Null) | None => zero(&mut f.ins(), ty, self.str.type_index()),
+            Some(Absent::Null) | None => {
+                zero(&mut f.ins(), place.ty, self.str.type_index());
+            }
         }
     }
 
@@ -949,8 +961,7 @@ impl Reprs {
             f.ins().struct_set(ty, slot);
             return;
         };
-        let (value_type, _) = *self.place(class, slot);
-        let value = f.temp(value_type);
+        let value = f.temp(self.place(class, slot).ty);
         let object = f.temp(ty.ref_to(true));
         f.ins()
             .local_set(value)
@@ -1002,7 +1013,7 @@ impl Reprs {
             .layout
             .slot(class, field)
             .expect("an optional field without a flag has a value");
-        let absent = self.place(class, slot).1.expect("an optional field");
+        let absent = (self.place(class, slot).absent).expect("an optional field");
         f.ins().struct_get(ty, slot);
         match absent {
             Absent::Null => {
@@ -1017,21 +1028,20 @@ impl Reprs {
         }
     }
 
-    /// The type of the place `slot` of the struct of `class`, which counts
-    /// the fields of the root, and how the place shows that its field has
-    /// no value.
-    fn place(&self, class: ClassId, slot: u32) -> &(ValType, Option<Absent>) {
+    /// The place `slot` of the struct of `class`, which counts the fields of
+    /// the header.
+    fn place(&self, class: ClassId, slot: u32) -> &FieldPlace {
         let place = (slot - self.layout.header(class)) as usize;
-        (self.empty_fields.get(class.index()))
-            .and_then(|fields| fields.get(place))
+        (self.places.get(class.index()))
+            .and_then(|places| places.get(place))
             .expect("a place of the struct")
     }
 
     /// [`Self::place`], to change.
-    fn place_mut(&mut self, class: ClassId, slot: u32) -> &mut (ValType, Option<Absent>) {
+    fn place_mut(&mut self, class: ClassId, slot: u32) -> &mut FieldPlace {
         let place = (slot - self.layout.header(class)) as usize;
-        (self.empty_fields.get_mut(class.index()))
-            .and_then(|fields| fields.get_mut(place))
+        (self.places.get_mut(class.index()))
+            .and_then(|places| places.get_mut(place))
             .expect("a place of the struct")
     }
 

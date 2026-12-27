@@ -4,7 +4,7 @@
 use wasm_encoder::{StorageType, ValType};
 
 use super::module::{Composite, TypeIdx};
-use super::repr::{UNIFORM, needs_flag};
+use super::repr::{Absence, UNIFORM, absence};
 use super::runtime::exc::CAUGHT;
 use crate::ir::{ClassId, FieldId, Identity, Link, Rep, UserClass};
 
@@ -156,7 +156,7 @@ struct Shape {
     /// `None`, which keeps no value.
     slots: Vec<Option<u32>>,
     /// The place of the flag of each field, which tells whether the field
-    /// has a value, for an optional field of a rep that [`needs_flag`].
+    /// has a value, for an optional field with [`Absence::Flag`].
     flags: Vec<Option<u32>>,
     /// Whether the objects of the class have the field of their identity.
     identity: bool,
@@ -198,7 +198,10 @@ impl Layout {
                 let (slots, flags) = (class.fields.iter())
                     .map(|field| {
                         let slot = take(field.rep != Rep::None);
-                        (slot, take(field.optional && needs_flag(field.rep)))
+                        (
+                            slot,
+                            take(field.optional && absence(field.rep) == Absence::Flag),
+                        )
                     })
                     .unzip();
                 Shape {
