@@ -89,7 +89,7 @@ impl Stub {
                     let others = self.functions.entry(name.clone()).or_default();
                     others.push(def);
                     if others.len() > 1 && !others.iter().all(is_overload) {
-                        return Err(Error::Stub(name));
+                        return Err(Error::ManySignatures(name));
                     }
                 }
                 ast::Stmt::ClassDef(def) => {

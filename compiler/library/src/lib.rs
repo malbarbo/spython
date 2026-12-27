@@ -60,9 +60,9 @@ pub fn modules() -> &'static [Module] {
             .map(|file| {
                 let typeshed = format!("stdlib/{}i", file.path);
                 let typeshed = (ty_vendored::file_system().read_to_string(&typeshed))
-                    .expect("the stub of a module of the library in typeshed");
+                    .unwrap_or_else(|error| panic!("the stub of {}: {error}", file.path));
                 let typed = typed(file.source, file.stub, &typeshed, &stub_of_typeshed)
-                    .expect("the join of a file of the library with its stubs");
+                    .unwrap_or_else(|error| panic!("the join of {}: {error:?}", file.path));
                 Module {
                     path: file.path,
                     source: file.source,

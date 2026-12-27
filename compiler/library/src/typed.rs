@@ -54,6 +54,17 @@ pub enum Error {
     NoSignature(String),
     /// A function whose parameters are not the ones of its stub.
     OtherParameters(String),
+    /// A function with a decorator that needs overloads before it, by its
+    /// qualified name.
+    Decorated(String),
+    /// A function, by its qualified name, with more than one signature in a
+    /// stub that has to have one.
+    ManySignatures(String),
+    /// A function, by its qualified name, that typeshed gives overloads and
+    /// our stub no signature.
+    OnlyOverloads(String),
+    /// A module without a stub in typeshed.
+    NoStub(String),
     /// A name in a type of a stub that the join cannot give the file.
     Name(String),
     /// A local variable of a function that our stub annotates and the
@@ -119,7 +130,7 @@ pub fn typed(
 
 /// The stub of `module` that `read` gives.
 fn stub_of(read: &dyn Fn(&str) -> Option<String>, module: &str) -> Result<Rc<Stub>, Error> {
-    let text = read(module).ok_or_else(|| Error::Name(module.to_owned()))?;
+    let text = read(module).ok_or_else(|| Error::NoStub(module.to_owned()))?;
     Ok(Rc::new(Stub::new(&text)?))
 }
 
@@ -341,8 +352,9 @@ impl Join<'_> {
                     && !has_all(&one.parameters, parameters);
                 (stub, one, theirs.filter(|_| has_keywords), has_keywords)
             }
-            (Some(_), _) => return Err(Error::Stub(name)),
-            (None, _) => return Err(Error::NoSignature(name)),
+            (Some(_), _) => return Err(Error::ManySignatures(name)),
+            (None, Some(_)) => return Err(Error::OnlyOverloads(name)),
+            (None, None) => return Err(Error::NoSignature(name)),
         };
         let others = &signature.parameters;
         if !has_all(parameters, others) || !has_keywords && !has_all(others, parameters) {
@@ -350,7 +362,7 @@ impl Join<'_> {
         }
         if let Some((stub, seen)) = seen {
             if !def.decorator_list.is_empty() {
-                return Err(Error::OtherParameters(name));
+                return Err(Error::Decorated(name));
             }
             self.overloads(def, stub, seen)?;
         }
@@ -1240,16 +1252,24 @@ mod tests {
             (
                 "def f(a): pass\n",
                 "def f(a: int) -> None: ...\ndef f(a: str) -> None: ...\n",
-                Error::Stub(f("f")),
+                Error::ManySignatures(f("f")),
+            ),
+            (
+                "def f(a): pass\n",
+                "@overload\ndef f(a: int) -> None: ...\n@overload\ndef f(a: str) -> None: ...\n",
+                Error::ManySignatures(f("f")),
             ),
         ] {
             assert_eq!(error(source, stub), expected, "{source}");
         }
         let overloads = "@overload\ndef f() -> int: ...\n".repeat(2);
         let missing = join("def f(): pass\n", "", &overloads).expect_err("no signature of ours");
-        assert_eq!(missing, Error::NoSignature(f("f")));
+        assert_eq!(missing, Error::OnlyOverloads(f("f")));
+        let one = "def f() -> int: ...\n";
+        let decorated = join("@d\ndef f(): pass\n", one, one).expect_err("a decorator");
+        assert_eq!(decorated, Error::Decorated(f("f")));
         let star = join("def f(): pass\n", "", "from _other import *\n");
-        assert_eq!(star.expect_err("no module"), Error::Name(f("_other")));
+        assert_eq!(star.expect_err("no module"), Error::NoStub(f("_other")));
         // Two types of one name.
         let ours = "from re import A\ndef f(a: A) -> None: ...\n";
         let typeshed = "from sys import A\ndef g(a: A) -> None: ...\n";

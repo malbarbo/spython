@@ -109,17 +109,6 @@ is the rest.
   in typing_name; the test of the join with TypeVar('T', default=int) has to
   read T. Overload and TypeAlias can go through typing_name. The table of
   builtins is optional after that.
-- **R107**, low, `compiler/library/src/typed.rs:352`: The errors of the join
-  name another problem than the one it found.
-  Also: `compiler/library/src/typed.rs:342`,
-  `compiler/library/src/typed.rs:122`, `compiler/library/src/typed.rs:343`,
-  `compiler/library/src/stub.rs:92` and 1 more.
-  Proposal: Variants for a decorated function that needs overloads, for a
-  module without a stub, for a function with several signatures where one is
-  needed, and for one with overloads in typeshed and no signature of ours.
-  Error::Stub keeps only the text of a statement. Put file.path in the panic of
-  modules(). The test what_the_join_does_not_take_is_an_error changes with
-  them, and gets the case of the decorator, which it does not have.
 - **R176**, low, `engine/src/checker.rs:425`: Two booleans say which scope the
   checker is in, and one of their four values is impossible.
   Also: `engine/src/checker.rs:426`, `engine/src/checker.rs:430`,
