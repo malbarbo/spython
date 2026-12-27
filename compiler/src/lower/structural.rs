@@ -520,7 +520,7 @@ impl Lowering<'_, '_> {
             }
             Kind::Sequence => {
                 self.is_tuple_like(class)
-                    || self.list_object(Rep::Object(class)).is_some()
+                    || self.list_only(Rep::Object(class)).is_some()
                     || self.is_prelude_class(class, PreludeClass::Range)
             }
             _ => kind
@@ -637,7 +637,7 @@ impl Lowering<'_, '_> {
                 &method_call,
             ));
         }
-        let class = (object().rep().class()).filter(|class| self.is_tuple(*class))?;
+        let class = (object().rep().class()).filter(|class| self.is_fixed_tuple(*class))?;
         if !self.replaces_tuple_method(class, name) {
             return None;
         }
@@ -683,7 +683,7 @@ impl Lowering<'_, '_> {
     /// when it is a tuple of a fixed length, with the class of the result.
     pub(super) fn as_tuple_of(&self, object: Expr) -> Option<(ClassId, Expr)> {
         let class = object.rep().class()?;
-        if !self.is_tuple(class) {
+        if !self.is_fixed_tuple(class) {
             return Some((class, object));
         }
         let copy = self.prelude_class(PreludeClass::Tuple);
@@ -699,7 +699,7 @@ impl Lowering<'_, '_> {
                 site: Site::Caller,
             };
         }
-        if let Some(class) = self.tuple_object(rep) {
+        if let Some(class) = self.fixed_tuple(rep) {
             return self.tuple_len(object, class);
         }
         let class = rep.class().expect("a sequence");
@@ -767,7 +767,7 @@ impl Lowering<'_, '_> {
         let names = ("__contains__", "contains_object");
         // CPython calls the `__contains__` of the class and never iterates
         // over it, so a copy without a method for `x` refuses the program.
-        if self.is_tuple(class)
+        if self.is_fixed_tuple(class)
             || (self.prelude_file(class).is_some() && self.method_func(class, names.0).is_some())
         {
             return Ok(self.object_method(object, call, names, Vec::new));
@@ -816,7 +816,7 @@ impl Lowering<'_, '_> {
         if object()
             .rep()
             .class()
-            .is_some_and(|class| self.is_tuple(class))
+            .is_some_and(|class| self.is_fixed_tuple(class))
         {
             let args = std::iter::once(self.uniform(object()))
                 .chain(with(self.uniform(x())))
@@ -831,7 +831,7 @@ impl Lowering<'_, '_> {
     /// `in` on a view of the pairs of a `dict` takes, `false` otherwise.
     /// The checker takes a tuple of two items alone there.
     pub(super) fn is_pair(&self, rep: Rep) -> bool {
-        self.tuple_object(rep)
+        self.fixed_tuple(rep)
             .is_some_and(|class| self.field_count(class) == 2)
     }
 
@@ -912,7 +912,7 @@ impl Lowering<'_, '_> {
     /// fixed length or when a parameter does not hold its argument.
     fn call_own_method(&self, object: Object, name: &str, args: Vec<Expr>) -> Option<Expr> {
         let class = object().rep().class()?;
-        if self.is_tuple(class) {
+        if self.is_fixed_tuple(class) {
             return None;
         }
         self.try_own_call(class, name, object(), args)
@@ -978,7 +978,7 @@ impl Lowering<'_, '_> {
             return (self.program_item(class, name == "__next__"))
                 .is_none_or(|from| self.may_widen(item.rep, from));
         }
-        let items = match self.is_tuple(class) {
+        let items = match self.is_fixed_tuple(class) {
             true => self.field_reps(class),
             false => match self.iterator_item(Rep::Object(class)) {
                 Some(from) => vec![from],
@@ -1020,12 +1020,12 @@ impl Lowering<'_, '_> {
             return false;
         };
         if self.is_tuple_like(to) && self.is_tuple_like(from) {
-            let items = |class| match self.is_tuple(class) {
+            let items = |class| match self.is_fixed_tuple(class) {
                 true => self.field_reps(class),
                 false => vec![self.any_tuple_item(class)],
             };
             let (to_items, from_items) = (items(to), items(from));
-            if self.is_tuple(to) && self.is_tuple(from) {
+            if self.is_fixed_tuple(to) && self.is_fixed_tuple(from) {
                 return to_items.len() == from_items.len()
                     && (to_items.iter().zip(&from_items))
                         .all(|(to, from)| self.may_widen(*to, *from));

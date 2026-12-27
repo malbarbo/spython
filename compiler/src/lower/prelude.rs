@@ -235,7 +235,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let unit = self
             .prelude_unit("list")
             .expect("the module list of the prelude");
-        let object = self.list_class(rep).map(Rep::Object).expect("a list");
+        let object = self.list_or_none(rep).map(Rep::Object).expect("a list");
         self.prelude_for(&TextRange::default(), unit, "repr_of", &[object], &[])?
             .expect("the repr of a list");
         Ok(())

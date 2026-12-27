@@ -202,7 +202,7 @@ impl Lowering<'_, '_> {
         let site = self.site(node.range());
         let value = self.items_expr(iterable)?;
         // The checker gives the items of `()` no type.
-        if let Some(class) = self.tuple_object(value.rep())
+        if let Some(class) = self.fixed_tuple(value.rep())
             && self.is_empty_tuple(class)
         {
             return Ok((vec![Stmt::Expr(value)], None));

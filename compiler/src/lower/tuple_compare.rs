@@ -75,7 +75,7 @@ impl Lowering<'_, '_> {
         // A class of the program other than a tuple has the only `__eq__`
         // that takes a tuple of a fixed length.
         let method = |class| {
-            (self.prelude_file(class).is_none() && !self.is_tuple(class))
+            (self.prelude_file(class).is_none() && !self.is_fixed_tuple(class))
                 .then(|| self.eq_method(class, op))
                 .flatten()
         };
@@ -88,10 +88,9 @@ impl Lowering<'_, '_> {
             return self.special_eq(c, op, left, right, site);
         }
         let [left, right] = [left, right].map(|(value, _)| self.items_only(value));
-        if let (Some(ours), Some(theirs)) = (
-            self.tuple_object(left.rep()),
-            self.tuple_object(right.rep()),
-        ) {
+        if let (Some(ours), Some(theirs)) =
+            (self.fixed_tuple(left.rep()), self.fixed_tuple(right.rep()))
+        {
             let func = match op {
                 CmpOp::Eq | CmpOp::Ne => self.tuple_eq(ours, theirs)?,
                 _ => self.tuple_order(c, ours, theirs, op)?,
@@ -106,8 +105,8 @@ impl Lowering<'_, '_> {
             // A tuple of a fixed length becomes a tuple of the copy of
             // `Tuple` on the other side.
             let copy = self
-                .any_tuple_class(left.rep())
-                .or_else(|| self.any_tuple_class(right.rep()))
+                .any_tuple_or_none(left.rep())
+                .or_else(|| self.any_tuple_or_none(right.rep()))
                 .filter(|_| {
                     [left.rep(), right.rep()]
                         .iter()
@@ -238,7 +237,7 @@ impl Lowering<'_, '_> {
     /// `PyObject_RichCompareBool`. A method `__eq__` raises at `site`.
     fn item_eq(&self, ours: Read, theirs: Read, site: Site) -> Result<Expr, Error> {
         let (a, b) = (ours().rep(), theirs().rep());
-        if let (Some(class), Some(other)) = (self.tuple_object(a), self.tuple_object(b)) {
+        if let (Some(class), Some(other)) = (self.fixed_tuple(a), self.fixed_tuple(b)) {
             let func = self.tuple_eq(class, other)?;
             return Ok(generated_call(
                 func,
@@ -274,7 +273,7 @@ impl Lowering<'_, '_> {
                 // identity, and the rest compare as uniform values.
                 let rep = match self.join(a, b) {
                     Some(rep @ (Rep::Object(_) | Rep::ObjectOrNone(_) | Rep::Func(_)))
-                        if !self.holds_tuple(rep) =>
+                        if !self.holds_fixed_tuple(rep) =>
                     {
                         rep
                     }
@@ -312,7 +311,7 @@ impl Lowering<'_, '_> {
         op: CmpOp,
     ) -> Result<Expr, Error> {
         let (a, b) = (ours.rep(), theirs.rep());
-        if let (Some(class), Some(other)) = (self.tuple_object(a), self.tuple_object(b)) {
+        if let (Some(class), Some(other)) = (self.fixed_tuple(a), self.fixed_tuple(b)) {
             let func = self.tuple_order(node, class, other, op)?;
             return Ok(generated_call(
                 func,
@@ -379,11 +378,11 @@ impl Lowering<'_, '_> {
     /// `tuple[object, ...]`, as the tuple of `class` does, and the two
     /// compare item by item. A value of another type is not equal.
     fn uniform_tuple_eq(&self, class: ClassId) -> Result<FuncId, Error> {
-        let uniforms = self.uniform_tuple_class();
+        let uniforms = self.object_tuple_class();
         let own = || param(0, Rep::Object(class));
         let other = || param(1, Rep::Uniform);
         let held = || param(2, Rep::Uniform);
-        let same_class = if self.is_tuple(class) {
+        let same_class = if self.is_fixed_tuple(class) {
             let theirs = Expr::AsExact {
                 value: Box::new(other()),
                 class,
@@ -441,7 +440,7 @@ impl Lowering<'_, '_> {
         }
         let func = self.reserve(vec![Rep::Uniform, Rep::Uniform], Rep::Uniform);
         self.classes.borrow_mut().uniform_orders.insert(op, func);
-        let uniforms = self.uniform_tuple_class();
+        let uniforms = self.object_tuple_class();
         let held = |i: usize| param(i + 2, Rep::Uniform);
         let normalize = |i: usize| Stmt::Assign {
             targets: vec![Place::Local(VarId::new(i + 2))],

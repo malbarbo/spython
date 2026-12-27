@@ -258,7 +258,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if self.in_prelude() || !matches!(name, "count" | "index") {
             return Vec::new();
         }
-        let mut classes = match self.tuple_object(value.rep()) {
+        let mut classes = match self.fixed_tuple(value.rep()) {
             Some(class) if !self.replaces_tuple_method(class, name) => self.descendants(class),
             None if value.rep() == Rep::Uniform => {
                 let types = self.types_of(&attr.value);
@@ -407,7 +407,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let name = attr.attr.as_str();
         // A method or a field of a `NamedTuple` comes before the methods of
         // `tuple`.
-        if let Some(class) = self.tuple_object(receiver.rep())
+        if let Some(class) = self.fixed_tuple(receiver.rep())
             && !self.replaces_tuple_method(class, name)
         {
             // A `NamedTuple` that the conversion takes for a tuple of `class`
@@ -423,7 +423,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         // `sort` takes a key, and its items need an order, which a method
         // of `List` cannot ask of them.
-        if name == "sort" && self.list_object(receiver.rep()).is_some() {
+        if name == "sort" && self.list_only(receiver.rep()).is_some() {
             return self.list_sort(
                 call,
                 self.item_of(&attr.value),
@@ -686,7 +686,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let value = match arg.value() {
                 value if join => {
                     let items = self.items_expr(value)?;
-                    match self.list_class(items.rep()) {
+                    match self.list_or_none(items.rep()) {
                         Some(_) => items,
                         None => {
                             let it =

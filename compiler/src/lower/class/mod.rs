@@ -606,7 +606,7 @@ impl<'a, 'db> Classes<'a, 'db> {
                         optional: field.optional,
                     })
                     .collect(),
-                tuple: class.kind.is_tuple(),
+                tuple: class.kind.is_fixed_tuple(),
                 unset: *unset.get(id).expect("a class"),
                 members: {
                     let str = self.str_member.is_some() && class.base == self.str_member;
@@ -1055,9 +1055,9 @@ impl Kind {
         matches!(self, Kind::Dataclass(_))
     }
 
-    /// Returns `true` if an object of the class is a tuple, `false`
-    /// otherwise.
-    fn is_tuple(self) -> bool {
+    /// Returns `true` if an object of the class is a tuple of a fixed length
+    /// or of a `NamedTuple`, `false` otherwise.
+    fn is_fixed_tuple(self) -> bool {
         matches!(self, Kind::Tuple | Kind::NamedTuple)
     }
 
@@ -1258,13 +1258,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn is_empty_tuple(&self, class: ClassId) -> bool {
         let classes = self.classes.borrow();
         let declared = classes.get(class);
-        declared.kind.is_tuple() && declared.fields.is_empty()
+        declared.kind.is_fixed_tuple() && declared.fields.is_empty()
     }
 
     /// Returns `true` if `class` is the class of a tuple of a fixed length
     /// or a `NamedTuple`, `false` otherwise.
-    pub(super) fn is_tuple(&self, class: ClassId) -> bool {
-        self.classes.borrow().get(class).kind.is_tuple()
+    pub(super) fn is_fixed_tuple(&self, class: ClassId) -> bool {
+        self.classes.borrow().get(class).kind.is_fixed_tuple()
     }
 
     /// Returns `true` if `class` is a `NamedTuple`, `false` otherwise.

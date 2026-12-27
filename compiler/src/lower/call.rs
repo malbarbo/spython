@@ -781,7 +781,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn rest_class(&self, sig: &Sig<'a, '_>, rest: usize) -> ClassId {
         sig.params
             .get(rest)
-            .and_then(|rep| self.any_tuple_class(*rep))
+            .and_then(|rep| self.any_tuple_or_none(*rep))
             .expect("*args holds a tuple")
     }
 

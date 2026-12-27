@@ -339,7 +339,7 @@ impl Lowering<'_, '_> {
             Rep::Object(class)
                 if self.prelude_file(class).is_none()
                     && !self.is_enum(class)
-                    && !self.is_tuple(class) =>
+                    && !self.is_fixed_tuple(class) =>
             {
                 Ok(())
             }

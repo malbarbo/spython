@@ -388,7 +388,7 @@ impl<'a> Lowering<'a, '_> {
         (method, str_iter): (&str, PreludeClass),
         site: Site,
     ) -> Result<Expr, Error> {
-        if let Some(class) = self.tuple_object(value.rep()) {
+        if let Some(class) = self.fixed_tuple(value.rep()) {
             if self.is_empty_tuple(class) {
                 return Err(self.unsupported_type(node, "an iterable of this type"));
             }

@@ -322,7 +322,7 @@ impl Lowering<'_, '_> {
                 })
             }
             // The `str` of a list is its `repr`.
-            rep if self.list_class(rep).is_some() => self.repr_of(lowered, node, range),
+            rep if self.list_or_none(rep).is_some() => self.repr_of(lowered, node, range),
             Rep::Object(_) | Rep::ObjectOrNone(_) => {
                 self.shape_without_function(node, range, false)?;
                 let func = self

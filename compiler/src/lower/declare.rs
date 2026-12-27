@@ -433,7 +433,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             _ => item,
         };
-        let Some(class) = (self.tuple_object(item.rep()))
+        let Some(class) = (self.fixed_tuple(item.rep()))
             .filter(|class| self.field_reps(*class).len() == elts.len())
         else {
             return self.convert(item, rep, site);

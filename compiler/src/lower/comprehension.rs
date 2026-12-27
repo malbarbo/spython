@@ -23,7 +23,7 @@ impl<'a> Lowering<'a, '_> {
         comp: &ast::ExprListComp,
     ) -> Result<Expr, Error> {
         let rep = self.rep_of(expr_shape(self.model(), expr));
-        let Some(list) = rep.and_then(|rep| self.list_class(rep)) else {
+        let Some(list) = rep.and_then(|rep| self.list_or_none(rep)) else {
             return Err(self.unsupported_type(expr, "a list of this type"));
         };
         let rep = Rep::Object(list);

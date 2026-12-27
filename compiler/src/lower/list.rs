@@ -33,9 +33,9 @@ impl Lowering<'_, '_> {
         let class = match expr_shape(self.model(), expr) {
             Some(Shape::Union(types)) => types.into_iter().find_map(|shape| {
                 self.rep_of(Some(shape))
-                    .and_then(|rep| self.list_class(rep))
+                    .and_then(|rep| self.list_or_none(rep))
             }),
-            shape => self.rep_of(shape).and_then(|rep| self.list_class(rep)),
+            shape => self.rep_of(shape).and_then(|rep| self.list_or_none(rep)),
         };
         let Some(class) = class else {
             return Err(self.unsupported_type(list, "a list of this type"));
@@ -97,7 +97,7 @@ impl Lowering<'_, '_> {
         };
         if value.rep() == list.1 {
             stmts.push(put("extend", value));
-        } else if let Some(tuple) = self.tuple_object(value.rep()) {
+        } else if let Some(tuple) = self.fixed_tuple(value.rep()) {
             let held = self.hold(stmts, value);
             for i in self.field_ids(tuple) {
                 let field = self.field_at(read(held), tuple, i);
@@ -272,7 +272,10 @@ impl Lowering<'_, '_> {
         let Rep::Object(class) = value.rep() else {
             return self.extend_list(stmts, list, (node, value), site);
         };
-        if self.prelude_file(class).is_some() || self.is_tuple(class) || has(class, "__iter__") {
+        if self.prelude_file(class).is_some()
+            || self.is_fixed_tuple(class)
+            || has(class, "__iter__")
+        {
             return self.extend_list(stmts, list, (node, value), site);
         }
         let mut classes = self.descendants(class).into_iter();
@@ -336,7 +339,7 @@ impl Lowering<'_, '_> {
     /// starred empty tuple puts no item in a display, and it has no type of
     /// item to iterate with.
     fn is_empty_tuple_value(&self, value: &Expr) -> bool {
-        self.tuple_object(value.rep())
+        self.fixed_tuple(value.rep())
             .is_some_and(|class| self.is_empty_tuple(class))
     }
 
@@ -379,7 +382,7 @@ impl Lowering<'_, '_> {
     pub(super) fn list_builtin(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let class = self
             .rep_of(expr_shape(self.model(), call))
-            .and_then(|rep| self.list_class(rep))
+            .and_then(|rep| self.list_or_none(rep))
             .ok_or_else(|| self.unsupported_type(call, "a list of this type"))?;
         match (&call.arguments.args[..], &call.arguments.keywords[..]) {
             ([], []) => self.list_of_items(class, &[], self.site(call.range())),
@@ -403,7 +406,7 @@ impl Lowering<'_, '_> {
     /// The copy of the class `List` of the prelude whose objects `rep`
     /// holds, which may hold `None` too, and `None` for a rep of another
     /// type.
-    pub(super) fn list_class(&self, rep: Rep) -> Option<ClassId> {
+    pub(super) fn list_or_none(&self, rep: Rep) -> Option<ClassId> {
         rep.class()
             .filter(|class| self.is_prelude_class(*class, PreludeClass::List))
     }
@@ -418,9 +421,9 @@ impl Lowering<'_, '_> {
 
     /// The copy of the class `List` of the prelude whose objects `rep`
     /// holds, and `None` for a rep that may hold `None` or of another type.
-    pub(super) fn list_object(&self, rep: Rep) -> Option<ClassId> {
+    pub(super) fn list_only(&self, rep: Rep) -> Option<ClassId> {
         match rep {
-            Rep::Object(_) => self.list_class(rep),
+            Rep::Object(_) => self.list_or_none(rep),
             _ => None,
         }
     }
@@ -428,7 +431,7 @@ impl Lowering<'_, '_> {
     /// The rep of each item of a list of `rep`, which may hold `None` too,
     /// and `None` for a rep of another type.
     pub(super) fn list_item_of(&self, rep: Rep) -> Option<Rep> {
-        let args = self.copy_args(self.list_class(rep)?)?;
+        let args = self.copy_args(self.list_or_none(rep)?)?;
         Some(args.first().expect("the type of the items").rep)
     }
 }

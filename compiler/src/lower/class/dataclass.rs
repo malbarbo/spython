@@ -664,7 +664,7 @@ impl<'a> Lowering<'a, '_> {
     /// a field of `rep` gives, and `None` for another rep.
     pub(super) fn factory_class(&self, rep: Rep) -> Option<ClassId> {
         let class = rep.class()?;
-        (self.list_class(Rep::Object(class)).is_some()
+        (self.list_or_none(Rep::Object(class)).is_some()
             || self.is_prelude_class(class, PreludeClass::Dict)
             || self.is_prelude_class(class, PreludeClass::Set))
         .then_some(class)
@@ -674,7 +674,7 @@ impl<'a> Lowering<'a, '_> {
     /// `dict` or `set`, at `site`.
     pub(in crate::lower) fn factory_value(&self, rep: Rep, site: Site) -> Expr {
         let class = self.factory_class(rep).expect("a field of a factory");
-        let value = if self.list_class(Rep::Object(class)).is_some() {
+        let value = if self.list_or_none(Rep::Object(class)).is_some() {
             self.new_done(class, [Vec::new()], site)
         } else {
             self.new_copy(class, Vec::new(), site)

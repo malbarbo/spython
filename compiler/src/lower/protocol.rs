@@ -909,7 +909,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // A tuple of a fixed length goes as a tuple of the copy of
             // `Tuple`, since the class of the tuple has no methods.
             let object = match object.rep().class() {
-                Some(class) if !program && self.is_tuple(class) => self
+                Some(class) if !program && self.is_fixed_tuple(class) => self
                     .as_tuple_of(object)
                     .map(|(_, object)| object)
                     .ok_or_else(|| unsupported(&node, refusal))?,

@@ -512,8 +512,8 @@ impl<'a> Lowering<'a, '_> {
     fn in_tuple_of(&self, from: Rep, to: Rep) -> Rep {
         match (from.class(), to.class()) {
             (Some(class), Some(target))
-                if self.is_tuple(class)
-                    && self.is_tuple(target)
+                if self.is_fixed_tuple(class)
+                    && self.is_fixed_tuple(target)
                     && !self.descends(target, class) =>
             {
                 match to {

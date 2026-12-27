@@ -56,7 +56,7 @@ impl Lowering<'_, '_> {
             (Some(_), Rep::Int | Rep::Float | Rep::Uniform) if numbers() => "sum_numbers",
             (_, Rep::Bool) => return Err(unsupported(call, "sum with a start of bool")),
             // The checker says that the uniform items are lists.
-            (Some(_), start) if self.list_class(start).is_some() => "sum_lists",
+            (Some(_), start) if self.list_or_none(start).is_some() => "sum_lists",
             (Some(_), _) => {
                 return Err(self.unsupported_type(arg, "sum of an iterable of this type"));
             }
@@ -203,7 +203,7 @@ impl Lowering<'_, '_> {
         let value = self.hold(&mut stmts, self.items_expr(arg)?);
         let item = self.item_of(arg);
         let (key, reverse) = self.sort_options(&mut stmts, call, item)?;
-        if self.list_class(value.1).is_some() {
+        if self.list_or_none(value.1).is_some() {
             let sorted = self.sort_call(call, value, key, reverse, true)?;
             return Ok(Expr::block(stmts, sorted));
         }

@@ -134,7 +134,7 @@ impl<'a> Lowering<'a, '_> {
                 value: Box::new(value()),
                 class,
             };
-            let len = if self.tuple_object(Rep::Object(class)).is_some() {
+            let len = if self.fixed_tuple(Rep::Object(class)).is_some() {
                 self.len_arm(object)
             } else if let Some(func) = self.method_func(class, "__len__") {
                 let len = as_int(self.call_own(func, object, Vec::new(), Site::Caller));

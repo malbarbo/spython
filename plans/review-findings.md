@@ -1131,13 +1131,6 @@ is the rest.
   Proposal: Rename it to `takes_one_more`, with the docstring 'Takes one more
   item of `it` and drops it. Returns `True` if there was one, `False`
   otherwise.', in iterators.py and tuple.py.
-- **R085**, low, `compiler/src/lower/tuple.rs:1500`: holds_tuple answers false
-  for a tuple[T, ...], against its name and its doc.
-  Also: `compiler/src/lower/tuple.rs:1293`, `compiler/src/lower/tuple.rs:41`,
-  `compiler/src/lower/expr.rs:2579`.
-  Proposal: Rename is_tuple to is_fixed_tuple, tuple_object to fixed_tuple and
-  holds_tuple to holds_fixed_tuple, with 'of a fixed length' in each doc.
-  tuple_copy and is_tuple_like stay.
 - **R100**, low, `compiler/src/lower/consumer.rs:142`: The names of four
   functions of the prelude are built by adding _from to another name.
   Also: `compiler/src/lower/consumer.rs:442`.
@@ -1201,16 +1194,6 @@ is the rest.
   `compiler/prelude/__spython_prelude__/str.py:314`,
   `compiler/prelude/__spython_prelude__/str.py:895`.
   Proposal: Delete found_at_most and call `starts_at(s, old, i, n)` in replace.
-- **R238**, low, `compiler/src/lower/mod.rs:3544`: The four functions that give
-  the list or tuple class of a rep follow no common rule.
-  Also: `compiler/src/lower/mod.rs:3559`, `compiler/src/lower/mod.rs:3567`,
-  `compiler/src/lower/tuple.rs:41`, `compiler/src/lower/tuple.rs:51` and 1
-  more.
-  Proposal: Rename in one mechanical commit: `list_class(rep)` to
-  `list_or_none(rep)`, `list_object` to `list_only`, `tuple_copy` to
-  `any_tuple_or_none`, `tuple_object` to `fixed_tuple`, `list_copy()` to
-  `list_class()`, and `uniform_copy()` to `object_tuple_class()`, as it gives
-  `tuple[object, ...]`.
 - **R239**, low, `compiler/src/lower/prelude.rs:35`: "special" is both a method
   of an operator and a builtin method that the compiler lowers itself.
   Also: `compiler/src/lower/prelude.rs:214`,

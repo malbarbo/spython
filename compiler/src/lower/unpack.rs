@@ -227,10 +227,10 @@ impl Lowering<'_, '_> {
     fn sequence(&self, rep: Rep) -> Option<Sequence> {
         match rep {
             Rep::Str => Some(Sequence::Str),
-            Rep::Object(class) if self.any_tuple_class(rep).is_some() => {
+            Rep::Object(class) if self.any_tuple_or_none(rep).is_some() => {
                 Some(Sequence::Tuple(class))
             }
-            Rep::Object(class) if self.list_object(rep).is_some() => Some(Sequence::List(class)),
+            Rep::Object(class) if self.list_only(rep).is_some() => Some(Sequence::List(class)),
             _ => None,
         }
     }
@@ -241,7 +241,7 @@ impl Lowering<'_, '_> {
     fn is_other_iterable(&self, value: &Expr) -> bool {
         let rep = value.rep();
         self.has_program_method(value, "__iter__")
-            || self.tuple_object(rep).is_none() && self.sequence(rep).is_none()
+            || self.fixed_tuple(rep).is_none() && self.sequence(rep).is_none()
     }
 
     /// The item of `value` for each target of `target`, which the code at
@@ -267,7 +267,7 @@ impl Lowering<'_, '_> {
         }
         let rep = value.rep();
         let held = self.reread(stmts, value);
-        let items = match self.tuple_object(rep) {
+        let items = match self.fixed_tuple(rep) {
             Some(class) => self.fields_of(target, class, &held)?,
             None => {
                 let sequence = self
@@ -471,7 +471,7 @@ impl Lowering<'_, '_> {
             let name = star.value.as_name_expr()?;
             Some(self.find_var(name.id.as_str())?.1)
         })?;
-        self.list_object(rep)
+        self.list_only(rep)
     }
 
     /// The field `name` of `list`, a list of the copy `class` of `List`.

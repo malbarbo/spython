@@ -189,7 +189,7 @@ impl<'a> Lowering<'a, '_> {
     /// a way of its own, as a tuple, a `dict`, a `list` and a `range` do,
     /// `false` otherwise.
     fn percent_own(&self, class: ClassId) -> bool {
-        self.is_tuple(class)
+        self.is_fixed_tuple(class)
             || self.percent_copy(class).is_some()
             || self.program_method(class, "__getitem__").is_some()
     }
@@ -198,9 +198,9 @@ impl<'a> Lowering<'a, '_> {
     /// `%` from an object of `class`, a copy of a class of the prelude.
     fn percent_copy(&self, class: ClassId) -> Option<&'static str> {
         let rep = Rep::Object(class);
-        if self.any_tuple_class(rep).is_some() {
+        if self.any_tuple_or_none(rep).is_some() {
             Some("percent_tuple")
-        } else if self.list_class(rep).is_some() {
+        } else if self.list_or_none(rep).is_some() {
             Some("percent_list")
         } else if self.is_prelude_class(class, PreludeClass::Dict) {
             Some("percent_dict")
@@ -226,7 +226,7 @@ impl<'a> Lowering<'a, '_> {
         if let Some(method) = self.program_method(class, "__getitem__") {
             return self.percent_keyed(node, (template, object), (class, method), site);
         }
-        if !self.is_tuple(class) {
+        if !self.is_fixed_tuple(class) {
             return self.percent_one(node, template, object, site);
         }
         // Each item of a tuple of a fixed length goes to the template in

@@ -140,7 +140,7 @@ impl<'a> Lowering<'a, '_> {
         sub: &ast::ExprSubscript,
         value: Expr,
     ) -> Result<Expr, Error> {
-        if let Some(class) = self.tuple_object(value.rep()) {
+        if let Some(class) = self.fixed_tuple(value.rep()) {
             return self.tuple_item(sub, value, class);
         }
         if let Some(class) = value.rep().class()
@@ -149,21 +149,21 @@ impl<'a> Lowering<'a, '_> {
         {
             let sliced = self.copy_slice(sub, value, slice)?;
             // The checker may know the length of a slice of a tuple.
-            let rep = (self.any_tuple_class(sliced.rep()))
+            let rep = (self.any_tuple_or_none(sliced.rep()))
                 .and_then(|_| self.rep_of(expr_shape(self.model(), expr)))
-                .filter(|rep| self.tuple_object(*rep).is_some());
+                .filter(|rep| self.fixed_tuple(*rep).is_some());
             return match rep {
                 Some(rep) => (self.coerce(sliced, rep))
                     .ok_or_else(|| self.unsupported_type(expr, "a slice of this type")),
                 None => Ok(sliced),
             };
         }
-        if self.any_tuple_class(value.rep()).is_some() {
+        if self.any_tuple_or_none(value.rep()).is_some() {
             let index = self.int_operand(&sub.slice)?;
             return self.special_getitem(sub, value, index);
         }
         if value.rep().class().is_some() {
-            let index = match self.list_object(value.rep()) {
+            let index = match self.list_only(value.rep()) {
                 Some(_) => self.int_operand(&sub.slice)?,
                 None => self.expr(&sub.slice)?,
             };
@@ -249,7 +249,7 @@ impl<'a> Lowering<'a, '_> {
     /// target.
     fn delete_item_of(&self, target: &ast::ExprSubscript, object: Expr) -> Result<Stmt, Error> {
         if let ast::Expr::Slice(slice) = &*target.slice {
-            if self.list_object(object.rep()).is_none() {
+            if self.list_only(object.rep()).is_none() {
                 return Err(unsupported(target, "a del of this target"));
             }
             let name = match slice.step {
@@ -275,7 +275,7 @@ impl<'a> Lowering<'a, '_> {
     /// `__index__` itself.
     fn item_index(&self, container: &Expr, target: &ast::ExprSubscript) -> Result<Expr, Error> {
         let index = self.expr(&target.slice)?;
-        if self.list_object(container.rep()).is_some() && !self.indexes(index.rep()) {
+        if self.list_only(container.rep()).is_some() && !self.indexes(index.rep()) {
             return self.int_value(index, &*target.slice);
         }
         Ok(index)
@@ -320,7 +320,7 @@ impl<'a> Lowering<'a, '_> {
         container: Expr,
     ) -> Result<Stmt, Error> {
         if let ast::Expr::Slice(slice) = &*target.slice
-            && self.list_object(container.rep()).is_some()
+            && self.list_only(container.rep()).is_some()
         {
             return self.assign_slice(target, slice, container, value);
         }
@@ -423,7 +423,7 @@ impl<'a> Lowering<'a, '_> {
         slice: &ast::ExprSlice,
         container: Expr,
     ) -> Result<Stmt, Error> {
-        if self.list_object(container.rep()).is_none() {
+        if self.list_only(container.rep()).is_none() {
             return Err(self.unsupported_type_of(
                 target,
                 "an operator with assignment on a slice of this type",

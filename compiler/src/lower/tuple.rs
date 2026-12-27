@@ -47,11 +47,11 @@ pub(super) struct TupleFuncs {
 }
 
 impl Lowering<'_, '_> {
-    /// The class of the tuple that `rep` holds, and `None` for a rep of
-    /// another type or one that may hold `None` too.
-    pub(super) fn tuple_object(&self, rep: Rep) -> Option<ClassId> {
+    /// The class of the tuple of a fixed length that `rep` holds, and `None`
+    /// for a rep of another type or one that may hold `None` too.
+    pub(super) fn fixed_tuple(&self, rep: Rep) -> Option<ClassId> {
         match rep {
-            Rep::Object(class) if self.is_tuple(class) => Some(class),
+            Rep::Object(class) if self.is_fixed_tuple(class) => Some(class),
             _ => None,
         }
     }
@@ -59,7 +59,7 @@ impl Lowering<'_, '_> {
     /// The class `Tuple` of the prelude, the one of a `tuple[T, ...]`, when
     /// `rep` holds its objects, which may hold `None` too, and `None` for a
     /// rep of another type.
-    pub(super) fn any_tuple_class(&self, rep: Rep) -> Option<ClassId> {
+    pub(super) fn any_tuple_or_none(&self, rep: Rep) -> Option<ClassId> {
         rep.class()
             .filter(|class| self.is_prelude_class(*class, PreludeClass::Tuple))
     }
@@ -67,7 +67,7 @@ impl Lowering<'_, '_> {
     /// Returns `true` if `class` is the class of a tuple of a fixed length
     /// or `Tuple`, `false` otherwise.
     pub(super) fn is_tuple_like(&self, class: ClassId) -> bool {
-        self.is_tuple(class) || self.any_tuple_class(Rep::Object(class)).is_some()
+        self.is_fixed_tuple(class) || self.any_tuple_or_none(Rep::Object(class)).is_some()
     }
 
     /// The rep of the items of a tuple of `class`, a `Tuple`.
@@ -98,7 +98,7 @@ impl Lowering<'_, '_> {
         node: &ast::Expr,
         value: Expr,
     ) -> Result<(ClassId, Expr), Error> {
-        let class = self.uniform_tuple_class();
+        let class = self.object_tuple_class();
         let value = self
             .items_as(value, class)
             .ok_or_else(|| self.unsupported_type(node, "a tuple of this type"))?;
@@ -255,30 +255,30 @@ impl Lowering<'_, '_> {
                 let operands = [left.rep(), right.rep()];
                 operands
                     .into_iter()
-                    .find(|rep| self.any_tuple_class(*rep).is_some())
+                    .find(|rep| self.any_tuple_or_none(*rep).is_some())
             })
             .ok_or_else(|| unsupported(expr, "an operator on tuples"))?;
         let site = self.site(expr.range());
         let mut stmts = Vec::new();
         let [left, right] = [left, right].map(|side| self.hold(&mut stmts, self.items_only(side)));
-        let value = match (op, self.tuple_object(rep), self.any_tuple_class(rep)) {
+        let value = match (op, self.fixed_tuple(rep), self.any_tuple_or_none(rep)) {
             (ast::Operator::Add, Some(target), _) => {
                 let mut fields = Vec::new();
                 for (side, node) in [(left, left_node), (right, right_node)] {
                     // The checker narrows a variable of `tuple[int, ...]` to
                     // the type of its value.
-                    let side = match self.tuple_object(side.1) {
+                    let side = match self.fixed_tuple(side.1) {
                         Some(_) => side,
                         None => {
                             let fixed = self
                                 .rep_of(expr_shape(self.model(), node))
-                                .filter(|rep| self.tuple_object(*rep).is_some())
+                                .filter(|rep| self.fixed_tuple(*rep).is_some())
                                 .and_then(|rep| self.coerce(read(side), rep))
                                 .ok_or_else(|| unsupported(expr, "an operator on tuples"))?;
                             self.hold(&mut stmts, fixed)
                         }
                     };
-                    let class = self.tuple_object(side.1).expect("a tuple");
+                    let class = self.fixed_tuple(side.1).expect("a tuple");
                     for field in self.field_ids(class) {
                         fields.push(self.field_at(read(side), class, field));
                     }
@@ -296,11 +296,11 @@ impl Lowering<'_, '_> {
             }
             // The checker knows the length of the result of `() * n`.
             (ast::Operator::Mult, Some(target), _) => {
-                let side = match self.tuple_object(left.1) {
+                let side = match self.fixed_tuple(left.1) {
                     Some(_) => left,
                     None => right,
                 };
-                let class = self.tuple_object(side.1).expect("a tuple");
+                let class = self.fixed_tuple(side.1).expect("a tuple");
                 let items = self.field_reps(class);
                 let reps = self.field_reps(target);
                 if !reps.is_empty() && items.is_empty() {
@@ -329,7 +329,7 @@ impl Lowering<'_, '_> {
                 generated_call(add, vec![convert(left)?, convert(right)?], rep, site)
             }
             (ast::Operator::Mult, None, Some(copy)) => {
-                let (tuple, count, name) = match self.tuple_object(left.1) {
+                let (tuple, count, name) = match self.fixed_tuple(left.1) {
                     Some(_) => (left, right, "__mul__"),
                     None => (right, left, "__rmul__"),
                 };
@@ -375,7 +375,7 @@ impl Lowering<'_, '_> {
 
     /// The `tuple[object, ...]` that two tuples of other types become, to
     /// compare as uniform values.
-    pub(super) fn uniform_tuple_class(&self) -> ClassId {
+    pub(super) fn object_tuple_class(&self) -> ClassId {
         self.prelude_class(PreludeClass::Tuple)
     }
 
@@ -385,7 +385,7 @@ impl Lowering<'_, '_> {
         let starred = tuple.elts.iter().any(ast::Expr::is_starred_expr);
         let rep = self.rep_of(shape.clone());
         if starred {
-            return match (shape, rep.and_then(|rep| self.tuple_object(rep))) {
+            return match (shape, rep.and_then(|rep| self.fixed_tuple(rep))) {
                 (_, Some(class)) => self.spread_tuple(class, tuple),
                 (Some(Shape::TupleOf(item)), _) => self.starred_tuple(expr, tuple, rep, *item),
                 (Some(Shape::Tuple(items)), _) => {
@@ -413,8 +413,8 @@ impl Lowering<'_, '_> {
     /// another type.
     fn item_reps(&self, rep: Rep, count: usize) -> Option<Vec<Rep>> {
         match rep {
-            Rep::Object(class) if self.is_tuple(class) => Some(self.field_reps(class)),
-            Rep::Object(class) if self.any_tuple_class(rep).is_some() => {
+            Rep::Object(class) if self.is_fixed_tuple(class) => Some(self.field_reps(class)),
+            Rep::Object(class) if self.any_tuple_or_none(rep).is_some() => {
                 Some(vec![self.any_tuple_item(class); count])
             }
             _ => None,
@@ -429,7 +429,7 @@ impl Lowering<'_, '_> {
             .map(|(item, rep)| self.coerce(item, rep))
             .collect::<Option<_>>()?;
         let class = rep.class()?;
-        Some(match self.is_tuple(class) {
+        Some(match self.is_fixed_tuple(class) {
             true => self.new_tuple(class, items),
             false => self.any_tuple_of(class, items),
         })
@@ -450,7 +450,7 @@ impl Lowering<'_, '_> {
         let rep = rep.ok_or_else(unsupported_here)?;
         let list = self
             .rep_of(Some(Shape::List(Box::new(item))))
-            .and_then(|rep| self.list_class(rep))
+            .and_then(|rep| self.list_or_none(rep))
             .ok_or_else(unsupported_here)?;
         let list = self.list_of_items(list, &tuple.elts, self.site(expr.range()))?;
         let value = self.module_call(expr, "tuple", "list_tuple", vec![list])?;
@@ -489,7 +489,7 @@ impl Lowering<'_, '_> {
                     text.chars()
                         .map(|char| Expr::Str(char.to_string()))
                         .collect()
-                } else if let Some(spread) = self.tuple_object(value.rep()) {
+                } else if let Some(spread) = self.fixed_tuple(value.rep()) {
                     let held = self.hold(&mut stmts, value);
                     self.field_ids(spread)
                         .map(|i| self.field_at(read(held), spread, i))
@@ -524,7 +524,7 @@ impl Lowering<'_, '_> {
 
     fn unset_in(&self, rep: Rep, around: &mut Vec<ClassId>) -> Expr {
         match rep {
-            Rep::Object(class) if self.is_tuple(class) && !around.contains(&class) => {
+            Rep::Object(class) if self.is_fixed_tuple(class) && !around.contains(&class) => {
                 around.push(class);
                 let fields = (self.field_reps(class).into_iter())
                     .map(|rep| self.unset_in(rep, around))
@@ -655,8 +655,8 @@ impl Lowering<'_, '_> {
         if !plain || !self.is_tuple_like(target) {
             return None;
         }
-        if self.is_tuple(class)
-            && self.is_tuple(target)
+        if self.is_fixed_tuple(class)
+            && self.is_fixed_tuple(target)
             && !self.may_be_named(target)
             && let Expr::New { fields, .. } = value
         {
@@ -733,7 +733,9 @@ impl Lowering<'_, '_> {
             Expr::IfElse { then, else_, .. } => {
                 self.is_new_plain_tuple(then) && self.is_new_plain_tuple(else_)
             }
-            Expr::New { class, .. } => self.is_tuple(*class) && !self.is_named_tuple_class(*class),
+            Expr::New { class, .. } => {
+                self.is_fixed_tuple(*class) && !self.is_named_tuple_class(*class)
+            }
             _ => false,
         }
     }
@@ -752,7 +754,7 @@ impl Lowering<'_, '_> {
         if let Some(func) = self.tuple_funcs.conversions.borrow().get(&(class, target)) {
             return *func;
         }
-        let body = match (self.is_tuple(class), self.is_tuple(target)) {
+        let body = match (self.is_fixed_tuple(class), self.is_fixed_tuple(target)) {
             (true, true) => self.fields_conversion(class, target),
             (true, false) => self
                 .items_of_fields(class, self.any_tuple_item(target))
@@ -894,10 +896,10 @@ impl Lowering<'_, '_> {
         )
     }
 
-    /// Returns `true` if `rep` holds tuples, which may be `None` too,
-    /// `false` otherwise.
-    pub(super) fn holds_tuple(&self, rep: Rep) -> bool {
-        rep.class().is_some_and(|class| self.is_tuple(class))
+    /// Returns `true` if `rep` holds tuples of a fixed length, which may be
+    /// `None` too, `false` otherwise.
+    pub(super) fn holds_fixed_tuple(&self, rep: Rep) -> bool {
+        rep.class().is_some_and(|class| self.is_fixed_tuple(class))
     }
 
     /// The length of `operand`, a tuple of `class`, which runs.
@@ -920,7 +922,7 @@ impl Lowering<'_, '_> {
         let arg = match (&call.arguments.args[..], &call.arguments.keywords[..]) {
             ([], []) => {
                 let class = self
-                    .tuple_object(rep)
+                    .fixed_tuple(rep)
                     .ok_or_else(|| self.unsupported_type(call, "a tuple of this type"))?;
                 return Ok(self.new_tuple(class, Vec::new()));
             }
@@ -930,7 +932,7 @@ impl Lowering<'_, '_> {
         let value = self.items_expr(arg)?;
         let value = match value.rep() {
             Rep::Object(class) if self.is_plain_tuple(class) => value,
-            rep if self.list_class(rep).is_some() => {
+            rep if self.list_or_none(rep).is_some() => {
                 self.module_call(call, "tuple", "list_tuple", vec![value])?
             }
             _ => {

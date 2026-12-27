@@ -158,7 +158,7 @@ impl Lowering<'_, '_> {
     /// `list[int]` and a `list[bool]`.
     fn mixed_concat(&self, expr: &ast::Expr, left: Expr, right: Expr) -> Result<Expr, Error> {
         let rep = self.rep_of(expr_shape(self.model(), expr));
-        let Some(class) = rep.and_then(|rep| self.list_class(rep)) else {
+        let Some(class) = rep.and_then(|rep| self.list_or_none(rep)) else {
             return Err(self.unsupported_type(expr, "a list of this type"));
         };
         let mut stmts = Vec::new();
@@ -193,8 +193,8 @@ impl Lowering<'_, '_> {
         }
         if let (ast::Operator::Add, Some(xs), Some(ys)) = (
             b.op,
-            self.list_class(left.rep()),
-            self.list_class(right.rep()),
+            self.list_or_none(left.rep()),
+            self.list_or_none(right.rep()),
         ) && xs != ys
         {
             return self.mixed_concat(expr, left, right);
@@ -360,7 +360,7 @@ impl Lowering<'_, '_> {
                 this.contains(&owned, (sub, &left), (s, &right))
             });
         }
-        if let Some(class) = self.tuple_object(s.rep()) {
+        if let Some(class) = self.fixed_tuple(s.rep()) {
             return self.tuple_contains(sub, s, (class, self.site(c.range())));
         }
         if self.flag_of(right).is_some() {
@@ -439,7 +439,7 @@ impl Lowering<'_, '_> {
         }
         if operands
             .iter()
-            .any(|(lowered, _)| self.holds_tuple(lowered.rep()))
+            .any(|(lowered, _)| self.holds_fixed_tuple(lowered.rep()))
         {
             return self.tuple_compare(c, ops, operands);
         }
@@ -565,7 +565,7 @@ impl Lowering<'_, '_> {
     /// Returns `true` if a value of `rep` is a `str`, a list or a tuple,
     /// which `*` repeats, `false` otherwise.
     fn is_sequence(&self, rep: Rep) -> bool {
-        rep == Rep::Str || self.list_class(rep).is_some() || self.tuple_object(rep).is_some()
+        rep == Rep::Str || self.list_or_none(rep).is_some() || self.fixed_tuple(rep).is_some()
     }
 
     /// `left * right` of `node`, where one operand is a `str`, a list or a
@@ -644,7 +644,7 @@ impl Lowering<'_, '_> {
         {
             return self.index_repeat(node, augmented, (left, left_node), (right, right_node));
         }
-        if self.tuple_object(left.rep()).is_some() || self.tuple_object(right.rep()).is_some() {
+        if self.fixed_tuple(left.rep()).is_some() || self.fixed_tuple(right.rep()).is_some() {
             return self.tuple_binary(node, op, (left, left_node), (right, right_node));
         }
         if left.rep().class().is_some() || right.rep().class().is_some() {

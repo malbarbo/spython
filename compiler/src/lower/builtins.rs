@@ -295,7 +295,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         match value.rep() {
             Rep::Object(class) | Rep::ObjectOrNone(class) => {
                 self.shape_without_function(arg, call.range(), false)?;
-                if self.list_class(value.rep()).is_some() {
+                if self.list_or_none(value.rep()).is_some() {
                     self.list_repr_func(value.rep())?;
                 }
                 self.class_conversion(class, false);
@@ -325,7 +325,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(call, "this call of len"));
         };
         let operand = self.items_expr(arg)?;
-        if let Some(class) = self.tuple_object(operand.rep()) {
+        if let Some(class) = self.fixed_tuple(operand.rep()) {
             return Ok(self.tuple_len(operand, class));
         }
         if self.flag_of(arg).is_some() {
@@ -748,7 +748,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 site,
             },
             Rep::Str => self.prelude_call_at("str", "repr_of", vec![value], site)?,
-            rep if self.list_class(rep).is_some() => self.list_repr(value, site)?,
+            rep if self.list_or_none(rep).is_some() => self.list_repr(value, site)?,
             // An object may be null.
             Rep::Object(class) | Rep::ObjectOrNone(class) => generated_call(
                 self.or_none_conversion(class, true)?,

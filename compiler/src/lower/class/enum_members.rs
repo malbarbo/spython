@@ -280,7 +280,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     // whose items may be uniform values.
                     let Some(class) = self
                         .rep_of(expr_shape(self.model(), &**value))
-                        .and_then(|rep| self.tuple_object(rep))
+                        .and_then(|rep| self.fixed_tuple(rep))
                     else {
                         return Err(unsupported(&**value, "a member of an Enum with this value"));
                     };

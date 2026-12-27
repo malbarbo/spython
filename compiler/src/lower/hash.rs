@@ -148,7 +148,7 @@ impl Lowering<'_, '_> {
             Source::Method(_) | Source::Name(_) | Source::Copy(_) => true,
             Source::Fields(owner) if !seen.insert(owner) => true,
             // The checker gives no type to the items of a class of a tuple.
-            Source::Fields(owner) if self.is_tuple(owner) => self
+            Source::Fields(owner) if self.is_fixed_tuple(owner) => self
                 .field_reps(owner)
                 .into_iter()
                 .all(|rep| self.rep_hashable(rep, seen)),

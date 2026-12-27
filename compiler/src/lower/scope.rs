@@ -514,7 +514,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .map(|items| (items.name.clone(), items.item.clone()))?;
         let (var, held) = self.find_var(&name).expect("the variable of *args");
         let rep = (self.rep_of(Some(Shape::TupleOf(Box::new(item))))).expect("a tuple");
-        let class = self.any_tuple_class(rep).expect("*args holds a tuple");
+        let class = self.any_tuple_or_none(rep).expect("*args holds a tuple");
         let item = self.any_tuple_item(class);
         let items = (first..first + count)
             .map(|i| {

@@ -205,13 +205,13 @@ impl Lowering<'_, '_> {
             // A uniform item finds its order by its class when the program
             // runs, and `richcompare` raises `TypeError` without one.
             Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::Uniform => true,
-            Rep::Object(class) if self.is_tuple(class) => self
+            Rep::Object(class) if self.is_fixed_tuple(class) => self
                 .field_reps(class)
                 .into_iter()
                 .all(|item| self.orders(item, op)),
             // The items of a copy of the prelude are uniform values.
             Rep::Object(_)
-                if self.any_tuple_class(item).is_some() || self.list_class(item).is_some() =>
+                if self.any_tuple_or_none(item).is_some() || self.list_or_none(item).is_some() =>
             {
                 true
             }
@@ -251,7 +251,7 @@ impl Lowering<'_, '_> {
         // their items.
         if let [Rep::Object(class), Rep::Object(other)] = reps
             && class == other
-            && self.list_class(reps[0]).is_some()
+            && self.list_or_none(reps[0]).is_some()
         {
             // The function of the prelude has the name of the method, as
             // `lt` for `__lt__`.
@@ -262,7 +262,7 @@ impl Lowering<'_, '_> {
         // type of variable length.
         if let [Rep::Object(class), Rep::Object(other)] = reps
             && class == other
-            && self.any_tuple_class(reps[0]).is_some()
+            && self.any_tuple_or_none(reps[0]).is_some()
         {
             return self.any_tuple_order(node, op, left.0, right.0, site);
         }
@@ -271,7 +271,7 @@ impl Lowering<'_, '_> {
                 .into_iter()
                 .any(|class| self.method_func(class, name).is_some())
         };
-        if reps.iter().any(|rep| self.list_class(*rep).is_some())
+        if reps.iter().any(|rep| self.list_or_none(*rep).is_some())
             && !has(reps[0], name)
             && !has(reps[1], reflected)
         {
@@ -451,7 +451,7 @@ impl Lowering<'_, '_> {
     /// an `int` or a list, `false` otherwise.
     fn is_builtin(&self, rep: Rep) -> bool {
         match rep {
-            Rep::Object(class) => self.prelude_file(class).is_some() || self.is_tuple(class),
+            Rep::Object(class) => self.prelude_file(class).is_some() || self.is_fixed_tuple(class),
             Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::None => true,
             _ => false,
         }
@@ -559,7 +559,7 @@ impl Lowering<'_, '_> {
             && classes
                 .iter()
                 .chain(others)
-                .any(|class| self.is_tuple(*class));
+                .any(|class| self.is_fixed_tuple(*class));
         let with = classes
             .iter()
             .filter(|class| {
@@ -692,7 +692,7 @@ impl Lowering<'_, '_> {
         let mut arms = Vec::new();
         for &class in classes {
             let mut then = Vec::new();
-            if self.list_object(Rep::Object(class)).is_some() && others.contains(&class) {
+            if self.list_only(Rep::Object(class)).is_some() && others.contains(&class) {
                 let args = vec![exact(0, class), exact(1, class)];
                 let value = self.list_call_at(node, name, args, Site::Caller)?;
                 then.push((class, vec![Stmt::Return(Some(self.uniform(value)))]));
@@ -806,7 +806,7 @@ impl Lowering<'_, '_> {
         let receiver = self.receiver(func);
         let builtin = self.is_builtin(Rep::Object(receiver));
         let value = other();
-        if fixed && self.any_tuple_class(Rep::Object(receiver)).is_some() {
+        if fixed && self.any_tuple_or_none(Rep::Object(receiver)).is_some() {
             let uniform = |value| Box::new(self.uniform(value));
             let eq = Expr::Compare(uniform(object), vec![(CmpOp::Eq, *uniform(value))]);
             return finish(eq);
@@ -997,8 +997,8 @@ impl Lowering<'_, '_> {
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
         if op == ast::Operator::Add
-            && self.list_object(left.rep()).is_some()
-            && self.list_object(right.rep()).is_none()
+            && self.list_only(left.rep()).is_some()
+            && self.list_only(right.rep()).is_none()
             && (self.protocol_value(&right, right_node))
                 .is_none_or(|protocol| self.declares(&protocol, "__iter__"))
         {

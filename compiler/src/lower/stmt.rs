@@ -565,8 +565,8 @@ impl<'a> Lowering<'a, '_> {
         let by_iterator = self.flag_of(iter).is_some()
             || match seq.rep() {
                 Rep::Object(class) => {
-                    self.list_object(seq.rep()).is_none()
-                        && self.any_tuple_class(seq.rep()).is_none()
+                    self.list_only(seq.rep()).is_none()
+                        && self.any_tuple_or_none(seq.rep()).is_none()
                         && (self.is_iterator(class)
                             || self.own_iter(class).is_some()
                             || self.program_method(class, "__iter__").is_some())
@@ -580,7 +580,7 @@ impl<'a> Lowering<'a, '_> {
         }
         // A tuple of a fixed length becomes a tuple of the copy of `Tuple`
         // for the join of the types of its items, as the target takes.
-        if let Some(class) = self.tuple_object(seq.rep()) {
+        if let Some(class) = self.fixed_tuple(seq.rep()) {
             // The body of a `for` over `()` never runs, and the checker
             // gives its target no type.
             if self.is_empty_tuple(class) {
@@ -591,8 +591,8 @@ impl<'a> Lowering<'a, '_> {
             seq = self.as_any_tuple(iter, seq)?.1;
         }
         let rep = seq.rep();
-        let list = self.list_object(rep);
-        let copy = self.any_tuple_class(rep);
+        let list = self.list_only(rep);
+        let copy = self.any_tuple_or_none(rep);
         if rep != Rep::Str && list.is_none() && copy.is_none() {
             return Err(self.unsupported_type(iter, "a for over this type"));
         }

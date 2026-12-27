@@ -661,7 +661,7 @@ impl<'a> Lowering<'a, '_> {
         if let Some(func) = self.exception_funcs.copy_news.borrow().get(&class) {
             return *func;
         }
-        let tuple = Rep::Object(self.uniform_tuple_class());
+        let tuple = Rep::Object(self.object_tuple_class());
         let object = Rep::Object(class);
         let func = self.reserve_quiet(vec![tuple], object);
         self.exception_funcs
@@ -711,7 +711,7 @@ impl<'a> Lowering<'a, '_> {
         values: Vec<(&ast::Expr, Expr)>,
         key: bool,
     ) -> Result<Expr, Error> {
-        let tuple = self.uniform_tuple_class();
+        let tuple = self.object_tuple_class();
         let many = values.len() > 1;
         let items = (values.into_iter())
             .map(|(arg, value)| {
@@ -727,7 +727,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The `args` of an exception made without arguments.
     pub(super) fn empty_args(&self) -> Expr {
-        self.any_tuple_of(self.uniform_tuple_class(), Vec::new())
+        self.any_tuple_of(self.object_tuple_class(), Vec::new())
     }
 
     /// Notes an assignment to the field `name` of an object of `class`. An
@@ -802,7 +802,7 @@ impl<'a> Lowering<'a, '_> {
             return *func;
         }
         let root = self.raisable();
-        let tuple = self.uniform_tuple_class();
+        let tuple = self.object_tuple_class();
         let func = self.reserve_quiet(vec![Rep::StrOrNone], Rep::Object(root));
         self.exception_funcs.news.borrow_mut().insert(object, func);
         self.classes.borrow_mut().instantiated.insert(object);
