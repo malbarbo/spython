@@ -815,3 +815,35 @@ fn a_field_that_changed_after_the_test_of_a_tuple_stops_at_the_read() {
     assert!(stderr.ends_with(end), "{stderr}");
     assert_eq!(String::from_utf8_lossy(&output.stdout), "N(a=1)\n");
 }
+
+/// The value of a field keeps its class in a variable of a wider type.
+#[test]
+fn a_field_narrowed_to_a_tuple_keeps_a_named_tuple() {
+    same_as_cpython(
+        "a_field_narrowed_to_a_tuple_keeps_a_named_tuple",
+        indoc! {r#"
+            from typing import NamedTuple
+
+
+            class P(NamedTuple):
+                a: str
+                b: str
+
+
+            class H:
+                def __init__(self, v: int | tuple[str | None, str]) -> None:
+                    self.v: int | tuple[str | None, str] = v
+
+
+            def f(h: H) -> None:
+                if isinstance(h.v, int):
+                    return
+                x: object = h.v
+                print(x, [h.v], x == ("x", "y"))
+
+
+            f(H(("x", "y")))
+            f(H(P("x", "y")))
+        "#},
+    );
+}

@@ -349,10 +349,9 @@ impl Lowering<'_, '_> {
             return self.convert_tuple(value, rep);
         }
         // The value goes on as it was before the conversion of its tuple,
-        // so a `NamedTuple` keeps its class. An [`Expr::Expect`] stays, since
-        // a value of another type must not go on.
+        // so a `NamedTuple` keeps its class.
         let value = match rep {
-            Rep::Uniform if matches!(value, Expr::Narrow { .. }) => self.as_seen(value),
+            Rep::Uniform => self.goes_on(value),
             _ => value,
         };
         if value.rep() == rep {

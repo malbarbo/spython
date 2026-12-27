@@ -4,7 +4,7 @@
 use ruff_python_ast as ast;
 
 use super::Lowering;
-use super::build::{generated_call, param, quiet_call, switch};
+use super::build::{generated_call, param, quiet_call, read, switch};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
@@ -73,19 +73,45 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// `value`, or the uniform value before the conversion of its tuple,
-    /// where a `NamedTuple` keeps its class. The value may then be a tuple
-    /// of any class, so each class gets its `str`. A program without a
-    /// `NamedTuple` keeps the conversion.
+    /// `value`, whose text the program reads, or the uniform value before
+    /// the conversion of its tuple, where a `NamedTuple` keeps its class.
+    /// The value may then be a tuple of any class, so each class gets its
+    /// `str`. A program without a `NamedTuple` keeps the conversion.
     pub(super) fn as_seen(&self, mut value: Expr) -> Expr {
-        if (self.all_classes()).any(|class| self.is_named_tuple_class(class))
-            && let Some(tuple) = seen_tuple(&mut value)
-            && let Expr::SeenTuple { value: before, .. } = std::mem::replace(tuple, Expr::None)
-        {
-            self.object_str.set(true);
-            return *before;
+        match self.before_conversion(&mut value) {
+            Some(before) => std::mem::replace(before, Expr::None),
+            None => value,
         }
-        value
+    }
+
+    /// `value`, which goes on to a uniform place, as [`Self::as_seen`] gives
+    /// it, after the test of an [`Expr::Expect`]: what reads the place takes
+    /// the value for one of the type of the test.
+    pub(super) fn goes_on(&self, mut value: Expr) -> Expr {
+        if !matches!(value, Expr::Expect { .. }) {
+            return self.as_seen(value);
+        }
+        let Some(before) = self.before_conversion(&mut value) else {
+            return value;
+        };
+        let mut stmts = Vec::new();
+        let held = self.hold(&mut stmts, std::mem::replace(before, Expr::None));
+        *before = read(held);
+        stmts.push(Stmt::Expr(self.items_only(value)));
+        Expr::block(stmts, read(held))
+    }
+
+    /// The uniform value in `value` that an [`Expr::SeenTuple`] converts, in
+    /// a program with a `NamedTuple`, whose class the conversion loses.
+    fn before_conversion<'e>(&self, value: &'e mut Expr) -> Option<&'e mut Expr> {
+        let Expr::SeenTuple { value, .. } = seen_tuple(value)? else {
+            return None;
+        };
+        if !(self.all_classes()).any(|class| self.is_named_tuple_class(class)) {
+            return None;
+        }
+        self.object_str.set(true);
+        Some(value)
     }
 
     /// The value of `node`, whose items the program reads and which it does
