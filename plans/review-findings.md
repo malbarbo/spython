@@ -241,26 +241,6 @@ is the rest.
   `contains_object`, `index_object`, `count_object`, `contains_pair`) stay as
   calls of one line. Measure `x in xs` of a list, since its loop goes behind a
   call.
-- **R017**, low, in part, `compiler/prelude/__spython_prelude__/set.py:374`:
-  The test of a slot in use, `states[i] == 1`, is written in 16 places of
-  set.py beside `next_slot`, which answers it.
-  Also: `compiler/prelude/__spython_prelude__/set.py:51`,
-  `compiler/prelude/__spython_prelude__/set.py:107`,
-  `compiler/prelude/__spython_prelude__/set.py:253`,
-  `compiler/prelude/__spython_prelude__/set.py:280` and 16 more.
-  Seen: The 16 places in set.py are there, and next_slot and next_entry have
-  the same loop. The loops do not differ on purpose: the hand-written ones also
-  read the table again at each step. The cost is small, though, since each copy
-  is one test. The three methods is_used, is_empty and is_removed would put a
-  call in the probe loops of find and insert, which are the hot code, only to
-  give names to three numbers.
-  Proposal: Use next_slot in the loops of set.py that read the table from the
-  object (frozen, merge, items_repr, __eq__, items_hash, issubset, __and__,
-  __sub__, remove_all, toggle_all, SetIter.next). Use next_entry in Dict.__eq__
-  (twice), Dict.items_repr and DictIterBase.step. Leave resize and the probe
-  loops as they are. Name the states with module constants such as _EMPTY,
-  _USED and _REMOVED, as re_engine.py does with its steps, instead of methods.
-  Measure a loop over a set and over a dict before and after.
 - **R106**, low, in part, `compiler/src/lower/modules.rs:706`: The case of a
   missing name of a module is chosen twice, once for `ImportError` and once for
   `AttributeError`.

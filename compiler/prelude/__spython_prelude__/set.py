@@ -43,11 +43,17 @@ def search_hash(key: object) -> I64:
     return hash_of(key)
 
 
+# The states of a slot of a `Set`. A new table has `_EMPTY` in each slot, the 0 of `array_new`.
+_EMPTY = 0
+_USED = 1
+_REMOVED = 2
+
+
 class Set[T]:
     # The item of each slot. Only a slot in use holds one.
     keys: Array[T]
     hashes: Array[I64]
-    # 0 for an empty slot, 1 for a slot in use and 2 for the slot of a removed item.
+    # `_EMPTY`, `_USED` or `_REMOVED` for each slot.
     states: Array[int]
     # How many slots are not empty.
     fill: int
@@ -103,9 +109,10 @@ class Set[T]:
         CPython makes a `frozenset` of a display of constants, and the merge of the constants of
         the code makes the `frozenset` again in this way."""
         new: Set[T] = Set()
-        for i in range(self.mask + 1):
-            if array_get(self.states, i) == 1:
-                new.add_entry(array_get(self.keys, i), array_get(self.hashes, i))
+        i = self.next_slot(0)
+        while i >= 0:
+            new.add_entry(array_get(self.keys, i), array_get(self.hashes, i))
+            i = self.next_slot(i + 1)
         return new
 
     def from_iter(self, it: Iter[T]) -> Set[T]:
@@ -130,13 +137,13 @@ class Set[T]:
     def put(self, i: int, key: T, h: I64) -> None:
         array_set(self.keys, i, key)
         array_set(self.hashes, i, h)
-        array_set(self.states, i, 1)
+        array_set(self.states, i, _USED)
 
     def changed(self, keys: Array[T], i: int, key: T) -> bool:
         """Returns `True` if the comparison with `key`, the item of slot `i` of the table `keys`,
         changed the table or the slot, `False` otherwise. An item without a reference has no
         `__eq__` that changes the `set`."""
-        if not same(self.keys, keys) or array_get(self.states, i) != 1:
+        if not same(self.keys, keys) or array_get(self.states, i) != _USED:
             return True
         return same(key, key) and not same(array_get(keys, i), key)
 
@@ -154,9 +161,9 @@ class Set[T]:
             last = i + 9 if i + 9 <= mask else i
             while j <= last:
                 state = array_get(states, j)
-                if state == 0:
+                if state == _EMPTY:
                     return -1
-                if state == 1 and array_get(self.hashes, j) == h:
+                if state == _USED and array_get(self.hashes, j) == h:
                     k = array_get(keys, j)
                     if same(k, key):
                         return j
@@ -184,7 +191,7 @@ class Set[T]:
             last = i + 9 if i + 9 <= mask else i
             while j <= last:
                 state = array_get(states, j)
-                if state == 0:
+                if state == _EMPTY:
                     if free < 0:
                         self.fill += 1
                         self.used += 1
@@ -194,13 +201,13 @@ class Set[T]:
                                 self.used * 2 if self.used > 50000 else self.used * 4
                             )
                         return
-                    if array_get(states, free) != 2:
+                    if array_get(states, free) != _REMOVED:
                         self.add_entry(key, h)
                         return
                     self.used += 1
                     self.put(free, key, h)
                     return
-                if state == 1:
+                if state == _USED:
                     if array_get(self.hashes, j) == h:
                         k = array_get(keys, j)
                         if same(k, key):
@@ -228,7 +235,7 @@ class Set[T]:
             j = i
             last = i + 9 if i + 9 <= mask else i
             while j <= last:
-                if array_get(states, j) == 0:
+                if array_get(states, j) == _EMPTY:
                     self.put(j, key, h)
                     return
                 j += 1
@@ -250,7 +257,7 @@ class Set[T]:
         self.new_table(size)
         self.fill = self.used
         for i in range(n):
-            if array_get(states, i) == 1:
+            if array_get(states, i) == _USED:
                 self.insert_clean(array_get(keys, i), array_get(hashes, i))
 
     def discard_entry(self, key: T, h: I64) -> bool:
@@ -259,7 +266,7 @@ class Set[T]:
         i = self.find(key, h)
         if i < 0:
             return False
-        array_set(self.states, i, 2)
+        array_set(self.states, i, _REMOVED)
         self.used -= 1
         return True
 
@@ -276,26 +283,25 @@ class Set[T]:
             return
         self.presize(other.used)
         if self.fill == 0 and self.mask == other.mask and other.fill == other.used:
-            for i in range(other.mask + 1):
-                if array_get(other.states, i) == 1:
-                    self.put(i, array_get(other.keys, i), array_get(other.hashes, i))
+            i = other.next_slot(0)
+            while i >= 0:
+                self.put(i, array_get(other.keys, i), array_get(other.hashes, i))
+                i = other.next_slot(i + 1)
             self.fill = other.fill
             self.used = other.used
             return
         if self.fill == 0:
             self.fill = other.used
             self.used = other.used
-            for i in range(other.mask + 1):
-                if array_get(other.states, i) == 1:
-                    self.insert_clean(
-                        array_get(other.keys, i), array_get(other.hashes, i)
-                    )
+            i = other.next_slot(0)
+            while i >= 0:
+                self.insert_clean(array_get(other.keys, i), array_get(other.hashes, i))
+                i = other.next_slot(i + 1)
             return
-        i = 0
-        while i <= other.mask:
-            if array_get(other.states, i) == 1:
-                self.add_entry(array_get(other.keys, i), array_get(other.hashes, i))
-            i += 1
+        i = other.next_slot(0)
+        while i >= 0:
+            self.add_entry(array_get(other.keys, i), array_get(other.hashes, i))
+            i = other.next_slot(i + 1)
 
     def copy(self) -> Set[T]:
         new: Set[T] = Set()
@@ -318,9 +324,10 @@ class Set[T]:
         """The `repr` of a `set` with items. The `repr` of each item comes after the list of
         the items, as in `set_repr`."""
         items: list[T] = []
-        for i in range(self.mask + 1):
-            if array_get(self.states, i) == 1:
-                items.append(array_get(self.keys, i))
+        i = self.next_slot(0)
+        while i >= 0:
+            items.append(array_get(self.keys, i))
+            i = self.next_slot(i + 1)
         parts: list[str] = []
         for x in items:
             parts.append(repr(x))
@@ -339,14 +346,14 @@ class Set[T]:
             return False
         if self.used != other.__len__():
             return False
-        i = 0
-        while i <= self.mask:
-            if array_get(self.states, i) == 1 and (
+        i = self.next_slot(0)
+        while i >= 0:
+            if (
                 other.find_object(array_get(self.keys, i), array_get(self.hashes, i))
                 < 0
             ):
                 return False
-            i += 1
+            i = self.next_slot(i + 1)
         return True
 
     def find_object(self, key: object, h: I64) -> int:
@@ -358,12 +365,11 @@ class Set[T]:
         of each item, as `frozenset_hash` of CPython 3.13 gives it. CPython keeps -1 for an
         error, and takes it to 590923713."""
         h = i64(0)
-        i = 0
-        while i <= self.mask:
-            if array_get(self.states, i) == 1:
-                item = array_get(self.hashes, i)
-                h ^= (item ^ i64(89869747) ^ item << i64(16)) * i64(3644798167)
-            i += 1
+        i = self.next_slot(0)
+        while i >= 0:
+            item = array_get(self.hashes, i)
+            h ^= (item ^ i64(89869747) ^ item << i64(16)) * i64(3644798167)
+            i = self.next_slot(i + 1)
         h ^= (i64(self.used) + i64(1)) * i64(1927868237)
         h ^= i64_shr_u(h, i64(11)) ^ i64_shr_u(h, i64(25))
         h = h * i64(69069) + i64(907133923)
@@ -372,10 +378,10 @@ class Set[T]:
         return h
 
     def next_slot(self, i: int) -> int:
-        """The first slot from `i` on that holds an item, or -1 past the last one, for a loop over
-        a `set` of any type."""
+        """The first slot from `i` on that holds an item, or -1 past the last one, for a loop that
+        reads the table again at each step."""
         while i <= self.mask:
-            if array_get(self.states, i) == 1:
+            if array_get(self.states, i) == _USED:
                 return i
             i += 1
         return -1
@@ -405,14 +411,11 @@ class Set[T]:
         `other` is on the left of `==`."""
         if self.used > other.used:
             return False
-        i = 0
-        while i <= self.mask:
-            if (
-                array_get(self.states, i) == 1
-                and other.find(array_get(self.keys, i), array_get(self.hashes, i)) < 0
-            ):
+        i = self.next_slot(0)
+        while i >= 0:
+            if other.find(array_get(self.keys, i), array_get(self.hashes, i)) < 0:
                 return False
-            i += 1
+            i = self.next_slot(i + 1)
         return True
 
     def issubset_iter(self, it: Iter[T]) -> bool:
@@ -479,14 +482,13 @@ class Set[T]:
         if other.used > self.used:
             big = other
             small = self
-        i = 0
-        while i <= small.mask:
-            if array_get(small.states, i) == 1:
-                key = array_get(small.keys, i)
-                h = array_get(small.hashes, i)
-                if big.find(key, h) >= 0:
-                    result.add_entry(key, h)
-            i += 1
+        i = small.next_slot(0)
+        while i >= 0:
+            key = array_get(small.keys, i)
+            h = array_get(small.hashes, i)
+            if big.find(key, h) >= 0:
+                result.add_entry(key, h)
+            i = small.next_slot(i + 1)
         return result
 
     def __iand__(self, other: Set[T]) -> Set[T]:
@@ -527,14 +529,13 @@ class Set[T]:
             result.remove_all(other)
             return result
         rest: Set[T] = Set()
-        i = 0
-        while i <= self.mask:
-            if array_get(self.states, i) == 1:
-                key = array_get(self.keys, i)
-                h = array_get(self.hashes, i)
-                if other.find(key, h) < 0:
-                    rest.add_entry(key, h)
-            i += 1
+        i = self.next_slot(0)
+        while i >= 0:
+            key = array_get(self.keys, i)
+            h = array_get(self.hashes, i)
+            if other.find(key, h) < 0:
+                rest.add_entry(key, h)
+            i = self.next_slot(i + 1)
         return rest
 
     def __isub__(self, other: Set[T]) -> Set[T]:
@@ -549,11 +550,10 @@ class Set[T]:
             return
         if other.used // 8 > self.used:
             other = self & other
-        i = 0
-        while i <= other.mask:
-            if array_get(other.states, i) == 1:
-                self.discard_entry(array_get(other.keys, i), array_get(other.hashes, i))
-            i += 1
+        i = other.next_slot(0)
+        while i >= 0:
+            self.discard_entry(array_get(other.keys, i), array_get(other.hashes, i))
+            i = other.next_slot(i + 1)
         self.shrink()
 
     def shrink(self) -> None:
@@ -596,14 +596,13 @@ class Set[T]:
     def toggle_all(self, other: Set[T]) -> None:
         """Removes each item of `other` that the `set` has, and puts in the others, as
         `set_symmetric_difference_update_set` does."""
-        i = 0
-        while i <= other.mask:
-            if array_get(other.states, i) == 1:
-                key = array_get(other.keys, i)
-                h = array_get(other.hashes, i)
-                if not self.discard_entry(key, h):
-                    self.add_entry(key, h)
-            i += 1
+        i = other.next_slot(0)
+        while i >= 0:
+            key = array_get(other.keys, i)
+            h = array_get(other.hashes, i)
+            if not self.discard_entry(key, h):
+                self.add_entry(key, h)
+            i = other.next_slot(i + 1)
 
     def toggle_iter(self, it: Iter[T]) -> None:
         """Removes each item of `it` that the `set` has, and puts in the others, as
@@ -641,14 +640,11 @@ class SetIter[T](Iter[T]):
             # CPython raises again at each later call, even after the size comes back.
             self.used = -1
             raise RuntimeError("Set changed size during iteration")
-        i = self.pos
-        mask = s.mask
-        while i <= mask and array_get(s.states, i) != 1:
-            i += 1
-        self.pos = i + 1
-        if i > mask:
+        i = s.next_slot(self.pos)
+        if i < 0:
             self.used = -2
             return False, unset()
+        self.pos = i + 1
         return True, array_get(s.keys, i)
 
 

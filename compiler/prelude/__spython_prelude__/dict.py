@@ -102,36 +102,34 @@ class Dict[K, V]:
         if o is not None:
             if self.used != o.used:
                 return False
-            i = 0
-            while i < self.entries:
-                if array_get(self.live, i):
-                    value = array_get(self.value_array, i)
-                    ix = o.find(array_get(self.key_array, i), array_get(self.hashes, i))
-                    if ix < 0:
-                        return False
-                    found = array_get(o.value_array, ix)
-                    if not (same(value, found) or value == found):
-                        return False
-                i += 1
+            i = self.next_entry(0)
+            while i >= 0:
+                value = array_get(self.value_array, i)
+                ix = o.find(array_get(self.key_array, i), array_get(self.hashes, i))
+                if ix < 0:
+                    return False
+                found = array_get(o.value_array, ix)
+                if not (same(value, found) or value == found):
+                    return False
+                i = self.next_entry(i + 1)
             return True
         # A `dict` of other types gives its keys and values as values of any type.
         if not isinstance(other, Dict):
             return False
         if self.used != other.__len__():
             return False
-        i = 0
-        while i < self.entries:
-            if array_get(self.live, i):
-                value = array_get(self.value_array, i)
-                ix = other.find_object(
-                    array_get(self.key_array, i), array_get(self.hashes, i)
-                )
-                if ix < 0:
-                    return False
-                theirs = other.value_object(ix)
-                if not (same(value, theirs) or value == theirs):
-                    return False
-            i += 1
+        i = self.next_entry(0)
+        while i >= 0:
+            value = array_get(self.value_array, i)
+            ix = other.find_object(
+                array_get(self.key_array, i), array_get(self.hashes, i)
+            )
+            if ix < 0:
+                return False
+            theirs = other.value_object(ix)
+            if not (same(value, theirs) or value == theirs):
+                return False
+            i = self.next_entry(i + 1)
         return True
 
     def find_object(self, key: object, h: I64) -> int:
@@ -325,13 +323,12 @@ class Dict[K, V]:
         """The `repr` of a `dict` with items. The loop reads the entries again after each
         `repr`, which may change the `dict`, as `dict_repr` does."""
         parts: list[str] = []
-        i = 0
-        while i < self.entries:
-            if array_get(self.live, i):
-                key = array_get(self.key_array, i)
-                value = array_get(self.value_array, i)
-                parts.append(repr(key) + ": " + repr(value))
-            i += 1
+        i = self.next_entry(0)
+        while i >= 0:
+            key = array_get(self.key_array, i)
+            value = array_get(self.value_array, i)
+            parts.append(repr(key) + ": " + repr(value))
+            i = self.next_entry(i + 1)
         return "{" + ", ".join(parts) + "}"
 
     def clear(self) -> None:
@@ -554,6 +551,7 @@ class DictIterBase[K, V, T](Iter[T]):
             raise RuntimeError("dictionary changed size during iteration")
         i = self.pos
         n = d.entries
+        # The loop of `next_entry`, whose call makes a `for` over a `dict` about 40% slower in V8.
         while i < n and not array_get(d.live, i):
             i += 1
         if i >= n:
