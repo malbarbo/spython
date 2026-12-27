@@ -132,11 +132,6 @@ impl<'a> Lowering<'a, '_> {
                 let args = vec![self.math_int(n)?];
                 self.prelude_call(call, ("math", "factorial"), args)?
             }
-            ("fmod", [x, y], []) => Expr::Fmod {
-                x: Box::new(self.math_float(x)?),
-                y: Box::new(self.math_float(y)?),
-                site: self.site(call.range()),
-            },
             // CPython takes the logarithm of `x` before it converts `base`.
             ("log", [x, base], []) => self.held_math(call, &[x, base], |stmts| {
                 let log = |arg| {

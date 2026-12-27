@@ -499,20 +499,6 @@ is the rest.
   of the match, or check the parameters inside each arm. Taking the writing of
   the overloads out to a function of its own is a fair second step. No struct
   is needed.
-- **R116**, low, `compiler/src/emit/repr/float.rs:735`: The rule that turns a
-  nan or an infinity of a math builtin into an exception is written again in
-  each add_ function, and math.fmod has a whole path of its own that math_2
-  already covers.
-  Also: `compiler/src/emit/repr/float.rs:573`,
-  `compiler/src/emit/repr/float.rs:609`, `compiler/src/emit/repr/float.rs:645`,
-  `compiler/src/emit/repr/float.rs:766` and 6 more.
-  Proposal: Add MathFunc2::Fmod ("fmod", "f64_fmod") and delete Expr::Fmod with
-  its whole path, including the name in `known`. Add `lost_number(f, r, args)`
-  beside lost_finite. Write one add_checked with the builtin, the parameter
-  types, the f64 parameters to test, `domain: Option<Message>` and `overflow:
-  Option<Message>`, and call it for math, math2, fma, ldexp and round_digits.
-  Pass None as the overflow of fmod, so its function does not grow by a test
-  that never passes.
 - **R119**, low, `compiler/src/emit/repr/str.rs:743`: Each write of the program
   ends twice: the functions of the representations call end_write, and the
   emitter calls it again.

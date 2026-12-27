@@ -1065,13 +1065,6 @@ pub(crate) enum Expr {
         k: Box<Expr>,
         site: Site,
     },
-    /// `math.fmod(x, y)` of two `float`s, which raises `ValueError` at the
-    /// site for a `y` of 0 or an infinite `x`.
-    Fmod {
-        x: Box<Expr>,
-        y: Box<Expr>,
-        site: Site,
-    },
     /// `math.isclose(a, b)` of two `float`s, as a `bool`, with the
     /// tolerances that the call gives in the order of the call. A negative
     /// tolerance raises `ValueError` at the site.
@@ -1554,6 +1547,7 @@ impl MathFunc {
 /// `math_2` of CPython does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum MathFunc2 {
+    Fmod,
     Remainder,
     Pow,
 }
@@ -1561,6 +1555,7 @@ pub(crate) enum MathFunc2 {
 impl MathFunc2 {
     pub fn of(name: &str) -> Option<MathFunc2> {
         match name {
+            "fmod" => Some(MathFunc2::Fmod),
             "remainder" => Some(MathFunc2::Remainder),
             "pow" => Some(MathFunc2::Pow),
             _ => None,
@@ -1569,8 +1564,18 @@ impl MathFunc2 {
 
     pub fn builtin(self) -> &'static str {
         match self {
+            MathFunc2::Fmod => "f64_fmod",
             MathFunc2::Remainder => "f64_remainder",
             MathFunc2::Pow => "f64_math_pow",
+        }
+    }
+
+    /// Returns `true` if two finite values may give an infinity, `false`
+    /// otherwise.
+    pub fn can_overflow(self) -> bool {
+        match self {
+            MathFunc2::Fmod | MathFunc2::Remainder => false,
+            MathFunc2::Pow => true,
         }
     }
 }
@@ -2076,7 +2081,6 @@ impl Expr {
             | Expr::Math2Call { .. }
             | Expr::Fma { .. }
             | Expr::Ldexp { .. }
-            | Expr::Fmod { .. }
             | Expr::FloatCeil(_)
             | Expr::FloatRoundDigits { .. }
             | Expr::Div { .. }
@@ -2463,9 +2467,6 @@ impl Expr {
             }
             | Expr::IntChoose {
                 n: left, k: right, ..
-            }
-            | Expr::Fmod {
-                x: left, y: right, ..
             }
             | Expr::FloatRoundDigits {
                 operand: left,

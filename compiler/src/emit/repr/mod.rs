@@ -2112,12 +2112,6 @@ impl Reprs {
         self.float.ldexp(m, f, &mut self.str, &self.exc);
     }
 
-    /// Pops `x` and `y` and pushes `math.fmod(x, y)`, or raises the error
-    /// of CPython.
-    pub fn fmod(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        self.float.fmod(m, f, &mut self.str, &self.exc);
-    }
-
     /// Pops `a`, `b`, `rel_tol` and `abs_tol` and pushes the `bool` of
     /// `math.isclose`, or raises `ValueError` for a negative tolerance.
     pub fn isclose(&mut self, m: &mut ModuleState, f: &mut FuncState) {

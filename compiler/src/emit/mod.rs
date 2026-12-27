@@ -2052,11 +2052,6 @@ impl<'a> Emitter<'a> {
                 self.expr(f, k);
                 self.at(f, *site, |e, f| e.reprs.choose(&mut e.m, f, *choice));
             }
-            Expr::Fmod { x, y, site } => {
-                self.expr(f, x);
-                self.expr(f, y);
-                self.at(f, *site, |e, f| e.reprs.fmod(&mut e.m, f));
-            }
             Expr::IsClose {
                 a,
                 b,
