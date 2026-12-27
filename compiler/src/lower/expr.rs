@@ -7,6 +7,7 @@ use ty_python_semantic::HasType;
 use super::build::{generated_call, read, read_held, widen};
 use super::class_value::TYPE_FIELDS;
 use super::flow::{constant_truth, live_operands};
+use super::intrinsics::{machine_binary, machine_compare};
 use super::set::Other;
 use super::shapes::{Shape, expr_shape};
 use super::special::{Op, Side};
@@ -17,8 +18,8 @@ use crate::Error;
 use crate::cpython::Class;
 use crate::cpython::constants::is_constant;
 use crate::ir::{
-    ArithOp, BitOp, ClassId, CmpOp, DivOp, Expr, FloatOp, FuncId, LogicOp, MachineOp, MinMaxOp,
-    Place, Rep, Site, Stmt,
+    ArithOp, BitOp, ClassId, CmpOp, DivOp, Expr, FloatOp, FuncId, LogicOp, MinMaxOp, Place, Rep,
+    Site, Stmt,
 };
 
 /// The range of an `int`, which has to fit in 31 bits.
@@ -3376,86 +3377,6 @@ fn arith_op(op: ast::Operator) -> Option<ArithOp> {
     }
 }
 
-/// `op` of `node` on two machine integers of the same type.
-fn machine_binary(
-    node: &impl Ranged,
-    op: ast::Operator,
-    left: Expr,
-    right: Expr,
-) -> Result<Expr, Error> {
-    let op = match op {
-        ast::Operator::Add => MachineOp::Add,
-        ast::Operator::Mult => MachineOp::Mul,
-        ast::Operator::BitAnd => MachineOp::And,
-        ast::Operator::BitOr => MachineOp::Or,
-        ast::Operator::BitXor => MachineOp::Xor,
-        ast::Operator::LShift => MachineOp::Shl,
-        ast::Operator::RShift => MachineOp::ShrS,
-        _ => return Err(unsupported(node, "this operator on a machine integer")),
-    };
-    machine(node, op, left, right)
-}
-
-/// The comparison `c` of two machine integers of the same type, with its
-/// one operator in `ops`. The checker lets `==` take any value, which would
-/// make `h == -1` always false.
-fn machine_compare(
-    c: &ast::ExprCompare,
-    ops: &[CmpOp],
-    operands: Vec<(Expr, &ast::Expr)>,
-) -> Result<Expr, Error> {
-    let (Ok([(left, _), (right, _)]), [op]) = (<[_; 2]>::try_from(operands), ops) else {
-        return Err(unsupported(c, "a chain of comparisons of machine integers"));
-    };
-    let op = match op {
-        CmpOp::Eq => MachineOp::Eq,
-        CmpOp::Ne => MachineOp::Ne,
-        _ => return Err(unsupported(c, "this comparison of machine integers")),
-    };
-    machine(c, op, left, right)
-}
-
-/// The instruction `op` of `node` on `left` and `right`, two machine
-/// integers of the same type. A constant count of a shift or a rotation
-/// has to be below the width of the type, because WASM takes only the low
-/// bits of the count and Python would shift by all of them.
-pub(super) fn machine(
-    node: &impl Ranged,
-    op: MachineOp,
-    left: Expr,
-    right: Expr,
-) -> Result<Expr, Error> {
-    if left.rep() != right.rep() {
-        return Err(unsupported(
-            node,
-            "a machine integer with a value of another type",
-        ));
-    }
-    let shift = matches!(
-        op,
-        MachineOp::Shl | MachineOp::ShrS | MachineOp::ShrU | MachineOp::Rotl
-    );
-    if shift && !count_in_width(&right) {
-        return Err(unsupported(node, "a shift outside the width of the type"));
-    }
-    Ok(Expr::Machine {
-        op,
-        left: Box::new(left),
-        right: Box::new(right),
-    })
-}
-
-/// Returns `true` if `count`, the count of a shift, is below the width of
-/// its type or is not a constant, `false` otherwise.
-fn count_in_width(count: &Expr) -> bool {
-    match *count {
-        Expr::MachineConst { value, rep } => rep
-            .machine_bits()
-            .is_some_and(|bits| (0..i64::from(bits)).contains(&value)),
-        _ => true,
-    }
-}
-
 /// The truth of `lowered` at `node` as a `bool`, for a value that calls no
 /// special method.
 fn truth(lowered: Expr, node: &impl Ranged) -> Result<Expr, Error> {
@@ -3580,7 +3501,8 @@ fn has_surrogate_escape(source: &str) -> bool {
 mod tests {
     use ruff_text_size::TextRange;
 
-    use super::*;
+    use super::truth;
+    use crate::ir::Rep;
     use crate::lower::build::param;
 
     #[test]
@@ -3589,49 +3511,5 @@ mod tests {
         assert!(truth(param(0, Rep::I64), &node).is_err());
         assert!(truth(param(0, Rep::Array(crate::ir::ArrayId::new(0))), &node).is_err());
         assert!(truth(param(0, Rep::Int), &node).is_ok());
-    }
-
-    #[test]
-    fn a_machine_integer_compares_with_its_own_type_alone() {
-        let parsed = ruff_python_parser::parse_expression("h == -1").expect("an expression");
-        let ast::Expr::Compare(c) = parsed.expr() else {
-            panic!("a comparison");
-        };
-        let [right_node] = c.comparators() else {
-            panic!("one comparator");
-        };
-        let compare = |right| {
-            let operands = vec![(param(0, Rep::I64), c.first_operand()), (right, right_node)];
-            machine_compare(c, &[CmpOp::Eq], operands)
-        };
-        assert!(compare(Expr::Int(-1)).is_err());
-        assert!(compare(param(1, Rep::I64)).is_ok());
-        let node = TextRange::default();
-        let and = |right| machine_binary(&node, ast::Operator::BitAnd, param(0, Rep::I64), right);
-        assert!(and(Expr::Int(1)).is_err());
-        assert!(and(param(1, Rep::I64)).is_ok());
-    }
-
-    #[test]
-    fn a_constant_count_of_a_shift_is_below_the_width() {
-        let node = TextRange::default();
-        for op in [MachineOp::Shl, MachineOp::ShrU, MachineOp::Rotl] {
-            let shift = |count| machine(&node, op, param(0, Rep::I64), count);
-            let constant = |value| Expr::MachineConst {
-                value,
-                rep: Rep::I64,
-            };
-            assert!(shift(constant(0)).is_ok());
-            assert!(shift(constant(63)).is_ok());
-            assert!(shift(constant(64)).is_err());
-            assert!(shift(constant(-1)).is_err());
-            assert!(
-                shift(Expr::MachineOfInt {
-                    value: Box::new(Expr::Int(64)),
-                    rep: Rep::I64,
-                })
-                .is_ok()
-            );
-        }
     }
 }

@@ -25,6 +25,7 @@ mod identity;
 mod imported;
 mod index;
 mod init;
+mod intrinsics;
 mod iterators;
 mod late;
 mod library;
