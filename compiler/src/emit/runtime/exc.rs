@@ -1446,8 +1446,8 @@ fn add_os_error_line(m: &mut ModuleState, str: &StrRepr) -> FuncIdx {
         f.br(found);
         f.end();
     }
-    // wasmtime gives `fd_write` no other error, and neither does the deno
-    // of the tests.
+    // The runner in deno and wasmtime give `fd_write` and `fd_read` no other
+    // error.
     f.ins().unreachable();
     f.end();
     // The text of the argument is the end of the line.

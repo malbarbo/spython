@@ -700,23 +700,6 @@ is the rest.
 
 ## Comments and docs
 
-- **R141**, low, in part, `compiler/src/emit/runtime/exc.rs:1333`: An error of
-  WASI out of `OS_ERRORS` traps with no message, under a comment that speaks
-  only of `fd_write`.
-  Also: `compiler/src/emit/runtime/host.rs:841`,
-  `compiler/src/emit/runtime/host.rs:861`.
-  Seen: The fall-through of add_os_error_line is a bare unreachable, and its
-  comment names only fd_write, while Expr::ReadStdin sends errors of fd_read
-  there too. The case is not reachable in the hosts in use:
-  compiler/runner/wasi.ts gives only ENOSPC, EISDIR, EPIPE, EBADF or EIO, and
-  OS_ERRORS covers the error-code of wasi:filesystem of wasmtime. My reads of a
-  directory and of a write-only stdin gave a proper OSError. add_args_bytes
-  does drop both results, which goes against the rule on errors but fails in no
-  host in use.
-  Proposal: Correct the comment to cover fd_read. End add_os_error_line with a
-  text for an unknown error of WASI in place of the bare trap. In
-  add_args_bytes, test the two results and stop the program when one is not 0.
-  No new table is needed.
 - **R175**, low, in part, `engine/src/lints.rs:180`: The docs and messages of
   the lints describe the interpreter and not the backend in use.
   Also: `engine/src/lints.rs:184`, `engine/src/lints.rs:190`,

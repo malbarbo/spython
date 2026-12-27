@@ -159,8 +159,9 @@ pub(crate) const RANGE_STEP_ZERO: Message =
     Message::new(Class::ValueError, "range() arg 3 must not be zero");
 
 /// The last line of the traceback of the `OSError` that CPython raises on
-/// Linux for each error of WASI that wasmtime can give to `fd_write`. These
-/// are the errors of the `error-code` of `wasi:filesystem`.
+/// Linux for each error of WASI that wasmtime can give to `fd_write` and to
+/// `fd_read`. These are the errors of the `error-code` of
+/// `wasi:filesystem`.
 pub(crate) const OS_ERRORS: [(i32, Class, &str); 37] = [
     (2, Class::PermissionError, "[Errno 13] Permission denied"),
     (

@@ -837,8 +837,9 @@ fn add_args_bytes(m: &mut ModuleState, sizes_get: FuncIdx, get: FuncIdx) -> Func
     f.ins()
         .i32_const(at(ARGS_SIZES))
         .i32_const(at(ARGS_SIZES) + 4)
-        .call(sizes_get)
-        .drop()
+        .call(sizes_get);
+    stop_at_an_error(&mut f);
+    f.ins()
         .i32_const(0)
         .i32_load(mem(at(ARGS_SIZES) + 4, 2))
         .i32_const(3)
@@ -857,11 +858,18 @@ fn add_args_bytes(m: &mut ModuleState, sizes_get: FuncIdx, get: FuncIdx) -> Func
         .local_get(addresses)
         .i32_add()
         .i32_const(free)
-        .call(get)
-        .drop()
-        .i32_const(0)
-        .i32_load(mem(at(ARGS_SIZES) + 4, 2));
+        .call(get);
+    stop_at_an_error(&mut f);
+    f.ins().i32_const(0).i32_load(mem(at(ARGS_SIZES) + 4, 2));
     m.add_func(ty, f.finish())
+}
+
+/// Pops an error of WASI, and stops the program with a trap when it is not
+/// 0. No host gives one for the arguments.
+fn stop_at_an_error(f: &mut FuncState) {
+    f.if_(BlockType::Empty);
+    f.ins().unreachable();
+    f.end();
 }
 
 fn add_to_stdout(m: &mut ModuleState, s: &State, funcs: &Funcs) -> FuncIdx {
