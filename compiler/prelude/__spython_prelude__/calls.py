@@ -102,7 +102,7 @@ def substitution(a: int, b: int) -> int:
     """The cost of a change of the byte `a` to `b`, which is 1 between the cases of a letter."""
     if a == b:
         return 0
-    if a & 31 == b & 31 and lower(a) == lower(b):
+    if lower(a) == lower(b):
         return 1
     return 2
 
