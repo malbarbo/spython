@@ -371,12 +371,8 @@ mod tests {
         let names = (MathFunc::NAMES.iter().map(|(.., name)| *name))
             .chain(CodePointSet::NAMES.iter().map(|(.., name)| *name))
             .chain(Case::NAMES.iter().map(|(.., name)| *name))
-            .chain([MathFunc2::Fmod, MathFunc2::Remainder, MathFunc2::Pow].map(MathFunc2::builtin))
-            .chain(
-                [FloatFunc2::Atan2, FloatFunc2::Nextafter]
-                    .into_iter()
-                    .filter_map(FloatFunc2::builtin),
-            );
+            .chain(MathFunc2::NAMES.iter().map(|(.., name)| *name))
+            .chain(FloatFunc2::NAMES.iter().filter_map(|(.., name)| *name));
         let missing: Vec<&str> = names
             .filter(|name| !LIBRARY.exports.contains_key(name))
             .collect();

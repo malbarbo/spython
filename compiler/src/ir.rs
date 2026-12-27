@@ -1558,21 +1558,25 @@ pub(crate) enum MathFunc2 {
 }
 
 impl MathFunc2 {
+    /// Each function, with its name in `math` and its builtin.
+    pub const NAMES: [(MathFunc2, &'static str, &'static str); 3] = [
+        (MathFunc2::Fmod, "fmod", "f64_fmod"),
+        (MathFunc2::Remainder, "remainder", "f64_remainder"),
+        (MathFunc2::Pow, "pow", "f64_math_pow"),
+    ];
+
+    /// The function that `math` names `name`.
     pub fn of(name: &str) -> Option<MathFunc2> {
-        match name {
-            "fmod" => Some(MathFunc2::Fmod),
-            "remainder" => Some(MathFunc2::Remainder),
-            "pow" => Some(MathFunc2::Pow),
-            _ => None,
-        }
+        (Self::NAMES.iter())
+            .find(|(_, n, _)| *n == name)
+            .map(|(func, ..)| *func)
     }
 
     pub fn builtin(self) -> &'static str {
-        match self {
-            MathFunc2::Fmod => "f64_fmod",
-            MathFunc2::Remainder => "f64_remainder",
-            MathFunc2::Pow => "f64_math_pow",
-        }
+        (Self::NAMES.iter())
+            .find(|(func, ..)| *func == self)
+            .map(|(.., builtin)| *builtin)
+            .expect("a builtin for each function")
     }
 
     /// Returns `true` if two finite values may give an infinity, `false`
@@ -1594,24 +1598,27 @@ pub(crate) enum FloatFunc2 {
 }
 
 impl FloatFunc2 {
+    /// Each function, with its name in `math` and its builtin, which is
+    /// `None` for the one that is an instruction.
+    pub const NAMES: [(FloatFunc2, &'static str, Option<&'static str>); 3] = [
+        (FloatFunc2::Atan2, "atan2", Some("f64_atan2")),
+        (FloatFunc2::Nextafter, "nextafter", Some("f64_nextafter")),
+        (FloatFunc2::Copysign, "copysign", None),
+    ];
+
     /// The function that `math` names `name`.
     pub fn of(name: &str) -> Option<FloatFunc2> {
-        match name {
-            "atan2" => Some(FloatFunc2::Atan2),
-            "nextafter" => Some(FloatFunc2::Nextafter),
-            "copysign" => Some(FloatFunc2::Copysign),
-            _ => None,
-        }
+        (Self::NAMES.iter())
+            .find(|(_, n, _)| *n == name)
+            .map(|(func, ..)| *func)
     }
 
     /// The builtin of the function, and `None` for the one that is an
     /// instruction.
     pub fn builtin(self) -> Option<&'static str> {
-        match self {
-            FloatFunc2::Atan2 => Some("f64_atan2"),
-            FloatFunc2::Nextafter => Some("f64_nextafter"),
-            FloatFunc2::Copysign => None,
-        }
+        (Self::NAMES.iter())
+            .find(|(func, ..)| *func == self)
+            .and_then(|(.., builtin)| *builtin)
     }
 }
 
