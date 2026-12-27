@@ -13,7 +13,7 @@
 //! docstring locations via `SyntheticMap` / `remap_diagnostics`.
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use icu_properties::props::{EnumeratedProperty as _, GeneralCategory, GeneralCategoryGroup};
 use ruff_db::diagnostic::{Annotation, Diagnostic, DiagnosticId, Span};
@@ -1013,9 +1013,6 @@ pub struct SyntheticMap {
     pub lines: Vec<SyntheticLine>,
     /// The byte offset where each line of the synthetic source starts.
     line_starts: Vec<u32>,
-    /// Byte offset in the synthetic source where the verbatim copy of the
-    /// original ends (i.e. where the appended lines begin).
-    pub original_len: u32,
     /// The variables of the module that hold a copy of a name of the
     /// module for the snippets, sorted.
     pub copies: Vec<String>,
@@ -1043,8 +1040,6 @@ pub fn build_synthetic_source(
     if !syn.ends_with('\n') {
         syn.push('\n');
     }
-    let original_len = text_size(syn.len()).to_u32();
-
     let original_line_count = syn.lines().count();
     let mut line_map: Vec<SyntheticLine> = vec![SyntheticLine::Original; original_line_count];
 
@@ -1054,13 +1049,18 @@ pub fn build_synthetic_source(
     let copies: Vec<Vec<String>> = (parsed.iter())
         .map(|parsed| copied_names(parsed, module_names))
         .collect();
-    let all_copies: BTreeSet<&String> = copies.iter().flatten().collect();
+    // The first snippet that assigns each name.
+    let mut all_copies: BTreeMap<&String, usize> = BTreeMap::new();
+    for (idx, names) in copies.iter().enumerate() {
+        for name in names {
+            all_copies.entry(name).or_insert(idx);
+        }
+    }
     let mut module_copies = Vec::with_capacity(all_copies.len());
-    for name in all_copies {
+    for (name, first) in all_copies {
         let copy = format!("{MODULE_COPY_PREFIX}{name}__");
         syn.push_str(&format!("{copy} = {name}\n"));
-        let first = copies.iter().position(|copies| copies.contains(name));
-        line_map.push(SyntheticLine::ModuleCopy(first.unwrap_or_default()));
+        line_map.push(SyntheticLine::ModuleCopy(first));
         module_copies.push(copy);
     }
 
@@ -1100,7 +1100,6 @@ pub fn build_synthetic_source(
     let map = SyntheticMap {
         lines: line_map,
         line_starts: line_starts_of(&syn),
-        original_len,
         copies: module_copies,
     };
     (syn, map)
@@ -1182,10 +1181,8 @@ impl DoctestPlaces {
     /// The offset in the file of `offset` of the synthetic source, which is
     /// the start of the docstring for a line that the docstring does not have.
     pub fn in_file(&self, offset: TextSize) -> TextSize {
-        let place = self.0.as_ref().and_then(|(snippets, map)| {
-            (u32::from(offset) >= map.original_len)
-                .then(|| map.place(snippets, TextRange::empty(offset)))?
-        });
+        let place = (self.0.as_ref())
+            .and_then(|(snippets, map)| map.place(snippets, TextRange::empty(offset)));
         place.map_or(offset, |(_, range)| range.start())
     }
 }
@@ -1269,23 +1266,18 @@ pub fn remap_diagnostics(
         let Some(prim_range) = prim_span.range() else {
             continue;
         };
-        let prim_start: u32 = prim_range.start().into();
-        if prim_start < map.original_len {
-            // Diagnostic in the verbatim-original region; already reported.
-            continue;
-        }
-        let dropped = match map.line_at(prim_start) {
+        match map.line_at(prim_range.start().into()) {
             // The name of the function is one that the check of the doctests
             // generates.
-            Some(SyntheticLine::SyntheticHeader(_)) => {
-                diag.id() == DiagnosticId::Lint(RESERVED_NAME.name())
+            Some(SyntheticLine::SyntheticHeader(_))
+                if diag.id() == DiagnosticId::Lint(RESERVED_NAME.name()) =>
+            {
+                continue;
             }
-            Some(SyntheticLine::ModuleCopy(_)) => true,
-            _ => false,
-        };
-        if dropped {
-            continue;
+            Some(SyntheticLine::ModuleCopy(_)) => continue,
+            _ => {}
         }
+        // A diagnostic in the copy of the original was already reported.
         let Some((snippet, original_range)) = map.place(snippets, prim_range) else {
             continue;
         };
