@@ -10,7 +10,8 @@ use super::build::{param, read, widen};
 use super::exceptions::except_reads;
 use super::scope::{Scope, Vars};
 use super::shapes::{Builtin, Shape, expr_shape, function_info};
-use super::{Held, Lowering, Substitute, Yields, unsupported};
+use super::split::Substitute;
+use super::{Held, Lowering, Yields, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{

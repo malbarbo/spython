@@ -10,7 +10,8 @@ use super::binding::unpacks;
 use super::build::{generated_call, param, read, read_held, widen};
 use super::class::Method;
 use super::shapes::{ClassId as CheckerClass, Shape, expr_shape, is_builtins};
-use super::{HeldNode, Lowering, unsupported};
+use super::split::HeldNode;
+use super::{Lowering, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{

@@ -19,9 +19,10 @@ use super::shapes::{
     class_object_satisfies, expr_shape, function_info, satisfies,
 };
 use super::special::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};
+use super::split::HeldNode;
 use super::structural::Kind;
 use super::tuple::is_literal;
-use super::{HeldNode, Lowering, Unit, unsupported};
+use super::{Lowering, Unit, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{ClassId, Expr, FuncTypeId, Place, Rep, Site, Stmt, VarId};

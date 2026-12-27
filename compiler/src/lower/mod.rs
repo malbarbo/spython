@@ -43,6 +43,7 @@ mod set;
 mod shapes;
 mod sites;
 mod special;
+mod split;
 mod stmt;
 mod structural;
 mod tuple;
@@ -63,7 +64,7 @@ use ruff_db::source::{SourceText, source_text};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use ty_python_semantic::types::KnownClass;
-use ty_python_semantic::{Db, HasType, SemanticModel};
+use ty_python_semantic::{Db, SemanticModel};
 
 use crate::cpython::names;
 use crate::cpython::traceback::FileLines;
@@ -82,9 +83,10 @@ use funcs::Funcs;
 use name_error::{Suggestion, unbound_local};
 use params::{MAX_PARAMS, Sig};
 use scope::{Comprehension, Namespace, Scope, Vars, extended};
-use shapes::{DefId, Shape, expr_shape, shared_constraints};
+use shapes::{DefId, Shape, expr_shape};
 use sites::{SiteKey, attr_ranges};
 use special::{Op, Side};
+use split::{HeldNode, Substitute};
 
 /// The program of `main`. With `tests`, the docstrings of the file and
 /// whether the report shows every example, the program runs the doctests
@@ -561,18 +563,6 @@ struct Yields {
     result: Rep,
 }
 
-/// The value that the lowering gives for a node in place of its lowering.
-enum Substitute {
-    /// A value for one read of the node, such as an argument that ran
-    /// before the lowering of its call.
-    Once(Expr),
-    /// A local for every read of the node. It is the item that a read of the
-    /// target of a `for` over `*args` reads, while the lowering gives the
-    /// body once for each item, or the value of a `yield from`. A loop in
-    /// the body may lower its own body more than once, so the local stays.
-    Local(VarId, Rep),
-}
-
 /// What the lowering knows of the code around the place that it is at. The
 /// lowering of other code, as a function of the prelude that an expression
 /// calls, runs in a context of its own, as [`Lowering::entering`] says.
@@ -972,149 +962,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Some(self.hold(stmts, value))
     }
 
-    /// The value that `arm` gives for `values`, each with the reps of the
-    /// types it may have, where `arm` takes each value narrowed to one of
-    /// its reps. The values run in order first. A value of several reps
-    /// gets a test of each one but the last, and the last takes the value
-    /// without a test, since the checker proves that the value has one of
-    /// them. The operation is at `site`.
-    fn by_reps<const N: usize>(
-        &self,
-        site: Site,
-        values: [(Expr, Vec<Rep>); N],
-        arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
-    ) -> Result<Expr, Error> {
-        self.by_constraints(site, values, None, arm)
-    }
-
-    /// [`Self::by_reps`], where `constraints` has the reps of each
-    /// constraint of the type variable of every value, when the values are
-    /// of one with constraints. The values have the type of the same
-    /// constraint, so only the reps of one constraint get an arm together.
-    fn by_constraints<const N: usize>(
-        &self,
-        site: Site,
-        values: [(Expr, Vec<Rep>); N],
-        constraints: Constraints<'_>,
-        arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
-    ) -> Result<Expr, Error> {
-        let mut stmts = Vec::new();
-        let held: Vec<_> = (values.into_iter())
-            .map(|(value, mut reps)| {
-                // A test of an `int` finds a `bool` too, so the `bool` comes
-                // first. A test of a tuple finds a `NamedTuple` too, so the
-                // tuple comes last.
-                reps.sort_by_key(|rep| match rep {
-                    Rep::Bool => 0,
-                    rep if self.tuple_copy(*rep).is_some() => 2,
-                    _ => 1,
-                });
-                (self.hold_value(&mut stmts, value), reps)
-            })
-            .collect();
-        let value = self.split_reps(site, &held, (Vec::new(), constraints), &|values| {
-            let Ok(values) = values.try_into() else {
-                unreachable!("an arm takes a value of each value");
-            };
-            arm(values)
-        })?;
-        Ok(Expr::Block {
-            stmts,
-            value: Box::new(value),
-        })
-    }
-
-    /// [`Self::by_reps`] where each arm gives a value of the type of
-    /// `node`, in the rep of that type.
-    fn by_reps_as<const N: usize>(
-        &self,
-        node: &(impl HasType + Ranged),
-        values: [(Expr, Vec<Rep>); N],
-        arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
-    ) -> Result<Expr, Error> {
-        self.by_constraints_as(node, values, None, arm)
-    }
-
-    /// [`Self::by_constraints`] where each arm gives a value of the type of
-    /// `node`, in the rep of that type.
-    fn by_constraints_as<const N: usize>(
-        &self,
-        node: &(impl HasType + Ranged),
-        values: [(Expr, Vec<Rep>); N],
-        constraints: Constraints<'_>,
-        arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
-    ) -> Result<Expr, Error> {
-        let ret = self.result_rep(node)?;
-        self.by_constraints(self.site(node.range()), values, constraints, &|values| {
-            let value = arm(values)?;
-            // The item of a tuple is a uniform value.
-            if value.rep() == Rep::Uniform && ret != Rep::Uniform {
-                let text = "the value has another type than its annotation".to_owned();
-                return self.expect_type((node, node.range()), value, text, false);
-            }
-            self.coerce(value, ret)
-                .ok_or_else(|| unsupported(node, "results of two types"))
-        })
-    }
-
-    /// [`Self::by_reps`] for the two operands of a comparison, each beside
-    /// its node, where two operands of one type variable with constraints
-    /// get an arm for each pair that [`Self::constraint_reps`] gives.
-    fn by_pair(
-        &self,
-        site: Site,
-        [(left, left_node), (right, right_node)]: [((Expr, Vec<Rep>), &ast::Expr); 2],
-        arm: &dyn Fn([Expr; 2]) -> Result<Expr, Error>,
-    ) -> Result<Expr, Error> {
-        let constraints = self.constraint_reps(left_node, right_node);
-        self.by_constraints(site, [left, right], constraints.as_deref(), arm)
-    }
-
-    /// The value that `arm` gives for `operands`, each lowered beside its
-    /// node, where `node` is the operation. An operand that
-    /// [`Self::union_reps`] takes apart gives an arm for each of its types,
-    /// as [`Self::by_reps_as`] says, and two operands of one type variable
-    /// with constraints an arm for each pair that
-    /// [`Self::constraint_reps`] gives.
-    fn split_operands<const N: usize>(
-        &self,
-        node: &(impl HasType + Ranged),
-        operands: [(Expr, &ast::Expr); N],
-        arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
-    ) -> Result<Expr, Error> {
-        let mut reps = Vec::with_capacity(N);
-        for (value, operand) in &operands {
-            reps.push(self.union_reps(value, operand));
-        }
-        let nodes = operands.each_ref().map(|(_, operand)| *operand);
-        let values = operands.map(|(value, _)| value);
-        if reps.iter().all(Option::is_none) {
-            return arm(values);
-        }
-        let constraints = match nodes.as_slice() {
-            [left, right] => self.constraint_reps(left, right),
-            _ => None,
-        };
-        let mut reps = reps.into_iter();
-        let values = values.map(|value| {
-            let reps = reps.next().flatten().unwrap_or_else(|| vec![value.rep()]);
-            (value, reps)
-        });
-        self.by_constraints_as(node, values, constraints.as_deref(), arm)
-    }
-
-    /// The reps of each constraint of the type variable of both `left` and
-    /// `right`, and `None` when the two are not of one with constraints.
-    fn constraint_reps(&self, left: &ast::Expr, right: &ast::Expr) -> Option<Vec<Vec<Rep>>> {
-        let constraints = shared_constraints(self.model(), left, right)?.into_iter();
-        constraints
-            .map(|shape| {
-                let types = self.members(shape.clone());
-                self.member_reps(types.unwrap_or_else(|| vec![shape]))
-            })
-            .collect()
-    }
-
     /// The value that `split` gives for `value` and for the values of
     /// `after`, nodes that run in order after `value`. A split by type
     /// lowers the code of each node in each arm, so a node that is not
@@ -1143,139 +990,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             stmts,
             value: Box::new(value),
         })
-    }
-
-    /// The value of each of `nodes`, which run in order in `stmts`, in a
-    /// hidden variable.
-    fn hold_nodes<'n>(
-        &self,
-        stmts: &mut Vec<Stmt>,
-        nodes: impl IntoIterator<Item = &'n ast::Expr>,
-    ) -> Result<Vec<HeldNode>, Error> {
-        (nodes.into_iter())
-            .map(|node| {
-                let value = self.expr(node)?;
-                Ok((node.range(), self.hold_value(stmts, value)))
-            })
-            .collect()
-    }
-
-    /// The value that `lower` gives for `node`, where the lowering of each
-    /// node of `held` reads its hidden variable. A lowering that does not
-    /// read a node would run its code a second time, so it is unsupported.
-    fn substituting(
-        &self,
-        node: &impl Ranged,
-        held: &[HeldNode],
-        lower: impl FnOnce() -> Result<Expr, Error>,
-    ) -> Result<Expr, Error> {
-        let reads = (held.iter()).map(|(range, held)| (*range, Substitute::Once(read_held(*held))));
-        self.context.substitutes.borrow_mut().extend(reads);
-        let value = lower();
-        let mut substitutes = self.context.substitutes.borrow_mut();
-        let count = substitutes.len();
-        substitutes.retain(|(range, _)| held.iter().all(|(held, _)| held != range));
-        let unread = substitutes.len() != count;
-        drop(substitutes);
-        let value = value?;
-        if unread {
-            return Err(unsupported(node, "this code on a value of a union"));
-        }
-        Ok(value)
-    }
-
-    /// The value that [`Self::substitutes`] has for `node`, and `None` for
-    /// a node without one. A value for one read leaves the list.
-    fn substitute(&self, node: &impl Ranged) -> Option<Expr> {
-        let mut substitutes = self.context.substitutes.borrow_mut();
-        let i = (substitutes.iter()).position(|(range, _)| *range == node.range())?;
-        if let Some((_, Substitute::Local(var, rep))) = substitutes.get(i) {
-            return Some(read((Place::Local(*var), *rep)));
-        }
-        let (_, Substitute::Once(value)) = substitutes.swap_remove(i) else {
-            unreachable!("a local stays");
-        };
-        Some(value)
-    }
-
-    /// The code of [`Self::by_constraints`] for the values of `held` after
-    /// the ones of `done`, each with the rep that its arm narrows it to.
-    fn split_reps(
-        &self,
-        site: Site,
-        held: &[(Held, Vec<Rep>)],
-        (done, constraints): (Vec<(Held, Rep)>, Constraints<'_>),
-        arm: &dyn Fn(Vec<Expr>) -> Result<Expr, Error>,
-    ) -> Result<Expr, Error> {
-        let Some(((value, reps), rest)) = held.split_first() else {
-            // A method of an operand gets the other operand, so the program
-            // may see the tuple.
-            let seen = (done.iter()).any(|(_, rep)| match rep.class() {
-                Some(class) => self.copy_file(class).is_none() && !self.is_tuple(class),
-                None => *rep == Rep::Uniform,
-            });
-            let values = (done.into_iter())
-                .map(|(value, rep)| match value {
-                    Some((_, held)) if held != rep && self.tuple_copy(rep).is_some() => {
-                        let value = self.uniform(read_held(value));
-                        self.narrow_seen(value, rep, site, seen)
-                    }
-                    Some((_, held)) if held != rep => Expr::Narrow {
-                        value: Box::new(read_held(value)),
-                        rep,
-                    },
-                    _ => read_held(value),
-                })
-                .collect();
-            return arm(values);
-        };
-        let narrowed = |rep| {
-            let mut done = done.clone();
-            done.push((*value, rep));
-            let Some(constraints) = constraints else {
-                return self.split_reps(site, rest, (done, None), arm);
-            };
-            // An object of a class passes the test of the class when its
-            // constraint is a base of the class too, and a `NamedTuple` is
-            // a value of a constraint of a tuple.
-            let is_tuple = rep.class().is_some_and(|class| self.is_tuple(class));
-            let takes =
-                |of: Rep| self.holds(of, rep) || (is_tuple && self.tuple_copy(of).is_some());
-            let left: Vec<_> = (constraints.iter())
-                .filter(|reps| reps.iter().any(|of| takes(*of)))
-                .cloned()
-                .collect();
-            let rest: Vec<_> = (rest.iter())
-                .map(|(value, reps)| {
-                    let of_one = |rep: &&Rep| left.iter().any(|reps| reps.contains(rep));
-                    (*value, reps.iter().filter(of_one).copied().collect())
-                })
-                .collect();
-            self.split_reps(site, &rest, (done, Some(&left)), arm)
-        };
-        let (last, others) = reps.split_last().expect("a value has a rep");
-        let mut result = narrowed(*last)?;
-        for rep in others.iter().rev() {
-            result = Expr::IfElse {
-                cond: Box::new(self.rep_test(*value, *rep)),
-                then: Box::new(narrowed(*rep)?),
-                else_: Box::new(result),
-            };
-        }
-        Ok(result)
-    }
-
-    /// The test of whether `value` is a value of `rep`. The one of a copy
-    /// of `Tuple` finds each tuple, whose class may be another.
-    fn rep_test(&self, value: Held, rep: Rep) -> Expr {
-        match self.tuple_copy(rep) {
-            Some(_) => self.tuple_test(self.uniform(read_held(value))),
-            None => Expr::IsInstance {
-                value: Box::new(read_held(value)),
-                rep: Some(rep),
-                check: None,
-            },
-        }
     }
 
     /// [`Self::rep_of`], with the rep [`Rep::None`] for the value `None`.
@@ -1753,13 +1467,6 @@ impl Lowering<'_, '_> {
 /// A value that a hidden variable holds, and `None` for the value `None`,
 /// which needs no variable.
 type Held = Option<(Place, Rep)>;
-
-/// The reps of each constraint of the one type variable that some values are
-/// of, and `None` for values of no such variable.
-type Constraints<'r> = Option<&'r [Vec<Rep>]>;
-
-/// The value of the node at a range, which a hidden variable holds.
-type HeldNode = (TextRange, Held);
 
 /// Returns `true` if `node` is a literal, a name or a `lambda`, whose code
 /// is small and changes nothing, `false` otherwise.
