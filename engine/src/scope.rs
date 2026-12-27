@@ -3,7 +3,9 @@
 use std::collections::HashSet;
 
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_pattern, walk_stmt};
-use ruff_python_ast::{Comprehension, Expr, ExprContext, Parameters, Pattern, Stmt, TypeParams};
+use ruff_python_ast::{
+    Alias, Comprehension, Expr, ExprContext, Identifier, Parameters, Pattern, Stmt, TypeParams,
+};
 use ruff_text_size::{Ranged, TextRange};
 
 /// What a single scope binds and reads. A nested scope gets one of its own,
@@ -180,6 +182,25 @@ pub(crate) fn for_each_target<'a>(target: &'a Expr, visit: &mut impl FnMut(&'a E
     }
 }
 
+/// The name that `alias`, of an `import` or of a `from` import, binds:
+/// `import a.b` binds `a`.
+pub(crate) fn imported_name(alias: &Alias) -> &str {
+    match &alias.asname {
+        Some(asname) => asname.as_str(),
+        None => alias.name.split('.').next().unwrap_or_default(),
+    }
+}
+
+/// The name that `pattern` itself binds, if any, and not the patterns in it.
+pub(crate) fn pattern_name(pattern: &Pattern) -> Option<&Identifier> {
+    match pattern {
+        Pattern::MatchAs(p) => p.name.as_ref(),
+        Pattern::MatchStar(p) => p.name.as_ref(),
+        Pattern::MatchMapping(p) => p.rest.as_ref(),
+        _ => None,
+    }
+}
+
 impl<'a> Visitor<'a> for Scope<'a> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         match stmt {
@@ -267,19 +288,10 @@ impl<'a> Visitor<'a> for Scope<'a> {
                 self.visit_body(&t.finalbody);
             }
             Stmt::Import(import) => {
-                for alias in &import.names {
-                    let name = alias.asname.as_ref().map_or_else(
-                        || alias.name.split('.').next().unwrap_or_default(),
-                        |asname| asname.as_str(),
-                    );
-                    self.locals.insert(name);
-                }
+                self.locals.extend(import.names.iter().map(imported_name));
             }
             Stmt::ImportFrom(import) => {
-                for alias in &import.names {
-                    self.locals
-                        .insert(alias.asname.as_ref().unwrap_or(&alias.name).as_str());
-                }
+                self.locals.extend(import.names.iter().map(imported_name));
             }
             Stmt::Global(g) => self.globals.extend(g.names.iter().map(|n| n.as_str())),
             Stmt::Nonlocal(n) => self.nonlocals.extend(n.names.iter().map(|n| n.as_str())),
@@ -330,13 +342,7 @@ impl<'a> Visitor<'a> for Scope<'a> {
     }
 
     fn visit_pattern(&mut self, pattern: &'a Pattern) {
-        let name = match pattern {
-            Pattern::MatchAs(p) => p.name.as_ref(),
-            Pattern::MatchStar(p) => p.name.as_ref(),
-            Pattern::MatchMapping(p) => p.rest.as_ref(),
-            _ => None,
-        };
-        if let Some(name) = name {
+        if let Some(name) = pattern_name(pattern) {
             self.locals.insert(name.as_str());
         }
         walk_pattern(self, pattern);

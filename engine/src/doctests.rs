@@ -45,7 +45,7 @@ use crate::lints::{
     DOCTEST_MULTIPLE_STATEMENTS, DOCTEST_NEVER_RUNS, DOCTEST_TEST_DICT, DOCTEST_UNDER_NAME_CHECK,
     RESERVED_NAME,
 };
-use crate::scope::Scope;
+use crate::scope::{Scope, imported_name, pattern_name};
 
 /// Prefix/suffix used for synthetic doctest wrapper functions. The checker
 /// recognizes functions whose name matches `__spython_doctest_<N>__` and
@@ -309,12 +309,7 @@ impl<'a> Visitor<'a> for TestDictVisitor {
     }
 
     fn visit_alias(&mut self, alias: &'a Alias) {
-        // `import a.b` binds `a`.
-        let bound = match &alias.asname {
-            Some(asname) => asname.as_str(),
-            None => alias.name.as_str().split('.').next().unwrap_or_default(),
-        };
-        if bound == TEST_DICT {
+        if imported_name(alias) == TEST_DICT {
             self.bindings.push(alias.range());
         }
     }
@@ -333,13 +328,7 @@ impl<'a> Visitor<'a> for TestDictVisitor {
     }
 
     fn visit_pattern(&mut self, pattern: &'a Pattern) {
-        let name = match pattern {
-            Pattern::MatchAs(p) => p.name.as_ref(),
-            Pattern::MatchStar(p) => p.name.as_ref(),
-            Pattern::MatchMapping(p) => p.rest.as_ref(),
-            _ => None,
-        };
-        if let Some(name) = name {
+        if let Some(name) = pattern_name(pattern) {
             self.bind(name);
         }
         walk_pattern(self, pattern);
