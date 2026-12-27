@@ -318,16 +318,6 @@ is the rest.
   over Command that gives the name of each variant, or at least a comment on
   Command that the cut reads the list, with a unit test that the parser knows
   each name of COMMANDS.
-- **R192**, low, `compiler/builtins/src/round.rs:124`: `round` and `rounded`
-  each have their own copy of the rounding of the exact digits.
-  Also: `compiler/builtins/src/round.rs:82`.
-  Proposal: One function that rounds the exact digits after the first `keep`
-  and gives the digits and the place of the point, with a signed place, which
-  round and the modes 2 and 3 call. round keeps its limits and must keep two
-  cases: when no digit is cut it returns x, with no parse, and when no digit
-  stays the shared function gives an empty text, for which it must return 0.0 *
-  x, since the parse of `e-2` fails and unwrap_or(x) would give back x. If R193
-  is done too, the signed place belongs to this inner function and not to Mode.
 - **R195**, low, `compiler/builtins/src/math.rs:14`: The guard that gives back
   a nan argument is written by hand in some functions and missing in others.
   Also: `compiler/builtins/src/tanh.rs:22`, `compiler/builtins/src/pow.rs:172`,

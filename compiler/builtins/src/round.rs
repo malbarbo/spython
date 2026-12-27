@@ -71,17 +71,23 @@ pub fn digits(x: f64, mode: i32, n: i32, out: &mut [u8; DIGITS_TEXT_MAX]) -> usi
 /// Writes to `text` the digits of `x`, a positive finite float, rounded as
 /// [`digits`] says for mode 2 or 3, and returns the place of the point.
 fn rounded(x: f64, mode: i32, n: i32, text: &mut Buffer<DIGITS_TEXT_MAX>) -> i64 {
-    let (digits, fraction) = exact(x);
-    let digits = digits.bytes();
-    // The value is `0.digits * 10^point`.
-    let point = digits.len() as i64 - fraction as i64;
+    let (digits, point) = exact(x);
     let keep = if mode == 2 {
         i64::from(n.max(1))
     } else {
         point + i64::from(n)
     };
+    round_to(digits.bytes(), point, keep, text)
+}
+
+/// Writes to `text` the first `keep` of `digits`, rounded, for the value
+/// `0.digits * 10^point`, and returns the place of the point of the result.
+/// A tie goes to the even digit. A value of less than half of the last place
+/// that stays gives no digits, and the place `point - keep` when `keep` is
+/// negative.
+fn round_to(digits: &[u8], point: i64, keep: i64, text: &mut Buffer<DIGITS_TEXT_MAX>) -> i64 {
     let Ok(keep) = usize::try_from(keep) else {
-        return -i64::from(n);
+        return point - keep;
     };
     let Some(kept) = digits.get(..keep) else {
         text.extend(digits);
@@ -95,9 +101,11 @@ fn rounded(x: f64, mode: i32, n: i32, text: &mut Buffer<DIGITS_TEXT_MAX>) -> i64
         carry(work.bytes_mut());
     }
     let carried = work.bytes().first() == Some(&b'1');
-    for &c in work.bytes().iter().skip(usize::from(!carried)) {
-        text.push(c);
-    }
+    text.extend(
+        work.bytes()
+            .get(usize::from(!carried)..)
+            .unwrap_or_default(),
+    );
     point + i64::from(carried)
 }
 
@@ -115,26 +123,17 @@ pub fn round(x: f64, n: i32) -> f64 {
     if n < DIGITS_MIN {
         return 0.0 * x;
     }
-    let (digits, fraction) = exact(x);
+    let (digits, point) = exact(x);
     let digits = digits.bytes();
-    // How many of the digits stay. The value is `digits * 10^-fraction`,
-    // and the last digit that stays is the unit of `10^-n`.
-    let keep = digits.len().cast_signed() - fraction.cast_signed() + n as isize;
-    let Ok(keep) = usize::try_from(keep) else {
-        // The value is below a tenth of `10^-n`, so it rounds to 0.
-        return 0.0 * x;
-    };
-    let Some(kept) = digits.get(..keep) else {
+    // The last digit that stays is the unit of `10^-n`.
+    let keep = point + i64::from(n);
+    if keep >= digits.len() as i64 {
         return x;
-    };
-    let mut text = Buffer::<{ DIGITS + 8 }>::new();
-    let up = rounds_up(digits, keep);
-    // A spot in front for a carry out of the first digit, or for a 0 when
-    // no digit stays.
-    text.push(b'0');
-    text.extend(kept);
-    if up {
-        carry(text.bytes_mut());
+    }
+    let mut text = Buffer::<DIGITS_TEXT_MAX>::new();
+    round_to(digits, point, keep, &mut text);
+    if text.bytes().is_empty() {
+        return 0.0 * x;
     }
     text.push(b'e');
     if n > 0 {
@@ -145,9 +144,9 @@ pub fn round(x: f64, n: i32) -> f64 {
     rounded.copysign(x)
 }
 
-/// The exact value of `|x|`, as its decimal digits, with no zero in front,
-/// and how many of them come after the point.
-fn exact(x: f64) -> (Buffer<DIGITS>, usize) {
+/// The exact value of `|x|`, as `0.digits * 10^point`, with no zero in front
+/// of the digits.
+fn exact(x: f64) -> (Buffer<DIGITS>, i64) {
     let bits = x.to_bits();
     let field = ((bits >> 52) & 0x7ff) as i32;
     let fraction = bits & ((1 << 52) - 1);
@@ -196,7 +195,9 @@ fn exact(x: f64) -> (Buffer<DIGITS>, usize) {
             power /= 10;
         }
     }
-    (digits, usize::try_from(-e).unwrap_or(0))
+    // A negative `e` is the count of the digits after the point.
+    let point = digits.bytes().len() as i64 + i64::from(e.min(0));
+    (digits, point)
 }
 
 /// A natural number big enough for `2^53 * 5^1074`, which has 2548 bits,
