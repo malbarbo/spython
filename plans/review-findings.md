@@ -306,14 +306,6 @@ is the rest.
   Decimal holds its digits in a Buffer<17>, and repr writes to a
   Buffer<REPR_MAX> that it copies to `out` at the end, as `digits` already
   does. Writer and Decimal::push go.
-- **R201**, low, `compiler/src/lower/call.rs:1871`: The queries on the module
-  of a checker type are in call.rs, though shapes.rs says that every such
-  question goes through it, and shapes.rs imports call.rs back.
-  Also: `compiler/src/lower/call.rs:1877`, `compiler/src/lower/call.rs:1882`,
-  `compiler/src/lower/call.rs:1887`, `compiler/src/lower/shapes.rs:1` and 2
-  more.
-  Proposal: Move the four to shapes.rs, and rename the free module_of to
-  defining_module.
 - **R205**, low, in part, `compiler/src/lower/call.rs:1283`: The test of the
   class of a value is written in call.rs, prelude.rs and exceptions.rs.
   Also: `compiler/src/lower/call.rs:1313`, `compiler/src/lower/call.rs:1346`,

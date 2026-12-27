@@ -194,7 +194,7 @@ fn erase(model: &SemanticModel<'_>, shape: Shape, role: Role) -> Shape {
 /// otherwise.
 fn is_of_prelude(db: &dyn Db, var: &TypeVarShape) -> bool {
     let of_prelude = |file: File| {
-        module_of(db, file).is_some_and(|module| {
+        defining_module(db, file).is_some_and(|module| {
             let name = module.name(db).as_str();
             name.split('.').next() == Some(::prelude::PACKAGE)
         })
@@ -210,15 +210,15 @@ pub(super) fn is_builtins(db: &dyn Db, file: File) -> bool {
 /// Returns `true` if `file` is the module `_sitebuiltins` of typeshed,
 /// `false` otherwise.
 pub(super) fn is_site_builtins(db: &dyn Db, file: File) -> bool {
-    module_of(db, file).is_some_and(|m| m.name(db).as_str() == "_sitebuiltins")
+    defining_module(db, file).is_some_and(|m| m.name(db).as_str() == "_sitebuiltins")
 }
 
 /// Returns `true` if `file` is the module `known`, `false` otherwise.
 pub(super) fn is_module(db: &dyn Db, file: File, known: KnownModule) -> bool {
-    module_of(db, file).is_some_and(|m| m.is_known(db, known))
+    defining_module(db, file).is_some_and(|m| m.is_known(db, known))
 }
 
 /// The module of `file`, if `file` is one.
-pub(super) fn module_of(db: &dyn Db, file: File) -> Option<Module<'_>> {
+fn defining_module(db: &dyn Db, file: File) -> Option<Module<'_>> {
     file_to_module(db, db.program_file(file).resolver_file(db))
 }
