@@ -1314,14 +1314,6 @@ is the rest.
   Proposal: Rename it to `takes_one_more`, with the docstring 'Takes one more
   item of `it` and drops it. Returns `True` if there was one, `False`
   otherwise.', in iterators.py and tuple.py.
-- **R035**, low, `compiler/src/lower/class.rs:8475`: `dataclass_fields` gives
-  every annotation of any class, not the fields of a dataclass.
-  Also: `compiler/src/lower/class.rs:8489`, `compiler/src/lower/class.rs:1973`,
-  `compiler/src/lower/class.rs:1688`.
-  Proposal: Rename it `annotations(def)`, with the doc "Each annotated
-  assignment of the body of `def`, in order, a `ClassVar`, an `InitVar` and a
-  `KW_ONLY` too". Rename `field_declaration` to `annotation_range`. It is
-  private to class.rs, so only lines 1688, 1973, 2245 and 8483 to 8489 change.
 - **R085**, low, `compiler/src/lower/tuple.rs:1500`: holds_tuple answers false
   for a tuple[T, ...], against its name and its doc.
   Also: `compiler/src/lower/tuple.rs:1293`, `compiler/src/lower/tuple.rs:41`,

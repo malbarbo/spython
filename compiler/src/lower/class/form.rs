@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 use ty_module_resolver::KnownModule;
 use ty_python_semantic::types::KnownClass;
 
-use super::dataclass::{Options, dataclass_fields};
+use super::dataclass::{Options, annotations};
 use super::declare::Implicit;
 use super::init::InitCalls;
 use super::{Checked, Field, Kind, Method, MethodKind};
@@ -96,7 +96,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "the __init__ of a class of the prelude assigns each field"
         );
         assert!(
-            dataclass_fields(def).all(|node| node.value.is_none()),
+            annotations(def).all(|node| node.value.is_none()),
             "a class of the prelude without attributes of the class"
         );
         // The fields of the base come first.

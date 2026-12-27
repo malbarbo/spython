@@ -8,7 +8,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::SemanticModel;
 use ty_python_semantic::types::KnownClass;
 
-use super::dataclass::{FieldOptions, dataclass_fields, field_declaration};
+use super::dataclass::{FieldOptions, annotation_range, annotations};
 use super::enum_members::{Boundary, member_fields};
 use super::init::InitCalls;
 use super::{
@@ -416,7 +416,7 @@ impl<'a> Lowering<'a, '_> {
         // without a value declares such an attribute even when no
         // assignment comes.
         let base = self.classes.borrow().get(class).base;
-        let class_vars = (dataclass_fields(def))
+        let class_vars = (annotations(def))
             .filter(|node| node.value.is_none() && self.is_class_var(node))
             .filter_map(|node| Some(node.target.as_name_expr()?.id.as_str()));
         for name in class_vars
@@ -695,7 +695,7 @@ impl<'a> Lowering<'a, '_> {
         if !declared.kind.is_dataclass() {
             return Ok(());
         }
-        let range = field_declaration(declared.def(), name).unwrap_or(declared.def().range());
+        let range = annotation_range(declared.def(), name).unwrap_or(declared.def().range());
         Err(unsupported(
             &range,
             "a field of a dataclass that the __init__ of a subclass may leave without a value",
@@ -1209,7 +1209,7 @@ pub(super) fn find_annotation<'d>(
     def: &'d ast::StmtClassDef,
     name: &str,
 ) -> Option<&'d ast::StmtAnnAssign> {
-    dataclass_fields(def).find(|field| {
+    annotations(def).find(|field| {
         field
             .target
             .as_name_expr()

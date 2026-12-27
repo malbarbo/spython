@@ -1325,18 +1325,16 @@ fn merge_field<'n>(fields: &mut Vec<(&'n str, bool)>, name: &'n str, default: bo
     }
 }
 
-/// The node of each field of `def`, a dataclass of the accepted form, in
-/// order.
-pub(super) fn dataclass_fields(
-    def: &ast::StmtClassDef,
-) -> impl Iterator<Item = &ast::StmtAnnAssign> {
+/// Each annotated assignment of the body of `def`, in order, a `ClassVar`, an
+/// `InitVar` and a `KW_ONLY` too.
+pub(super) fn annotations(def: &ast::StmtClassDef) -> impl Iterator<Item = &ast::StmtAnnAssign> {
     def.body.iter().filter_map(|stmt| match stmt {
         ast::Stmt::AnnAssign(field) => Some(field),
         _ => None,
     })
 }
 
-/// The range of the annotation of the field `name` in `def`.
-pub(super) fn field_declaration(def: &ast::StmtClassDef, name: &str) -> Option<TextRange> {
+/// The range of the annotated assignment of `name` in the body of `def`.
+pub(super) fn annotation_range(def: &ast::StmtClassDef, name: &str) -> Option<TextRange> {
     find_annotation(def, name).map(Ranged::range)
 }
