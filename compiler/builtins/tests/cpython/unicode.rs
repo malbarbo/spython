@@ -1,41 +1,31 @@
-use std::process::Command;
-
-use builtins::unicode::str_decimal_value;
-
 use builtins::unicode::{
-    str_fold_at, str_is_alpha, str_is_case_ignorable, str_is_cased, str_is_decimal, str_is_digit,
-    str_is_lowercase, str_is_numeric, str_is_printable, str_is_uppercase, str_is_xid_continue,
-    str_is_xid_start, str_lower_at, str_title_at, str_upper_at,
+    str_decimal_value, str_fold_at, str_is_alpha, str_is_case_ignorable, str_is_cased,
+    str_is_decimal, str_is_digit, str_is_lowercase, str_is_numeric, str_is_printable,
+    str_is_uppercase, str_is_xid_continue, str_is_xid_start, str_lower_at, str_title_at,
+    str_upper_at,
 };
 
-/// What `python` prints: for each code point, in order, `1` when
-/// `expression` is true of the `str` `c` of that code point, and `0`
-/// otherwise.
-fn cpython(expression: &str) -> String {
-    let program = format!(
-        "import sys\n\
-         sys.stdout.write(''.join('1' if {expression} else '0' \
-         for c in map(chr, range(0x110000))))"
-    );
-    let output = Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python3".into()))
-        .args(["-c", &program])
-        .output()
-        .expect("python3 should run");
-    assert!(output.status.success(), "{output:?}");
-    String::from_utf8(output.stdout).expect("digits are ASCII")
+use crate::common::{assert_same, cpython};
+
+/// Every code point, as `chr` of CPython takes them.
+fn code_points() -> Vec<u32> {
+    (0..0x11_0000).collect()
 }
 
-/// Compares `property` with `expression` of CPython on every code point.
+fn label(cp: &u32) -> String {
+    format!("U+{cp:04X}")
+}
+
+/// Compares `property` with `expression` of CPython, which reads the `str`
+/// `c` of a code point, on every code point.
 fn same_as_cpython(property: extern "C" fn(u32) -> u32, expression: &str) {
-    let expected = cpython(expression);
-    assert_eq!(expected.len(), 0x11_0000);
-    let mismatches: Vec<String> = (0..0x11_0000)
-        .zip(expected.bytes())
-        .filter(|(cp, want)| property(*cp) != u32::from(*want - b'0'))
-        .map(|(cp, _)| format!("U+{cp:04X}"))
-        .take(20)
-        .collect();
-    assert!(mismatches.is_empty(), "{expression}: {mismatches:?}");
+    let program = format!(
+        "import sys\n\
+         sys.stdout.write('\\n'.join('1' if {expression} else '0' \
+         for c in map(chr, range(0x110000))))"
+    );
+    let want = cpython(&program, String::new());
+    assert_same(&code_points(), &want, |&cp| property(cp).to_string(), label);
 }
 
 #[test]
@@ -52,27 +42,16 @@ fn same_mapping_as_cpython(mapping: extern "C" fn(u32, u32) -> i32, method: &str
          sys.stdout.write('\\n'.join(' '.join(str(ord(x)) for x in chr(c).{method}()) \
          for c in range(0x110000)))"
     );
-    let output = Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python3".into()))
-        .args(["-c", &program])
-        .output()
-        .expect("python3 should run");
-    assert!(output.status.success(), "{output:?}");
-    let expected = String::from_utf8(output.stdout).expect("digits are ASCII");
-    let mut lines = expected.lines();
-    let mut mismatches = Vec::new();
-    for cp in 0..0x11_0000 {
-        let got: Vec<String> = (0..4)
+    let want = cpython(&program, String::new());
+    let got = |&cp: &u32| {
+        let mapped: Vec<String> = (0..4)
             .map(|i| mapping(cp, i))
             .take_while(|to| *to >= 0)
             .map(|to| to.to_string())
             .collect();
-        let got = got.join(" ");
-        let want = lines.next().expect("one line for each code point");
-        if got != want && mismatches.len() < 20 {
-            mismatches.push(format!("U+{cp:04X}: {got} != {want}"));
-        }
-    }
-    assert!(mismatches.is_empty(), "{method}: {mismatches:?}");
+        mapped.join(" ")
+    };
+    assert_same(&code_points(), &want, got, label);
 }
 
 #[test]
@@ -141,17 +120,11 @@ fn decimal_value_matches_cpython() {
     let program = "import sys, unicodedata\n\
          sys.stdout.write('\\n'.join(str(unicodedata.decimal(chr(c), -1)) \
          for c in range(0x110000)))";
-    let output = Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python3".into()))
-        .args(["-c", program])
-        .output()
-        .expect("python3 should run");
-    assert!(output.status.success(), "{output:?}");
-    let expected = String::from_utf8(output.stdout).expect("digits are ASCII");
-    let mismatches: Vec<String> = (0..0x11_0000)
-        .zip(expected.lines())
-        .filter(|(cp, want)| str_decimal_value(*cp).to_string() != *want)
-        .map(|(cp, _)| format!("U+{cp:04X}"))
-        .take(20)
-        .collect();
-    assert!(mismatches.is_empty(), "{mismatches:?}");
+    let want = cpython(program, String::new());
+    assert_same(
+        &code_points(),
+        &want,
+        |&cp| str_decimal_value(cp).to_string(),
+        label,
+    );
 }

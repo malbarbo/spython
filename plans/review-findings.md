@@ -411,16 +411,6 @@ is the rest.
   the line `spython: ...`, and exit 1. stops_at_the_int_limit,
   stops_at_the_named_tuple_limit and stops_with call it, and the tests by hand
   move to it.
-- **R267**, low, `compiler/builtins/tests/math.rs:123`: The nine test files of
-  compiler/builtins copy the driver of CPython and the random generator, and
-  none checks the version of CPython.
-  Also: `compiler/builtins/tests/digits.rs:17`,
-  `compiler/builtins/tests/div.rs:16`, `compiler/builtins/tests/hash.rs:8`,
-  `compiler/builtins/tests/parse.rs:46` and 6 more.
-  Proposal: compiler/builtins/tests/common/mod.rs with cpython(script, input)
-  -> Vec<String>, from hash.rs, which checks the version 3.13 once and the exit
-  status with the stderr in the message, plus SplitMix64 and show. The nine
-  files use it. PYTHONHASHSEED=0 can be set for all.
 - **R268**, low, `compiler/tests/run/classes.rs:1`: classes.rs, modules.rs and
   dict.rs of the tests have several subjects each under a doc line that names
   one.

@@ -1,7 +1,6 @@
-use std::io::Write;
-use std::process::{Command, Stdio};
+use builtins::{exp, exp2, gamma, lgamma, log, tanh};
 
-use builtins::{REPR_MAX, exp, exp2, gamma, lgamma, log, repr, tanh};
+use crate::common::{SplitMix64, assert_same_by, cpython, show};
 
 /// Compares `math.exp` with CPython on special values, integers, short
 /// decimals, values near 0 and random values in and out of range.
@@ -120,37 +119,19 @@ fn compare(
         .iter()
         .map(|x| format!("{:x}\n", x.to_bits()))
         .collect();
-    let mut python = Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python3".into()))
-        .args([
-            "-c",
-            &format!(
-                "import math, sys, struct\n\
+    let script = format!(
+        "import math, sys, struct\n\
                  for line in sys.stdin:\n    \
                      x = struct.unpack('<d', struct.pack('<Q', int(line, 16)))[0]\n    \
                      try:\n        \
                          print(repr(math.{name}(x)))\n    \
                      except Exception as e:\n        \
                          print(type(e).__name__)"
-            ),
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("python3 should run");
-    let mut stdin = python.stdin.take().expect("stdin is piped");
-    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let output = python.wait_with_output().expect("python3 should finish");
-    writer
-        .join()
-        .expect("the writer should not panic")
-        .expect("python3 should read");
-    let expected = String::from_utf8(output.stdout).expect("repr is ASCII");
-
-    let mut lines = expected.lines();
-    let mut mismatches = Vec::new();
-    for &x in values {
+    );
+    let want = cpython(&script, input);
+    let got = |&x: &f64| {
         let r = f(x);
-        let got = if r.is_nan() && !x.is_nan() {
+        if r.is_nan() && !x.is_nan() {
             "ValueError".into()
         } else if r.is_infinite() && x.is_finite() {
             if can_overflow {
@@ -161,23 +142,15 @@ fn compare(
             .into()
         } else {
             show(r)
-        };
-        let want = lines.next().expect("one line per value");
-        if got != want && !(ulps.0(x) && ulps_apart(&got, want) <= ulps.1) {
-            mismatches.push(format!("{name}({x:?}): {got} != {want}"));
         }
-    }
-    assert_eq!(lines.next(), None);
-    assert!(
-        mismatches.is_empty(),
-        "{} mismatches:\n{}",
-        mismatches.len(),
-        mismatches
-            .iter()
-            .take(20)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("\n")
+    };
+    let (near, max) = ulps;
+    assert_same_by(
+        values,
+        &want,
+        got,
+        |x| format!("{name}({x:?})"),
+        |&x, got, want| got == want || near(x) && ulps_apart(got, want) <= max,
     );
 }
 
@@ -223,27 +196,4 @@ fn specials() -> Vec<f64> {
         1e300,
     ];
     specials.iter().flat_map(|&x| [x, -x]).collect()
-}
-
-fn show(f: f64) -> String {
-    let mut out = [0; REPR_MAX];
-    let len = repr(f, &mut out);
-    String::from_utf8_lossy(out.get(..len).expect("len fits")).into_owned()
-}
-
-struct SplitMix64(u64);
-
-impl SplitMix64 {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-        z ^ (z >> 31)
-    }
-
-    /// A float in `[low, high)`.
-    fn uniform(&mut self, low: f64, high: f64) -> f64 {
-        low + (self.next() >> 11) as f64 / (1u64 << 53) as f64 * (high - low)
-    }
 }

@@ -1,7 +1,6 @@
-use std::io::Write;
-use std::process::{Command, Stdio};
+use builtins::pow;
 
-use builtins::{REPR_MAX, pow, repr};
+use crate::common::{SplitMix64, assert_same, cpython, show};
 
 /// Compares `**` with CPython on pairs of special values, of small
 /// integers, of short decimals, of numbers near 1 and of random bits, with
@@ -14,10 +13,8 @@ fn pow_matches_cpython() {
         .iter()
         .map(|(x, y)| format!("{:x} {:x}\n", x.to_bits(), y.to_bits()))
         .collect();
-    let mut python = Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python3".into()))
-        .args([
-            "-c",
-            "import math, sys, struct\n\
+    let want = cpython(
+        "import math, sys, struct\n\
              f = lambda h: struct.unpack('<d', struct.pack('<Q', int(h, 16)))[0]\n\
              for line in sys.stdin:\n    \
                  x, y = map(f, line.split())\n    \
@@ -28,40 +25,13 @@ fn pow_matches_cpython() {
                      print(repr(x ** y))\n    \
                  except Exception as e:\n        \
                      print(type(e).__name__)",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("python3 should run");
-    let mut stdin = python.stdin.take().expect("stdin is piped");
-    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let output = python.wait_with_output().expect("python3 should finish");
-    writer
-        .join()
-        .expect("the writer should not panic")
-        .expect("python3 should read");
-    let expected = String::from_utf8(output.stdout).expect("repr is ASCII");
-
-    let mut lines = expected.lines();
-    let mut mismatches = Vec::new();
-    for &(x, y) in &pairs {
-        let got = outcome(x, y);
-        let want = lines.next().expect("one line per pair");
-        if got != want {
-            mismatches.push(format!("{x:?} ** {y:?}: {got} != {want}"));
-        }
-    }
-    assert_eq!(lines.next(), None);
-    assert!(
-        mismatches.is_empty(),
-        "{} mismatches:\n{}",
-        mismatches.len(),
-        mismatches
-            .iter()
-            .take(20)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("\n")
+        input,
+    );
+    assert_same(
+        &pairs,
+        &want,
+        |&(x, y)| outcome(x, y),
+        |(x, y)| format!("{x:?} ** {y:?}"),
     );
 }
 
@@ -81,12 +51,6 @@ fn outcome(x: f64, y: f64) -> String {
     } else {
         show(r)
     }
-}
-
-fn show(f: f64) -> String {
-    let mut out = [0; REPR_MAX];
-    let len = repr(f, &mut out);
-    String::from_utf8_lossy(out.get(..len).expect("len fits")).into_owned()
 }
 
 fn pairs() -> Vec<(f64, f64)> {
@@ -153,16 +117,4 @@ fn pairs() -> Vec<(f64, f64)> {
         pairs.push((f64::from_bits(random.next()), f64::from_bits(random.next())));
     }
     pairs
-}
-
-struct SplitMix64(u64);
-
-impl SplitMix64 {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-        z ^ (z >> 31)
-    }
 }

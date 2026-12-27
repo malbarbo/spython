@@ -1,6 +1,6 @@
-use std::process::Command;
-
 use builtins::f64_parse;
+
+use crate::common::{assert_same, cpython};
 
 /// Each text has the form that the prelude passes, and reads as the `float`
 /// of CPython, bit for bit, apart from the sign of a NaN.
@@ -43,19 +43,14 @@ fn parse_reads_a_text_as_cpython_does() {
          x = float(t)\n    \
          print('nan' if math.isnan(x) else struct.unpack('<Q', struct.pack('<d', x))[0])"
     );
-    let output = Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python3".into()))
-        .args(["-c", &program])
-        .output()
-        .expect("python3 should run");
-    assert!(output.status.success(), "{output:?}");
-    let expected = String::from_utf8(output.stdout).expect("digits are ASCII");
-    for (text, want) in texts.iter().zip(expected.lines()) {
+    let want = cpython(&program, String::new());
+    let got = |text: &&str| {
         let got = unsafe { f64_parse(text.as_ptr(), text.len()) };
-        let got = if got.is_nan() {
+        if got.is_nan() {
             "nan".to_owned()
         } else {
             got.to_bits().to_string()
-        };
-        assert_eq!(got, want, "{text}");
-    }
+        }
+    };
+    assert_same(&texts, &want, got, |text| (*text).to_owned());
 }

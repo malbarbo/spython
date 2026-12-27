@@ -1,63 +1,26 @@
-use std::io::Write;
-use std::process::{Command, Stdio};
-
-/// The lines that CPython prints for `script`, which reads `input` from
-/// the standard input. The key of the hash of a `str` is the one of
-/// `PYTHONHASHSEED=0`.
-fn cpython(script: &str, input: String) -> Vec<String> {
-    let mut python = Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python3".into()))
-        .args(["-c", script])
-        .env("PYTHONHASHSEED", "0")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("python3 should run");
-    let mut stdin = python.stdin.take().expect("stdin is piped");
-    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let output = python.wait_with_output().expect("python3 should finish");
-    writer
-        .join()
-        .expect("the writer should not panic")
-        .expect("python3 should read");
-    assert!(output.status.success(), "python3 should succeed");
-    String::from_utf8(output.stdout)
-        .expect("digits are ASCII")
-        .lines()
-        .map(str::to_owned)
-        .collect()
-}
-
-/// Asserts that `got` has the hashes of `want`, and shows the first ones
-/// that differ.
-fn assert_same(inputs: &[String], got: &[i64], want: &[String]) {
-    assert_eq!(got.len(), want.len(), "one line per input");
-    let mismatches: Vec<String> = inputs
-        .iter()
-        .zip(got.iter().zip(want))
-        .filter(|(_, (got, want))| got.to_string() != **want)
-        .take(20)
-        .map(|(input, (got, want))| format!("{input}: {got} != {want}"))
-        .collect();
-    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
-}
+use crate::common::{SplitMix64, assert_same, cpython};
 
 /// Compares the hash of a float with CPython on special values, every
 /// power of 2 and of 10, integers, short decimals and random bits.
 #[test]
 fn the_hash_of_a_float_matches_cpython() {
     let floats = floats();
-    let inputs: Vec<String> = floats
+    let input = floats
         .iter()
-        .map(|f| format!("{:x}", f.to_bits()))
+        .map(|f| format!("{:x}\n", f.to_bits()))
         .collect();
     let want = cpython(
         "import sys, struct\n\
          for line in sys.stdin:\n    \
              print(hash(struct.unpack('<d', struct.pack('<Q', int(line, 16)))[0]))",
-        inputs.iter().map(|line| format!("{line}\n")).collect(),
+        input,
     );
-    let got: Vec<i64> = floats.iter().map(|&f| builtins::hash::float(f)).collect();
-    assert_same(&inputs, &got, &want);
+    assert_same(
+        &floats,
+        &want,
+        |&f| builtins::hash::float(f).to_string(),
+        |f| format!("{:x}", f.to_bits()),
+    );
 }
 
 /// CPython takes the hash of a NaN from the address of the object.
@@ -117,18 +80,6 @@ fn floats() -> Vec<f64> {
     floats
 }
 
-struct SplitMix64(u64);
-
-impl SplitMix64 {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-        z ^ (z >> 31)
-    }
-}
-
 /// Compares the hash of a `str` with CPython on `str`s of 1, 2 and 4 bytes
 /// per code point, of each length up to 40, which covers each length of
 /// the last block of SipHash.
@@ -144,24 +95,16 @@ fn the_hash_of_a_str_matches_cpython() {
             strs.push(s);
         }
     }
-    let inputs: Vec<String> = strs
-        .iter()
-        .map(|s| {
-            s.chars()
-                .map(|c| format!("{:x}", c as u32))
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-        .collect();
+    let label = |s: &String| {
+        let points: Vec<String> = s.chars().map(|c| format!("{:x}", c as u32)).collect();
+        points.join(" ")
+    };
     let want = cpython(
         "import sys\n\
          for line in sys.stdin:\n    \
              print(hash(''.join(chr(int(c, 16)) for c in line.split())))",
-        inputs.iter().map(|line| format!("{line}\n")).collect(),
+        strs.iter().map(|s| label(s) + "\n").collect(),
     );
-    let got: Vec<i64> = strs
-        .iter()
-        .map(|s| builtins::hash::str(s.chars().map(|c| c as u32)))
-        .collect();
-    assert_same(&inputs, &got, &want);
+    let hash = |s: &String| builtins::hash::str(s.chars().map(|c| c as u32)).to_string();
+    assert_same(&strs, &want, hash, label);
 }

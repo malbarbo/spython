@@ -1,7 +1,6 @@
-use std::io::Write;
-use std::process::{Command, Stdio};
-
 use builtins::{DIGITS_TEXT_MAX, digits};
+
+use crate::common::{SplitMix64, assert_same, cpython};
 
 /// Compares the digits of a float with the ones that CPython writes with
 /// `repr`, with `format(x, '.{n-1}e')` for mode 2 and with
@@ -14,44 +13,15 @@ fn digits_match_cpython() {
         .iter()
         .map(|(x, mode, n)| format!("{:x} {mode} {n}\n", x.to_bits()))
         .collect();
-    let mut python = Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python3".into()))
-        .args(["-c", SCRIPT])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("python3 should run");
-    let mut stdin = python.stdin.take().expect("stdin is piped");
-    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let output = python.wait_with_output().expect("python3 should finish");
-    writer
-        .join()
-        .expect("the writer should not panic")
-        .expect("python3 should read");
-    let expected = String::from_utf8(output.stdout).expect("the digits are ASCII");
-
-    let mut lines = expected.lines();
-    let mut mismatches = Vec::new();
-    for &(x, mode, n) in &cases {
+    let want = cpython(SCRIPT, input);
+    let got = |&(x, mode, n): &(f64, i32, i32)| {
         let mut out = [0; DIGITS_TEXT_MAX];
         let len = digits(x, mode, n, &mut out);
-        let got = String::from_utf8_lossy(out.get(..len).expect("len fits"));
-        let want = lines.next().expect("one line per case");
-        if got != want {
-            mismatches.push(format!("digits({x:?}, {mode}, {n}): {got} != {want}"));
-        }
-    }
-    assert_eq!(lines.next(), None);
-    assert!(
-        mismatches.is_empty(),
-        "{} mismatches:\n{}",
-        mismatches.len(),
-        mismatches
-            .iter()
-            .take(20)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
+        String::from_utf8_lossy(out.get(..len).expect("len fits")).into_owned()
+    };
+    assert_same(&cases, &want, got, |(x, mode, n)| {
+        format!("digits({x:?}, {mode}, {n})")
+    });
 }
 
 /// Reads the digits and the place of the point back from what CPython
@@ -133,16 +103,4 @@ fn cases() -> Vec<(f64, i32, i32)> {
     }
     cases.retain(|&(_, mode, n)| mode == 0 || n >= 0);
     cases
-}
-
-struct SplitMix64(u64);
-
-impl SplitMix64 {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-        z ^ (z >> 31)
-    }
 }

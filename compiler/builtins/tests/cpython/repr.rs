@@ -1,7 +1,4 @@
-use std::io::Write;
-use std::process::{Command, Stdio};
-
-use builtins::{REPR_MAX, repr};
+use crate::common::{SplitMix64, assert_same, cpython, show};
 
 /// Compares `repr` with CPython on special values, every power of 2 and of
 /// 10, random bits, subnormals, integers and short decimals.
@@ -12,47 +9,17 @@ fn repr_matches_cpython() {
         .iter()
         .map(|f| format!("{:x}\n", f.to_bits()))
         .collect();
-    let mut python = Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python3".into()))
-        .args([
-            "-c",
-            "import sys, struct\n\
+    let want = cpython(
+        "import sys, struct\n\
              for line in sys.stdin:\n    \
                  print(repr(struct.unpack('<d', struct.pack('<Q', int(line, 16)))[0]))",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("python3 should run");
-    let mut stdin = python.stdin.take().expect("stdin is piped");
-    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let output = python.wait_with_output().expect("python3 should finish");
-    writer
-        .join()
-        .expect("the writer should not panic")
-        .expect("python3 should read");
-    let expected = String::from_utf8(output.stdout).expect("repr is ASCII");
-
-    let mut lines = expected.lines();
-    let mut mismatches = Vec::new();
-    for &f in &floats {
-        let mut out = [0; REPR_MAX];
-        let len = repr(f, &mut out);
-        let got = std::str::from_utf8(out.get(..len).expect("len fits")).expect("ASCII");
-        let want = lines.next().expect("one line per float");
-        if got != want {
-            mismatches.push(format!("{:x}: {got} != {want}", f.to_bits()));
-        }
-    }
-    assert_eq!(lines.next(), None);
-    assert!(
-        mismatches.is_empty(),
-        "{}",
-        mismatches
-            .iter()
-            .take(20)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("\n")
+        input,
+    );
+    assert_same(
+        &floats,
+        &want,
+        |&f| show(f),
+        |f| format!("{:x}", f.to_bits()),
     );
 }
 
@@ -101,16 +68,4 @@ fn floats() -> Vec<f64> {
         floats.push(format!("{mantissa}e{exp}").parse::<f64>().expect("a float"));
     }
     floats
-}
-
-struct SplitMix64(u64);
-
-impl SplitMix64 {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-        z ^ (z >> 31)
-    }
 }
