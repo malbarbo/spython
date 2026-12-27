@@ -78,24 +78,12 @@ impl<'a> Scope<'a> {
         self.locals.insert(name);
     }
 
-    /// Record the names of `target` as bindings. Attribute / subscript
-    /// targets aren't local bindings.
-    fn add_target(&mut self, target: &'a Expr) {
-        for_each_target(target, &mut |target| {
-            if let Expr::Name(name) = target {
-                self.bind(name.id.as_str(), name.range());
-            }
-        });
-    }
-
-    /// For an assignment target like `x[i] = 1` or `obj.attr = 1`, the
-    /// outer expression isn't a binding but the inner names *are* read.
-    /// Walk into Subscript/Attribute targets so those uses are recorded.
-    fn visit_target_reads(&mut self, target: &'a Expr) {
-        for_each_target(target, &mut |target| {
-            if matches!(target, Expr::Subscript(_) | Expr::Attribute(_)) {
-                self.visit_expr(target);
-            }
+    /// Binds the names of `target`. A target such as `x[i]` or `obj.attr`
+    /// binds nothing, and reads the names in it.
+    fn bind_target(&mut self, target: &'a Expr) {
+        for_each_target(target, &mut |target| match target {
+            Expr::Name(name) => self.bind(name.id.as_str(), name.range()),
+            _ => self.visit_expr(target),
         });
     }
 
@@ -164,8 +152,7 @@ impl<'a> Scope<'a> {
             } else {
                 nested.visit_expr(&generator.iter);
             }
-            nested.add_target(&generator.target);
-            nested.visit_target_reads(&generator.target);
+            nested.bind_target(&generator.target);
             for condition in &generator.ifs {
                 nested.visit_expr(condition);
             }
@@ -193,17 +180,12 @@ impl<'a> Visitor<'a> for Scope<'a> {
         match stmt {
             Stmt::Assign(a) => {
                 for t in &a.targets {
-                    self.add_target(t);
-                    // Targets like `x[i]` or `obj.attr` aren't bindings, but
-                    // the inner names are reads of `x` / `i` / `obj`. Walk
-                    // them so those uses are recorded.
-                    self.visit_target_reads(t);
+                    self.bind_target(t);
                 }
                 self.visit_expr(&a.value);
             }
             Stmt::AnnAssign(a) => {
-                self.add_target(&a.target);
-                self.visit_target_reads(&a.target);
+                self.bind_target(&a.target);
                 if let Some(v) = &a.value {
                     self.visit_expr(v);
                 }
@@ -223,8 +205,7 @@ impl<'a> Visitor<'a> for Scope<'a> {
                 self.visit_expr(&a.value);
             }
             Stmt::For(f) => {
-                self.add_target(&f.target);
-                self.visit_target_reads(&f.target);
+                self.bind_target(&f.target);
                 self.visit_expr(&f.iter);
                 self.visit_body(&f.body);
                 self.visit_body(&f.orelse);
@@ -260,8 +241,7 @@ impl<'a> Visitor<'a> for Scope<'a> {
                 for item in &w.items {
                     self.visit_expr(&item.context_expr);
                     if let Some(v) = &item.optional_vars {
-                        self.add_target(v);
-                        self.visit_target_reads(v);
+                        self.bind_target(v);
                     }
                 }
                 self.visit_body(&w.body);
@@ -308,7 +288,7 @@ impl<'a> Visitor<'a> for Scope<'a> {
                 ExprContext::Load => {
                     self.uses.insert(n.id.as_str());
                 }
-                // A store reaches here only where `add_target` is not called,
+                // A store reaches here only where `bind_target` is not called,
                 // and `del x` makes `x` local too.
                 ExprContext::Store | ExprContext::Del => {
                     self.locals.insert(n.id.as_str());
@@ -320,7 +300,7 @@ impl<'a> Visitor<'a> for Scope<'a> {
                 if let (ScopeKind::Comprehension, Expr::Name(n)) = (&self.kind, &*named.target) {
                     self.escaped.push((n.id.as_str(), n.range()));
                 } else {
-                    self.add_target(&named.target);
+                    self.bind_target(&named.target);
                 }
                 self.visit_expr(&named.value);
             }
