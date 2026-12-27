@@ -13,6 +13,14 @@ use crate::lower::build::{generated_call, own, param, return_body, switch_with, 
 use crate::lower::params::{Fill, bound_params_of, params_of};
 use crate::lower::{Lowering, unsupported};
 
+/// What has the parameters of the function of [`Lowering::call_self`].
+#[derive(Clone, Copy)]
+pub(super) enum Callee<'n> {
+    Method(&'n ast::StmtFunctionDef),
+    /// The dataclass that writes the `__init__` that the function is.
+    Dataclass(ClassId),
+}
+
 impl<'a> Lowering<'a, '_> {
     /// The function that a call of `key` through a value of `class` calls,
     /// with a parameter of each rep of `params`, the first an object of
@@ -372,8 +380,7 @@ impl<'a> Lowering<'a, '_> {
         if unpacks(call) || receiver.rep().class().is_some_and(binds) {
             return self.run_time_method_call(call, receiver, method, dispatch);
         }
-        let bound = bound_params_of(call, (method.def, 1));
-        self.call_self(call, receiver, func, None, &bound)
+        self.call_self(call, receiver, func, Callee::Method(method.def))
     }
 
     /// Returns `true` if `call`, a call of `method` through an object of
@@ -409,8 +416,7 @@ impl<'a> Lowering<'a, '_> {
         method: Method<'a>,
     ) -> Result<Expr, Error> {
         self.check_not_implemented(call, method)?;
-        let bound = bound_params_of(call, (method.def, 1));
-        self.call_self_unnarrowed(call, receiver, method.func(), None, &bound)
+        self.call_self_unnarrowed(call, receiver, method.func(), Callee::Method(method.def))
     }
 
     /// Refuses `call`, a call of `method`, when the method may give
@@ -431,18 +437,15 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The call of `func`, a method, with `receiver` as `self` and the
-    /// arguments of `call` after it, for the parameters of `bound`.
-    /// `dataclass` is the dataclass whose `__init__` `func` is, whose
-    /// factories need the flags of the arguments that the call gives.
+    /// arguments of `call` after it. `callee` has the parameters.
     pub(super) fn call_self(
         &self,
         call: &ast::ExprCall,
         receiver: Expr,
         func: FuncId,
-        dataclass: Option<ClassId>,
-        bound: &[Option<usize>],
+        callee: Callee,
     ) -> Result<Expr, Error> {
-        let value = self.call_self_unnarrowed(call, receiver, func, dataclass, bound)?;
+        let value = self.call_self_unnarrowed(call, receiver, func, callee)?;
         let (def, unit) = {
             let funcs = self.funcs.borrow();
             let sig = funcs.get(func);
@@ -458,15 +461,19 @@ impl<'a> Lowering<'a, '_> {
         call: &ast::ExprCall,
         receiver: Expr,
         func: FuncId,
-        dataclass: Option<ClassId>,
-        bound: &[Option<usize>],
+        callee: Callee,
     ) -> Result<Expr, Error> {
         let sig = self.funcs.borrow().get(func).clone();
         let mut rest = sig.clone();
         rest.params.remove(0);
         rest.fills.remove(0);
-        let mut args = self.arguments(call, &rest, bound)?;
-        if let Some(class) = dataclass {
+        let bound = match callee {
+            Callee::Method(def) => bound_params_of(call, (def, 1)),
+            Callee::Dataclass(class) => self.bound_fields(call, class),
+        };
+        let mut args = self.arguments(call, &rest, &bound)?;
+        // The factories need the flags of the arguments that the call gives.
+        if let Callee::Dataclass(class) = callee {
             self.fill_factories(class, call, &mut args);
         }
         let receiver = widen(receiver, self.self_rep(func));

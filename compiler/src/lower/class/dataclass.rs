@@ -5,6 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::KnownModule;
 
+use super::call::Callee;
 use super::declare::{annotation_of, find_annotation};
 use super::form::is_filler;
 use super::{Checked, Field, InitVar, Kind, Method};
@@ -290,9 +291,8 @@ impl<'a> Lowering<'a, '_> {
         if !self.classes.borrow().get(class).kind.is_assignable() {
             return Err(unsupported(call, "super().__init__ of a frozen dataclass"));
         }
-        let bound = self.bound_fields(call, class);
         let init = self.reinit_at(call, class)?;
-        self.call_self(call, object, init, Some(class), &bound)
+        self.call_self(call, object, init, Callee::Dataclass(class))
     }
 
     /// The function [`Declared::reinit`] of `class` for a call at `node`.
@@ -864,14 +864,12 @@ impl<'a> Lowering<'a, '_> {
         let mut stmts = Vec::new();
         let object = self.hold(&mut stmts, Expr::Empty(class));
         stmts.extend(self.assign_field_defaults(class, || read(object)));
-        let bound = self.bound_fields(call, owner);
         let init = self.reinit_at(call, owner)?;
         stmts.push(Stmt::Expr(self.call_self(
             call,
             read(object),
             init,
-            Some(owner),
-            &bound,
+            Callee::Dataclass(owner),
         )?));
         Ok(Expr::block(stmts, read(object)))
     }
