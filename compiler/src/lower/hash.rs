@@ -330,7 +330,7 @@ impl Lowering<'_, '_> {
                     Source::Unhashable => self.prelude_call_at(
                         "dict",
                         "unhashable",
-                        vec![widen(object, Rep::Uniform)],
+                        vec![self.uniform(object)],
                         Site::Caller,
                     )?,
                     _ => Expr::Hash(Box::new(self.identity(object, Site::Caller))),

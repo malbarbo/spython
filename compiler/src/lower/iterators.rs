@@ -277,7 +277,7 @@ impl<'a> Lowering<'a, '_> {
         if let Some(protocol) = self.protocol_value(&value, node) {
             let value = (value, Rep::Uniform);
             return self.protocol_unary(node, &protocol, value, move |this, node, object| {
-                Ok(widen(this.iter_value(node, object, site)?, Rep::Uniform))
+                Ok(this.uniform(this.iter_value(node, object, site)?))
             });
         }
         if let Rep::Object(class) = value.rep()
@@ -344,7 +344,7 @@ impl<'a> Lowering<'a, '_> {
             .and_then(|item| self.type_arg(item))
             .map(Structure::iterator)
             .ok_or_else(|| self.unsupported_type(node, "an iterable of this type"))?;
-        let it = widen(it, Rep::Uniform);
+        let it = self.uniform(it);
         Ok(self.structural_iter((node, structure), it, Method::Iter { hinted }, site))
     }
 

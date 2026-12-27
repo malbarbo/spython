@@ -181,7 +181,7 @@ impl<'a> Lowering<'a, '_> {
                 let abs = self.call_own(func, object, Vec::new(), Site::Caller);
                 self.uniform(abs)
             } else if self.is_int_enum(class) {
-                absolute(widen(self.field_at(object, class, VALUE), Rep::Uniform))?
+                absolute(self.uniform(self.field_at(object, class, VALUE)))?
             } else {
                 continue;
             };

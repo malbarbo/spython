@@ -689,20 +689,19 @@ impl Lowering<'_, '_> {
             value: Box::new(operand_param(reps, i)),
             class,
         };
-        let uniform = |value: Expr| widen(value, Rep::Uniform);
         let mut arms = Vec::new();
         for &class in classes {
             let mut then = Vec::new();
             if self.list_object(Rep::Object(class)).is_some() && others.contains(&class) {
                 let args = vec![exact(0, class), exact(1, class)];
                 let value = self.list_call_at(node, name, args, Site::Caller)?;
-                then.push((class, vec![Stmt::Return(Some(uniform(value)))]));
+                then.push((class, vec![Stmt::Return(Some(self.uniform(value)))]));
             }
             for &other in others {
                 if let Some(set) = self.mixed_sets([Rep::Object(class), Rep::Object(other)]) {
                     let operands = [exact(0, class), exact(1, other)];
                     let value = self.mixed_set_order(method, operands, set, Site::Caller);
-                    then.push((other, vec![Stmt::Return(Some(uniform(value)))]));
+                    then.push((other, vec![Stmt::Return(Some(self.uniform(value)))]));
                 }
             }
             if !then.is_empty() {
@@ -793,17 +792,16 @@ impl Lowering<'_, '_> {
             .params
             .get(1)
             .expect("a method of an operator has self and other");
-        let uniform = |value| self.uniform(value);
         // The `__ne__` of `object` gives `NotImplemented` when `__eq__`
         // gives it, and the `not` of the result otherwise.
         let finish = |call: Expr| {
             if !not {
-                return Ok(uniform(call));
+                return Ok(self.uniform(call));
             }
             if !self.gives_not_implemented(func) {
-                return Ok(uniform(Expr::Not(Box::new(call))));
+                return Ok(self.uniform(Expr::Not(Box::new(call))));
             }
-            self.prelude_call_at("operators", "ne_of", vec![uniform(call)], Site::Caller)
+            self.prelude_call_at("operators", "ne_of", vec![self.uniform(call)], Site::Caller)
         };
         let receiver = self.receiver(func);
         let builtin = self.is_builtin(Rep::Object(receiver));

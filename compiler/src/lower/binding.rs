@@ -291,10 +291,9 @@ impl<'a> Lowering<'a, '_> {
             ))
         };
         let has = |kind: ParamKind| Expr::Bool(params.iter().any(|param| param.kind == kind));
-        let uniform = |value: Expr| self.uniform(value);
         let names = named().map(|param| Expr::Str(param.name.clone())).collect();
         let required = named()
-            .map(|param| uniform(Expr::Bool(param.default.is_none())))
+            .map(|param| self.uniform(Expr::Bool(param.default.is_none())))
             .collect();
         let list_class = self.prelude_class(PreludeClass::List);
         let params_class = self.prelude_class(PreludeClass::Params);
@@ -315,7 +314,7 @@ impl<'a> Lowering<'a, '_> {
         // required one always has an argument.
         let defaults = (params.iter_mut())
             .filter(|param| !param.kind.gathers())
-            .map(|param| uniform(param.default.take().unwrap_or(Expr::None)))
+            .map(|param| self.uniform(param.default.take().unwrap_or(Expr::None)))
             .collect();
         let bound = (Place::Local(local), Rep::Object(list_class));
         let get = (self.method_func(list_class, "__getitem__")).expect("List has __getitem__");
@@ -342,7 +341,7 @@ impl<'a> Lowering<'a, '_> {
         ];
         let bind = match receiver {
             Some(receiver) => {
-                args.insert(1, uniform(receiver()));
+                args.insert(1, self.uniform(receiver()));
                 "bind_method"
             }
             None => "bind",

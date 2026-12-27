@@ -189,7 +189,7 @@ impl Lowering<'_, '_> {
         let value =
             (self.coerce(value, item)).ok_or_else(|| unsupported(node, "a yield of this type"))?;
         Ok(Stmt::Yield {
-            value: widen(value, Rep::Uniform),
+            value: self.uniform(value),
             saved: Vec::new(),
         })
     }

@@ -10,7 +10,7 @@ use ty_python_semantic::HasType;
 
 use super::around::qualified_name;
 use super::build::{
-    if_rep, load_global, param, quiet_call, read, return_body, unwrap_first, when, when_is, widen,
+    if_rep, load_global, param, quiet_call, read, return_body, unwrap_first, when, when_is,
 };
 use super::capture::{free_names_of_def, free_names_of_lambda};
 use super::class::attribute::Access;
@@ -588,7 +588,7 @@ impl<'a> Lowering<'a, '_> {
             && let Some(adapted) = self.str_as_func(self.builtin_object("str"), to)
         {
             let str = self.uniform(self.builtin_object("str"));
-            body.push(when_is(str, widen(adapted, Rep::Uniform)));
+            body.push(when_is(str, self.uniform(adapted)));
         }
         for from in (0..count).map(FuncTypeId::new) {
             if self.holds(Rep::Func(to), Rep::Func(from)) {
@@ -601,7 +601,7 @@ impl<'a> Lowering<'a, '_> {
             let Some(adapted) = self.adapt_func(value, from, to) else {
                 continue;
             };
-            let adapted = widen(adapted, Rep::Uniform);
+            let adapted = self.uniform(adapted);
             body.push(when(uniform(), Rep::Func(from), adapted));
         }
         // Another class than `str` has no function that calls it.

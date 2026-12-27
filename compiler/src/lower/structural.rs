@@ -307,7 +307,7 @@ impl Lowering<'_, '_> {
                 _ => arg,
             })
             .map(|arg| match arg.rep() {
-                Rep::None => uniform(arg),
+                Rep::None => self.uniform(arg),
                 _ => arg,
             })
             .collect();
@@ -673,7 +673,7 @@ impl Lowering<'_, '_> {
         // Only the second `iter` of a comprehension gets an iterator without
         // `__iter__`.
         if call.kind == Kind::Iterator && self.prelude_file(class).is_none() {
-            return Some(self.sequence_prelude("iterators", "no_iter", vec![uniform(object)]));
+            return Some(self.sequence_prelude("iterators", "no_iter", vec![self.uniform(object)]));
         }
         let (copy, object) = self.as_tuple_of(object)?;
         self.try_own_call(copy, method, object, Vec::new())
@@ -754,9 +754,11 @@ impl Lowering<'_, '_> {
         if object().rep() == Rep::Str {
             return Ok(Some(match x().rep() {
                 Rep::Str => self.sequence_prelude("str", "is_in", vec![x(), object()]),
-                _ => {
-                    self.sequence_prelude("sequence", "str_contains", vec![object(), uniform(x())])
-                }
+                _ => self.sequence_prelude(
+                    "sequence",
+                    "str_contains",
+                    vec![object(), self.uniform(x())],
+                ),
             }));
         }
         let Some(class) = object().rep().class() else {
@@ -793,7 +795,7 @@ impl Lowering<'_, '_> {
             Some(rep) if self.holds(rep, x().rep()) => {
                 self.try_own_call(iter, names.0, it, vec![x()])
             }
-            _ => self.try_own_call(iter, names.1, it, vec![uniform(x())]),
+            _ => self.try_own_call(iter, names.1, it, vec![self.uniform(x())]),
         })
     }
 
@@ -816,13 +818,13 @@ impl Lowering<'_, '_> {
             .class()
             .is_some_and(|class| self.is_tuple(class))
         {
-            let args = std::iter::once(uniform(object()))
-                .chain(with(uniform(x())))
+            let args = std::iter::once(self.uniform(object()))
+                .chain(with(self.uniform(x())))
                 .collect();
             return Some(self.sequence_prelude("sequence", object_name, args));
         }
         (self.call_own_method(object, name, with(x())))
-            .or_else(|| self.call_own_method(object, object_name, with(uniform(x()))))
+            .or_else(|| self.call_own_method(object, object_name, with(self.uniform(x()))))
     }
 
     /// Returns `true` if a value of `rep` is a tuple of two items, which
@@ -838,13 +840,13 @@ impl Lowering<'_, '_> {
     fn index_arm(&self, object: Object, call: &Call) -> Option<Expr> {
         let x = || arg(call, 0);
         let bound = |i: usize| match call.args.get(i) {
-            Some(_) => uniform(arg(call, i)),
-            None => uniform(Expr::None),
+            Some(_) => self.uniform(arg(call, i)),
+            None => self.uniform(Expr::None),
         };
         if object().rep() == Rep::Str {
             let (name, x) = match x().rep() {
                 Rep::Str => (("str", "index"), x()),
-                _ => (("sequence", "str_index_of"), uniform(x())),
+                _ => (("sequence", "str_index_of"), self.uniform(x())),
             };
             let args = vec![object(), x, bound(1), bound(2)];
             return Some(self.sequence_prelude(name.0, name.1, args));
@@ -861,7 +863,7 @@ impl Lowering<'_, '_> {
             return Some(self.sequence_prelude("sequence", "range_index_arguments", vec![given]));
         }
         // `index` of a range takes an `int` alone, as a value of any type.
-        self.call_own_method(object, "index_object", vec![uniform(x())])
+        self.call_own_method(object, "index_object", vec![self.uniform(x())])
     }
 
     /// `object.count(x)`, with the `x` of `call`, where `object` is a `str`
@@ -871,12 +873,19 @@ impl Lowering<'_, '_> {
         if object().rep() == Rep::Str {
             return Some(match x().rep() {
                 Rep::Str => {
-                    let args = vec![object(), x(), uniform(Expr::None), uniform(Expr::None)];
+                    let args = vec![
+                        object(),
+                        x(),
+                        self.uniform(Expr::None),
+                        self.uniform(Expr::None),
+                    ];
                     self.sequence_prelude("str", "count", args)
                 }
-                _ => {
-                    self.sequence_prelude("sequence", "str_count_of", vec![object(), uniform(x())])
-                }
+                _ => self.sequence_prelude(
+                    "sequence",
+                    "str_count_of",
+                    vec![object(), self.uniform(x())],
+                ),
             });
         }
         self.object_method(object, call, ("count", "count_object"), Vec::new)
@@ -1043,9 +1052,4 @@ type Object<'o> = &'o dyn Fn() -> Expr;
 /// The argument at `i` of the function of `call`, after the value.
 fn arg(call: &Call, i: usize) -> Expr {
     param(i + 1, *call.args.get(i).expect("an argument of the call"))
-}
-
-/// `value` as a uniform value.
-fn uniform(value: Expr) -> Expr {
-    widen(value, Rep::Uniform)
 }

@@ -564,7 +564,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (x, y): (BuiltinType, BuiltinType),
         [left, right]: [Expr; 2],
     ) -> Result<Expr, Error> {
-        let uniform = |value| self.uniform(value);
         let call = |name: &str, args: Vec<Expr>| {
             self.module_call_at("operators", &range, name, args, Site::Caller)
         };
@@ -574,21 +573,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 | (ast::Operator::BitOr, BuiltinType::Copy(CopyKind::Dict))
         );
         if augmented && iterable_left {
-            return call("not_iterable", vec![uniform(right)]);
+            return call("not_iterable", vec![self.uniform(right)]);
         }
         match op {
-            ast::Operator::Add if x.repeats() => {
-                call("cannot_concatenate", vec![uniform(left), uniform(right)])
-            }
+            ast::Operator::Add if x.repeats() => call(
+                "cannot_concatenate",
+                vec![self.uniform(left), self.uniform(right)],
+            ),
             // The `*=` of a type that is a sequence without a repetition,
             // as a `dict`, does not try the other operand.
-            ast::Operator::Mult if x.repeats() => call("cannot_repeat", vec![uniform(right)]),
+            ast::Operator::Mult if x.repeats() => call("cannot_repeat", vec![self.uniform(right)]),
             ast::Operator::Mult if y.repeats() && !(augmented && x.is_sequence()) => {
-                call("cannot_repeat", vec![uniform(left)])
+                call("cannot_repeat", vec![self.uniform(left)])
             }
             _ => {
                 let symbol = Expr::Str(operator_symbol(op, augmented));
-                call("unsupported", vec![symbol, uniform(left), uniform(right)])
+                call(
+                    "unsupported",
+                    vec![symbol, self.uniform(left), self.uniform(right)],
+                )
             }
         }
     }

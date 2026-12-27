@@ -793,8 +793,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The test that `a` and `b`, two `str`s, are the same `str`.
     fn same_str(&self, a: Expr, b: Expr) -> Expr {
-        let uniform = |value| self.uniform(value);
-        Expr::Is(Box::new(uniform(a)), Box::new(uniform(b)))
+        Expr::Is(Box::new(self.uniform(a)), Box::new(self.uniform(b)))
     }
 
     /// Returns `true` if each value of `shape` is a value of `int`,

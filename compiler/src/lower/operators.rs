@@ -408,7 +408,7 @@ impl Lowering<'_, '_> {
                 // The item runs before the container.
                 return Ok(Expr::Call {
                     func: object,
-                    args: vec![widen(sub, Rep::Uniform), widen(s, self.self_rep(object))],
+                    args: vec![self.uniform(sub), widen(s, self.self_rep(object))],
                     order: Some(vec![1, 0]),
                     rep: Rep::Bool,
                     site: self.site(c.range()),
@@ -831,7 +831,7 @@ impl Lowering<'_, '_> {
             value: Box::new(Expr::IfElse {
                 cond: Box::new(cond),
                 then: Box::new(read(held)),
-                else_: Box::new(widen(raise, Rep::Uniform)),
+                else_: Box::new(self.uniform(raise)),
             }),
         }
     }

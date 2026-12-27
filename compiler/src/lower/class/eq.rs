@@ -7,7 +7,7 @@ use ruff_text_size::{Ranged, TextRange};
 use crate::Error;
 use crate::ir::{ClassId, CmpOp, Expr, FieldId, FuncId, LogicOp, Rep, Site, Stmt};
 use crate::lower::Lowering;
-use crate::lower::build::{generated_call, if_exact, own, param, switch, widen};
+use crate::lower::build::{generated_call, if_exact, own, param, switch};
 use crate::lower::operators::COMPARE;
 use crate::lower::shapes::{Shape, expr_shape};
 use crate::lower::special::order_methods;
@@ -145,7 +145,7 @@ impl Lowering<'_, '_> {
                     value: Box::new(other()),
                     class,
                 },
-                then: vec![Stmt::Return(Some(widen(test, Rep::Uniform)))],
+                then: vec![Stmt::Return(Some(self.uniform(test)))],
                 else_: Vec::new(),
             },
             Stmt::Return(Some(Expr::NotImplemented)),
@@ -304,10 +304,9 @@ impl Lowering<'_, '_> {
         }
         // A union compares by the types of its values.
         if matches!(rep, Rep::StrOrNone | Rep::Uniform) {
-            let uniform = |value| self.uniform(value);
             return Ok(Expr::Compare(
-                Box::new(uniform(ours)),
-                vec![(CmpOp::Eq, uniform(theirs))],
+                Box::new(self.uniform(ours)),
+                vec![(CmpOp::Eq, self.uniform(theirs))],
             ));
         }
         Ok(Expr::Compare(Box::new(ours), vec![(CmpOp::Eq, theirs)]))

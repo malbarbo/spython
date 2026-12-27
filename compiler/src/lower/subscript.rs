@@ -3,7 +3,7 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
-use super::build::{read, widen};
+use super::build::read;
 use super::shapes::{ClassId as CheckerClass, expr_shape};
 use super::structural::{Kind, Method, Structure};
 use super::{Lowering, unsupported};
@@ -76,7 +76,7 @@ impl<'a> Lowering<'a, '_> {
             bounds.resize_with(3, || Expr::None);
             let bounds = bounds
                 .into_iter()
-                .map(|bound| widen(bound, Rep::Uniform))
+                .map(|bound| self.uniform(bound))
                 .collect();
             let call = (value, bounds);
             let ret = (Rep::Uniform, None);

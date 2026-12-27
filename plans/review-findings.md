@@ -713,15 +713,6 @@ is the rest.
   others))`. special_of reads `with` and `fixed` for its direct call and then
   gives the struct to special_body, and special_code is special_arms followed
   by special_body.
-- **R069**, low, `compiler/src/lower/structural.rs:961`: The conversion to a
-  uniform value has four spellings, and two of them skip the step that keeps
-  the class of a NamedTuple.
-  Also: `compiler/src/lower/special.rs:119`,
-  `compiler/src/lower/special.rs:397`, `compiler/src/lower/special.rs:731`,
-  `compiler/src/lower/special.rs:788` and 3 more.
-  Proposal: Use self.uniform at these sites and in the other closures of the
-  same name (binding.rs:290, class.rs:6820), delete the free function and the
-  closures, and move the method from enums.rs to mod.rs beside coerce.
 - **R074**, low, in part, `compiler/src/lower/call.rs:604`: Which parameter a
   keyword argument goes to is decided again in four functions.
   Also: `compiler/src/lower/call.rs:1850`, `compiler/src/lower/call.rs:896`,

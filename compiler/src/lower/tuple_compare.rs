@@ -123,10 +123,9 @@ impl Lowering<'_, '_> {
             };
             return self.any_tuple_order(c, op, left, right, site);
         }
-        let uniform = |value| self.uniform(value);
         Ok(Expr::Compare(
-            Box::new(uniform(left)),
-            vec![(op, uniform(right))],
+            Box::new(self.uniform(left)),
+            vec![(op, self.uniform(right))],
         ))
     }
 
