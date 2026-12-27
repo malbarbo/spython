@@ -37,36 +37,36 @@ impl Lowering<'_, '_> {
             false => self.expr(&a.value)?,
         };
         if let [target] = &a.targets[..] {
-            if is_pattern(target)
-                && let Some(reps) = self.union_reps(&value, &a.value)
-            {
-                return self.unpack_union(target, &a.value, value, reps);
-            }
-            let value = self.items_of_node(target, (&a.value, value))?;
-            return self.assign_to(target, value);
+            return self.assign_value(target, &a.value, value);
         }
         let mut stmts = Vec::new();
         let held = self.hold_value(&mut stmts, value);
         for target in &a.targets {
-            let value = self.items_of_node(target, (&a.value, read_held(held)))?;
-            stmts.extend(self.assign_to(target, value)?);
+            stmts.extend(self.assign_value(target, &a.value, read_held(held))?);
         }
         Ok(stmts)
     }
 
-    /// `value`, the value of `node`, or the list of its items when `target`
-    /// unpacks it and it is an iterable other than a tuple, a list or a
-    /// `str`. The checker gives the type of a value, as the `Iterator` of
-    /// a generator, that only the node of the value has.
-    fn items_of_node(
+    /// The assignment of `value`, the value of `node`, to `target`. The
+    /// checker gives the type of a value, as the union of a parameter or
+    /// the `Iterator` of a generator, that only the node of the value has.
+    fn assign_value(
         &self,
         target: &ast::Expr,
-        (node, value): (&ast::Expr, Expr),
-    ) -> Result<Expr, Error> {
-        if is_pattern(target) && self.is_other_iterable(&value) {
-            return self.program_items(target, (node, value));
+        node: &ast::Expr,
+        value: Expr,
+    ) -> Result<Vec<Stmt>, Error> {
+        if !is_pattern(target) {
+            return self.assign_to(target, value);
         }
-        Ok(value)
+        if let Some(reps) = self.union_reps(&value, node) {
+            return self.unpack_union(target, node, value, reps);
+        }
+        let value = match self.is_other_iterable(&value) {
+            true => self.program_items(target, (node, value))?,
+            false => value,
+        };
+        self.assign_to(target, value)
     }
 
     /// The assignment of `value` to `target`, which unpacks the value when

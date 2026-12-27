@@ -528,16 +528,6 @@ is the rest.
   iterable gives before falling to `rep_of(shape)`. Rename the method of
   stmt.rs to `dict_iterable`, and add the `for k, *v in d.items()` program as a
   test.
-- **R080**, low, `compiler/src/lower/unpack.rs:27`: assign_all lowers a single
-  target by one path and several targets by another that knows less.
-  Also: `compiler/src/lower/unpack.rs:34`, `compiler/src/lower/unpack.rs:47`,
-  `compiler/src/lower/unpack.rs:279`.
-  Proposal: One assign_value(target, node, value) that does the union, the
-  other iterable or the plain sequence, and then assign_to. assign_all calls it
-  with the value for one target and with read_held(held) for each of several.
-  items_only has to run before the value is held, and only when every target is
-  a pattern, since a plain name sees the tuple. unpack_union evaluates its
-  value once per call, which a held read allows.
 - **R081**, low, `compiler/src/lower/unpack.rs:15`: How to read the length and
   an item of a list, a tuple or a str in place is written in unpack.rs and
   again in the for loop.

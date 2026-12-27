@@ -1829,6 +1829,47 @@ fn an_unpacking_of_a_union_follows_the_type_of_its_value() {
     );
 }
 
+/// Each target takes the value apart by its type, as a single target does.
+#[test]
+fn each_target_of_a_chained_assignment_unpacks_a_union() {
+    same_as_cpython(
+        "each_target_of_a_chained_assignment_unpacks_a_union",
+        indoc! {"
+            from typing import NamedTuple
+
+
+            class P(NamedTuple):
+                x: int
+                y: int
+
+
+            def f(x: list[int] | tuple[int, int]) -> None:
+                (a, b) = c = x
+                print(a, b, c)
+                d = [e, *g] = x
+                print(d, e, g)
+                (h, i) = [j, k] = x
+                print(h, i, j, k)
+
+
+            def g(x: str | list[str]) -> None:
+                c = (a, b) = x
+                print(a, b, c)
+
+
+            f([1, 2])
+            f((3, 4))
+            f(P(5, 6))
+            g('ab')
+            g(['d', 'e'])
+            try:
+                f([1, 2, 3])
+            except ValueError as e:
+                print(e)
+        "},
+    );
+}
+
 #[test]
 fn a_none_operand_of_a_split_on_a_union_runs_once() {
     same_as_cpython(
