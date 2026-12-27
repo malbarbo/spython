@@ -542,12 +542,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .into_iter()
             .enumerate()
             .map(|(place, call)| Stmt::If {
-                cond: Expr::Compare(
-                    Box::new(param(0, Rep::Int)),
-                    vec![(
-                        CmpOp::Eq,
-                        Expr::Int(i32::try_from(place).expect("few defs")),
-                    )],
+                cond: Expr::compare(
+                    param(0, Rep::Int),
+                    CmpOp::Eq,
+                    Expr::Int(i32::try_from(place).expect("few defs")),
                 ),
                 then: vec![Stmt::Return(Some(call))],
                 else_: Vec::new(),

@@ -826,7 +826,7 @@ fn holds_bits(sub: &dyn Fn() -> Expr, object: Expr) -> Expr {
         right: Box::new(object),
         rep: Rep::Int,
     };
-    Expr::Compare(Box::new(common), vec![(CmpOp::Eq, sub())])
+    Expr::compare(common, CmpOp::Eq, sub())
 }
 
 /// What a function of a `str` that may be a member of a `StrEnum` gives.

@@ -127,9 +127,10 @@ impl<'a> Lowering<'a, '_> {
         // 1 is the outcome of an example that fails, and 2 of one that
         // raises.
         let count = |counter, counted| {
-            let counts = Expr::Compare(
-                Box::new(load_global(outcome, Rep::Int)),
-                vec![(CmpOp::Eq, Expr::Int(counted))],
+            let counts = Expr::compare(
+                load_global(outcome, Rep::Int),
+                CmpOp::Eq,
+                Expr::Int(counted),
             );
             add_to(counter, Expr::BoolAsInt(Box::new(counts)), site)
         };
@@ -263,10 +264,8 @@ impl<'a> Lowering<'a, '_> {
                     .position(|func| funcs.get(*func).def.map(Ranged::start) == Some(statement))
                     .and_then(|place| i32::try_from(place).ok())
                     .expect("the def of the docstring");
-                let is_current = Expr::Compare(
-                    Box::new(load_global(*current, Rep::Int)),
-                    vec![(CmpOp::Eq, Expr::Int(place))],
-                );
+                let is_current =
+                    Expr::compare(load_global(*current, Rep::Int), CmpOp::Eq, Expr::Int(place));
                 when(is_current, run)
             }
             // A `Protocol` or a `TypedDict`, whose `class` runs too, and no

@@ -192,7 +192,7 @@ impl Load {
 
     fn is(self, state: State) -> Expr {
         let load = read((self.place(), Rep::Int));
-        Expr::Compare(Box::new(load), vec![(CmpOp::Eq, state.value())])
+        Expr::compare(load, CmpOp::Eq, state.value())
     }
 }
 

@@ -464,13 +464,14 @@ impl<'a> Lowering<'a, '_> {
         let chosen = (bodies.into_iter().enumerate().rev()).fold(Vec::new(), |rest, (i, body)| {
             let i = i32::try_from(i).expect("fewer than 2^31 items");
             vec![Stmt::If {
-                cond: Expr::Compare(
-                    Box::new(Expr::Load {
+                cond: Expr::compare(
+                    Expr::Load {
                         place: counter,
                         rep: Rep::Int,
                         check: None,
-                    }),
-                    vec![(CmpOp::Eq, Expr::Int(i))],
+                    },
+                    CmpOp::Eq,
+                    Expr::Int(i),
                 ),
                 then: body,
                 else_: rest,
@@ -593,7 +594,7 @@ impl<'a> Lowering<'a, '_> {
                 value: Expr::Int(0),
             },
             Stmt::While {
-                cond: Expr::Compare(Box::new(index_read()), vec![(CmpOp::Lt, len)]),
+                cond: Expr::compare(index_read(), CmpOp::Lt, len),
                 body: lowered,
                 else_: self.body(else_)?,
             },

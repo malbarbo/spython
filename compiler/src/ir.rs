@@ -1898,6 +1898,11 @@ impl Expr {
         }
     }
 
+    /// The comparison of two values, as a `bool`.
+    pub fn compare(left: Expr, op: CmpOp, right: Expr) -> Expr {
+        Expr::Compare(Box::new(left), vec![(op, right)])
+    }
+
     /// `value` after `stmts`, which is `value` alone when there is no
     /// statement.
     pub fn block(stmts: Vec<Stmt>, value: Expr) -> Expr {

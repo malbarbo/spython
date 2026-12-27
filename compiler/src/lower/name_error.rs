@@ -958,7 +958,6 @@ impl Suggestion {
             then,
             else_: Vec::new(),
         };
-        let compare = |left, op, right| Expr::Compare(Box::new(left), vec![(op, right)]);
         let give = |text| vec![Stmt::Return(Some(Expr::Str(text)))];
         let mut body = Vec::new();
         for step in steps {
@@ -974,7 +973,7 @@ impl Suggestion {
                 Step::When(test, steps) => body.push(when(test.cond(), self.code(steps))),
                 Step::Stop((var, value)) => {
                     let var = read((Place::Global(*var), Rep::Int));
-                    let stop = compare(var, CmpOp::Eq, Expr::Int(*value));
+                    let stop = Expr::compare(var, CmpOp::Eq, Expr::Int(*value));
                     body.push(when(stop, give(self.otherwise.clone())));
                 }
                 Step::Oldest(globals) => {
@@ -983,8 +982,8 @@ impl Suggestion {
                         let place = || Expr::BindingPlace(*global);
                         let older = Expr::logic(
                             LogicOp::Or,
-                            compare(load(), CmpOp::Eq, Expr::Int(0)),
-                            compare(place(), CmpOp::Lt, load()),
+                            Expr::compare(load(), CmpOp::Eq, Expr::Int(0)),
+                            Expr::compare(place(), CmpOp::Lt, load()),
                         );
                         body.push(when(
                             Expr::HasBinding(*global),
@@ -993,11 +992,12 @@ impl Suggestion {
                     }
                     let found = (globals.iter())
                         .map(|(global, name)| {
-                            let cond = compare(Expr::BindingPlace(*global), CmpOp::Eq, load());
+                            let cond =
+                                Expr::compare(Expr::BindingPlace(*global), CmpOp::Eq, load());
                             when(cond, give(self.text(name)))
                         })
                         .collect();
-                    body.push(when(compare(load(), CmpOp::Ne, Expr::Int(0)), found));
+                    body.push(when(Expr::compare(load(), CmpOp::Ne, Expr::Int(0)), found));
                 }
                 Step::Limit { max, module, tests } => {
                     body.push(set(module.map_or(Expr::Int(0), Expr::BoundGlobals)));
@@ -1010,7 +1010,7 @@ impl Suggestion {
                         };
                         body.push(when(test.cond(), vec![set(more)]));
                     }
-                    let full = compare(load(), CmpOp::Ge, Expr::Int(*max));
+                    let full = Expr::compare(load(), CmpOp::Ge, Expr::Int(*max));
                     body.push(when(full, give(self.otherwise.clone())));
                 }
             }

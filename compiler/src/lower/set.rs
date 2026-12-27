@@ -592,12 +592,11 @@ impl Lowering<'_, '_> {
             }
             Ok(call)
         };
-        let compare = |a, op, b| Expr::Compare(Box::new(a), vec![(op, b)]);
         let other_class = object_class(other.0.1);
         let value = if other_class.is_some_and(|class| class == set) {
             let it = self.iter_from(view.1, read(view.0), site)?;
             Expr::IfElse {
-                cond: Box::new(compare(len(view), CmpOp::Le, len(other))),
+                cond: Box::new(Expr::compare(len(view), CmpOp::Le, len(other))),
                 then: Box::new(self.call_own(
                     self.set_method(set, "intersection_iter"),
                     read(other.0),
@@ -608,7 +607,7 @@ impl Lowering<'_, '_> {
             }
         } else if other_class.is_some_and(|class| self.is_set_view(class)) {
             Expr::IfElse {
-                cond: Box::new(compare(len(other), CmpOp::Gt, len(view))),
+                cond: Box::new(Expr::compare(len(other), CmpOp::Gt, len(view))),
                 then: Box::new(intersect(other, view)?),
                 else_: Box::new(intersect(view, other)?),
             }
@@ -685,10 +684,7 @@ impl Lowering<'_, '_> {
         };
         let test = if self.is_set_like(other.1) {
             Expr::IfElse {
-                cond: Box::new(Expr::Compare(
-                    Box::new(len(other)),
-                    vec![(CmpOp::Gt, len(view))],
-                )),
+                cond: Box::new(Expr::compare(len(other), CmpOp::Gt, len(view))),
                 then: Box::new(disjoint(other, (view, node))?),
                 else_: Box::new(disjoint(view, (other, arg))?),
             }
@@ -699,10 +695,7 @@ impl Lowering<'_, '_> {
         let value = match object_class(other.1) == object_class(view.1) {
             true => Expr::IfElse {
                 cond: Box::new(Expr::Is(Box::new(read(view)), Box::new(read(other)))),
-                then: Box::new(Expr::Compare(
-                    Box::new(len(view)),
-                    vec![(CmpOp::Eq, Expr::Int(0))],
-                )),
+                then: Box::new(Expr::compare(len(view), CmpOp::Eq, Expr::Int(0))),
                 else_: Box::new(test),
             },
             false => test,

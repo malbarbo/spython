@@ -517,7 +517,7 @@ impl<'a> Lowering<'a, '_> {
         let type_error = self.exception_class(Class::TypeError);
         let body = vec![Stmt::Try {
             body: vec![Stmt::If {
-                cond: Expr::Compare(Box::new(len), vec![(CmpOp::Lt, Expr::Int(0))]),
+                cond: Expr::compare(len, CmpOp::Lt, Expr::Int(0)),
                 then: vec![Stmt::Raise { value: error, site }],
                 else_: Vec::new(),
             }],

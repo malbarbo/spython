@@ -122,10 +122,7 @@ impl Lowering<'_, '_> {
             };
             return self.any_tuple_order(c, op, left, right, site);
         }
-        Ok(Expr::Compare(
-            Box::new(self.uniform(left)),
-            vec![(op, self.uniform(right))],
-        ))
+        Ok(Expr::compare(self.uniform(left), op, self.uniform(right)))
     }
 
     /// The function that tells whether a tuple of `class` and a tuple of
@@ -219,9 +216,10 @@ impl Lowering<'_, '_> {
             });
         }
         let length = |count: usize| Expr::Int(i32::try_from(count).expect("fewer than 2^31 items"));
-        body.push(Stmt::Return(Some(Expr::Compare(
-            Box::new(length(ours.len())),
-            vec![(op, length(theirs.len()))],
+        body.push(Stmt::Return(Some(Expr::compare(
+            length(ours.len()),
+            op,
+            length(theirs.len()),
         ))));
         Ok(body)
     }
@@ -280,10 +278,7 @@ impl Lowering<'_, '_> {
                     _ => Rep::Uniform,
                 };
                 let coerce = |value| self.coerce(value, rep).expect("the join holds both values");
-                Expr::Compare(
-                    Box::new(coerce(ours())),
-                    vec![(CmpOp::Eq, coerce(theirs()))],
-                )
+                Expr::compare(coerce(ours()), CmpOp::Eq, coerce(theirs()))
             }
         };
         let reference = |rep: Rep| rep == Rep::Uniform || rep.class().is_some();
@@ -353,7 +348,7 @@ impl Lowering<'_, '_> {
                 number_as_int(theirs, &anywhere)?,
             ),
         };
-        Ok(Expr::Compare(Box::new(ours), vec![(op, theirs)]))
+        Ok(Expr::compare(ours, op, theirs))
     }
 
     /// Gives each tuple of a class that the program makes, of a fixed

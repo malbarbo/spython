@@ -307,12 +307,13 @@ impl Lowering<'_, '_> {
         }
         // A union compares by the types of its values.
         if matches!(rep, Rep::StrOrNone | Rep::Uniform) {
-            return Ok(Expr::Compare(
-                Box::new(self.uniform(ours)),
-                vec![(CmpOp::Eq, self.uniform(theirs))],
+            return Ok(Expr::compare(
+                self.uniform(ours),
+                CmpOp::Eq,
+                self.uniform(theirs),
             ));
         }
-        Ok(Expr::Compare(Box::new(ours), vec![(CmpOp::Eq, theirs)]))
+        Ok(Expr::compare(ours, CmpOp::Eq, theirs))
     }
 
     /// The function that compares two values of `class`, a dataclass, that

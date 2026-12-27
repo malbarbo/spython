@@ -473,12 +473,10 @@ impl<'a> Lowering<'a, '_> {
         let mut values = values.into_iter().enumerate().rev();
         let (_, last) = values.next().expect("a name with defs");
         let value = values.fold(last, |else_, (place, value)| Expr::IfElse {
-            cond: Box::new(Expr::Compare(
-                Box::new(load_current()),
-                vec![(
-                    CmpOp::Eq,
-                    Expr::Int(i32::try_from(place).expect("few defs")),
-                )],
+            cond: Box::new(Expr::compare(
+                load_current(),
+                CmpOp::Eq,
+                Expr::Int(i32::try_from(place).expect("few defs")),
             )),
             then: Box::new(value),
             else_: Box::new(else_),

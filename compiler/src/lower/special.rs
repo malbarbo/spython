@@ -805,8 +805,7 @@ impl Lowering<'_, '_> {
         let builtin = self.is_builtin(Rep::Object(receiver));
         let value = other();
         if fixed && self.is_prelude_class(receiver, PreludeClass::Tuple) {
-            let uniform = |value| Box::new(self.uniform(value));
-            let eq = Expr::Compare(uniform(object), vec![(CmpOp::Eq, *uniform(value))]);
+            let eq = Expr::compare(self.uniform(object), CmpOp::Eq, self.uniform(value));
             return finish(eq);
         }
         if self.tests_operand(func, value.rep()) {
@@ -1157,17 +1156,14 @@ impl Lowering<'_, '_> {
             Some((_, func)) => {
                 let len = self.int_call(func, vec![object]);
                 let len = self.prelude_call_exact_at(("int", "length"), vec![len], Site::Caller)?;
-                Expr::Compare(Box::new(len), vec![(CmpOp::Ne, Expr::Int(0))])
+                Expr::compare(len, CmpOp::Ne, Expr::Int(0))
             }
             // A member of an `IntEnum` or of a `Flag` has the truth of its
             // value.
             None if self.classes.borrow().int_member == Some(owner)
                 || self.classes.borrow().get(owner).flag().is_some() =>
             {
-                Expr::Compare(
-                    Box::new(self.own_field(owner, VALUE)),
-                    vec![(CmpOp::Ne, Expr::Int(0))],
-                )
+                Expr::compare(self.own_field(owner, VALUE), CmpOp::Ne, Expr::Int(0))
             }
             None => Expr::Bool(!self.is_empty_tuple(owner)),
         };
@@ -1445,10 +1441,7 @@ impl Lowering<'_, '_> {
         // A list and a tuple of a fixed length compare as uniform values.
         let rep = self.join(left.rep(), right.rep()).unwrap_or(Rep::Uniform);
         let coerce = |value| self.coerce(value, rep).expect("the join holds both values");
-        Ok(Expr::Compare(
-            Box::new(coerce(left)),
-            vec![(CmpOp::Eq, coerce(right))],
-        ))
+        Ok(Expr::compare(coerce(left), CmpOp::Eq, coerce(right)))
     }
 }
 

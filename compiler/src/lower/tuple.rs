@@ -596,7 +596,7 @@ impl Lowering<'_, '_> {
         }
         let count = i32::try_from(reps.len()).expect("fewer than 2^31 items");
         let i = || param(1, Rep::Int);
-        let compare = |op, n| Expr::Compare(Box::new(i()), vec![(op, Expr::Int(n))]);
+        let compare = |op, n| Expr::compare(i(), op, Expr::Int(n));
         // A negative index counts from the end.
         let mut body = vec![Stmt::If {
             cond: compare(CmpOp::Lt, 0),
@@ -819,10 +819,7 @@ impl Lowering<'_, '_> {
         let len = Expr::Int(i32::try_from(reps.len()).expect("fewer than 2^31 items"));
         Some(vec![
             Stmt::If {
-                cond: Expr::Compare(
-                    Box::new(Expr::ArrayLen(Box::new(items()))),
-                    vec![(CmpOp::Ne, len)],
-                ),
+                cond: Expr::compare(Expr::ArrayLen(Box::new(items())), CmpOp::Ne, len),
                 then: vec![self.limit("the tuple has another length than its type", Site::Caller)],
                 else_: Vec::new(),
             },
