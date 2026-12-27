@@ -358,10 +358,6 @@ is the rest.
   interpreter for RustPython alone. Change the comment of OWN_PACKAGES and the
   doc of check_module too. The join of the two lists stays with its item in
   PENDING.md.
-- **R177**, low, `engine/src/checker.rs:2428`: The doc of `has_decorator_named`
-  sits on `is_dunder`.
-  Also: `engine/src/checker.rs:2431`, `engine/src/checker.rs:2437`.
-  Proposal: Move the three lines to has_decorator_named.
 - **R178**, low, `engine/src/checker.rs:2643`: Two `nested.bindings.clear()` do
   nothing, and their comments say they stop a report.
   Also: `engine/src/checker.rs:2644`, `engine/src/checker.rs:2791`,

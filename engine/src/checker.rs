@@ -2452,15 +2452,15 @@ fn is_math_e(expr: &Expr) -> bool {
         && matches!(&*a.value, Expr::Name(n) if n.id.as_str() == "math"))
 }
 
-/// Returns `true` if `decorators` contains a bare-name or attribute decorator
-/// whose final identifier matches one of `names`, `false` otherwise. Matches
-/// both `@override` and `@typing.override`, etc.
 /// Returns `true` if `name` starts and ends with two underscores, as
 /// `__slots__` does, `false` otherwise.
 fn is_dunder(name: &str) -> bool {
     name.len() > 4 && name.starts_with("__") && name.ends_with("__")
 }
 
+/// Returns `true` if `decorators` contains a bare-name or attribute decorator
+/// whose final identifier matches one of `names`, `false` otherwise. Matches
+/// both `@override` and `@typing.override`, etc.
 fn has_decorator_named(decorators: &[Decorator], names: &[&str]) -> bool {
     decorators.iter().any(|d| match &d.expression {
         Expr::Name(n) => names.contains(&n.id.as_str()),
