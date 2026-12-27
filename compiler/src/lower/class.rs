@@ -6736,6 +6736,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     found.push(class);
                 }
             }
+            // A class is a function too, and its value is an object of `Type`.
+            Some(Shape::Callable(..)) => {
+                self.reads_classes.set(true);
+                let made = self.made_classes().into_iter();
+                found.extend(made.filter(|class| self.is_type_copy(*class)));
+            }
             // A value of a class may be an object of a subclass. A `list`,
             // a `dict` and a `set` are objects of a copy of the prelude.
             shape => {

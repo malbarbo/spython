@@ -2,7 +2,10 @@
 
 use indoc::indoc;
 
-use super::{path, run, same_as_cpython, same_as_cpython_314, unsupported, unsupported_at};
+use super::{
+    path, run, same_as_cpython, same_as_cpython_314, succeeds_as_cpython, unsupported,
+    unsupported_at,
+};
 
 #[test]
 fn the_old_names_of_typing_annotate_as_the_builtins_do() {
@@ -758,5 +761,37 @@ fn kwargs_with_unpack_are_unsupported() {
     assert_eq!(
         unsupported_at(source),
         ("a parameter with Unpack".to_owned(), "**kwargs: Unpack[K]")
+    );
+}
+
+/// A `Callable` in a union may be a class, for its `str`, its truth and its
+/// comparisons.
+#[test]
+fn a_class_in_a_union_with_callable_is_a_value() {
+    succeeds_as_cpython(
+        "a_class_in_a_union_with_callable_is_a_value",
+        indoc! {"
+            from typing import Callable
+
+
+            class C:
+                pass
+
+
+            class D(C):
+                pass
+
+
+            def f(p: Callable[[], C] | None, x: Callable[[str], int] | str) -> None:
+                if p:
+                    print('sim')
+                print(not p, bool(x), p == C, p is C, p != D, str(p)[:7], '%s' % (p is None))
+                print(f'{p}', '%s' % p, '{}'.format(p), type(p))
+
+
+            f(C, int)
+            f(D, 'a')
+            f(None, '')
+        "},
     );
 }
