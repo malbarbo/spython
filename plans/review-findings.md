@@ -678,28 +678,6 @@ is the rest.
 
 ## Repeated decisions and long functions
 
-- **R134**, medium, `compiler/src/emit/layout.rs:85`: The order of the types of
-  the rec group is decided once in `Layout` and again in `Reprs::new`, joined
-  by a tuple of four `usize`.
-  Also: `compiler/src/emit/layout.rs:423`, `compiler/src/emit/layout.rs:430`,
-  `compiler/src/emit/layout.rs:439`, `compiler/src/emit/layout.rs:446` and 4
-  more.
-  Seen: Layout::array, func, closure, cell and repr_node each repeat the sum of
-  the counts before them, and Reprs::new pushes the composites by hand in the
-  same order in another file. The debug_assert_eq! checks cover only the
-  arrays, the root and the classes, so exact types, functions, closures, cells
-  and the node are not compared. The counts arrive as a tuple of four usize.
-  The group has grown before, as with the closures and cells of b8ce1647, and
-  each kind means edits in both files.
-  Proposal: Give Layout a struct with named counts and compute the start of
-  each section once, so each accessor is a start plus an index. Build the group
-  with a small builder whose push takes the expected TypeIdx (layout.class,
-  exact, array, func, closure, cell, repr_node) and asserts that it is the next
-  index. The slicing with split_off, truncate and pop and the three debug
-  asserts then go away. Move the building out of Reprs::new to a function of
-  its own.
-  Joined: R120, The order of the types in the rec group is written in Layout
-  and again in Reprs::new, and only the arrays and the classes are compared.
 - **R007**, low, in part, `compiler/src/lower/class.rs:4775`: Each function
   that a class gets from the compiler repeats its own cache, and exact_repr
   stores its result at seven places.

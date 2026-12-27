@@ -11,7 +11,7 @@ use crate::ir::{ClassId, Identity, Link, Rep, UserClass};
 /// A field that the struct of an object has before the fields of its class,
 /// which the prelude does not see. The struct has the fields in this order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum HeaderField {
+pub(crate) enum HeaderField {
     /// The id of the class, first in the root and in the struct of each
     /// class, so each struct of a class is a subtype of the root.
     Class,
@@ -71,19 +71,24 @@ impl From<Link> for HeaderField {
 /// class is a final subtype with the same fields. `struct.new` makes it,
 /// and each arm of a dispatch casts the object to it.
 pub(crate) struct Layout {
-    first: TypeIdx,
+    /// The root of every object.
+    root: TypeIdx,
+    /// The struct of each class, by its place in `order`.
+    structs: Section,
+    /// The exact type of each class with subclasses.
+    exacts: Section,
+    arrays: Section,
+    /// The struct of a value and the type of the code of each type of
+    /// function.
+    funcs: Section,
+    closures: Section,
+    cells: Section,
     classes: Vec<Shape>,
     /// The classes in the order of their structs in the rec group.
     order: Vec<ClassId>,
-    /// The number of classes with subclasses.
-    exacts: usize,
     /// The id of each class, by its [`ClassId`], and the last id of a class
     /// that descends from it.
     ids: Vec<(i32, i32)>,
-    arrays: usize,
-    funcs: usize,
-    closures: usize,
-    cells: usize,
     /// Whether the root has the field of the identity, which every object
     /// then has.
     all: bool,
@@ -95,6 +100,45 @@ pub(crate) struct Layout {
     /// The type of a frame of the traceback, which the struct of every
     /// exception holds.
     frame: TypeIdx,
+}
+
+/// The number of types of each kind that follow the classes in the rec
+/// group.
+pub(crate) struct Counts {
+    pub arrays: usize,
+    pub funcs: usize,
+    pub closures: usize,
+    pub cells: usize,
+}
+
+/// Types of one kind that follow each other in the rec group.
+struct Section {
+    first: TypeIdx,
+    /// The number of entries, each with `size` types.
+    count: usize,
+    size: usize,
+}
+
+impl Section {
+    /// The section of `count` types right after this one.
+    fn then(&self, count: usize) -> Section {
+        Section {
+            first: self.end(),
+            count,
+            size: 1,
+        }
+    }
+
+    /// The first type of the entry at `index`.
+    fn get(&self, index: usize) -> TypeIdx {
+        assert!(index < self.count, "a type of the program");
+        self.first.plus(self.size * index)
+    }
+
+    /// The type after the section.
+    fn end(&self) -> TypeIdx {
+        self.first.plus(self.size * self.count)
+    }
 }
 
 /// What the layout knows of a class.
@@ -122,7 +166,7 @@ impl Layout {
     pub fn new(
         first: TypeIdx,
         classes: &[UserClass],
-        (arrays, funcs, closures, cells): (usize, usize, usize, usize),
+        counts: &Counts,
         identity: &Identity,
         (raisable, frame, chained): (ClassId, TypeIdx, bool),
     ) -> Self {
@@ -136,7 +180,7 @@ impl Layout {
             }
         }
         let mut exacts = 0;
-        let classes = (classes.iter().zip(&children))
+        let classes: Vec<Shape> = (classes.iter().zip(&children))
             .map(|(class, children)| {
                 let exact = (!children.is_empty()).then(|| {
                     exacts += 1;
@@ -168,15 +212,29 @@ impl Layout {
                 }
             })
             .collect();
+        let structs = Section {
+            first: first.plus(1),
+            count: classes.len(),
+            size: 1,
+        };
+        let exacts = structs.then(exacts);
+        let arrays = exacts.then(counts.arrays);
+        let funcs = Section {
+            size: 2,
+            ..arrays.then(counts.funcs)
+        };
+        let closures = funcs.then(counts.closures);
+        let cells = closures.then(counts.cells);
         let mut layout = Layout {
-            first,
-            classes,
-            order: Vec::new(),
+            root: first,
+            structs,
             exacts,
             arrays,
             funcs,
             closures,
             cells,
+            classes,
+            order: Vec::new(),
             all: *identity == Identity::All,
             ids: Vec::new(),
             raisable,
@@ -248,7 +306,7 @@ impl Layout {
 
     /// The root of every object, whose field holds the id of its class.
     pub fn root(&self) -> TypeIdx {
-        self.first
+        self.root
     }
 
     /// Gives `class` the next place among the structs, after its base,
@@ -280,13 +338,7 @@ impl Layout {
 
     /// The number of types of function of the program.
     pub fn funcs(&self) -> usize {
-        self.funcs
-    }
-
-    /// The number of types of the classes, with the root and the exact
-    /// ones.
-    pub fn class_types(&self) -> usize {
-        1 + self.classes() + self.exacts
+        self.funcs.count
     }
 
     fn shape(&self, class: ClassId) -> &Shape {
@@ -316,14 +368,14 @@ impl Layout {
     /// The struct of an object of `class`, the static type of a value of
     /// the class.
     pub fn class(&self, class: ClassId) -> TypeIdx {
-        self.first
-            .plus(1 + self.shape(class).place.expect("a placed class"))
+        self.structs
+            .get(self.shape(class).place.expect("a placed class"))
     }
 
     /// The final type of an object whose class is exactly `class`.
     pub fn exact(&self, class: ClassId) -> TypeIdx {
         match self.shape(class).exact {
-            Some(exact) => self.first.plus(1 + self.classes() + exact),
+            Some(exact) => self.exacts.get(exact),
             None => self.class(class),
         }
     }
@@ -422,15 +474,13 @@ impl Layout {
 
     /// The array of the type of array at `array`.
     pub fn array(&self, array: usize) -> TypeIdx {
-        assert!(array < self.arrays, "a type of array of the program");
-        self.first.plus(self.class_types() + array)
+        self.arrays.get(array)
     }
 
     /// The struct of a value of the type of function at `func`, and the
     /// type of its code, which takes the value before the parameters.
     pub fn func(&self, func: usize) -> (TypeIdx, TypeIdx) {
-        assert!(func < self.funcs, "a type of function of the program");
-        let ty = self.first.plus(self.class_types() + self.arrays + 2 * func);
+        let ty = self.funcs.get(func);
         (ty, ty.plus(1))
     }
 
@@ -438,22 +488,17 @@ impl Layout {
     /// functions that capture variables, a final subtype of the struct of
     /// its type of function.
     pub fn closure(&self, closure: usize) -> TypeIdx {
-        assert!(closure < self.closures, "a function that captures");
-        self.first
-            .plus(self.class_types() + self.arrays + 2 * self.funcs + closure)
+        self.closures.get(closure)
     }
 
     /// The struct of a cell of the rep at `cell` among the reps of cells.
     pub fn cell(&self, cell: usize) -> TypeIdx {
-        assert!(cell < self.cells, "a rep of a cell");
-        self.first
-            .plus(self.class_types() + self.arrays + 2 * self.funcs + self.closures + cell)
+        self.cells.get(cell)
     }
 
     /// The node of the stack of the objects whose `repr` runs.
     pub fn repr_node(&self) -> TypeIdx {
-        self.first
-            .plus(self.class_types() + self.arrays + 2 * self.funcs + self.closures + self.cells)
+        self.cells.end()
     }
 
     /// The struct of the root of every object, with the id of its class

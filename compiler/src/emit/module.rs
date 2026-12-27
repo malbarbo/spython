@@ -261,23 +261,25 @@ impl ModuleState {
         index
     }
 
-    /// The types of `types`, in one rec group, so no two of them are the
-    /// same type. A type can refer to a type of the group by
-    /// [`Self::next_type_index`] plus the place of the type. Each type has
-    /// its supertype, which comes before it, and is final when its `bool`
-    /// is `true`.
-    pub fn rec_group(&mut self, types: &[(&Composite, Option<TypeIdx>, bool)]) -> Vec<TypeIdx> {
-        if types.is_empty() {
-            return Vec::new();
+    /// An empty rec group, whose first type will have the index
+    /// [`Self::next_type_index`].
+    pub fn rec_group(&self) -> RecGroup {
+        RecGroup {
+            first: self.next_type_index(),
+            types: Vec::new(),
         }
-        let first = self.next_type_index();
-        self.types.extend(
-            types
-                .iter()
-                .map(|&(composite, base, is_final)| Some(sub_type(composite, base, is_final))),
+    }
+
+    /// Adds the types of `group`, which was made after the last type of the
+    /// module.
+    pub fn add_group(&mut self, group: RecGroup) {
+        assert_eq!(
+            group.first,
+            self.next_type_index(),
+            "a type added while the group was built shifts its indices"
         );
-        self.type_groups.push(types.len());
-        (0..types.len()).map(|i| first.plus(i)).collect()
+        self.type_groups.push(group.types.len());
+        self.types.extend(group.types.into_iter().map(Some));
     }
 
     /// The index the next type will have.
@@ -474,6 +476,32 @@ impl ModuleState {
             (module_frame.0 - self.imported_funcs) as usize,
         );
         (bytes, map)
+    }
+}
+
+/// The types of a rec group, so no two of them are the same type. A type
+/// can refer to a type of the group by the index that it will have.
+pub(crate) struct RecGroup {
+    first: TypeIdx,
+    types: Vec<SubType>,
+}
+
+impl RecGroup {
+    /// Adds `composite` as the type `ty`, the next index of the group. Its
+    /// supertype `base` comes before it, and it is final when `is_final`.
+    pub fn push(
+        &mut self,
+        ty: TypeIdx,
+        composite: &Composite,
+        base: Option<TypeIdx>,
+        is_final: bool,
+    ) {
+        assert_eq!(
+            ty,
+            self.first.plus(self.types.len()),
+            "a type out of its place in the rec group"
+        );
+        self.types.push(sub_type(composite, base, is_final));
     }
 }
 

@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap};
 use wasm_encoder::{BlockType, ConstExpr, HeapType, MemArg, MemArgTarget, StorageType, ValType};
 
 use super::dispatch;
-use super::layout::{HeaderField, Layout};
+use super::layout::{Counts, HeaderField, Layout};
 use super::module::{
     Composite, FuncIdx, FuncState, GlobalIdx, Ins, Label, LocalIdx, ModuleState, TypeIdx,
 };
@@ -168,6 +168,18 @@ pub(crate) struct Reprs {
     func_defaults: Vec<Vec<ValType>>,
 }
 
+/// The place in `funcs` of the type of a function of `funcs` with another
+/// number of defaults.
+fn with_defaults(funcs: &[FuncType]) -> impl Fn(&FuncType, usize) -> usize {
+    let ids: HashMap<(&[Rep], Rep, usize), usize> = (funcs.iter().enumerate())
+        .map(|(i, func)| ((&func.params[..], func.ret, func.defaults), i))
+        .collect();
+    move |func, defaults| {
+        *ids.get(&(&func.params[..], func.ret, defaults))
+            .expect("a type of function with fewer defaults")
+    }
+}
+
 /// The types of the program that the module lays out.
 #[derive(Clone, Copy)]
 pub(crate) struct Types<'p> {
@@ -222,7 +234,12 @@ impl Reprs {
         let layout = Layout::new(
             m.next_type_index(),
             classes,
-            (arrays.len(), funcs.len(), closures.len(), cells.len()),
+            &Counts {
+                arrays: arrays.len(),
+                funcs: funcs.len(),
+                closures: closures.len(),
+                cells: cells.len(),
+            },
             identity,
             (raisable, exc.frame(), chained),
         );
@@ -290,54 +307,13 @@ impl Reprs {
                     .collect()
             })
             .collect();
-        let structs: Vec<Composite> = (classes.iter().zip(&empty_fields).zip(0..))
-            .map(|((class, fields), i)| {
-                let types: Vec<ValType> = fields.iter().map(|(ty, _)| *ty).collect();
-                reprs
-                    .layout
-                    .class_struct(ClassId::new(i), &types, class.mutable)
-            })
-            .collect();
         reprs.empty_fields = empty_fields;
         let of_kind = |kind| {
             (closures.iter().enumerate())
                 .filter(move |(_, (_, _, other))| *other == kind)
                 .map(|(i, (ty, _, _))| (i, *ty))
         };
-        let root = reprs.layout.root();
-        let mut composites = Vec::new();
-        for &class in reprs.layout.order() {
-            let base = match reprs.layout.base(class) {
-                Some(base) => reprs.layout.class(base),
-                None => root,
-            };
-            composites.push((class.index(), base, !reprs.layout.is_open(class)));
-        }
-        for i in 0..classes.len() {
-            let class = ClassId::new(i);
-            if reprs.layout.is_open(class) {
-                composites.push((i, reprs.layout.class(class), true));
-            }
-        }
-        let root_struct = reprs.layout.root_struct();
-        let mut composites: Vec<(&Composite, Option<TypeIdx>, bool)> =
-            std::iter::once((&root_struct, None, false))
-                .chain(composites.into_iter().map(|(i, base, is_final)| {
-                    (structs.get(i).expect("a class"), Some(base), is_final)
-                }))
-                .collect();
-        let mut others = Vec::new();
-        for array in arrays {
-            let item = reprs.local_type(array.item).expect("an item has a value");
-            others.push((ArrayRepr::composite(item), None, true));
-        }
-        let ids: HashMap<(&[Rep], Rep, usize), usize> = (funcs.iter().enumerate())
-            .map(|(i, func)| ((&func.params[..], func.ret, func.defaults), i))
-            .collect();
-        let with_defaults = |func: &FuncType, defaults: usize| {
-            *ids.get(&(&func.params[..], func.ret, defaults))
-                .expect("a type of function with fewer defaults")
-        };
+        let with_defaults = with_defaults(funcs);
         // The code of a value of a type with defaults has the type of the
         // code of the type without them.
         reprs.func_roots = (funcs.iter()).map(|func| with_defaults(func, 0)).collect();
@@ -362,95 +338,12 @@ impl Reprs {
         reprs.adapters = adapters;
         reprs.builtin_methods = builtin_methods;
         reprs.bound = bound;
-        // The struct of a value of a type of function is open, for the
-        // values whose code captures variables and for the values of the
-        // type with one more default, which add its field.
-        for (i, func) in funcs.iter().enumerate() {
-            let (value, _) = reprs.layout.func(i);
-            let params = std::iter::once(value.ref_to(true))
-                .chain(
-                    func.params
-                        .iter()
-                        .map(|rep| reprs.local_type(*rep).expect("a parameter has a value")),
-                )
-                .collect();
-            let results = reprs.value_type(func.ret).into_iter().collect();
-            let fields = reprs.value_fields(FuncTypeId::new(i));
-            let base = (func.defaults.checked_sub(1))
-                .map(|fewer| reprs.layout.func(with_defaults(func, fewer)).0);
-            others.push((Composite::Struct(fields), base, false));
-            others.push((Composite::Func(params, results), None, true));
-        }
-        for (ty, captures, _) in closures {
-            let (value, _) = reprs.layout.func(ty.index());
-            let fields = (reprs.value_fields(*ty).into_iter())
-                .chain(captures.iter().map(|capture| {
-                    let ty = if capture.cell {
-                        reprs.cell_type(capture.rep).ref_to(true)
-                    } else {
-                        reprs
-                            .local_type(capture.rep)
-                            .expect("a capture has a value")
-                    };
-                    (StorageType::Val(ty), false)
-                }))
-                .collect();
-            others.push((Composite::Struct(fields), Some(value), true));
-        }
-        // A cell holds its value and whether the variable has one.
-        for rep in cells {
-            let value = reprs.local_type(*rep).expect("a cell has a value");
-            others.push((
-                Composite::Struct(vec![
-                    (StorageType::Val(value), true),
-                    (StorageType::Val(ValType::I32), true),
-                ]),
-                None,
-                true,
-            ));
-        }
-        let node = reprs.layout.repr_node();
-        let guarded = classes.iter().any(|class| class.repr_guard);
-        if guarded {
-            let object = UNIFORM;
-            others.push((
-                Composite::Struct(vec![
-                    (StorageType::Val(object), false),
-                    (StorageType::Val(node.ref_to(true)), false),
-                ]),
-                None,
-                true,
-            ));
-        }
-        composites.extend(
-            others
-                .iter()
-                .map(|(composite, base, is_final)| (composite, *base, *is_final)),
-        );
-        let mut group = m.rec_group(&composites);
-        if guarded {
+        reprs.define_types(m, types);
+        if classes.iter().any(|class| class.repr_guard) {
+            let node = reprs.layout.repr_node();
             let top = m.global(node.ref_to(true), &ConstExpr::ref_null(node.heap_type()));
-            reprs.repr_stack = Some((group.pop().expect("the node of the stack"), top));
+            reprs.repr_stack = Some((node, top));
         }
-        let mut group_arrays = group.split_off(reprs.layout.class_types());
-        group_arrays.truncate(array_types.len());
-        debug_assert_eq!(group_arrays, array_types, "the arrays in their rec group");
-        group.truncate(1 + classes.len());
-        debug_assert_eq!(
-            group.first(),
-            Some(&root),
-            "the root first in its rec group"
-        );
-        debug_assert_eq!(
-            group.get(1..).expect("the classes after the root"),
-            reprs
-                .layout
-                .order()
-                .iter()
-                .map(|class| reprs.layout.class(*class))
-                .collect::<Vec<_>>(),
-            "the classes in their rec group"
-        );
         reprs.members = classes
             .iter()
             .enumerate()
@@ -465,6 +358,97 @@ impl Reprs {
             .collect();
         reprs.mark_absent(m, classes);
         reprs
+    }
+
+    /// Defines the types of the program in the rec group that the layout
+    /// describes, in its order.
+    fn define_types(&self, m: &mut ModuleState, types: &Types) {
+        let layout = &self.layout;
+        let mut group = m.rec_group();
+        group.push(layout.root(), &layout.root_struct(), None, false);
+        let structs: Vec<Composite> = (types.classes.iter().zip(&self.empty_fields).zip(0..))
+            .map(|((class, fields), i)| {
+                let types: Vec<ValType> = fields.iter().map(|(ty, _)| *ty).collect();
+                layout.class_struct(ClassId::new(i), &types, class.mutable)
+            })
+            .collect();
+        for &class in layout.order() {
+            let base = (layout.base(class)).map_or(layout.root(), |base| layout.class(base));
+            let fields = structs.get(class.index()).expect("a class");
+            group.push(
+                layout.class(class),
+                fields,
+                Some(base),
+                !layout.is_open(class),
+            );
+        }
+        for (i, fields) in structs.iter().enumerate() {
+            let class = ClassId::new(i);
+            if layout.is_open(class) {
+                group.push(layout.exact(class), fields, Some(layout.class(class)), true);
+            }
+        }
+        for (i, array) in types.arrays.iter().enumerate() {
+            let item = self.local_type(array.item).expect("an item has a value");
+            group.push(layout.array(i), &ArrayRepr::composite(item), None, true);
+        }
+        // The struct of a value of a type of function is open, for the
+        // values whose code captures variables and for the values of the
+        // type with one more default, which add its field.
+        let with_defaults = with_defaults(types.funcs);
+        for (i, func) in types.funcs.iter().enumerate() {
+            let (value, code) = layout.func(i);
+            let params = std::iter::once(value.ref_to(true))
+                .chain(
+                    (func.params.iter())
+                        .map(|rep| self.local_type(*rep).expect("a parameter has a value")),
+                )
+                .collect();
+            let results = self.value_type(func.ret).into_iter().collect();
+            let fields = self.value_fields(FuncTypeId::new(i));
+            let base = (func.defaults.checked_sub(1))
+                .map(|fewer| layout.func(with_defaults(func, fewer)).0);
+            group.push(value, &Composite::Struct(fields), base, false);
+            group.push(code, &Composite::Func(params, results), None, true);
+        }
+        for (i, (ty, captures, _)) in types.closures.iter().enumerate() {
+            let (value, _) = layout.func(ty.index());
+            let captures = captures.iter().map(|capture| {
+                let ty = if capture.cell {
+                    self.cell_type(capture.rep).ref_to(true)
+                } else {
+                    (self.local_type(capture.rep)).expect("a capture has a value")
+                };
+                (StorageType::Val(ty), false)
+            });
+            let fields = (self.value_fields(*ty).into_iter())
+                .chain(captures)
+                .collect();
+            group.push(
+                layout.closure(i),
+                &Composite::Struct(fields),
+                Some(value),
+                true,
+            );
+        }
+        // A cell holds its value and whether the variable has one.
+        for (i, rep) in types.cells.iter().enumerate() {
+            let value = self.local_type(*rep).expect("a cell has a value");
+            let fields = vec![
+                (StorageType::Val(value), true),
+                (StorageType::Val(ValType::I32), true),
+            ];
+            group.push(layout.cell(i), &Composite::Struct(fields), None, true);
+        }
+        if types.classes.iter().any(|class| class.repr_guard) {
+            let node = layout.repr_node();
+            let fields = vec![
+                (StorageType::Val(UNIFORM), false),
+                (StorageType::Val(node.ref_to(true)), false),
+            ];
+            group.push(node, &Composite::Struct(fields), None, true);
+        }
+        m.add_group(group);
     }
 
     /// Gives the place of each optional field without a flag how it shows
