@@ -998,6 +998,13 @@ impl<'a, 'db> Declared<'a, 'db> {
         self.source.map(|source| source.def)
     }
 
+    /// The `class` statement of a class of the program, with its file, and
+    /// `None` for a copy of the prelude and for a class that the compiler
+    /// makes.
+    pub fn program_source(&self) -> Option<Source<'a, 'db>> {
+        self.source.filter(|_| self.copy.is_none())
+    }
+
     /// The `class` statement of a class that is not the class of a tuple.
     pub fn def(&self) -> &'a ast::StmtClassDef {
         self.statement().expect("a class with a class statement")

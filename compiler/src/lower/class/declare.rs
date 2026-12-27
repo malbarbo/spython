@@ -191,10 +191,7 @@ impl<'a> Lowering<'a, '_> {
     fn program_classes(&self) -> Vec<ClassId> {
         let classes = self.classes.borrow();
         (self.all_classes())
-            .filter(|class| {
-                let declared = classes.get(*class);
-                declared.source.is_some() && declared.copy.is_none()
-            })
+            .filter(|class| classes.get(*class).program_source().is_some())
             .collect()
     }
 

@@ -981,7 +981,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// the prelude, whose objects the program does not see.
     fn copy_kind(&self, class: ClassId) -> Option<CopyKind> {
         let file = self.copy_file(class);
-        let program = file.is_none() && self.classes.borrow().get(class).statement().is_some();
+        let program = (self.classes.borrow().get(class).program_source()).is_some();
         if program || self.is_copy(class, PreludeClass::NextIter) {
             return None;
         }
@@ -1048,14 +1048,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.all_classes()
                     .filter(|class| {
                         let classes = self.classes.borrow();
-                        let declared = classes.get(*class);
-                        self.copy_file(*class).is_none()
-                            && declared.source.is_some_and(|source| {
-                                satisfies(
-                                    (source.unit.model, source.def),
-                                    (protocol.unit.model, protocol.def),
-                                )
-                            })
+                        classes.get(*class).program_source().is_some_and(|source| {
+                            satisfies(
+                                (source.unit.model, source.def),
+                                (protocol.unit.model, protocol.def),
+                            )
+                        })
                     })
                     .collect()
             });

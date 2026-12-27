@@ -34,9 +34,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if self.in_prelude() {
             return false;
         }
-        let declared = self.classes.borrow().get(class).statement().is_some();
-        let program = declared && !self.is_enum(class) && self.copy_file(class).is_none();
-        program || self.is_exception_copy(class)
+        let program = (self.classes.borrow().get(class).program_source()).is_some();
+        program && !self.is_enum(class) || self.is_exception_copy(class)
     }
 
     /// Returns `true` if `class`, a class of the program, has a value,

@@ -742,9 +742,7 @@ impl<'a> Lowering<'a, '_> {
             _ => None,
         };
         if builtin.is_none() {
-            let program = self.copy_file(class).is_none()
-                && self.classes.borrow().get(class).statement().is_some();
-            if !program {
+            if self.classes.borrow().get(class).program_source().is_none() {
                 let what = "a method of this type as a value";
                 return Err(self.unsupported_type_of(attr, what, &*attr.value));
             }
