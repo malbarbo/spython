@@ -17,6 +17,7 @@ use ty_python_semantic::Db;
 
 mod attribute_error;
 mod builtin_values;
+mod class_value;
 mod classes;
 mod closures;
 mod comprehensions;
