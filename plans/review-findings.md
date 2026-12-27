@@ -398,19 +398,6 @@ is the rest.
   of the match, or check the parameters inside each arm. Taking the writing of
   the overloads out to a function of its own is a fair second step. No struct
   is needed.
-- **R136**, low, `compiler/src/emit/runtime/exc.rs:278`: `Exceptions::link` is
-  one function of 370 lines that writes five wasm functions, with the whole
-  traceback inside `uncaught`.
-  Also: `compiler/src/emit/runtime/exc.rs:418`,
-  `compiler/src/emit/runtime/exc.rs:523`,
-  `compiler/src/emit/runtime/exc.rs:986`.
-  Proposal: One method for each body, taking &Raisable, with link left as the
-  list of m.define. Split uncaught into the part that lists the chain and the
-  part that writes the tracebacks, each with its own locals and with `chain`
-  passed between them. In finish, take out the encoding of the sites and the
-  body of write_frame.
-  Joined: R236, Exceptions::link writes four functions of the wasm in one body
-  of 370 lines that uses the same names for each.
 - **R150**, low, in part, `compiler/src/cpython/names.rs:52`: Which table of
   attributes a builtin type has is decided in four places.
   Also: `compiler/src/cpython/names.rs:82`,

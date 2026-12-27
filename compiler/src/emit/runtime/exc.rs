@@ -2,9 +2,10 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::mem;
 
 use wasm_encoder::{
-    AbstractHeapType, BlockType, ConstExpr, HeapType, RefType, StorageType, ValType,
+    AbstractHeapType, BlockType, ConstExpr, Function, HeapType, RefType, StorageType, ValType,
 };
 
 use crate::cpython::{
@@ -13,7 +14,7 @@ use crate::cpython::{
     RECURSIVE_CUTOFF, REPEATED, TRACEBACK, exception::last_line,
 };
 use crate::emit::module::{
-    FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TagIdx, TypeIdx,
+    DataIdx, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TagIdx, TypeIdx,
 };
 use crate::emit::repr::UNIFORM;
 use crate::emit::repr::str::StrRepr;
@@ -280,25 +281,25 @@ impl Exceptions {
         m: &mut ModuleState,
         host: &Host,
         str: &mut StrRepr,
-        raisable: Raisable,
+        mut raisable: Raisable,
     ) {
-        let Raisable {
-            ty,
-            traceback,
-            context,
-            hint,
-            cause,
-            cycles,
-            limit,
-            last_line,
-            uncaught_line,
-            exit,
-            hint_call,
-            news,
-        } = raisable;
-        self.news = news;
-        self.hint = Some((ty, hint));
-        let frame = self.frame;
+        self.news = mem::take(&mut raisable.news);
+        self.hint = Some((raisable.ty, raisable.hint));
+        m.define(self.add_frame, self.add_frame_code(&raisable));
+        m.define(self.reraise, self.reraise_code());
+        m.define(self.raise, self.raise_code(&raisable));
+        let uncaught = self.uncaught_code(m, host, str, &raisable);
+        m.define(self.uncaught, uncaught);
+        if let Some(tests) = self.tests {
+            let capture = host.capture.expect("a program that runs doctests");
+            let caught = add_caught(m, str, &raisable, (self.tag, tests, capture));
+            m.define(tests.caught, caught);
+        }
+    }
+
+    /// The code of [`Self::add_frame`].
+    fn add_frame_code(&self, raisable: &Raisable) -> Function {
+        let &Raisable { ty, traceback, .. } = raisable;
         // The frame of the site goes before the frames of the functions
         // that the code at the site called. A `try` adds the frame when it
         // catches the exception, and raises it again with no site.
@@ -316,11 +317,13 @@ impl Exceptions {
             .local_get(site)
             .local_get(object)
             .struct_get(ty, traceback)
-            .struct_new(frame)
+            .struct_new(self.frame)
             .struct_set(ty, traceback);
-        let add_frame = self.add_frame;
-        m.define(add_frame, f.finish());
+        f.finish()
+    }
 
+    /// The code of [`Self::reraise`].
+    fn reraise_code(&self) -> Function {
         let mut f = FuncState::new(2);
         let (e, site) = (f.param(0), f.param(1));
         f.ins()
@@ -330,11 +333,20 @@ impl Exceptions {
             .global_set(self.depth)
             .local_get(e)
             .local_get(site)
-            .call(add_frame)
+            .call(self.add_frame)
             .local_get(e)
             .throw(self.tag);
-        m.define(self.reraise, f.finish());
+        f.finish()
+    }
 
+    /// The code of [`Self::raise`].
+    fn raise_code(&self, raisable: &Raisable) -> Function {
+        let &Raisable {
+            ty,
+            context,
+            cycles,
+            ..
+        } = raisable;
         // As `_PyErr_SetObject` of CPython, the exception leaves the chain
         // of the context of the handled exception before it takes the
         // handled exception as its context, so the raise makes no cycle.
@@ -407,41 +419,79 @@ impl Exceptions {
             .struct_set(ty, context);
         f.end();
         f.ins().local_get(e).throw(self.tag);
-        m.define(self.raise, f.finish());
+        f.finish()
+    }
 
-        // The `str` of each exception of the chain runs before the traceback
-        // starts, from the exception to the end of its chain of contexts, as
-        // `TracebackException` of CPython does. A `str` writes to stdout,
-        // and a limit of `spython` in it ends the program in place of the
-        // exception. The list of the chain comes out in the other order,
-        // which is the order of the tracebacks.
+    /// The code of [`Self::uncaught`].
+    fn uncaught_code(
+        &self,
+        m: &mut ModuleState,
+        host: &Host,
+        str: &mut StrRepr,
+        raisable: &Raisable,
+    ) -> Function {
         let mut f = FuncState::new(2);
         let (e, site) = (f.param(0), f.param(1));
-        let object = f.local(ty.ref_to(false));
-        let context_of = f.local(CAUGHT);
-        let hint_of = f.local(UNIFORM);
+        let object = f.local(raisable.ty.ref_to(false));
         let chain = f.local(self.chain.ref_to(true));
-        let link = f.local(self.chain.ref_to(false));
-        let next = f.local(frame.ref_to(true));
-        let last = f.local(ValType::I32);
-        let count = f.local(ValType::I32);
-        let line = f.local(ValType::I32);
         f.ins()
             .local_get(e)
             .local_get(site)
-            .call(add_frame)
+            .call(self.add_frame)
             .ref_null(STRUCT)
             .global_set(self.handled)
             .local_get(e)
-            .ref_cast(ty.heap_type(), false)
+            .ref_cast(raisable.ty.heap_type(), false)
             .local_set(object);
-        if let Some(exit) = exit {
-            self.system_exit(m, (&mut f, object, ty), host, str, exit);
+        if let Some(exit) = &raisable.exit {
+            self.system_exit(m, (&mut f, object, raisable.ty), host, str, exit);
         }
+        self.list_chain(m, &mut f, str, raisable, (object, chain));
+        f.ins().call(host.flush_io).drop().call(host.to_stderr);
+        self.write_chain(m, &mut f, (host, str), raisable, chain);
+        if let Some(tests) = &self.tests {
+            f.ins().global_get(tests.running).i32_eqz();
+            f.if_(BlockType::Empty);
+            str.literal(m, &mut f, RAISED_BEFORE_TESTS);
+            str.write(&mut f);
+            f.end();
+        }
+        f.ins().i32_const(1).call(self.exit);
+        f.finish()
+    }
+
+    /// Puts in the local `chain` the list of the exceptions that the
+    /// traceback of the one in the local `object` writes.
+    ///
+    /// The `str` of each exception of the chain runs before the traceback
+    /// starts, from the exception to the end of its chain of contexts, as
+    /// `TracebackException` of CPython does. A `str` writes to stdout,
+    /// and a limit of `spython` in it ends the program in place of the
+    /// exception. The list of the chain comes out in the other order,
+    /// which is the order of the tracebacks.
+    fn list_chain(
+        &self,
+        m: &mut ModuleState,
+        f: &mut FuncState,
+        str: &mut StrRepr,
+        raisable: &Raisable,
+        (object, chain): (LocalIdx, LocalIdx),
+    ) {
+        let &Raisable {
+            ty,
+            context,
+            hint,
+            cause,
+            uncaught_line,
+            hint_call,
+            ..
+        } = raisable;
+        let context_of = f.local(CAUGHT);
+        let hint_of = f.local(UNIFORM);
         let listed = f.block(BlockType::Empty);
         let contexts = f.loop_(BlockType::Empty);
         f.ins().local_get(object);
-        safe_last_line(&mut f, str, (object, uncaught_line), self.tag, |f| {
+        safe_last_line(f, str, (object, uncaught_line), self.tag, |f| {
             f.ins().i32_const(-1).call(self.uncaught);
         });
         // The hint goes after the text, which a doctest compares without it.
@@ -451,7 +501,7 @@ impl Exceptions {
             .local_tee(hint_of)
             .ref_is_null();
         f.if_(BlockType::Result(str.val_type(false)));
-        str.literal(m, &mut f, "");
+        str.literal(m, f, "");
         f.else_();
         if let Some((ty, call)) = hint_call {
             f.ins().local_get(hint_of).ref_test(ty.heap_type());
@@ -470,7 +520,7 @@ impl Exceptions {
             f.end();
         }
         f.end();
-        str.concat(&mut f);
+        str.concat(f);
         f.ins()
             .local_get(chain)
             .struct_new(self.chain)
@@ -486,7 +536,7 @@ impl Exceptions {
                     .local_get(object)
                     .struct_get(ty, cause)
                     .local_set(context_of);
-                self.fresh(&mut f, (context_of, chain, scan));
+                self.fresh(f, (context_of, chain, scan));
                 f.if_(BlockType::Empty);
                 f.ins()
                     .local_get(context_of)
@@ -500,7 +550,7 @@ impl Exceptions {
                     .local_get(object)
                     .struct_get(ty, context)
                     .local_set(context_of);
-                self.fresh(&mut f, (context_of, chain, scan));
+                self.fresh(f, (context_of, chain, scan));
                 f.ins().i32_eqz();
                 f.br_if(listed);
             }
@@ -520,7 +570,30 @@ impl Exceptions {
         f.br(contexts);
         f.end();
         f.end();
-        f.ins().call(host.flush_io).drop().call(host.to_stderr);
+    }
+
+    /// Writes the traceback of each exception of the list in the local
+    /// `chain`, which ends as null.
+    fn write_chain(
+        &self,
+        m: &mut ModuleState,
+        f: &mut FuncState,
+        (host, str): (&Host, &mut StrRepr),
+        raisable: &Raisable,
+        chain: LocalIdx,
+    ) {
+        let &Raisable {
+            ty,
+            traceback,
+            cause,
+            ..
+        } = raisable;
+        let frame = self.frame;
+        let link = f.local(self.chain.ref_to(false));
+        let next = f.local(frame.ref_to(true));
+        let last = f.local(ValType::I32);
+        let count = f.local(ValType::I32);
+        let line = f.local(ValType::I32);
         // As `StackSummary.format` of CPython, a frame on the line of the
         // frame before it adds to the count of the run, and the traceback
         // writes the count at the end of the run.
@@ -542,8 +615,8 @@ impl Exceptions {
             f.ins().local_get(next).ref_is_null().i32_eqz();
             f.if_(BlockType::Empty);
         }
-        str.literal(m, &mut f, TRACEBACK);
-        str.write(&mut f);
+        str.literal(m, f, TRACEBACK);
+        str.write(f);
         if guarded {
             f.end();
         }
@@ -597,7 +670,7 @@ impl Exceptions {
             .call(self.repeated)
             .local_get(link)
             .struct_get(self.chain, 1);
-        str.write(&mut f);
+        str.write(f);
         f.ins()
             .i32_const('\n' as i32)
             .call(host.write_char)
@@ -619,31 +692,16 @@ impl Exceptions {
                 .struct_get(self.chain, 0)
                 .ref_eq();
             f.if_(BlockType::Empty);
-            ascii_data(m, &mut f, str, DIRECT_CAUSE);
+            ascii_data(m, f, str, DIRECT_CAUSE);
             f.else_();
-            ascii_data(m, &mut f, str, DURING_HANDLING);
+            ascii_data(m, f, str, DURING_HANDLING);
             f.end();
         } else {
-            ascii_data(m, &mut f, str, DURING_HANDLING);
+            ascii_data(m, f, str, DURING_HANDLING);
         }
         f.br(tracebacks);
         f.end();
         f.end();
-        if let Some(tests) = &self.tests {
-            f.ins().global_get(tests.running).i32_eqz();
-            f.if_(BlockType::Empty);
-            str.literal(m, &mut f, RAISED_BEFORE_TESTS);
-            str.write(&mut f);
-            f.end();
-        }
-        f.ins().i32_const(1).call(self.exit);
-        m.define(self.uncaught, f.finish());
-
-        if let Some(tests) = self.tests {
-            let capture = host.capture.expect("a program that runs doctests");
-            let caught = add_caught(m, str, (ty, limit, last_line), (self.tag, tests, capture));
-            m.define(tests.caught, caught);
-        }
     }
 
     /// Pushes 1 if the local `next`, a `(ref null struct)`, holds an
@@ -687,9 +745,9 @@ impl Exceptions {
         (f, object, root): (&mut FuncState, LocalIdx, TypeIdx),
         host: &Host,
         str: &mut StrRepr,
-        exit: SystemExit,
+        exit: &SystemExit,
     ) {
-        let SystemExit {
+        let &SystemExit {
             ids: (lo, hi),
             ty,
             code,
@@ -984,45 +1042,34 @@ impl Exceptions {
     /// them. An ASCII part has a byte for each character, and the length
     /// of another part is negative.
     pub fn finish(&self, m: &mut ModuleState, str: &StrRepr, sites: &[SiteFrame]) {
-        let (mut ascii, mut wide) = (Vec::new(), Vec::new());
-        let mut pieces: HashMap<&str, i32> = HashMap::new();
-        let mut places = Vec::new();
-        let mut firsts = Vec::new();
-        let mut ids = Vec::new();
-        for site in sites {
-            firsts.push([number(site.line), number(ids.len())]);
-            for line in site.text.split_inclusive('\n').flat_map(parts) {
-                let id = *pieces.entry(line).or_insert_with(|| {
-                    let (texts, bytes, sign) = match line.is_ascii() {
-                        true => (&mut ascii, line.as_bytes().to_vec(), 1),
-                        false => (&mut wide, str.encode(line), -1),
-                    };
-                    places.push([number(texts.len()), sign * number(line.chars().count())]);
-                    texts.extend(bytes);
-                    number(places.len() - 1)
-                });
-                ids.push(id);
-            }
-        }
-        // The end of the parts of the last site.
-        firsts.push([0, number(ids.len())]);
-        let ids_start = number(firsts.len()) * SITE_FIELDS;
-        let places_start = ids_start + number(ids.len());
-        let numbers: Vec<u8> = (firsts.into_iter().flatten())
-            .chain(ids)
-            .chain(places.into_iter().flatten())
-            .flat_map(i32::to_le_bytes)
-            .collect();
-        let ascii = m.passive_data(ascii);
-        let wide = (!wide.is_empty()).then(|| m.passive_data(wide));
-        let numbers_len = number(numbers.len() / 4);
-        let numbers = m.passive_data(numbers);
+        let table = SiteTable::new(str, sites);
+        let ascii = m.passive_data(table.ascii);
+        let wide = (!table.wide.is_empty()).then(|| m.passive_data(table.wide));
+        let numbers_len = number(table.numbers.len() / 4);
+        let numbers = m.passive_data(table.numbers);
         m.init_value()
             .i32_const(0)
             .i32_const(numbers_len)
             .array_new_data(self.sites, numbers)
             .global_set(self.sites_global)
             .data_drop(numbers);
+        let starts = (table.ids_start, table.places_start);
+        m.define(
+            self.write_frame,
+            self.write_frame_code(str, starts, (ascii, wide)),
+        );
+        self.define_raises(m);
+    }
+
+    /// The code of [`Self::write_frame`]. The ids of the parts and their
+    /// places start at `ids_start` and `places_start` of the array of the
+    /// sites, and the texts are in the data `ascii` and `wide`.
+    fn write_frame_code(
+        &self,
+        str: &StrRepr,
+        (ids_start, places_start): (i32, i32),
+        (ascii, wide): (DataIdx, Option<DataIdx>),
+    ) -> Function {
         let mut f = FuncState::new(1);
         let site = f.param(0);
         let [id, end, place, start, len] = [(); 5].map(|()| f.local(ValType::I32));
@@ -1077,7 +1124,11 @@ impl Exceptions {
         f.br(parts);
         f.end();
         f.end();
-        m.define(self.write_frame, f.finish());
+        f.finish()
+    }
+
+    /// Defines the functions of [`Self::raises`] and of [`Self::hinted`].
+    fn define_raises(&self, m: &mut ModuleState) {
         for (class, raise) in self.raises.borrow().iter() {
             let new = *self
                 .news
@@ -1162,6 +1213,62 @@ fn add_os_error(
     m.add_func(ty, f.finish())
 }
 
+/// The data of the frames of the sites, as [`Exceptions::finish`] says.
+struct SiteTable {
+    /// The numbers of the array of the sites, as [`Exceptions::sites`]
+    /// says, in the bytes of an `i32` each.
+    numbers: Vec<u8>,
+    /// Where the list of the parts of the texts starts in the array.
+    ids_start: i32,
+    /// Where the start and the length of each part start in the array.
+    places_start: i32,
+    /// The parts in ASCII.
+    ascii: Vec<u8>,
+    /// The other parts, in the bytes of the items of a `str`.
+    wide: Vec<u8>,
+}
+
+impl SiteTable {
+    fn new(str: &StrRepr, sites: &[SiteFrame]) -> Self {
+        let (mut ascii, mut wide) = (Vec::new(), Vec::new());
+        let mut pieces: HashMap<&str, i32> = HashMap::new();
+        let mut places = Vec::new();
+        let mut firsts = Vec::new();
+        let mut ids = Vec::new();
+        for site in sites {
+            firsts.push([number(site.line), number(ids.len())]);
+            for line in site.text.split_inclusive('\n').flat_map(parts) {
+                let id = *pieces.entry(line).or_insert_with(|| {
+                    let (texts, bytes, sign) = match line.is_ascii() {
+                        true => (&mut ascii, line.as_bytes().to_vec(), 1),
+                        false => (&mut wide, str.encode(line), -1),
+                    };
+                    places.push([number(texts.len()), sign * number(line.chars().count())]);
+                    texts.extend(bytes);
+                    number(places.len() - 1)
+                });
+                ids.push(id);
+            }
+        }
+        // The end of the parts of the last site.
+        firsts.push([0, number(ids.len())]);
+        let ids_start = number(firsts.len()) * SITE_FIELDS;
+        let places_start = ids_start + number(ids.len());
+        let numbers: Vec<u8> = (firsts.into_iter().flatten())
+            .chain(ids)
+            .chain(places.into_iter().flatten())
+            .flat_map(i32::to_le_bytes)
+            .collect();
+        SiteTable {
+            numbers,
+            ids_start,
+            places_start,
+            ascii,
+            wide,
+        }
+    }
+}
+
 /// How many numbers [`Exceptions::finish`] writes for each site.
 const SITE_FIELDS: i32 = 2;
 
@@ -1227,9 +1334,15 @@ fn add_repeated(m: &mut ModuleState, str: &mut StrRepr) -> FuncIdx {
 fn add_caught(
     m: &mut ModuleState,
     str: &mut StrRepr,
-    (ty, limit, last_line): (TypeIdx, i32, FuncIdx),
+    raisable: &Raisable,
     (tag, tests, capture): (TagIdx, Tests, Capture),
-) -> wasm_encoder::Function {
+) -> Function {
+    let &Raisable {
+        ty,
+        limit,
+        last_line,
+        ..
+    } = raisable;
     let mut f = FuncState::new(1);
     let e = f.param(0);
     let object = f.local(ty.ref_to(false));
