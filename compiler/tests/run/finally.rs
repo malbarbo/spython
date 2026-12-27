@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, succeeds_as_cpython};
+use super::{same_as_cpython, stops_with_limit, succeeds_as_cpython};
 
 /// The `finally` runs at the end of the body, after a handler that catches
 /// the exception, and after an `else`.
@@ -168,13 +168,11 @@ fn a_limit_of_spython_skips_the_finally() {
                     print('finally')
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "1\nfinally\n");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr).lines().last(),
-        Some(
-            "spython: the result of int does not fit in an int, which goes from \
-             -1073741824 to 1073741823"
-        )
+    stops_with_limit(
+        &output,
+        "1\nfinally\n",
+        "",
+        "the result of int does not fit in an int, which goes from -1073741824 to 1073741823",
     );
 }
 

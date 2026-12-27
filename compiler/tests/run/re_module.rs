@@ -6,7 +6,7 @@ use indoc::{formatdoc, indoc};
 
 use super::{
     Input, compile_file, cpython_command, path, python_command, python_output, run, same_as,
-    same_as_cpython,
+    same_as_cpython, stops_with_limit,
 };
 
 #[test]
@@ -258,15 +258,11 @@ fn an_error_of_a_pattern_that_nothing_catches_stops_the_program() {
         ),
     ] {
         let output = run(name, source);
-        assert_eq!(
-            String::from_utf8_lossy(&output.stdout),
+        stops_with_limit(
+            &output,
             "before\n",
-            "stdout"
-        );
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            stderr.ends_with("spython: the wasmgc backend does not support an exception of the parser of re that nothing caught\n"),
-            "{stderr}"
+            "",
+            "the wasmgc backend does not support an exception of the parser of re that nothing caught",
         );
     }
 }
@@ -282,15 +278,11 @@ fn the_hash_of_a_pattern_stops_the_program() {
             print(hash(re.compile('a')))
         "#},
     );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
+    stops_with_limit(
+        &output,
         "before\n",
-        "stdout"
-    );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.ends_with("spython: the wasmgc backend does not support the hash of a re.Pattern\n"),
-        "{stderr}"
+        "",
+        "the wasmgc backend does not support the hash of a re.Pattern",
     );
 }
 
@@ -501,11 +493,11 @@ fn findall_with_more_than_one_group_stops_the_program() {
             print(re.findall('(a)(b)', 'ab'))
         "#},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "['a']\n", "stdout");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.ends_with("spython: the wasmgc backend does not support the findall of a pattern with more than one group\n"),
-        "{stderr}"
+    stops_with_limit(
+        &output,
+        "['a']\n",
+        "",
+        "the wasmgc backend does not support the findall of a pattern with more than one group",
     );
 }
 
@@ -521,9 +513,12 @@ fn a_stop_in_the_compile_of_a_pattern_has_the_frames_of_cpython() {
             re.compile('a', re.DEBUG)
         "#},
     );
-    let stderr = String::from_utf8_lossy(&output.stderr);
     let path = path("re_debug_stop", "py");
-    let expected = formatdoc! {r#"
+    stops_with_limit(
+        &output,
+        "",
+        &formatdoc!(
+            r#"
         Traceback (most recent call last):
           File "{path}", line 3, in <module>
             re.compile('a', re.DEBUG)
@@ -532,9 +527,11 @@ fn a_stop_in_the_compile_of_a_pattern_has_the_frames_of_cpython() {
             return _compile(pattern, flags)
           File "/usr/lib/python3.13/re/__init__.py", line 350, in _compile
             p = _compiler.compile(pattern, flags)
-        spython: the wasmgc backend does not support the flag re.DEBUG, which writes the parsed pattern
-    "#, path = path.display()};
-    assert_eq!(stderr, expected);
+    "#,
+            path = path.display()
+        ),
+        "the wasmgc backend does not support the flag re.DEBUG, which writes the parsed pattern",
+    );
 }
 
 /// The program of `tests/re/fuzz_program.py` with 300 patterns, or with the

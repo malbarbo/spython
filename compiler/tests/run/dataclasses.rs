@@ -3,8 +3,8 @@
 use indoc::{formatdoc, indoc};
 
 use super::{
-    run, same_as_cpython, same_as_cpython_314, stops_at_the_int_limit, succeeds_as_cpython,
-    unsupported, unsupported_at,
+    run, same_as_cpython, same_as_cpython_314, stops_at_the_int_limit, stops_with_limit,
+    succeeds_as_cpython, unsupported, unsupported_at,
 };
 
 #[test]
@@ -628,10 +628,12 @@ fn a_place_that_a_call_sets_to_none_after_the_test_stops() {
                         print('caught')
             "},
         );
-        assert_eq!(String::from_utf8_lossy(&output.stdout), "", "{code}");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let end = format!("\nspython: {what} changed after the test that narrowed its type\n");
-        assert!(stderr.ends_with(&end), "{code}: {stderr}");
+        stops_with_limit(
+            &output,
+            "",
+            "",
+            &format!("{what} changed after the test that narrowed its type"),
+        );
     }
 }
 
@@ -857,15 +859,16 @@ fn a_field_of_a_union_that_a_call_assigns_after_the_test_stops() {
                 s = p.nome
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let end = indoc! {"
+    stops_with_limit(
+        &output,
+        "",
+        indoc! {"
         \", line 13, in <module>
             print(p.nome)
                   ^^^^^^
-        spython: the field 'nome' changed after the test that narrowed its type
-    "};
-    assert!(stderr.ends_with(end), "{stderr}");
+    "},
+        "the field 'nome' changed after the test that narrowed its type",
+    );
 }
 
 /// The `repr` of an object inside its own `repr` is `...`.

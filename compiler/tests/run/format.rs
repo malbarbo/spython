@@ -4,7 +4,7 @@
 use indoc::indoc;
 
 use super::doctests::same_as_the_runner;
-use super::{path, run, same_as_cpython, unsupported};
+use super::{path, run, same_as_cpython, stops_with_limit, unsupported};
 
 #[test]
 fn an_int_takes_a_format() {
@@ -424,25 +424,18 @@ fn a_width_past_an_int_stops_the_program() {
             print(f'{5:1500000000}')
         "},
     );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
+    stops_with_limit(
+        &output,
         "1.5|1.5|ab\n",
-        "stdout"
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!(
+        &format!(
             "Traceback (most recent call last):\n  \
              File \"{file}\", line 2, in <module>\n    \
              print(f'{{5:1500000000}}')\n            \
-             ^^^^^^^^^^^^^^\n\
-             spython: the width of a format does not fit in an int, which goes up to \
-             1073741823\n",
+             ^^^^^^^^^^^^^^\n",
             file = path(name, "py").display()
         ),
-        "stderr"
+        "the width of a format does not fit in an int, which goes up to 1073741823",
     );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 /// The zeros of a wide format take the separators of their groups.

@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{path, run, same_as_cpython, succeeds_as_cpython, unsupported};
+use super::{path, run, same_as_cpython, stops_with_limit, succeeds_as_cpython, unsupported};
 
 #[test]
 fn a_str_or_none_goes_through_variables_parameters_and_results() {
@@ -335,15 +335,16 @@ fn a_global_of_a_number_or_none_that_a_call_assigns_after_the_test_stops() {
                 print(x + 1)
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "2\n2.5\n");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let end = indoc! {"
+    stops_with_limit(
+        &output,
+        "2\n2.5\n",
+        indoc! {"
         \", line 19, in <module>
             print(x + 1)
                   ^
-        spython: the global changed after the test that narrowed its type
-    "};
-    assert!(stderr.ends_with(end), "{stderr}");
+    "},
+        "the global changed after the test that narrowed its type",
+    );
 }
 
 #[test]
@@ -856,10 +857,11 @@ fn the_print_of_a_function_in_an_object_stops_the_program() {
             show(inc)
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "1\n");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        formatdoc! {"
+    stops_with_limit(
+        &output,
+        "1\n",
+        &formatdoc!(
+            "
             Traceback (most recent call last):
               File \"{file}\", line 10, in <module>
                 show(inc)
@@ -867,10 +869,11 @@ fn the_print_of_a_function_in_an_object_stops_the_program() {
               File \"{file}\", line 6, in show
                 print(x)
                 ~~~~~^^^
-            spython: a function has no str, because spython gives it no address
-        ", file = path(name, "py").display()}
+        ",
+            file = path(name, "py").display()
+        ),
+        "a function has no str, because spython gives it no address",
     );
-    assert_eq!(output.status.code(), Some(1));
 }
 
 #[test]

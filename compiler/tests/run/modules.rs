@@ -7,7 +7,7 @@ use indoc::{formatdoc, indoc};
 
 use crate::{
     Input, assert_runs_to_the_end, compile_file, path, python, python_314_command, python_command,
-    refused, run_module, same_as,
+    refused, run_module, same_as, stops_with_limit,
 };
 
 /// Writes `files`, each a path and its text, to an empty directory of the
@@ -427,6 +427,7 @@ fn a_read_in_a_cycle_of_a_tuple_of_another_length_stops_the_program() {
                 ("a.py", &a),
                 ("b.py", "import a\n\nprint(len(a.TYPES))\n"),
             ],
+            "",
             limit,
         );
     }
@@ -2801,13 +2802,11 @@ fn a_class_var_of_a_dataclass_names_a_class_of_a_module() {
     let name = "a_class_var_of_a_dataclass_names_a_class_of_a_module_1";
     let module = compile_file(&write_files(name, &files)).expect("the program to compile");
     let output = run_module(name, &module);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.ends_with(
-            "\nspython: the decorator of a dataclass reads a class that its module does not \
-             have yet\n"
-        ),
-        "{stderr}"
+    stops_with_limit(
+        &output,
+        "",
+        "",
+        "the decorator of a dataclass reads a class that its module does not have yet",
     );
 }
 
@@ -3520,12 +3519,11 @@ fn a_submodule_takes_the_name_of_a_builtin() {
     );
 }
 
-/// Asserts that the program of `files` stops with the text `limit`.
-fn stops_with(name: &str, files: &[(&str, &str)], limit: &str) {
+/// Asserts that the program of `files` prints `stdout`, then stops with the
+/// limit `limit`.
+fn stops_with(name: &str, files: &[(&str, &str)], stdout: &str, limit: &str) {
     let module = compile_file(&write_files(name, files)).expect("the program to compile");
-    let output = run_module(name, &module);
-    let error = String::from_utf8_lossy(&output.stderr);
-    assert!(error.ends_with(&format!("\nspython: {limit}\n")), "{error}");
+    stops_with_limit(&run_module(name, &module), stdout, "", limit);
 }
 
 /// CPython runs the code of the module again.
@@ -3552,6 +3550,7 @@ fn a_second_import_of_a_module_that_raised_stops_the_program() {
     "},
             ),
         ],
+        "list index out of range\n",
         "the program imports again a module whose code raised an exception",
     );
 }
@@ -3571,6 +3570,7 @@ fn a_read_in_a_cycle_of_a_value_of_another_type_stops_the_program() {
         stops_with(
             name,
             &[("main.py", "import a\n"), ("a.py", a), ("b.py", b)],
+            "",
             text,
         );
     }
@@ -7321,6 +7321,7 @@ fn a_second_import_of_a_package_that_raised_stops_the_program() {
             ),
             ("a/b.py", "n = 1\n"),
         ],
+        "a\na\n",
         "the program imports again a module whose code raised an exception",
     );
 }
@@ -7356,6 +7357,7 @@ fn an_import_with_as_through_a_package_that_raised_stops_the_program() {
             ),
             ("a/b/c.py", "n = 1\n"),
         ],
+        "b\na\nmodule 'a' has no attribute 'b'\n",
         "the program imports again a module whose code raised an exception",
     );
 }
@@ -7391,6 +7393,7 @@ fn a_second_import_of_a_module_of_a_package_that_raised_stops_the_program() {
     "},
             ),
         ],
+        "b\nb\nok 1\n",
         "the program imports again a module whose code raised an exception",
     );
 }
@@ -9430,6 +9433,7 @@ fn a_variable_of_a_module_that_changes_after_a_test_stops_the_program() {
                 "},
             ),
         ],
+        "",
         "the variable of the module has a value of another type than the checker gives it",
     );
 }

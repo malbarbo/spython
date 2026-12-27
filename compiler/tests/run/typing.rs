@@ -3,8 +3,8 @@
 use indoc::indoc;
 
 use super::{
-    path, run, same_as_cpython, same_as_cpython_314, succeeds_as_cpython, unsupported,
-    unsupported_at,
+    path, run, same_as_cpython, same_as_cpython_314, stops_with_limit, succeeds_as_cpython,
+    unsupported, unsupported_at,
 };
 
 #[test]
@@ -533,19 +533,17 @@ fn a_result_of_another_type_than_its_overload_stops_the_program() {
             print(n + 1)
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "", "stdout");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!(
+    stops_with_limit(
+        &output,
+        "",
+        &format!(
             "Traceback (most recent call last):\n  \
              File \"{}\", line 12, in <module>\n    \
-             n = f(1)\n\
-             spython: the result of the call is not of the type of its overload\n",
+             n = f(1)\n",
             path(name, "py").display()
         ),
-        "stderr"
+        "the result of the call is not of the type of its overload",
     );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 #[test]
@@ -693,17 +691,16 @@ fn a_literal_string_is_a_str() {
 /// type has no such operation.
 fn stops_with_a_limit(name: &str, source: &str, stdout: &str, frames: &str, text: &str) {
     let output = run(name, source);
-    assert_eq!(String::from_utf8_lossy(&output.stdout), stdout, "stdout");
     let file = path(name, "py").display().to_string();
     let frames: String = (frames.lines())
         .map(|line| format!("  {}\n", line.replace("{file}", &file)))
         .collect();
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!("Traceback (most recent call last):\n{frames}spython: {text}\n"),
-        "stderr"
+    stops_with_limit(
+        &output,
+        stdout,
+        &format!("Traceback (most recent call last):\n{frames}"),
+        text,
     );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 /// The checker gives `dict[Unknown, Unknown]` to a `dict` that `isinstance`

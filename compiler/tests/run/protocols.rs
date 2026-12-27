@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{path, run, same_as_cpython, unsupported, unsupported_at};
+use super::{path, run, same_as_cpython, stops_with_limit, unsupported, unsupported_at};
 
 /// The protocol of the tests, which the other classes satisfy.
 const WRITER: &str = indoc! {"
@@ -1121,23 +1121,21 @@ fn a_method_of_a_protocol_that_the_compiler_does_not_take_on_a_copy_stops_the_pr
             note(ValueError())
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "start\n", "stdout");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!(
+    stops_with_limit(
+        &output,
+        "start\n",
+        &format!(
             "Traceback (most recent call last):\n  \
              File \"{file}\", line 13, in <module>\n    \
              note(ValueError())\n    \
              ~~~~^^^^^^^^^^^^^^\n  \
              File \"{file}\", line 9, in note\n    \
              n.add_note('a')\n    \
-             ~~~~~~~~~~^^^^^\n\
-             spython: the wasmgc backend does not support the method add_note on a value of the type ValueError\n",
+             ~~~~~~~~~~^^^^^\n",
             file = path(name, "py").display()
         ),
-        "stderr"
+        "the wasmgc backend does not support the method add_note on a value of the type ValueError",
     );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 #[test]
@@ -1162,22 +1160,20 @@ fn an_operator_on_copies_that_the_compiler_does_not_hold_together_stops_the_prog
             print(bump({1: 2}, {3: 4}))
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "3\n", "stdout");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!(
+    stops_with_limit(
+        &output,
+        "3\n",
+        &format!(
             "Traceback (most recent call last):\n  \
              File \"{file}\", line 14, in <module>\n    \
              print(bump({{1: 2}}, {{3: 4}}))\n          \
              ~~~~^^^^^^^^^^^^^^^^\n  \
              File \"{file}\", line 9, in bump\n    \
-             a |= b\n\
-             spython: the wasmgc backend does not support |= on these values of the types dict and dict\n",
+             a |= b\n",
             file = path(name, "py").display()
         ),
-        "stderr"
+        "the wasmgc backend does not support |= on these values of the types dict and dict",
     );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 /// The other operand is of a type variable, whose type only the program
@@ -1202,16 +1198,12 @@ fn an_operator_on_an_operand_of_another_type_says_the_type() {
             print(both({1: 2}.keys(), [1]))
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "3\n", "stdout");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("line 9, in both")
-            && stderr.ends_with(
-                "\nspython: the wasmgc backend does not support | with an operand of the type list\n"
-            ),
-        "{stderr}"
+    stops_with_limit(
+        &output,
+        "3\n",
+        "",
+        "the wasmgc backend does not support | with an operand of the type list",
     );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 /// The `+=` of a list takes the items of a value of a protocol, after the
@@ -2463,13 +2455,10 @@ fn a_method_of_a_builtin_value_of_a_protocol_as_a_value_stops_the_program() {
             print(f('abc'))
         "},
     );
-    assert_eq!(output.stdout, b"A\n");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("line 14, in f")
-            && stderr.ends_with(
-                "spython: the wasmgc backend does not support the method upper on a value of the type str\n"
-            ),
-        "{stderr}"
+    stops_with_limit(
+        &output,
+        "A\n",
+        "",
+        "the wasmgc backend does not support the method upper on a value of the type str",
     );
 }

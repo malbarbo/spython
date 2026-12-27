@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{run, same_as_cpython, succeeds_as_cpython, unsupported};
+use super::{run, same_as_cpython, stops_with_limit, succeeds_as_cpython, unsupported};
 
 #[test]
 fn a_list_has_a_length_an_identity_and_a_truth() {
@@ -350,15 +350,16 @@ fn an_item_of_a_dict_that_a_call_assigns_after_the_test_stops() {
                 print(d['k'] + 1)
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let end = indoc! {"
+    stops_with_limit(
+        &output,
+        "",
+        indoc! {"
         \", line 8, in <module>
             print(d['k'] + 1)
                   ~^^^^^
-        spython: the item changed after the test that narrowed its type
-    "};
-    assert!(stderr.ends_with(end), "{stderr}");
+    "},
+        "the item changed after the test that narrowed its type",
+    );
 }
 
 #[test]
@@ -377,10 +378,12 @@ fn an_augmented_item_of_a_dict_that_a_call_assigns_after_the_test_stops() {
                 print(d)
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let end = "\nspython: the item changed after the test that narrowed its type\n";
-    assert!(stderr.ends_with(end), "{stderr}");
+    stops_with_limit(
+        &output,
+        "",
+        "",
+        "the item changed after the test that narrowed its type",
+    );
 }
 
 #[test]
@@ -398,15 +401,16 @@ fn an_item_of_a_union_that_a_call_assigns_after_the_test_stops() {
                 print(xs[0] + 1)
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let end = indoc! {"
+    stops_with_limit(
+        &output,
+        "",
+        indoc! {"
         \", line 8, in <module>
             print(xs[0] + 1)
                   ~~^^^
-        spython: the item changed after the test that narrowed its type
-    "};
-    assert!(stderr.ends_with(end), "{stderr}");
+    "},
+        "the item changed after the test that narrowed its type",
+    );
 }
 
 #[test]
@@ -1342,12 +1346,11 @@ fn a_list_of_a_protocol_and_an_object_with_iter_in_a_subclass_stop() {
             f([1], B())
         "},
     );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.ends_with(
-            "spython: the wasmgc backend does not support += of a list and an object of a type without __iter__\n"
-        ),
-        "{stderr}"
+    stops_with_limit(
+        &output,
+        "",
+        "",
+        "the wasmgc backend does not support += of a list and an object of a type without __iter__",
     );
 }
 

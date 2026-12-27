@@ -3,7 +3,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{path, run, same_as_cpython, unsupported, unsupported_at};
+use super::{path, run, same_as_cpython, stops_with_limit, unsupported, unsupported_at};
 
 /// `==` calls the `__eq__` of the left object, and `!=` its `__ne__`,
 /// which by default is the `not` of `__eq__`. A value without `__eq__` on
@@ -274,19 +274,18 @@ fn a_method_of_an_order_with_an_operand_of_another_type_stops_the_program() {
             print(sorted(ps))
         "},
     );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!(
+    stops_with_limit(
+        &output,
+        "",
+        &format!(
             "Traceback (most recent call last):\n  \
              File \"{file}\", line 11, in <module>\n    \
              print(sorted(ps))\n          \
-             ~~~~~~^^^^\n\
-             spython: the method takes an operand of another type\n",
+             ~~~~~~^^^^\n",
             file = path(name, "py").display()
         ),
-        "stderr"
+        "the method takes an operand of another type",
     );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 /// CPython calls the reflected method of the right object first when its

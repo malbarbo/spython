@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{path, run, same_as_cpython, stops_at_the_int_limit, unsupported};
+use super::{path, run, same_as_cpython, stops_at_the_int_limit, stops_with_limit, unsupported};
 
 #[test]
 fn a_variable_holds_an_int_a_bool_or_a_str() {
@@ -177,23 +177,21 @@ fn a_global_that_hides_a_builtin_without_a_value_stops_the_program() {
                 return 'n' + str(x)
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "", "stdout");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!(
+    stops_with_limit(
+        &output,
+        "",
+        &format!(
             "Traceback (most recent call last):\n  \
              File \"{file}\", line 5, in <module>\n    \
              print(f(3))\n          \
              ~^^^\n  \
              File \"{file}\", line 2, in f\n    \
              return format(x)\n           \
-             ^^^^^^\n\
-             spython: the global format hides a builtin and has no value yet\n",
+             ^^^^^^\n",
             file = path(name, "py").display()
         ),
-        "stderr"
+        "the global format hides a builtin and has no value yet",
     );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 #[test]

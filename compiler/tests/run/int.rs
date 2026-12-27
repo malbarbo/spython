@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, stops_at_the_int_limit, unsupported};
+use super::{same_as_cpython, stops_at_the_int_limit, stops_with_limit, unsupported};
 
 #[test]
 fn print_writes_an_int() {
@@ -476,14 +476,11 @@ fn int_of_a_str_outside_31_bits_stops_the_program() {
     {
         let name = format!("int_of_a_str_outside_31_bits_stops_the_program_{i}");
         let output = super::run(&name, &format!("print({source})\n"));
-        assert_eq!(
-            String::from_utf8_lossy(&output.stderr).lines().last(),
-            Some(
-                "spython: the result of int does not fit in an int, which goes from \
-                 -1073741824 to 1073741823"
-            ),
-            "{source}"
+        stops_with_limit(
+            &output,
+            "",
+            "",
+            "the result of int does not fit in an int, which goes from -1073741824 to 1073741823",
         );
-        assert_eq!(output.status.code(), Some(1));
     }
 }

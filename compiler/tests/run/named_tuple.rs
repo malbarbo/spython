@@ -4,7 +4,8 @@
 use indoc::indoc;
 
 use super::{
-    run, same_as_cpython, stops_at_the_named_tuple_limit, succeeds_as_cpython, unsupported,
+    run, same_as_cpython, stops_at_the_named_tuple_limit, stops_with_limit, succeeds_as_cpython,
+    unsupported,
 };
 
 #[test]
@@ -810,10 +811,12 @@ fn a_field_that_changed_after_the_test_of_a_tuple_stops_at_the_read() {
         f(H(("a", "b")))
     "#};
     let output = run("a_field_changed_after_the_test_of_a_tuple", source);
-    let end = "\nspython: the field 'v' changed after the test that narrowed its type\n";
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.ends_with(end), "{stderr}");
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "N(a=1)\n");
+    stops_with_limit(
+        &output,
+        "N(a=1)\n",
+        "",
+        "the field 'v' changed after the test that narrowed its type",
+    );
 }
 
 /// The value of a field keeps its class in a variable of a wider type.
@@ -878,12 +881,10 @@ fn a_count_that_does_not_take_the_value_stops_only_its_class() {
             g(P('a', 'b'))
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "1 2 7\n", "stdout");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.ends_with(
-            "spython: the wasmgc backend does not support a method index or count with these parameters\n"
-        ),
-        "{stderr}"
+    stops_with_limit(
+        &output,
+        "1 2 7\n",
+        "",
+        "the wasmgc backend does not support a method index or count with these parameters",
     );
 }

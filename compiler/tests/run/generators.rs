@@ -4,7 +4,7 @@ use std::fmt::Write;
 
 use indoc::{formatdoc, indoc};
 
-use super::{path, run, same_as_cpython, succeeds_as_cpython, unsupported_at};
+use super::{path, run, same_as_cpython, stops_with_limit, succeeds_as_cpython, unsupported_at};
 
 #[test]
 fn a_function_with_yield_gives_its_items() {
@@ -1458,21 +1458,22 @@ fn a_yield_in_a_try_stops_before_the_class_of_the_except() {
                 pass
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "", "stdout");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        formatdoc! {"
+    stops_with_limit(
+        &output,
+        "",
+        &formatdoc!(
+            "
             Traceback (most recent call last):
               File \"{0}\", line 8, in <module>
                 next(g())
                 ~~~~^^^^^
               File \"{0}\", line 4, in g
                 yield 1
-            spython: the wasmgc backend does not support a yield in a try before the class of an except has a value
-        ", path(name, "py").display()},
-        "stderr"
+        ",
+            path(name, "py").display()
+        ),
+        "the wasmgc backend does not support a yield in a try before the class of an except has a value",
     );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 /// A statement with a place for other statements, where `{}` stands for
@@ -2205,16 +2206,12 @@ fn a_generator_of_a_stopped_yield_from_gives_nothing_else() {
         let output = run(&name, &source.replace("USE", line));
         let file = path(&name, "py").display().to_string();
         let frames = frames.replace("{file}", &file);
-        assert_eq!(String::from_utf8_lossy(&output.stdout), "", "stdout");
-        assert_eq!(
-            String::from_utf8_lossy(&output.stderr),
-            format!(
-                "Traceback (most recent call last):\n  File \"{file}\", line 11, in <module>\n\
-                 {frames}spython: the wasmgc backend does not support next over a generator that a yield from runs\n"
-            ),
-            "stderr"
+        let traceback = format!(
+            "Traceback (most recent call last):\n  File \"{file}\", line 11, in <module>\n{frames}"
         );
-        assert_eq!(output.status.code(), Some(1), "exit code");
+        let limit =
+            "the wasmgc backend does not support next over a generator that a yield from runs";
+        stops_with_limit(&output, "", &traceback, limit);
     }
 }
 
@@ -2792,13 +2789,7 @@ fn a_generator_stops_where_its_value_is_unknown() {
     {
         let name = format!("a_generator_stops_where_its_value_is_unknown_{i}");
         let output = run(&name, &source.replace("MAKE", make).replace("USE", line));
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(String::from_utf8_lossy(&output.stdout), "", "stdout");
-        assert!(
-            stderr.ends_with(&format!("\nspython: {message}\n")),
-            "{stderr}"
-        );
-        assert_eq!(output.status.code(), Some(1), "exit code");
+        stops_with_limit(&output, "", "", message);
     }
 }
 
@@ -2882,10 +2873,12 @@ fn a_generator_stops_when_a_global_changes_its_type() {
                     print('caught')
             "},
         );
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let end = "\nspython: the global changed after the test that narrowed its type\n";
-        assert!(stderr.ends_with(end), "{stderr}");
-        assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+        stops_with_limit(
+            &output,
+            "",
+            "",
+            "the global changed after the test that narrowed its type",
+        );
     }
 }
 
@@ -2980,10 +2973,12 @@ fn a_generator_stops_when_a_place_changes_its_type() {
                     print('caught')
             "},
         );
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let end = format!("\nspython: {what} changed after the test that narrowed its type\n");
-        assert!(stderr.ends_with(&end), "{stderr}");
-        assert_eq!(String::from_utf8_lossy(&output.stdout), "1\n");
+        stops_with_limit(
+            &output,
+            "1\n",
+            "",
+            &format!("{what} changed after the test that narrowed its type"),
+        );
     }
 }
 

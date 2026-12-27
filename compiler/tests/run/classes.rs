@@ -4,7 +4,7 @@ use std::path::Path;
 
 use indoc::{formatdoc, indoc};
 
-use super::{compile, run, same_as_cpython, unsupported, unsupported_at};
+use super::{compile, run, same_as_cpython, stops_with_limit, unsupported, unsupported_at};
 
 #[test]
 fn a_class_with_empty_parentheses_or_object_has_no_base() {
@@ -1317,13 +1317,11 @@ fn a_staticmethod_in_an_attribute_is_unsupported() {
                     D.a = C.t[0]
                 "},
             );
-            assert_eq!(String::from_utf8_lossy(&output.stdout), "True\n");
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(
-                stderr.ends_with(&format!(
-                    "spython: the wasmgc backend does not support {what}\n"
-                )),
-                "{stderr}"
+            stops_with_limit(
+                &output,
+                "True\n",
+                "",
+                &format!("the wasmgc backend does not support {what}"),
             );
         }
     }
@@ -3903,15 +3901,16 @@ fn a_property_that_changes_after_the_test_stops() {
                 print(a.x + 1)
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let end = indoc! {"
+    stops_with_limit(
+        &output,
+        "",
+        indoc! {"
         \", line 13, in <module>
             print(a.x + 1)
                   ^^^
-        spython: the property 'x' changed after the test that narrowed its type
-    "};
-    assert!(stderr.ends_with(end), "{stderr}");
+    "},
+        "the property 'x' changed after the test that narrowed its type",
+    );
 }
 
 /// The suggestion `self.valor` of CPython runs the getter of `valor` as
@@ -4459,15 +4458,18 @@ fn a_function_of_a_class_read_through_an_object_is_unsupported() {
                 print(a.g == f)
             "},
         );
-        assert_eq!(String::from_utf8_lossy(&output.stdout), "True\nTrue\n");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let end = formatdoc! {"
+        stops_with_limit(
+            &output,
+            "True\nTrue\n",
+            &formatdoc!(
+                "
             \", line 13, in <module>
                 print(a.g == f)
                       ^^^
-            spython: the wasmgc backend does not support {what}
-        "};
-        assert!(stderr.ends_with(&end), "{stderr}");
+        "
+            ),
+            &format!("the wasmgc backend does not support {what}"),
+        );
     }
 }
 
@@ -4504,9 +4506,9 @@ fn a_class_attribute_of_object_read_through_an_object() {
 
 #[test]
 fn a_class_attribute_that_a_call_assigns_after_the_test_stops() {
-    for (ann, value, read) in [
-        ("int | None", "1", "A.x + 1"),
-        ("str | None", "'a'", "A.x.upper()"),
+    for (ann, value, read, printed) in [
+        ("int | None", "1", "A.x + 1", "2\n"),
+        ("str | None", "'a'", "A.x.upper()", "A\n"),
     ] {
         let name = "a_class_attribute_that_a_call_assigns_after_the_test_stops";
         let output = run(
@@ -4526,15 +4528,18 @@ fn a_class_attribute_that_a_call_assigns_after_the_test_stops() {
                     print({read})
             "},
         );
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let end = formatdoc! {"
+        stops_with_limit(
+            &output,
+            printed,
+            &formatdoc!(
+                "
             \", line 12, in <module>
                 print({read})
                       ^^^
-            spython: the attribute changed after the test that narrowed its type
-        "};
-        assert!(stderr.ends_with(&end), "{stderr}");
-        assert_eq!(output.stdout.iter().filter(|&&b| b == b'\n').count(), 1);
+        "
+            ),
+            "the attribute changed after the test that narrowed its type",
+        );
     }
 }
 

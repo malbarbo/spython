@@ -4,7 +4,7 @@ use std::path::Path;
 
 use indoc::{formatdoc, indoc};
 
-use super::{compile, path, run, same_as_cpython, unsupported_at};
+use super::{compile, path, run, same_as_cpython, stops_with_limit, unsupported_at};
 
 #[test]
 fn repr_of_a_number_follows_python() {
@@ -203,27 +203,21 @@ fn the_repr_of_a_union_with_a_function_stops_at_the_function() {
             check(('a', cb))
         "},
     );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
+    stops_with_limit(
+        &output,
         "rule 'a' a\nrule ('a', 'b') ('a', 'b')\n",
-        "stdout"
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!(
+        &format!(
             "Traceback (most recent call last):\n  \
              File \"{file}\", line 14, in <module>\n    \
              check(('a', cb))\n    \
              ~~~~~^^^^^^^^^^^\n  \
              File \"{file}\", line 9, in check\n    \
              print(f'rule {{tdef!r}}', str(tdef))\n                 \
-             ^^^^^^^^\n\
-             spython: a function has no str, because spython gives it no address\n",
+             ^^^^^^^^\n",
             file = path(name, "py").display()
         ),
-        "stderr"
+        "a function has no str, because spython gives it no address",
     );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 /// The `repr` of a uniform value takes no class whose `repr` needs the
@@ -271,18 +265,16 @@ fn the_repr_of_a_union_stops_at_a_list_of_functions() {
             print(xs)
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "2\n", "stdout");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!(
+    stops_with_limit(
+        &output,
+        "2\n",
+        &format!(
             "Traceback (most recent call last):\n  \
              File \"{file}\", line 7, in <module>\n    \
              print(xs)\n    \
-             ~~~~~^^^^\n\
-             spython: a function has no str, because spython gives it no address\n",
+             ~~~~~^^^^\n",
             file = path(name, "py").display()
         ),
-        "stderr"
+        "a function has no str, because spython gives it no address",
     );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }

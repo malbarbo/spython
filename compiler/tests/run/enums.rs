@@ -2,7 +2,9 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{run, same_as_cpython, same_as_cpython_314, succeeds_as_cpython, unsupported};
+use super::{
+    run, same_as_cpython, same_as_cpython_314, stops_with_limit, succeeds_as_cpython, unsupported,
+};
 
 #[test]
 fn an_enum_of_the_accepted_form_runs() {
@@ -1459,13 +1461,12 @@ fn a_flag_of_a_bool_stops() {
             print(make(False))
         "#},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "P.R\n", "stdout");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.ends_with("spython: the wasmgc backend does not support a value of a Flag that is a bool or a member of an IntEnum\n"),
-        "stderr: {stderr}"
+    stops_with_limit(
+        &output,
+        "P.R\n",
+        "",
+        "the wasmgc backend does not support a value of a Flag that is a bool or a member of an IntEnum",
     );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 /// `_missing_` of a flag raises for a value that is not an `int`.
@@ -1686,19 +1687,12 @@ fn an_operator_on_int_flags_of_two_classes_through_an_int_stops() {
             print(repr(join(Q.R, T.A)))
         "#},
     );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
+    stops_with_limit(
+        &output,
         "<Q.R|1: 5>\n",
-        "stdout"
+        "",
+        "the wasmgc backend does not support an operator on IntFlags of two classes",
     );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.ends_with(
-            "spython: the wasmgc backend does not support an operator on IntFlags of two classes\n"
-        ),
-        "stderr: {stderr}"
-    );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 /// The value of a member may be a tuple of literals, which the class finds

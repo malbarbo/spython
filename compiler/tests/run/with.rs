@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::same_as_cpython;
+use super::{same_as_cpython, stops_with_limit};
 
 /// The `__exit__` runs at each way out of the body. It gets the class, the
 /// exception and a traceback when the body raises, and keeps the exception
@@ -282,16 +282,11 @@ fn a_limit_of_spython_skips_the_exit() {
                     print(int(n))
         "},
     );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        "enter\n1\nexit\nenter\n"
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr).lines().last(),
-        Some(
-            "spython: the result of int does not fit in an int, which goes from \
-             -1073741824 to 1073741823"
-        )
+    stops_with_limit(
+        &output,
+        "enter\n1\nexit\nenter\n",
+        "",
+        "the result of int does not fit in an int, which goes from -1073741824 to 1073741823",
     );
 }
 

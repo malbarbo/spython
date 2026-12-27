@@ -5,7 +5,7 @@ use indoc::{formatdoc, indoc};
 use super::modules::write_files;
 use super::{
     Input, compile_file_with, python_command, run, run_module, same_as, same_as_cpython,
-    unsupported_at,
+    stops_with_limit, unsupported_at,
 };
 
 /// Each function of the builtins is one object that takes a value of any
@@ -736,10 +736,12 @@ fn a_call_of_str_in_an_attribute_that_changed_stops_the_program() {
             print(c.conv(1))
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "1!\n");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let end = "spython: the function of the call changed after the test that narrowed its type\n";
-    assert!(stderr.ends_with(end), "{stderr}");
+    stops_with_limit(
+        &output,
+        "1!\n",
+        "",
+        "the function of the call changed after the test that narrowed its type",
+    );
 }
 
 /// The `repr` of a tuple writes the functions of the builtins that it holds.

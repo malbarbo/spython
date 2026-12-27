@@ -8,7 +8,9 @@ use engine::check::check_source;
 use engine::{Backend, Level};
 use indoc::indoc;
 
-use super::{cpython_command, deno, in_debian_layout, output_within_limit, path, refused};
+use super::{
+    cpython_command, deno, in_debian_layout, output_within_limit, path, refused, stops_with_limit,
+};
 
 /// The runner of the `test` command of spython.
 const RUNNER: &str = include_str!("../../../engine/src/doctest_runner.py");
@@ -774,20 +776,12 @@ fn a_limit_in_the_str_of_the_exception_of_an_example_stops_the_program() {
     "#};
     let module = compile_tests(source, &path(name, "py"), false).expect("the program to compile");
     let output = deno(name, &module);
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
+    stops_with_limit(
+        &output,
         "before\n",
-        "stdout"
+        "",
+        "the result of int does not fit in an int, which goes from -1073741824 to 1073741823",
     );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr).lines().last(),
-        Some(
-            "spython: the result of int does not fit in an int, which goes from \
-             -1073741824 to 1073741823"
-        ),
-        "stderr"
-    );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 /// What the compiler refuses in the doctests of `source`.

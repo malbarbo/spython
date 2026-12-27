@@ -3,7 +3,7 @@
 use indoc::{formatdoc, indoc};
 
 use super::{
-    run, same_as_cpython, stops_at_the_int_limit, stops_at_the_named_tuple_limit,
+    run, same_as_cpython, stops_at_the_int_limit, stops_at_the_named_tuple_limit, stops_with_limit,
     succeeds_as_cpython, unsupported,
 };
 
@@ -2016,15 +2016,12 @@ fn a_view_of_the_keys_and_a_view_of_the_pairs_in_a_list_stop_the_program() {
             print([e.keys()] == [d.items()])
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "True\n");
-    assert!(
-        String::from_utf8_lossy(&output.stderr).ends_with(
-            "spython: the wasmgc backend does not support a comparison of a view of the keys and a view of the pairs of a dict\n"
-        ),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+    stops_with_limit(
+        &output,
+        "True\n",
+        "",
+        "the wasmgc backend does not support a comparison of a view of the keys and a view of the pairs of a dict",
     );
-    assert_eq!(output.status.code(), Some(1));
 }
 
 /// A view of the keys or of the pairs of a `dict` in a `list` orders as a

@@ -754,6 +754,24 @@ fn merges_as_cpython(name: &str, source: &str) {
     assert_eq!(merged_output(module_command(name, &module)), theirs);
 }
 
+/// Asserts that a program whose output is `output` printed `stdout`, then
+/// stopped with the limit `limit`, a line of the standard error after
+/// `traceback`. A `traceback` that starts at its first line is all of what the
+/// program wrote before the limit, and another is the end of it.
+fn stops_with_limit(output: &Output, stdout: &str, traceback: &str, limit: &str) {
+    assert_eq!(String::from_utf8_lossy(&output.stdout), stdout, "stdout");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let line = format!("spython: {limit}");
+    assert_eq!(stderr.lines().last(), Some(line.as_str()), "{stderr}");
+    let end = format!("{traceback}{line}\n");
+    if traceback.starts_with("Traceback ") {
+        assert_eq!(stderr, end, "stderr");
+    } else {
+        assert!(stderr.ends_with(&end), "{stderr:?} ends without {end:?}");
+    }
+    assert_eq!(output.status.code(), Some(1), "exit code");
+}
+
 /// Asserts that the compiled `source` prints `stdout`, then stops with the
 /// error of an `int` outside 31 bits at `line`, with `lines` under the
 /// `File` line of the traceback.
@@ -765,20 +783,15 @@ fn stops_at_the_int_limit(
     lines: &str,
     result: &str,
 ) {
-    let output = run(name, source);
-    assert_eq!(String::from_utf8_lossy(&output.stdout), stdout, "stdout");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!(
-            "Traceback (most recent call last):\n  \
-             File \"{}\", line {line}, in <module>\n{lines}\
-             spython: the result {result} does not fit in an int, \
-             which goes from -1073741824 to 1073741823\n",
-            path(name, "py").display()
-        ),
-        "stderr"
+    let file = path(name, "py");
+    let traceback = format!(
+        "Traceback (most recent call last):\n  File \"{}\", line {line}, in <module>\n{lines}",
+        file.display()
     );
-    assert_eq!(output.status.code(), Some(1), "exit code");
+    let limit = format!(
+        "the result {result} does not fit in an int, which goes from -1073741824 to 1073741823"
+    );
+    stops_with_limit(&run(name, source), stdout, &traceback, &limit);
 }
 
 /// Asserts that the compiled `source` prints `stdout`, then stops with the
@@ -786,19 +799,13 @@ fn stops_at_the_int_limit(
 /// traceback of `frames`, where `{file}` stands for the path of the
 /// program.
 fn stops_at_the_named_tuple_limit(name: &str, source: &str, stdout: &str, frames: &str) {
-    let output = run(name, source);
-    assert_eq!(String::from_utf8_lossy(&output.stdout), stdout, "stdout");
-    let file = path(name, "py");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!(
-            "Traceback (most recent call last):\n{}\
-             spython: the NamedTuple cannot become a tuple of another type\n",
-            frames.replace("{file}", &file.display().to_string())
-        ),
-        "stderr"
+    let file = path(name, "py").display().to_string();
+    let traceback = format!(
+        "Traceback (most recent call last):\n{}",
+        frames.replace("{file}", &file)
     );
-    assert_eq!(output.status.code(), Some(1), "exit code");
+    let limit = "the NamedTuple cannot become a tuple of another type";
+    stops_with_limit(&run(name, source), stdout, &traceback, limit);
 }
 
 /// Asserts that the compiled `source`, with a GC heap of 32 MiB, stops

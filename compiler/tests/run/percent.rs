@@ -3,7 +3,7 @@
 use indoc::indoc;
 
 use super::doctests::same_as_the_runner;
-use super::{path, run, same_as_cpython, succeeds_as_cpython, unsupported};
+use super::{path, run, same_as_cpython, stops_with_limit, succeeds_as_cpython, unsupported};
 
 #[test]
 fn a_tuple_gives_the_arguments() {
@@ -403,23 +403,17 @@ fn a_width_past_an_int_stops_the_program() {
             print('%1500000000d' % 5)
         "},
     );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
+    stops_with_limit(
+        &output,
         "1.5|ab\n",
-        "stdout"
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!(
+        &format!(
             "Traceback (most recent call last):\n  \
              File \"{file}\", line 2, in <module>\n    \
              print('%1500000000d' % 5)\n          \
-             ~~~~~~~~~~~~~~~^~~\n\
-             spython: the width of a format does not fit in an int, which goes up to \
-             1073741823\n",
+             ~~~~~~~~~~~~~~~^~~\n",
             file = path(name, "py").display()
         ),
-        "stderr"
+        "the width of a format does not fit in an int, which goes up to 1073741823",
     );
 }
 

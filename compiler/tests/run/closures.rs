@@ -4,7 +4,9 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{run, same_as_cpython, succeeds_as_cpython, unsupported, unsupported_at};
+use super::{
+    run, same_as_cpython, stops_with_limit, succeeds_as_cpython, unsupported, unsupported_at,
+};
 
 #[test]
 fn the_name_of_a_function_is_a_value() {
@@ -1191,12 +1193,11 @@ fn the_type_of_a_method_of_the_library_stops_the_program() {
                     "from typing import Callable\n{value}\nx: object = f\nprint(f == x)\nprint(type({read}))\n"
                 ),
             );
-            assert_eq!(output.stdout, b"True\n", "{value}, {read}");
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(
-                stderr.contains("line 5, in <module>")
-                    && stderr.ends_with("spython: the wasmgc backend does not support the type of a method of a builtin type\n"),
-                "{value}, {read}: {stderr}"
+            stops_with_limit(
+                &output,
+                "True\n",
+                "",
+                "the wasmgc backend does not support the type of a method of a builtin type",
             );
         }
     }
@@ -1543,10 +1544,12 @@ fn a_captured_variable_that_changes_after_the_test_of_its_type_stops() {
                 print('caught')
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let end = "spython: the variable changed after the test that narrowed its type\n";
-    assert!(stderr.ends_with(end), "{stderr}");
+    stops_with_limit(
+        &output,
+        "",
+        "",
+        "the variable changed after the test that narrowed its type",
+    );
 }
 
 #[test]

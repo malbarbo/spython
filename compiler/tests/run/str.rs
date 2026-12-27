@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{path, run, same_as_cpython, unsupported};
+use super::{path, run, same_as_cpython, stops_with_limit, unsupported};
 
 #[test]
 fn the_product_of_a_str_and_an_int_repeats_the_str() {
@@ -508,12 +508,11 @@ fn translate_stops_at_a_surrogate() {
         "translate_stops_at_a_surrogate",
         "print('a'.translate({97: 0xD800}))\n",
     );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.ends_with(
-            "spython: str.translate gives a surrogate, which a str of spython does not hold\n"
-        ),
-        "{stderr}"
+    stops_with_limit(
+        &output,
+        "",
+        "",
+        "str.translate gives a surrogate, which a str of spython does not hold",
     );
 }
 
@@ -711,20 +710,22 @@ fn chr_of_a_surrogate_stops_the_program() {
             print(char(55296))
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        formatdoc! {"
+    stops_with_limit(
+        &output,
+        "",
+        &formatdoc!(
+            "
             Traceback (most recent call last):
               File \"{file}\", line 5, in <module>
                 print(char(55296))
                       ~~~~^^^^^^^
               File \"{file}\", line 2, in char
                 return chr(i)
-            spython: chr(55296) gives a surrogate, which a str of spython does not hold
-        ", file = path(name, "py").display()}
+        ",
+            file = path(name, "py").display()
+        ),
+        "chr(55296) gives a surrogate, which a str of spython does not hold",
     );
-    assert_eq!(output.status.code(), Some(1));
 }
 
 #[test]

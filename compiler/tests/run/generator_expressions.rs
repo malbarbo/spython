@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{run, same_as_cpython};
+use super::{run, same_as_cpython, stops_with_limit};
 
 #[test]
 fn a_generator_expression_gives_its_items() {
@@ -552,11 +552,12 @@ fn a_generator_expression_stops_when_a_name_changes_its_type() {
     {
         let name = format!("a_generator_expression_stops_when_a_name_changes_its_type_{i}");
         let output = run(&name, source);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(String::from_utf8_lossy(&output.stdout), stdout, "stdout");
-        let message = format!("\nspython: {what} changed after the test that narrowed its type\n");
-        assert!(stderr.ends_with(&message), "{stderr}");
-        assert_eq!(output.status.code(), Some(1), "exit code");
+        stops_with_limit(
+            &output,
+            stdout,
+            "",
+            &format!("{what} changed after the test that narrowed its type"),
+        );
     }
 }
 

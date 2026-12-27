@@ -2,7 +2,10 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{path, run, same_as_cpython, stops_at_the_int_limit, succeeds_as_cpython, unsupported};
+use super::{
+    path, run, same_as_cpython, stops_at_the_int_limit, stops_with_limit, succeeds_as_cpython,
+    unsupported,
+};
 
 #[test]
 fn floor_ceil_and_trunc_follow_python() {
@@ -906,19 +909,17 @@ fn lcm_that_does_not_fit_stops_the_program() {
             "},
         );
         let carets = "^".repeat(args.len() + 2);
-        assert_eq!(
-            String::from_utf8_lossy(&output.stderr),
-            format!(
+        stops_with_limit(
+            &output,
+            "",
+            &format!(
                 "Traceback (most recent call last):\n  \
                  File \"{}\", line 3, in <module>\n    \
-                 print(math.lcm({args}))\n          ~~~~~~~~{carets}\n\
-                 spython: the result of lcm does not fit in an int, \
-                 which goes from -1073741824 to 1073741823\n",
-                path(&name, "py").display(),
+                 print(math.lcm({args}))\n          ~~~~~~~~{carets}\n",
+                path(&name, "py").display()
             ),
-            "stderr"
+            "the result of lcm does not fit in an int, which goes from -1073741824 to 1073741823",
         );
-        assert_eq!(output.status.code(), Some(1), "exit code");
     }
 }
 
@@ -988,19 +989,19 @@ fn comb_and_perm_that_do_not_fit_stop_the_program() {
             "},
         );
         let carets = "^".repeat(args.len() + 2);
-        assert_eq!(
-            String::from_utf8_lossy(&output.stderr),
-            format!(
+        stops_with_limit(
+            &output,
+            "",
+            &format!(
                 "Traceback (most recent call last):\n  \
                  File \"{}\", line 3, in <module>\n    \
-                 print(math.{func}({args}))\n          ~~~~~~~~~{carets}\n\
-                 spython: the result of {func} does not fit in an int, \
-                 which goes from -1073741824 to 1073741823\n",
-                path(&name, "py").display(),
+                 print(math.{func}({args}))\n          ~~~~~~~~~{carets}\n",
+                path(&name, "py").display()
             ),
-            "stderr"
+            &format!(
+                "the result of {func} does not fit in an int, which goes from -1073741824 to 1073741823"
+            ),
         );
-        assert_eq!(output.status.code(), Some(1), "exit code");
     }
 }
 

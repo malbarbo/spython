@@ -159,17 +159,6 @@ is the rest.
 
 ## Tests
 
-- **R266**, low, `compiler/tests/run/main.rs:715`: The assertion that a program
-  stops with a limit is written by hand in dozens of tests, and 25 or so do not
-  check the exit code.
-  Also: `compiler/tests/run/main.rs:743`, `compiler/tests/run/modules.rs:3515`,
-  `compiler/tests/run/builtin_values.rs:628`,
-  `compiler/tests/run/classes.rs:3882` and 9 more.
-  Proposal: One helper in main.rs, stops_with_limit(output, stdout,
-  end_of_traceback, limit), that checks the stdout, the end of the stderr with
-  the line `spython: ...`, and exit 1. stops_at_the_int_limit,
-  stops_at_the_named_tuple_limit and stops_with call it, and the tests by hand
-  move to it.
 - **R268**, low, `compiler/tests/run/classes.rs:1`: classes.rs, modules.rs and
   dict.rs of the tests have several subjects each under a doc line that names
   one.

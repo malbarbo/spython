@@ -8,7 +8,7 @@ use indoc::{formatdoc, indoc};
 
 use super::corpus::{Outcome, run_at};
 use super::doctests::same_as_the_runner;
-use super::{path, run, same_as_cpython};
+use super::{path, run, same_as_cpython, stops_with_limit};
 
 /// An uncaught `SystemExit` writes nothing for a code of `None` or of an
 /// `int`, and ends with the code. Linux keeps the low 8 bits of the code.
@@ -157,20 +157,17 @@ fn a_limit_in_the_str_of_the_code_ends_the_program() {
             raise SystemExit(Code())
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "str\n", "stdout");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!(
+    stops_with_limit(
+        &output,
+        "str\n",
+        &format!(
             "Traceback (most recent call last):\n  \
              File \"{}\", line 4, in __str__\n    \
-             return str(1 << 40)\n               ~~^^~~~\n\
-             spython: the result of << does not fit in an int, \
-             which goes from -1073741824 to 1073741823\n",
+             return str(1 << 40)\n               ~~^^~~~\n",
             path(name, "py").display()
         ),
-        "stderr"
+        "the result of << does not fit in an int, which goes from -1073741824 to 1073741823",
     );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 /// `exit` and `quit` raise `SystemExit` with their argument, so `exit()`

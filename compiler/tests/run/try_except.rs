@@ -3,7 +3,9 @@
 use indoc::{formatdoc, indoc};
 
 use super::doctests::same_as_the_runner;
-use super::{declared_locals, run, same_as_cpython, succeeds_as_cpython, unsupported};
+use super::{
+    declared_locals, run, same_as_cpython, stops_with_limit, succeeds_as_cpython, unsupported,
+};
 
 /// An `except` takes a class, a tuple of classes or nothing, with a name or
 /// without, and the first one that has the class of the exception runs.
@@ -355,13 +357,11 @@ fn an_except_leaves_a_limit_of_spython() {
                     print('bare')
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "1\n");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr).lines().last(),
-        Some(
-            "spython: the result of int does not fit in an int, which goes from \
-             -1073741824 to 1073741823"
-        )
+    stops_with_limit(
+        &output,
+        "1\n",
+        "",
+        "the result of int does not fit in an int, which goes from -1073741824 to 1073741823",
     );
 }
 
@@ -799,18 +799,19 @@ fn a_limit_in_the_str_of_an_exception_ends_the_program() {
             raise E()
         "},
     );
-    assert_eq!(output.status.code(), Some(1));
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        formatdoc! {r#"
+    stops_with_limit(
+        &output,
+        "",
+        &formatdoc!(
+            r#"
             Traceback (most recent call last):
               File "{file}", line 3, in __str__
                 return str(int('1073741824'))
                            ~~~^^^^^^^^^^^^^^
-            spython: the result of int does not fit in an int, which goes from -1073741824 to 1073741823
         "#,
             file = super::path(name, "py").display()
-        }
+        ),
+        "the result of int does not fit in an int, which goes from -1073741824 to 1073741823",
     );
 }
 
