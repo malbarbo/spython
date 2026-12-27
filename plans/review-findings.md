@@ -179,16 +179,6 @@ is the rest.
   keeping the `repr` of the object for the message, and remove `int_of`. Do it
   together with R014, which changes `index_object`. `kind_of` stays in
   percent.py and enum.py.
-- **R050**, low, `compiler/src/lower/expr.rs:1338`: How a set display is used
-  goes from display_in to set through a Cell of the whole lowering.
-  Also: `compiler/src/lower/expr.rs:1355`, `compiler/src/lower/mod.rs:805`.
-  Proposal: Split from `expr` the part that sets and restores `program_node`
-  and calls `at_node` and `read_as_checked`, as `lowered_with(expr, lower)`.
-  `expr` passes `lower_expr`. `display_in` passes `self.set(node, set,
-  Some(used))` for an `ast::Expr::Set`, and calls `expr` for the rest. Keep the
-  test of `substitute` that `lower_expr` does first, by putting it in
-  `lowered_with`, so that a display that a split holds is not lowered twice.
-  `set` takes `Option<SetUse>`, and the field goes.
 - **R082**, low, `compiler/src/lower/set.rs:27`: SetMethod loses which test the
   method is, so the name of the method goes on as a string and is parsed twice.
   Also: `compiler/src/lower/set.rs:40`, `compiler/src/lower/set.rs:54`,
@@ -583,14 +573,6 @@ is the rest.
   condition. Delete exception_arg. Turn the test of the refusal into
   comparisons with CPython for an int, None, a tuple and an object of the
   program as the message.
-- **R098**, low, `compiler/src/lower/comprehension.rs:32`: list_comp writes by
-  hand the loop that filled does for the set and the dict comprehensions.
-  Also: `compiler/src/lower/comprehension.rs:110`,
-  `compiler/src/lower/comprehension.rs:119`.
-  Proposal: `filled(start: Expr, loops, put)` holds `start` with `self.hold`
-  and reads it with `read(held)`. `list_comp` passes `list_of_items(..)`, and
-  `set_comp` and `dict_comp` pass `new_copy(..)`. The parameters `expr` and
-  `class` of `filled` go.
 - **R099**, low, `compiler/src/lower/iterators.rs:429`: The handler that
   catches one class of the prelude and raises the others again is written by
   hand at each site.

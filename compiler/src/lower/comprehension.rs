@@ -5,14 +5,14 @@
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
-use super::build::generated_call;
+use super::build::{generated_call, read};
 use super::capture::inner_reads;
 use super::flow::names_in;
 use super::scope::{Comprehension, ComprehensionVar, OpenComprehension};
 use super::shapes::expr_shape;
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{CellStart, ClassId, Expr, Place, Rep, Stmt};
+use crate::ir::{CellStart, Expr, Place, Rep, Stmt};
 
 impl<'a> Lowering<'a, '_> {
     /// `[elt for ...]`, a new list with the value of `elt` for each turn of
@@ -30,24 +30,11 @@ impl<'a> Lowering<'a, '_> {
         let item = self.list_item_of(rep).expect("a list");
         let append = self.method_func(list, "append").expect("List has append");
         let site = self.site(expr.range());
-        let result = self.hidden_var(rep);
-        let read = || Expr::Load {
-            place: result,
-            rep,
-            check: None,
-        };
-        let mut stmts = vec![Stmt::Assign {
-            targets: vec![result],
-            value: self.list_of_items(list, &[], site)?,
-        }];
-        stmts.extend(self.comprehension(&comp.generators, &[&comp.elt], &mut || {
+        let empty = self.list_of_items(list, &[], site)?;
+        let loops = (&comp.generators[..], &[&*comp.elt][..]);
+        self.filled(empty, loops, &mut |object| {
             let value = self.literal_item(&comp.elt, item)?;
-            let append = generated_call(append, vec![read(), value], Rep::None, site);
-            Ok(vec![Stmt::Expr(append)])
-        })?);
-        Ok(Expr::Block {
-            stmts,
-            value: Box::new(read()),
+            Ok(generated_call(append, vec![object, value], Rep::None, site))
         })
     }
 
@@ -69,7 +56,8 @@ impl<'a> Lowering<'a, '_> {
         };
         let site = self.site(comp.elt.range());
         let loops = (&comp.generators[..], &[&*comp.elt][..]);
-        self.filled(expr, class, loops, &mut |object| {
+        let empty = self.new_copy(class, Vec::new(), self.site(expr.range()));
+        self.filled(empty, loops, &mut |object| {
             let value = self.literal_item(&comp.elt, item)?;
             Ok(generated_call(add, vec![object, value], Rep::None, site))
         })
@@ -93,7 +81,8 @@ impl<'a> Lowering<'a, '_> {
         let (set, key_rep, value_rep) = self.dict_setitem(class);
         let site = self.site(TextRange::new(key.start(), comp.value.end()));
         let loops = (&comp.generators[..], &[key, &*comp.value][..]);
-        self.filled(expr, class, loops, &mut |object| {
+        let empty = self.new_copy(class, Vec::new(), self.site(expr.range()));
+        self.filled(empty, loops, &mut |object| {
             let key = self.literal_item(key, key_rep)?;
             let value = self.literal_item(&comp.value, value_rep)?;
             Ok(generated_call(
@@ -105,34 +94,21 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 
-    /// A new object of `class`, a copy of a class of the prelude, with
-    /// the call that `put` gives for the object and for `values` in each turn
-    /// of the loops of `generators`.
+    /// The object of `empty`, a new list, `set` or `dict`, after the call
+    /// that `put` gives for the object and for `values` in each turn of the
+    /// loops of `generators`.
     fn filled(
         &self,
-        expr: &ast::Expr,
-        class: ClassId,
+        empty: Expr,
         (generators, values): (&[ast::Comprehension], &[&ast::Expr]),
         put: &mut dyn FnMut(Expr) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
-        let rep = Rep::Object(class);
-        let result = self.hidden_var(rep);
-        let read = || Expr::Load {
-            place: result,
-            rep,
-            check: None,
-        };
-        let mut stmts = vec![Stmt::Assign {
-            targets: vec![result],
-            value: self.new_copy(class, Vec::new(), self.site(expr.range())),
-        }];
+        let mut stmts = Vec::new();
+        let result = self.hold(&mut stmts, empty);
         stmts.extend(self.comprehension(generators, values, &mut || {
-            Ok(vec![Stmt::Expr(put(read())?)])
+            Ok(vec![Stmt::Expr(put(read(result))?)])
         })?);
-        Ok(Expr::Block {
-            stmts,
-            value: Box::new(read()),
-        })
+        Ok(Expr::block(stmts, read(result)))
     }
 
     /// The loops of `generators`, one inside the other, with the code that
