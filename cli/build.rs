@@ -1,7 +1,8 @@
 use std::{env, fmt::Write, fs, path::Path};
 
-/// The files of `tests/inputs` that the compiler does not run yet, and the
-/// one whose errors list the modules of the rustpython backend.
+/// The files of `tests/inputs` that the compiler does not run yet, which
+/// `LEFT_OUT` in `compiler/tests/run/corpus.rs` has too, and the one whose
+/// errors list the modules of the rustpython backend.
 const NEED_INTERPRETER: [&str; 4] = [
     "err_unavailable_module.py",
     "ok_enum_bases.py",
@@ -14,6 +15,15 @@ const NEED_INTERPRETER: [&str; 4] = [
 fn main() {
     println!("cargo:rerun-if-changed=tests/inputs");
     println!("cargo:rerun-if-changed=tests/images");
+
+    for name in NEED_INTERPRETER {
+        let file = Path::new("tests/inputs").join(name);
+        assert!(
+            file.is_file(),
+            "{} of NEED_INTERPRETER is no file",
+            file.display()
+        );
+    }
 
     let mut src = String::new();
     tests(&mut src, "tests/inputs", "run_file", 4);

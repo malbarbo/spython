@@ -159,21 +159,6 @@ is the rest.
 
 ## Tests
 
-- **R190**, low, in part, `cli/build.rs:5`: The files that wait for the
-  compiler are left out of the tests in silence, also after the compiler runs
-  them.
-  Also: `cli/build.rs:37`.
-  Seen: The main cost is not there. LEFT_OUT in
-  compiler/tests/run/corpus.rs:155 names the same three ok_ files, and
-  assert_covered fails the default test with 'left out but no longer
-  unsupported' when the compiler takes one of them. So the person does get a
-  sign, though it does not mention cli/build.rs. What is left is a second list
-  with nothing that ties it to LEFT_OUT, and a name in either list that is no
-  file goes unnoticed.
-  Proposal: No new generated tests. Have cli/build.rs panic for a name of
-  NEED_INTERPRETER that is no file of tests/inputs, and have the message of
-  assert_covered (or the doc of LEFT_OUT) say to take the name out of
-  NEED_INTERPRETER in cli/build.rs too.
 - **R265**, low, `compiler/tests/run/main.rs:81`: The tests have two ways to
   check, compile and run a program, kept apart by a difference in the checker
   that no longer exists.

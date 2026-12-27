@@ -194,7 +194,8 @@ fn assert_covered(outcomes: &[(&PathBuf, Ran)]) {
         .collect();
     assert!(
         changed.is_empty(),
-        "left out, with another outcome now: {changed:#?}"
+        "left out, with another outcome now: {changed:#?}; a file that runs leaves LEFT_OUT, \
+         and NEED_INTERPRETER in cli/build.rs"
     );
 }
 
