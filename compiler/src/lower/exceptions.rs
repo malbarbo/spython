@@ -401,6 +401,16 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
+    /// The handler that runs `then` for an exception of `class` and raises
+    /// any other one again.
+    pub(super) fn catch_class(&self, class: ClassId, then: Vec<Stmt>) -> Vec<Stmt> {
+        vec![Stmt::If {
+            cond: self.instance_of_class(class),
+            then,
+            else_: vec![Stmt::Reraise],
+        }]
+    }
+
     /// The variable `name`, which holds the classes of the `except`,
     /// together with the assignment of the exception of the handler to it.
     fn bind_caught(&self, name: &ast::Identifier) -> Result<(Place, Stmt), Error> {

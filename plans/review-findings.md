@@ -562,15 +562,6 @@ is the rest.
   condition. Delete exception_arg. Turn the test of the refusal into
   comparisons with CPython for an int, None, a tuple and an object of the
   program as the message.
-- **R099**, low, `compiler/src/lower/iterators.rs:429`: The handler that
-  catches one class of the prelude and raises the others again is written by
-  hand at each site.
-  Also: `compiler/src/lower/iterators.rs:771`,
-  `compiler/src/lower/with.rs:128`.
-  Proposal: Add `catch_class(&self, class: ClassId, then: Vec<Stmt>) ->
-  Vec<Stmt>` beside instance_of_class in exceptions.rs, with the reason for the
-  Reraise in its doc, and use it in the three places. Leave Stmt::Try in each
-  one, since `frame` and the bodies differ.
 - **R106**, low, in part, `compiler/src/lower/modules.rs:706`: The case of a
   missing name of a module is chosen twice, once for `ImportError` and once for
   `AttributeError`.

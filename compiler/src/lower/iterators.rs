@@ -521,11 +521,7 @@ impl<'a> Lowering<'a, '_> {
                 then: vec![Stmt::Raise { value: error, site }],
                 else_: Vec::new(),
             }],
-            handler: vec![Stmt::If {
-                cond: self.instance_of_class(type_error),
-                then: Vec::new(),
-                else_: vec![Stmt::Reraise],
-            }],
+            handler: self.catch_class(type_error, Vec::new()),
             else_: Vec::new(),
             frame: false,
         }];
@@ -872,11 +868,7 @@ impl<'a> Lowering<'a, '_> {
         let body = vec![
             Stmt::Try {
                 body: vec![Stmt::Return(Some(as_ret(next(param(0, it.1))?)?))],
-                handler: vec![Stmt::If {
-                    cond: self.instance_of_class(stop),
-                    then: vec![Stmt::Return(Some(as_ret(given)?))],
-                    else_: vec![Stmt::Reraise],
-                }],
+                handler: self.catch_class(stop, vec![Stmt::Return(Some(as_ret(given)?))]),
                 else_: Vec::new(),
                 frame: false,
             },
