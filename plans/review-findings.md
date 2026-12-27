@@ -880,21 +880,6 @@ is the rest.
   condition. Delete exception_arg. Turn the test of the refusal into
   comparisons with CPython for an int, None, a tuple and an object of the
   program as the message.
-- **R090**, low, `compiler/src/lower/name_error.rs:33`: `name_error_with` does
-  the whole `NameError` hint in one function of about 280 lines, under six
-  borrows of the state.
-  Also: `compiler/src/lower/name_error.rs:41`,
-  `compiler/src/lower/name_error.rs:59`,
-  `compiler/src/lower/name_error.rs:147`,
-  `compiler/src/lower/name_error.rs:167` and 1 more.
-  Proposal: Split it into `frame_locals(&Scope)`, `candidate_groups(name,
-  locals, first_globals, globals)` as a pure function, `self_attribute(name)`
-  that gives one enum for a builtin value or an object with its classes,
-  computed once and used by the refusal of a property too, and `flag_globals`
-  with its own borrows. Do it as a refactor before the quadratic item of
-  PENDING.md, with the order of the candidates unchanged.
-  Joined: R235, name_error_with does five jobs in 284 lines while it holds six
-  RefCells of the lowering borrowed.
 - **R098**, low, `compiler/src/lower/comprehension.rs:32`: list_comp writes by
   hand the loop that filled does for the set and the dict comprehensions.
   Also: `compiler/src/lower/comprehension.rs:110`,

@@ -37,70 +37,18 @@ impl<'a> Lowering<'a, '_> {
         base: String,
     ) -> Result<Hinted, Error> {
         let name = node.id.as_str();
-        // CPython suggests `self.x` when `hasattr(self, "x")`, which runs
-        // the getter of a `property` as it prints the traceback.
-        let self_class =
-            (self.context.scope.borrow().as_ref()).and_then(|scope| match scope.self_var() {
-                Some((_, Rep::Object(class))) => Some(class),
-                _ => None,
-            });
-        let descendants = self_class.map(|class| self.classes.borrow().descendants(class));
-        if (descendants.iter().flatten())
-            .any(|object| self.classes.borrow().is_property(*object, name))
-        {
-            return Err(unsupported(
-                node,
-                "a name without a value that names a property of self",
-            ));
-        }
+        let self_attribute = self.self_attribute(node)?;
         // No traceback shows the hint of an exception of a doctest.
         if self.in_doctest() {
             return Ok(name_error(base, None));
         }
         let first_globals = self.context.unit.get().first_globals();
+        let (globals, module) = {
+            let names = self.namespace().borrow();
+            (names.globals(), names.module)
+        };
         let mut scope = self.context.scope.borrow_mut();
-        let names = self.namespace().borrow();
-        let mut vars = self.vars.borrow_mut();
-        let mut funcs = self.funcs.borrow_mut();
-        let mut imports = self.imports.borrow_mut();
-        let mut classes = self.classes.borrow_mut();
-        // A frame lists the variables that its code captures after its
-        // own, in the order of their names.
-        let locals: Vec<(Binding, String)> = scope.as_ref().map_or_else(Vec::new, |scope| {
-            let mut captures: Vec<(Binding, String)> = scope
-                .captures
-                .iter()
-                .enumerate()
-                .map(|(i, capture)| {
-                    let index = u32::try_from(i).expect("fewer than 2^32 captures");
-                    (Binding::Capture(index), capture.name.clone())
-                })
-                .collect();
-            captures.sort_by(|(_, a), (_, b)| a.cmp(b));
-            // CPython keeps each local that a function inside captures in a
-            // cell, even where the compiler keeps a copy. A cell that is not
-            // a parameter comes after the other locals, in the order of the
-            // names.
-            let captured: HashSet<&str> = (scope.inner.funcs.values().flatten())
-                .map(|(name, _)| name.as_str())
-                .collect();
-            let mut locals: Vec<_> = (scope.order.iter().enumerate())
-                .filter_map(|(i, local)| {
-                    let id = scope.vars.find(local)?.0;
-                    let cell = i >= scope.params && captured.contains(local.as_str());
-                    Some((cell, (Binding::Local(id), local.clone())))
-                })
-                .collect();
-            // The sort is stable, so the locals that are not cells keep
-            // their order.
-            locals.sort_by(|(a, (_, x)), (b, (_, y))| a.then_some(x).cmp(&b.then_some(y)));
-            locals
-                .into_iter()
-                .map(|(_, local)| local)
-                .chain(captures)
-                .collect()
-        });
-        let globals = names.globals();
+        let locals = scope.as_ref().map_or_else(Vec::new, frame_locals);
 
         // CPython lists the locals, the globals and the builtins, and the
         // frame of the module lists its globals as its locals too.
@@ -108,115 +56,14 @@ impl<'a> Lowering<'a, '_> {
         let most =
             locals.len() + factor * (first_globals.len() + globals.len()) + names::BUILTINS.len();
         let limited = most >= suggest::MAX_CANDIDATE_ITEMS;
-
-        let mut by_distance: BTreeMap<usize, Group> = BTreeMap::new();
-        for (id, local) in &locals {
-            if let Some(group) = group_of(&mut by_distance, name, local) {
-                group.locals.push((*id, local.clone()));
-            }
-        }
-        // The globals of the module come before the globals of the program.
-        for global in &first_globals {
-            if let Some(group) = group_of(&mut by_distance, name, global) {
-                group.always.get_or_insert_with(|| (*global).to_owned());
-            }
-        }
-        for (binding, global) in &globals {
-            if let Some(group) = group_of(&mut by_distance, name, global)
-                && group.always.is_none()
-            {
-                group.globals.push((*binding, global.clone()));
-            }
-        }
-        for builtin in names::BUILTINS {
-            if let Some(group) = group_of(&mut by_distance, name, builtin) {
-                group.always.get_or_insert_with(|| (*builtin).to_owned());
-            }
-        }
-        let mut groups = Vec::new();
-        for group in by_distance.into_values() {
-            let last = group.always.is_some();
-            groups.push(group);
-            if last {
-                break;
-            }
-        }
-
-        // The objects of a `self` of a class that may have the attribute.
-        // An object that has the attribute only while its field of the name
-        // has a value has the index of the field, and one that has it only
-        // while a global of the class has a value has the globals.
-        let self_objects = scope.as_ref().and_then(|scope| match scope.self_var() {
-            Some((binding, Rep::Object(class))) => {
-                let descendants = descendants.expect("the classes of self");
-                let count = descendants.len();
-                let objects: Vec<(ClassId, Option<FieldId>, Vec<VarId>)> = descendants
-                    .into_iter()
-                    .filter_map(|object| {
-                        if classes.has_attribute(object, name) {
-                            return Some((object, None, Vec::new()));
-                        }
-                        let field = classes.optional_named(object, name);
-                        let globals = (classes.inherited(object, name))
-                            .map_or_else(Vec::new, |inherited| inherited.chain);
-                        (field.is_some() || !globals.is_empty()).then_some((object, field, globals))
-                    })
-                    .collect();
-                Some((binding, class, count, objects))
-            }
-            _ => None,
-        });
-        let self_objects = self_objects.filter(|(_, _, _, objects)| !objects.is_empty());
-        let self_attr = match scope.as_ref() {
-            Some(scope) => (scope.self_var())
-                .filter(|(_, rep)| {
-                    !matches!(rep, Rep::Object(_)) && has_attribute(Some(*rep), name)
-                })
-                .map(|(binding, _)| binding),
-            None => match (names.vars.get("self"), names.funcs.get("self")) {
-                (Some(id), _) if has_attribute(Some(vars.get(*id).rep), name) => {
-                    Some(Binding::Global(*id))
-                }
-                (_, Some(id)) if has_attribute(None, name) => Some(Binding::Func(*id)),
-                _ => None,
-            },
-        };
-
-        let mut flag = |binding: Binding, ordered: bool| {
-            let ordered = ordered.then_some(names.module);
-            match binding {
-                Binding::Global(id) => {
-                    let var = vars.get_mut(id);
-                    var.flagged = true;
-                    var.ordered = var.ordered.or(ordered);
-                }
-                Binding::Func(id) => {
-                    let order =
-                        (funcs.ordered.get_mut(id.index())).expect("a function of the module");
-                    *order = order.or(ordered);
-                }
-                Binding::Import(id) => {
-                    let import = (imports.get_mut(id.index())).expect("an import of the program");
-                    import.ordered = import.ordered.or(ordered);
-                }
-                Binding::Class(id) => {
-                    let class = classes.get_mut(id);
-                    class.ordered = class.ordered.or(ordered);
-                }
-                Binding::Local(_) | Binding::Capture(_) => unreachable!("a global"),
-            }
-        };
         // The number of globals of the module with a value is the number of
         // its ordered globals with a value.
         if limited {
-            for (binding, _) in &globals {
-                flag(*binding, true);
-            }
+            self.flag_globals(&globals, Some(module));
         }
+        let groups = candidate_groups(name, &locals, &first_globals, &globals);
         for group in &groups {
-            for (binding, _) in &group.globals {
-                flag(*binding, group.globals.len() > 1);
-            }
+            self.flag_globals(&group.globals, (group.globals.len() > 1).then_some(module));
         }
 
         let mut frame = Frame {
@@ -226,35 +73,9 @@ impl<'a> Lowering<'a, '_> {
             captures: Vec::new(),
         };
         let mut steps = Vec::new();
-        let self_attribute = format!("self.{name}");
-        match (self_attr, self_objects) {
-            (Some(binding @ (Binding::Local(_) | Binding::Capture(_))), None) => {
-                steps.push(Step::first(frame.bound(binding, "self"), self_attribute));
-            }
-            (Some(binding), None) => {
-                flag(binding, false);
-                steps.push(Step::first(Test::Binding(binding), self_attribute));
-            }
-            // An object of a subclass may have a field that the class of
-            // `self` lacks, and a field without a value hides no attribute
-            // of the class.
-            (_, Some((binding, class, count, objects))) => {
-                let every = objects.len() == count
-                    && (objects.iter())
-                        .all(|(_, field, globals)| field.is_none() && globals.is_empty());
-                if every {
-                    steps.push(Step::first(frame.bound(binding, "self"), self_attribute));
-                } else {
-                    let index = frame.self_value(binding, Rep::Object(class));
-                    let test = Test::Attribute {
-                        index,
-                        class,
-                        objects,
-                    };
-                    steps.push(Step::first(test, self_attribute));
-                }
-            }
-            (None, None) => {}
+        if let Some(attribute) = self_attribute {
+            let test = self.self_test(&mut frame, attribute);
+            steps.push(Step::first(test, format!("self.{name}")));
         }
         if limited && !found(&steps) {
             let mut always = factor * first_globals.len() + names::BUILTINS.len();
@@ -270,7 +91,7 @@ impl<'a> Lowering<'a, '_> {
             let left = suggest::MAX_CANDIDATE_ITEMS.saturating_sub(always);
             steps.push(Step::Limit {
                 max: i32::try_from(left.div_ceil(factor)).expect("a small limit"),
-                module: Some(names.module),
+                module: Some(module),
                 tests,
             });
         }
@@ -308,7 +129,7 @@ impl<'a> Lowering<'a, '_> {
         } else {
             (String::new(), String::new())
         };
-        drop((scope, names, vars, funcs, imports, classes));
+        drop(scope);
         let suggestion = Suggestion {
             steps,
             suggested: format!("'?{or_import}"),
@@ -316,6 +137,135 @@ impl<'a> Lowering<'a, '_> {
         };
         let hint = self.hint(suggestion, captures);
         Ok(name_error(base, hint.map(|hint| hint.value(captured))))
+    }
+
+    /// The attribute that the name `node` is when it comes after `self.`,
+    /// and `None` when the frame has no `self` that may have it. CPython
+    /// suggests `self.x` when `hasattr(self, "x")`, which runs the getter of
+    /// a `property` as it prints the traceback, so a `property` is refused.
+    fn self_attribute(&self, node: &ast::ExprName) -> Result<Option<SelfAttribute>, Error> {
+        let name = node.id.as_str();
+        let scope = self.context.scope.borrow();
+        let own = match scope.as_ref() {
+            Some(scope) => scope.self_var().map(|(binding, rep)| (binding, Some(rep))),
+            None => {
+                let names = self.namespace().borrow();
+                match (names.vars.get("self"), names.funcs.get("self")) {
+                    (Some(id), _) => {
+                        Some((Binding::Global(*id), Some(self.vars.borrow().get(*id).rep)))
+                    }
+                    (_, Some(id)) => Some((Binding::Func(*id), None)),
+                    _ => None,
+                }
+            }
+        };
+        let Some((binding, rep)) = own else {
+            return Ok(None);
+        };
+        let class = match rep {
+            Some(Rep::Object(class)) if scope.is_some() => class,
+            rep => return Ok(has_attribute(rep, name).then_some(SelfAttribute::Always(binding))),
+        };
+        let classes = self.classes.borrow();
+        let descendants = classes.descendants(class);
+        if (descendants.iter()).any(|object| classes.is_property(*object, name)) {
+            return Err(unsupported(
+                node,
+                "a name without a value that names a property of self",
+            ));
+        }
+        let count = descendants.len();
+        let objects: Vec<Holding> = (descendants.into_iter())
+            .filter_map(|class| {
+                if classes.has_attribute(class, name) {
+                    return Some(Holding {
+                        class,
+                        field: None,
+                        globals: Vec::new(),
+                    });
+                }
+                let field = classes.optional_named(class, name);
+                let globals = (classes.inherited(class, name))
+                    .map_or_else(Vec::new, |inherited| inherited.chain);
+                (field.is_some() || !globals.is_empty()).then_some(Holding {
+                    class,
+                    field,
+                    globals,
+                })
+            })
+            .collect();
+        if objects.is_empty() {
+            return Ok(None);
+        }
+        // An object of a subclass may have a field that the class of `self`
+        // lacks, and a field without a value hides no attribute of the class.
+        let every = objects.len() == count && objects.iter().all(Holding::always);
+        Ok(Some(match every {
+            true => SelfAttribute::Always(binding),
+            false => SelfAttribute::Object {
+                binding,
+                class,
+                objects,
+            },
+        }))
+    }
+
+    /// The test of whether `self` has `attribute`, in the frame `frame`.
+    fn self_test(&self, frame: &mut Frame, attribute: SelfAttribute) -> Test {
+        match attribute {
+            SelfAttribute::Always(binding @ (Binding::Local(_) | Binding::Capture(_))) => {
+                frame.bound(binding, "self")
+            }
+            SelfAttribute::Always(binding) => {
+                self.flag_global(binding, None);
+                Test::Binding(binding)
+            }
+            SelfAttribute::Object {
+                binding,
+                class,
+                objects,
+            } => Test::Attribute {
+                index: frame.self_value(binding, Rep::Object(class)),
+                class,
+                objects,
+            },
+        }
+    }
+
+    /// Gives each global of `globals` a flag, and the order in which it gets
+    /// a value among the globals of `ordered`.
+    fn flag_globals(&self, globals: &[(Binding, String)], ordered: Option<ModuleId>) {
+        for (binding, _) in globals {
+            self.flag_global(*binding, ordered);
+        }
+    }
+
+    /// [`Self::flag_globals`] for one global.
+    fn flag_global(&self, binding: Binding, ordered: Option<ModuleId>) {
+        match binding {
+            Binding::Global(id) => {
+                let mut vars = self.vars.borrow_mut();
+                let var = vars.get_mut(id);
+                var.flagged = true;
+                var.ordered = var.ordered.or(ordered);
+            }
+            Binding::Func(id) => {
+                let mut funcs = self.funcs.borrow_mut();
+                let order = (funcs.ordered.get_mut(id.index())).expect("a function of the module");
+                *order = order.or(ordered);
+            }
+            Binding::Import(id) => {
+                let mut imports = self.imports.borrow_mut();
+                let import = (imports.get_mut(id.index())).expect("an import of the program");
+                import.ordered = import.ordered.or(ordered);
+            }
+            Binding::Class(id) => {
+                let mut classes = self.classes.borrow_mut();
+                let class = classes.get_mut(id);
+                class.ordered = class.ordered.or(ordered);
+            }
+            Binding::Local(_) | Binding::Capture(_) => unreachable!("a global"),
+        }
     }
 
     /// The `AttributeError` with `text` for the attribute `name` of the
@@ -692,6 +642,33 @@ impl Hint {
     }
 }
 
+/// How the `self` of a frame has an attribute.
+enum SelfAttribute {
+    /// The object always has it, when `self` has a value.
+    Always(Binding),
+    /// `self`, of `class`, has it when it is one of `objects`.
+    Object {
+        binding: Binding,
+        class: ClassId,
+        objects: Vec<Holding>,
+    },
+}
+
+/// A class whose objects have an attribute: while the field has a value or a
+/// global of the class has one, and always when there is none of them.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Holding {
+    class: ClassId,
+    field: Option<FieldId>,
+    globals: Vec<VarId>,
+}
+
+impl Holding {
+    fn always(&self) -> bool {
+        self.field.is_none() && self.globals.is_empty()
+    }
+}
+
 /// How the function of a hint finds whether a name has a value.
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Test {
@@ -708,7 +685,7 @@ enum Test {
     Attribute {
         index: u32,
         class: ClassId,
-        objects: Vec<(ClassId, Option<FieldId>, Vec<VarId>)>,
+        objects: Vec<Holding>,
     },
     /// The object of the first capture, of `class`, or its class holds an
     /// attribute.
@@ -802,7 +779,11 @@ impl Test {
                     else_: Box::new(rest),
                 };
                 let has = (objects.iter().rev()).fold(Expr::Bool(false), |else_, object| {
-                    let (object, field, globals) = object;
+                    let Holding {
+                        class: object,
+                        field,
+                        globals,
+                    } = object;
                     let field = field.map(|field| Expr::HasValue {
                         object: Box::new(Expr::AsExact {
                             value: Box::new(load()),
@@ -1186,6 +1167,80 @@ fn distance(name: &str, candidate: &str) -> Option<usize> {
     let max = suggest::max_distance(name, candidate);
     let distance = suggest::distance(name, candidate, max);
     (distance <= max).then_some(distance)
+}
+
+/// The locals of the frame of `scope`, in the order of CPython. The frame
+/// lists the variables that its code captures after its own, in the order of
+/// their names.
+fn frame_locals(scope: &Scope) -> Vec<(Binding, String)> {
+    let mut captures: Vec<(Binding, String)> = (scope.captures.iter().enumerate())
+        .map(|(i, capture)| {
+            let index = u32::try_from(i).expect("fewer than 2^32 captures");
+            (Binding::Capture(index), capture.name.clone())
+        })
+        .collect();
+    captures.sort_by(|(_, a), (_, b)| a.cmp(b));
+    // CPython keeps each local that a function inside captures in a cell,
+    // even where the compiler keeps a copy. A cell that is not a parameter
+    // comes after the other locals, in the order of the names.
+    let captured: HashSet<&str> = (scope.inner.funcs.values().flatten())
+        .map(|(name, _)| name.as_str())
+        .collect();
+    let mut locals: Vec<_> = (scope.order.iter().enumerate())
+        .filter_map(|(i, local)| {
+            let id = scope.vars.find(local)?.0;
+            let cell = i >= scope.params && captured.contains(local.as_str());
+            Some((cell, (Binding::Local(id), local.clone())))
+        })
+        .collect();
+    // The sort is stable, so the locals that are not cells keep their order.
+    locals.sort_by(|(a, (_, x)), (b, (_, y))| a.then_some(x).cmp(&b.then_some(y)));
+    (locals.into_iter().map(|(_, local)| local))
+        .chain(captures)
+        .collect()
+}
+
+/// The candidates for `name`, from the nearest group on, up to the first group
+/// with a name that always has a value. The globals `first` of the module come
+/// before the globals of the program.
+fn candidate_groups(
+    name: &str,
+    locals: &[(Binding, String)],
+    first: &[&str],
+    globals: &[(Binding, String)],
+) -> Vec<Group> {
+    let mut by_distance: BTreeMap<usize, Group> = BTreeMap::new();
+    for (id, local) in locals {
+        if let Some(group) = group_of(&mut by_distance, name, local) {
+            group.locals.push((*id, local.clone()));
+        }
+    }
+    for global in first {
+        if let Some(group) = group_of(&mut by_distance, name, global) {
+            group.always.get_or_insert_with(|| (*global).to_owned());
+        }
+    }
+    for (binding, global) in globals {
+        if let Some(group) = group_of(&mut by_distance, name, global)
+            && group.always.is_none()
+        {
+            group.globals.push((*binding, global.clone()));
+        }
+    }
+    for builtin in names::BUILTINS {
+        if let Some(group) = group_of(&mut by_distance, name, builtin) {
+            group.always.get_or_insert_with(|| (*builtin).to_owned());
+        }
+    }
+    let mut groups = Vec::new();
+    for group in by_distance.into_values() {
+        let last = group.always.is_some();
+        groups.push(group);
+        if last {
+            break;
+        }
+    }
+    groups
 }
 
 /// The group of the distance from `name` to `candidate`, and `None` when
