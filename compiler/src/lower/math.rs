@@ -42,42 +42,6 @@ impl<'a> Lowering<'a, '_> {
         read: KnownRead,
         member: &str,
     ) -> Result<Expr, Error> {
-        let known = matches!(
-            member,
-            "floor"
-                | "ceil"
-                | "trunc"
-                | "sqrt"
-                | "isnan"
-                | "isinf"
-                | "isfinite"
-                | "fabs"
-                | "fmod"
-                | "gcd"
-                | "factorial"
-                | "log"
-                | "degrees"
-                | "radians"
-                | "ldexp"
-                | "hypot"
-                | "fma"
-                | "isclose"
-                | "isqrt"
-                | "lcm"
-                | "comb"
-                | "perm"
-                | "frexp"
-                | "modf"
-                | "fsum"
-                | "prod"
-                | "sumprod"
-                | "dist"
-        ) || MathFunc::of(member).is_some()
-            || MathFunc2::of(member).is_some()
-            || FloatFunc2::of(member).is_some();
-        if !known {
-            return Err(unsupported(call, "this function of math"));
-        }
         let value = match (member, &*call.arguments.args, &*call.arguments.keywords) {
             (_, [x, y], []) if let Some(func) = MathFunc2::of(member) => Expr::Math2Call {
                 func,

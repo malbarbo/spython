@@ -645,13 +645,6 @@ is the rest.
   rounded and rounded_to, which other code calls. Keep the refusal for a
   uniform operand that is no number, as a value of `object`. Put an unreachable
   in place of the deleted code first and run the tests.
-- **R060**, low, `compiler/src/lower/math.rs:43`: math_call lists the functions
-  of math in `known` and again in the match below it.
-  Also: `compiler/src/lower/math.rs:79`, `compiler/src/lower/math.rs:269`.
-  Proposal: An enum of the functions of math with `of(member: &str) ->
-  Option<Self>`, with MathFunc, MathFunc2 and FloatFunc2 as variants with data.
-  None gives 'this function of math', and an arm that does not match the
-  arguments gives the other message. math_unary takes the enum too.
 - **R068**, low, `compiler/src/lower/special.rs:478`: special_of and
   special_code each gather the arms of a special method, and special_of repeats
   which arms exist.
