@@ -57,6 +57,7 @@ mod stmt;
 mod structural;
 mod subscript;
 mod tuple;
+mod tuple_compare;
 mod typing;
 mod unpack;
 mod vars;
