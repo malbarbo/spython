@@ -199,7 +199,7 @@ impl<'a> Lowering<'a, '_> {
         let wrapper = self.reserve(params.clone(), Rep::Str);
         let repr = self.reserve(params, Rep::Str);
         // A field may hold an object of the class itself.
-        self.classes.borrow_mut().get_mut(class).own_repr = Some(wrapper);
+        self.classes.borrow_mut().get_mut(class).funcs.repr = Some(wrapper);
         let (wrapper_site, repr_site) = self.repr_sites(owner);
         // The `wrapper` of `reprlib.recursive_repr` gives `...` for an
         // object whose `repr` runs.
@@ -312,7 +312,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The function [`Declared::reinit`] of `class`.
     fn reinit(&self, class: ClassId) -> FuncId {
-        if let Some(func) = self.classes.borrow().get(class).reinit {
+        if let Some(func) = self.classes.borrow().get(class).funcs.reinit {
             return func;
         }
         // The object comes before the parameters of the fields.
@@ -347,7 +347,7 @@ impl<'a> Lowering<'a, '_> {
         let fills = defaults.into_iter().map(Fill::from).collect();
         let func = self.reserve_with(reps, Rep::None, fills, raises);
         self.define(func, raises, body);
-        self.classes.borrow_mut().get_mut(class).reinit = Some(func);
+        self.classes.borrow_mut().get_mut(class).funcs.reinit = Some(func);
         func
     }
 
@@ -895,7 +895,7 @@ impl<'a> Lowering<'a, '_> {
     /// The function that makes an object of `class`, a dataclass, with the
     /// value of each field in its parameters.
     pub(in crate::lower) fn class_init(&self, class: ClassId) -> FuncId {
-        if let Some(func) = self.classes.borrow().get(class).init {
+        if let Some(func) = self.classes.borrow().get(class).funcs.init {
             return func;
         }
         let InitParams {
@@ -929,7 +929,7 @@ impl<'a> Lowering<'a, '_> {
         let locals = [Rep::Object(class)];
         let func = self.reserve_with(reps, Rep::Object(class), fills, true);
         self.define_with(func, true, &locals, body);
-        self.classes.borrow_mut().get_mut(class).init = Some(func);
+        self.classes.borrow_mut().get_mut(class).funcs.init = Some(func);
         func
     }
 

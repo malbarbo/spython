@@ -307,7 +307,7 @@ impl Lowering<'_, '_> {
                 Site::NONE,
             )],
         );
-        self.classes.borrow_mut().get_mut(owner).own_hash = Some(func);
+        self.classes.borrow_mut().get_mut(owner).funcs.hash = Some(func);
         func
     }
 
@@ -322,7 +322,7 @@ impl Lowering<'_, '_> {
             // identity of an object is the identity, as CPython on Linux
             // gives `id(x) >> 4`.
             source @ (Source::Unhashable | Source::Identity) => {
-                if let Some(func) = self.classes.borrow().get(class).own_hash {
+                if let Some(func) = self.classes.borrow().get(class).funcs.hash {
                     return Ok(func);
                 }
                 let object = param(0, Rep::Object(class));
@@ -340,11 +340,11 @@ impl Lowering<'_, '_> {
                     Rep::I64,
                     vec![Stmt::Return(Some(hash))],
                 );
-                self.classes.borrow_mut().get_mut(class).own_hash = Some(func);
+                self.classes.borrow_mut().get_mut(class).funcs.hash = Some(func);
                 return Ok(func);
             }
         };
-        if let Some(func) = self.classes.borrow().get(owner).own_hash {
+        if let Some(func) = self.classes.borrow().get(owner).funcs.hash {
             return Ok(func);
         }
         let def = self.classes.borrow().get(owner).statement();
@@ -393,7 +393,7 @@ impl Lowering<'_, '_> {
         };
         let func = self.reserve(vec![Rep::Object(owner)], Rep::I64);
         self.define(func, frame, vec![Stmt::Return(Some(hash))]);
-        self.classes.borrow_mut().get_mut(owner).own_hash = Some(func);
+        self.classes.borrow_mut().get_mut(owner).funcs.hash = Some(func);
         Ok(func)
     }
 

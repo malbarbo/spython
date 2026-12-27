@@ -72,7 +72,12 @@ impl<'a> Lowering<'a, '_> {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
             let name = declared.name().to_owned();
-            (name, declared.kind, declared.own_str, declared.global_enum)
+            (
+                name,
+                declared.kind,
+                declared.funcs.str,
+                declared.global_enum,
+            )
         };
         if kind != Kind::Enum || global_enum {
             return self.exact_repr(class);
@@ -104,7 +109,7 @@ impl<'a> Lowering<'a, '_> {
         };
         let body = vec![Stmt::Return(Some(text))];
         let func = self.generated(vec![Rep::Object(class)], Rep::Str, body);
-        self.classes.borrow_mut().get_mut(class).own_str = Some(func);
+        self.classes.borrow_mut().get_mut(class).funcs.str = Some(func);
         Ok(func)
     }
 
@@ -143,7 +148,7 @@ impl<'a> Lowering<'a, '_> {
         let (kind, own_format) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
-            (declared.kind, declared.own_format)
+            (declared.kind, declared.funcs.format)
         };
         if let Some(func) = own_format {
             return Ok(func);
@@ -184,7 +189,7 @@ impl<'a> Lowering<'a, '_> {
             vec![Stmt::Expr(check), Stmt::Return(Some(text))]
         };
         let func = self.generated(vec![Rep::Object(class), Rep::Str], Rep::Str, body);
-        self.classes.borrow_mut().get_mut(class).own_format = Some(func);
+        self.classes.borrow_mut().get_mut(class).funcs.format = Some(func);
         Ok(func)
     }
 
@@ -302,7 +307,7 @@ impl<'a> Lowering<'a, '_> {
         let (def, kind, own_repr) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
-            (declared.statement(), declared.kind, declared.own_repr)
+            (declared.statement(), declared.kind, declared.funcs.repr)
         };
         if let Some(func) = own_repr {
             return Ok(func);
@@ -312,7 +317,7 @@ impl<'a> Lowering<'a, '_> {
             let text = Some(Expr::Str(FUNCTION_REPR.to_owned()));
             let body = vec![self.raise_stmt(Class::Limit, text, Site::NONE)];
             let func = self.generated(vec![Rep::Object(class)], Rep::Str, body);
-            self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
+            self.classes.borrow_mut().get_mut(class).funcs.repr = Some(func);
             return Ok(func);
         }
         let Some(def) = def else {
@@ -333,7 +338,7 @@ impl<'a> Lowering<'a, '_> {
             let repr = self.prelude_call_at("format", "default_repr", args, Site::NONE)?;
             let body = vec![Stmt::Return(Some(repr))];
             let func = self.generated(vec![Rep::Object(class)], Rep::Str, body);
-            self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
+            self.classes.borrow_mut().get_mut(class).funcs.repr = Some(func);
             return Ok(func);
         }
         if self.classes.borrow().get(class).global_enum {
@@ -370,7 +375,7 @@ impl<'a> Lowering<'a, '_> {
         ];
         let func = self.reserve(vec![Rep::Object(class)], Rep::Str);
         self.define_with(func, false, &[held.1], body);
-        self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
+        self.classes.borrow_mut().get_mut(class).funcs.repr = Some(func);
         Ok(func)
     }
 
@@ -397,7 +402,7 @@ impl<'a> Lowering<'a, '_> {
             Rep::Str,
             vec![Stmt::Return(Some(repr))],
         );
-        self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
+        self.classes.borrow_mut().get_mut(class).funcs.repr = Some(func);
         Ok(func)
     }
 
@@ -414,7 +419,7 @@ impl<'a> Lowering<'a, '_> {
         };
         let func = self.reserve(vec![Rep::Object(class)], Rep::Str);
         // A field may hold an object of the class itself.
-        self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
+        self.classes.borrow_mut().get_mut(class).funcs.repr = Some(func);
         let indent = " ".repeat(37);
         let site = self.add_site(
             format!("{COLLECTIONS}\n__repr__"),
@@ -487,7 +492,7 @@ impl<'a> Lowering<'a, '_> {
             Rep::Str,
             vec![Stmt::Return(Some(body))],
         );
-        self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
+        self.classes.borrow_mut().get_mut(class).funcs.repr = Some(func);
         Ok(func)
     }
 
@@ -513,7 +518,7 @@ impl<'a> Lowering<'a, '_> {
         class: ClassId,
         repr: bool,
     ) -> Result<FuncId, Error> {
-        if let Some(func) = *self.classes.borrow_mut().get_mut(class).or_none(repr) {
+        if let Some(func) = *self.classes.borrow_mut().get_mut(class).funcs.or_none(repr) {
             return Ok(func);
         }
         let convert = self.class_conversion(class, repr);
@@ -532,7 +537,7 @@ impl<'a> Lowering<'a, '_> {
             )),
         }))];
         let func = self.generated(vec![Rep::ObjectOrNone(class)], Rep::Str, body);
-        *self.classes.borrow_mut().get_mut(class).or_none(repr) = Some(func);
+        *self.classes.borrow_mut().get_mut(class).funcs.or_none(repr) = Some(func);
         Ok(func)
     }
 }

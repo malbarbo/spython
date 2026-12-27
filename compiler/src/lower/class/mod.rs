@@ -705,46 +705,8 @@ pub(super) struct Declared<'a, 'db> {
     /// The function that gives an `Enum` as a value, once a read of the
     /// class needs it.
     pub value: Option<FuncId>,
-    /// The `str` that the compiler writes for an object of exactly the
-    /// class, as the one of a member of an `Enum`.
-    pub own_str: Option<FuncId>,
-    /// The `repr` that the compiler writes for an object of exactly the
-    /// class, and that a class without `__repr__` has.
-    pub own_repr: Option<FuncId>,
-    /// The `format` that the compiler writes for an object of exactly the
-    /// class, which `object.__format__` or `Enum.__format__` gives.
-    pub own_format: Option<FuncId>,
-    /// The truth that the compiler writes for an object of a class whose
-    /// truth comes from the `__len__` of this class, or, for a class
-    /// without a base, from neither `__bool__` nor `__len__`.
-    pub own_truth: Option<FuncId>,
-    /// The `hash` of an object of a class whose `hash` comes from this
-    /// class, once a table needs it.
-    pub own_hash: Option<FuncId>,
-    /// The function that makes an object from a value for each field of a
-    /// dataclass, or for each parameter of the `__init__` of a class of
-    /// [`Kind::Plain`], once a call needs it.
-    pub init: Option<FuncId>,
-    /// The `__init__` of a dataclass, which assigns each field of an object
-    /// of the class or of a subclass, once a call of `super().__init__`
-    /// needs it.
-    pub reinit: Option<FuncId>,
     /// The methods of the class, in the order of the body.
     pub methods: Vec<Method<'a>>,
-    /// The function `__eq__` of a dataclass, once a comparison needs it.
-    pub eq: Option<FuncId>,
-    /// The method of each order of an object of a dataclass with an order,
-    /// once a comparison needs it.
-    pub orders: HashMap<CmpOp, FuncId>,
-    /// The function that compares two values of a dataclass that may be
-    /// `None`, once a comparison needs it.
-    pub eq_or_none: Option<FuncId>,
-    /// The function that gives the `str` of an object of the class or
-    /// `None`, once a conversion needs it.
-    pub str_or_none: Option<FuncId>,
-    /// The function that gives the `repr` of an object of the class or
-    /// `None`, once a conversion needs it.
-    pub repr_or_none: Option<FuncId>,
     /// The name of each field and of each `InitVar` of a dataclass, those
     /// of its bases first, as the `__init__` takes them, and whether the
     /// `__init__` may leave it out.
@@ -753,6 +715,8 @@ pub(super) struct Declared<'a, 'db> {
     pub attributes: Vec<Attribute>,
     /// What the class copies, for a copy of a generic class of the prelude.
     pub copy: Option<ClassCopy>,
+    /// The functions that the compiler writes for the class.
+    pub funcs: ClassFuncs,
 }
 
 impl Declared<'_, '_> {
@@ -776,22 +740,67 @@ impl Declared<'_, '_> {
             flag: None,
             global_enum: false,
             value: None,
-            own_str: None,
-            own_repr: None,
-            own_format: None,
-            own_truth: None,
-            own_hash: None,
-            init: None,
-            reinit: None,
             methods: Vec::new(),
-            eq: None,
-            orders: HashMap::new(),
-            eq_or_none: None,
-            str_or_none: None,
-            repr_or_none: None,
             init_order: Vec::new(),
             attributes: Vec::new(),
             copy: None,
+            funcs: ClassFuncs::default(),
+        }
+    }
+}
+
+/// The functions that the compiler writes for a class, each one once the
+/// code needs it.
+#[derive(Default)]
+pub(super) struct ClassFuncs {
+    /// The `str` that the compiler writes for an object of exactly the
+    /// class, as the one of a member of an `Enum`.
+    pub str: Option<FuncId>,
+    /// The `repr` that the compiler writes for an object of exactly the
+    /// class, and that a class without `__repr__` has.
+    pub repr: Option<FuncId>,
+    /// The `format` that the compiler writes for an object of exactly the
+    /// class, which `object.__format__` or `Enum.__format__` gives.
+    pub format: Option<FuncId>,
+    /// The truth that the compiler writes for an object of a class whose
+    /// truth comes from the `__len__` of this class, or, for a class
+    /// without a base, from neither `__bool__` nor `__len__`.
+    pub truth: Option<FuncId>,
+    /// The `hash` of an object of a class whose `hash` comes from this
+    /// class, once a table needs it.
+    pub hash: Option<FuncId>,
+    /// The function that makes an object from a value for each field of a
+    /// dataclass, or for each parameter of the `__init__` of a class of
+    /// [`Kind::Plain`], once a call needs it.
+    pub init: Option<FuncId>,
+    /// The `__init__` of a dataclass, which assigns each field of an object
+    /// of the class or of a subclass, once a call of `super().__init__`
+    /// needs it.
+    pub reinit: Option<FuncId>,
+    /// The function `__eq__` of a dataclass, once a comparison needs it.
+    pub eq: Option<FuncId>,
+    /// The method of each order of an object of a dataclass with an order,
+    /// once a comparison needs it.
+    pub orders: HashMap<CmpOp, FuncId>,
+    /// The function that compares two values of a dataclass that may be
+    /// `None`, once a comparison needs it.
+    pub eq_or_none: Option<FuncId>,
+    /// The function that gives the `str` of an object of the class or
+    /// `None`, once a conversion needs it.
+    pub str_or_none: Option<FuncId>,
+    /// The function that gives the `repr` of an object of the class or
+    /// `None`, once a conversion needs it.
+    pub repr_or_none: Option<FuncId>,
+}
+
+impl ClassFuncs {
+    /// The function that gives the `repr` of an object or `None` when
+    /// `repr` is `true`, and the one that gives the `str` otherwise.
+    fn or_none(&mut self, repr: bool) -> &mut Option<FuncId> {
+        if repr {
+            &mut self.repr_or_none
+        } else {
+            &mut self.str_or_none
         }
     }
 }
@@ -949,16 +958,6 @@ impl<'a, 'db> Declared<'a, 'db> {
     /// The name of the class, which is `tuple` for the class of a tuple.
     pub fn name(&self) -> &str {
         self.statement().map_or("tuple", |def| def.name.as_str())
-    }
-
-    /// The function that gives the `repr` of an object or `None` when
-    /// `repr` is `true`, and the one that gives the `str` otherwise.
-    fn or_none(&mut self, repr: bool) -> &mut Option<FuncId> {
-        if repr {
-            &mut self.repr_or_none
-        } else {
-            &mut self.str_or_none
-        }
     }
 }
 

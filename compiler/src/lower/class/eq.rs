@@ -79,11 +79,11 @@ impl Lowering<'_, '_> {
             .into_iter()
             .find(|op| order_methods(*op).is_some_and(|(method, _)| method == name))?;
         self.writer(class, name)?;
-        if let Some(&func) = self.classes.borrow().get(class).orders.get(&op) {
+        if let Some(&func) = self.classes.borrow().get(class).funcs.orders.get(&op) {
             return Some(func);
         }
         let func = self.reserve(vec![Rep::Object(class), Rep::Uniform], Rep::Uniform);
-        (self.classes.borrow_mut().get_mut(class).orders).insert(op, func);
+        (self.classes.borrow_mut().get_mut(class).funcs.orders).insert(op, func);
         // The code reads nothing that changes with the classes.
         self.define_later(
             func,
@@ -248,13 +248,13 @@ impl Lowering<'_, '_> {
     /// is equal in both, in order. Without that class, two objects are
     /// equal when they are the same object.
     fn class_eq(&self, class: ClassId) -> Result<FuncId, Error> {
-        if let Some(func) = self.classes.borrow().get(class).eq {
+        if let Some(func) = self.classes.borrow().get(class).funcs.eq {
             return Ok(func);
         }
         let object = Rep::Object(class);
         let func = self.reserve(vec![object, object], Rep::Bool);
         // A field may hold an object of the class itself.
-        self.classes.borrow_mut().get_mut(class).eq = Some(func);
+        self.classes.borrow_mut().get_mut(class).funcs.eq = Some(func);
         let other = || param(1, object);
         let same = Expr::Is(Box::new(own(class)), Box::new(other()));
         let Some(owner) = self.eq_owner(class) else {
@@ -325,7 +325,7 @@ impl Lowering<'_, '_> {
     /// the same object, since the `__eq__` of each gives `NotImplemented`.
     /// The function has no frame.
     fn eq_or_none(&self, class: ClassId) -> Result<FuncId, Error> {
-        if let Some(func) = self.classes.borrow().get(class).eq_or_none {
+        if let Some(func) = self.classes.borrow().get(class).funcs.eq_or_none {
             return Ok(func);
         }
         let param = |i| param(i, Rep::ObjectOrNone(class));
@@ -383,7 +383,7 @@ impl Lowering<'_, '_> {
         }
         let or_none = Rep::ObjectOrNone(class);
         let func = self.generated(vec![or_none, or_none], Rep::Bool, body);
-        self.classes.borrow_mut().get_mut(class).eq_or_none = Some(func);
+        self.classes.borrow_mut().get_mut(class).funcs.eq_or_none = Some(func);
         Ok(func)
     }
 }

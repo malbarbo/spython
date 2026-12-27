@@ -191,7 +191,7 @@ impl<'a> Lowering<'a, '_> {
     ) -> Option<(&'a ast::StmtFunctionDef, FuncId)> {
         let init = self.method(class, "__init__")?;
         let (def, method) = (init.def, init.func());
-        if let Some(func) = self.classes.borrow().get(class).init {
+        if let Some(func) = self.classes.borrow().get(class).funcs.init {
             return Some((def, func));
         }
         let sig = self.funcs.borrow().get(method).clone();
@@ -224,7 +224,7 @@ impl<'a> Lowering<'a, '_> {
             Stmt::Return(Some(param(local, object))),
         ]);
         self.define_with(func, false, &[object], body);
-        self.classes.borrow_mut().get_mut(class).init = Some(func);
+        self.classes.borrow_mut().get_mut(class).funcs.init = Some(func);
         Some((def, func))
     }
 }

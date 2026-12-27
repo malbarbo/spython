@@ -1171,7 +1171,7 @@ impl Lowering<'_, '_> {
             Some((_, func)) => self.receiver(func),
             None => self.classes.borrow().root(class),
         };
-        if let Some(func) = self.classes.borrow().get(owner).own_truth {
+        if let Some(func) = self.classes.borrow().get(owner).funcs.truth {
             return Ok(func);
         }
         let object = param(0, Rep::Object(owner));
@@ -1198,7 +1198,7 @@ impl Lowering<'_, '_> {
             Rep::Bool,
             vec![Stmt::Return(Some(truth))],
         );
-        self.classes.borrow_mut().get_mut(owner).own_truth = Some(func);
+        self.classes.borrow_mut().get_mut(owner).funcs.truth = Some(func);
         Ok(func)
     }
 
