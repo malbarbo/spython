@@ -55,7 +55,6 @@ a default of this type
 a dict of a mapping of this type
 a dict of this type
 a field of another type than in the base
-a field of this type in an Enum
 a field with values of two types
 a format that is not a str
 a function of math

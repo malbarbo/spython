@@ -87,11 +87,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     "an __init__ that assigns the name or the value",
                 ));
             }
-            // The module starts each member with a value of the field that
-            // no read sees before the call, which these reps have.
-            let rep = self.rep_of(Some(attribute.shape.clone()));
-            let Some(rep @ (Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::Uniform)) = rep
-            else {
+            let Some(rep) = self.rep_of(Some(attribute.shape.clone())) else {
                 return Err(self.unsupported_type(init.def, "a field of this type in an Enum"));
             };
             let shape = Some(attribute.shape.clone());

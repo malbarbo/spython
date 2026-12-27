@@ -560,7 +560,6 @@ impl Reprs {
                 }
             }
             Literal::Boxed(number) => self.uniform.prepare_box(m, number.rep()),
-            Literal::Unset(Rep::Str) => texts.push(self.str.literal_text(m, "")),
             Literal::Int(_)
             | Literal::Float(_)
             | Literal::Bool(_)
@@ -618,23 +617,15 @@ impl Reprs {
                     ins.global_get(self.uniform.bool_global(value));
                 }
             },
-            Literal::Unset(rep) => match rep {
-                Rep::Int => self.int.init_literal(ins, 0),
-                Rep::Float => {
-                    ins.f64_const(0.0.into());
-                }
-                Rep::Bool => {
-                    ins.i32_const(0);
-                }
-                Rep::Str => {
-                    let text = texts.next().expect("the text");
-                    self.str.push_text(ins, text);
-                }
-                Rep::Uniform => {
-                    ins.ref_null(uniform::EQ);
-                }
-                _ => unreachable!("an unset field of {rep:?} in a member"),
-            },
+            Literal::Unset(rep) => self.push_zero(ins, *rep),
+        }
+    }
+
+    /// Pushes the null, the zero or the empty `str` of the type of `rep`,
+    /// and nothing for `None`.
+    fn push_zero(&self, ins: &mut Ins, rep: Rep) {
+        if let Some(ty) = self.value_type(rep) {
+            zero(ins, ty, self.str.type_index());
         }
     }
 
@@ -1380,20 +1371,10 @@ impl Reprs {
     /// Pushes a value of `rep` that no read sees, which is no value for
     /// `None`, as for any value of `None`.
     pub fn unset(&mut self, m: &mut ModuleState, f: &mut FuncState, rep: Rep) {
-        match rep {
-            Rep::Str => self.str_literal(m, f, ""),
-            Rep::Int => self.int_literal(f, 0),
-            Rep::Float => self.float_literal(f, 0.0),
-            Rep::None => {}
-            Rep::Bool | Rep::I32 => {
-                f.ins().i32_const(0);
-            }
-            Rep::I64 => {
-                f.ins().i64_const(0);
-            }
-            _ => {
-                f.ins().ref_null(self.null_type(rep));
-            }
+        if rep == Rep::Str {
+            self.str_literal(m, f, "");
+        } else {
+            self.push_zero(&mut f.ins(), rep);
         }
     }
 

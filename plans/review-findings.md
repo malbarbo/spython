@@ -472,17 +472,6 @@ is the rest.
   of the match, or check the parameters inside each arm. Taking the writing of
   the overloads out to a function of its own is a fair second step. No struct
   is needed.
-- **R122**, low, `compiler/src/emit/repr/mod.rs:627`: The value of a rep that
-  no read sees is written in four places, and the narrowest one makes the
-  lowering refuse fields of an Enum.
-  Also: `compiler/src/emit/repr/mod.rs:568`,
-  `compiler/src/emit/repr/mod.rs:1424`, `compiler/src/emit/repr/mod.rs:1408`,
-  `compiler/src/emit/repr/mod.rs:3010` and 1 more.
-  Proposal: Let Literal::Unset(rep) push `zero` of value_type(rep), nothing for
-  Rep::None, and drop its case in literal_texts. Make Reprs::unset use `zero`
-  for every rep but Str. Remove the list in enum_init_fields and refuse only a
-  field without a rep. Add tests with a list, a `str | None`, an object and a
-  function as fields. Leave Reprs::global as it is.
 - **R131**, low, `compiler/src/emit/generator.rs:76`: The locals of a variable
   and the start of a parameter are written once for a function and again for a
   generator.

@@ -284,6 +284,10 @@ impl<'a> Lowering<'a, '_> {
         if kind == Kind::Tuple {
             reps.retain(|rep| rep.func().is_none());
         }
+        // The `repr` of a member of an `Enum` writes only the value.
+        if kind == Kind::Enum {
+            reps = vec![self.classes.borrow().get(class).field(VALUE).rep];
+        }
         reps.into_iter().all(|rep| self.rep_has_repr(rep, seen))
     }
 

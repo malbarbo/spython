@@ -1791,6 +1791,65 @@ fn the_init_of_an_enum_gives_its_members_fields() {
     );
 }
 
+/// A field of a member has any type that a field of another class has. The
+/// `repr` of a member writes only its value, so a function in a field does
+/// not stop it.
+#[test]
+fn the_init_of_an_enum_gives_a_field_of_any_type() {
+    same_as_cpython(
+        "the_init_of_an_enum_gives_a_field_of_any_type",
+        indoc! {r#"
+            from dataclasses import dataclass
+            from enum import Enum
+            from typing import Callable
+
+
+            @dataclass
+            class P:
+                x: int
+
+
+            def double(x: int) -> int:
+                return 2 * x
+
+
+            class E(Enum):
+                A = 1
+                B = 2
+
+                def __init__(self, n: int) -> None:
+                    self.items: list[int] = [n] * n
+                    self.label: str | None = 'b' if n == 2 else None
+                    self.p = P(n)
+                    self.pairs: dict[str, int] = {'n': n}
+                    self.pair = (n, 'x')
+                    self.q: P | None = P(n) if n == 1 else None
+                    self.f: Callable[[int], int] = double if n == 1 else lambda x: x + n
+
+
+            for e in E:
+                e.items.append(0)
+                print(e, e.items, e.label, e.p, e.pairs, e.pair, e.q, e.f(5))
+            print(E.A.items, E(2).p.x, E['B'].label, E.A.f == double)
+            print(repr(E.A), [E.B], {E.A: 1}, str(E.A), f'{E.B}')
+            E.A.label = 'new'
+            print(E.A.label)
+        "#},
+    );
+    assert_eq!(
+        unsupported(indoc! {"
+            from enum import Enum
+
+            class E(Enum):
+                A = 1
+
+                def __init__(self, n: int) -> None:
+                    self.x: None = None
+        "}),
+        "a field of this type in an Enum: def __init__(self, n: int) -> None"
+    );
+}
+
 /// An exception in the `__init__` of a member comes through the frames of
 /// `enum.py` that make the class.
 #[test]
