@@ -6,7 +6,7 @@
 //! They are written to a `_spython_lib/` directory under whatever root the
 //! caller provides, then that directory is added to ty's `extra-paths`.
 
-use ruff_db::system::{SystemPath, SystemPathBuf, WritableSystem};
+use ruff_db::system::{MemoryFileSystem, SystemPath};
 
 use crate::Backend;
 
@@ -78,26 +78,21 @@ pub fn is_native(module: &str) -> bool {
         .any(|(file, _)| file.strip_suffix(".pyi") == Some(module))
 }
 
-/// Write the embedded packages into `system` under `root/_spython_lib/`,
-/// with `modules`, as [`modules`] gives them. Returns the path to add to
-/// `extra-paths` (i.e. `root/_spython_lib`).
-pub fn write_into<S: WritableSystem>(
-    system: &S,
-    root: &SystemPath,
-    modules: &[(&str, &str)],
-) -> SystemPathBuf {
-    let lib_root = root.join(LIB_DIR);
+/// Write the embedded packages and `modules`, as [`modules`] gives them, into
+/// `mem` under `lib_root`, the path to add to `extra-paths`.
+pub fn write_library(mem: &MemoryFileSystem, lib_root: &SystemPath, modules: &[(&str, &str)]) {
+    let write = |path: &SystemPath, content: &str| {
+        mem.write_file_all(path, content)
+            .expect("writing to the in-memory filesystem");
+    };
     for (package, files) in packages() {
-        let pkg_dir = lib_root.join(package);
-        let _ = system.create_directory_all(&pkg_dir);
         for (name, content) in files {
-            let _ = system.write_file(&pkg_dir.join(name), content);
+            write(&lib_root.join(package).join(name), content);
         }
     }
     for (name, content) in modules {
-        let _ = system.write_file(&lib_root.join(name), content);
+        write(&lib_root.join(name), content);
     }
-    lib_root
 }
 
 /// Returns `true` if `path` points inside the embedded `spython` package,
@@ -105,4 +100,20 @@ pub fn write_into<S: WritableSystem>(
 pub fn is_lib_path(path: &SystemPath) -> bool {
     let s = path.as_str().replace('\\', "/");
     s.contains(&format!("/{LIB_DIR}/spython/"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_module_of_a_package_gets_its_directory() {
+        let mem = MemoryFileSystem::new();
+        let root = SystemPath::new("/lib");
+        write_library(&mem, root, &[("a.py", "x = 1\n"), ("p/b.py", "y = 2\n")]);
+        for (path, text) in [("/lib/a.py", "x = 1\n"), ("/lib/p/b.py", "y = 2\n")] {
+            assert_eq!(mem.read_to_string(path).expect("a file"), text);
+        }
+        assert!(mem.is_file("/lib/spython/__init__.py"));
+    }
 }

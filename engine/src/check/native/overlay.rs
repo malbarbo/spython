@@ -51,20 +51,7 @@ impl OverlaySystem {
         let os = OsSystem::new(cwd);
         let lib_root = synthetic_lib_root();
         let mem = MemoryFileSystem::new();
-        // Errors writing the in-memory FS shouldn't happen, but if they
-        // somehow do the lib just won't resolve. Type errors will surface
-        // at the call site as unresolved-import, which is louder than a
-        // silent miscompile.
-        for (package, files) in crate::spython_lib::packages() {
-            let pkg_dir = lib_root.join(package);
-            let _ = mem.create_directory_all(&pkg_dir);
-            for (name, content) in files {
-                let _ = mem.write_file(pkg_dir.join(name), content);
-            }
-        }
-        for (name, content) in modules {
-            let _ = mem.write_file(lib_root.join(name), content);
-        }
+        crate::spython_lib::write_library(&mem, &lib_root, modules);
         let system = Self {
             inner: Arc::new(Inner {
                 os,

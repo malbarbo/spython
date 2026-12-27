@@ -185,18 +185,6 @@ is the rest.
   into_doctests and show. The callers in the CLI and in run/native.rs call
   show(color_stderr()). check_file, which only the interpreter needs for its
   result, computes modules_beside from the db.
-- **R185**, low, `engine/src/spython_lib.rs:84`: The library is mounted by two
-  copies of the same loop, and both ignore every write error.
-  Also: `engine/src/check/native/overlay.rs:50`.
-  Proposal: Write one function spython_lib::write_library(mem:
-  &MemoryFileSystem, lib_root: &SystemPath, modules) that calls
-  mem.write_file_all(...).expect("writing to the in-memory filesystem") for the
-  files of the packages and for the modules. in_memory_project_at calls it with
-  system.fs() and the path of LIB_DIR, and OverlaySystem::new with its mem and
-  synthetic root. Delete write_into and the comment that excuses the errors.
-  Test that a module with a `/` in its path resolves in both systems.
-  Joined: R259, Writing the embedded library ignores its errors, in two copies,
-  while the program beside it expects them.
 - **R187**, low, in part, `cli/src/wasmgc.rs:57`: The conversion of the
   doctests of the engine to the ones of the compiler is written in the CLI and
   again in the tests.

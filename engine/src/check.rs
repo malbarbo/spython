@@ -207,11 +207,9 @@ pub(crate) fn in_memory_project_at(
             checked == Some(file) || (modules.iter()).any(|(path, _)| SystemPath::new(path) == file)
         })
     };
-    let lib_root = spython_lib::write_into(
-        &system,
-        SystemPath::new(LIB_PARENT),
-        &spython_lib::modules(backend, beside),
-    );
+    let lib_root = SystemPath::new(LIB_PARENT).join(spython_lib::LIB_DIR);
+    let library = spython_lib::modules(backend, beside);
+    spython_lib::write_library(system.fs(), &lib_root, &library);
 
     let mut roots = Vec::new();
     if !modules.is_empty() || file_path.starts_with(MODULE_ROOT) {
