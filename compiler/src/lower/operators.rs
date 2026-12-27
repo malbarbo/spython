@@ -85,6 +85,14 @@ impl Op {
         }
     }
 
+    /// Returns `true` if `name` is a method that `self` calls, `false`
+    /// otherwise: the direct one, the reflected one, or the one of the
+    /// augmented assignment.
+    pub(super) fn has_method(self, name: &str) -> bool {
+        let (direct, reflected) = self.methods();
+        direct == name || reflected == name || self.inplace() == Some(name)
+    }
+
     /// The symbol of the augmented assignment of `self` in the message of
     /// its `TypeError`.
     pub(super) fn inplace_symbol(self) -> Option<String> {
@@ -138,23 +146,6 @@ impl Op {
         }
     }
 }
-
-/// The operators of two operands other than the comparisons.
-pub(super) const OPERATORS: [ast::Operator; 13] = [
-    ast::Operator::Add,
-    ast::Operator::Sub,
-    ast::Operator::Mult,
-    ast::Operator::MatMult,
-    ast::Operator::Div,
-    ast::Operator::Mod,
-    ast::Operator::Pow,
-    ast::Operator::LShift,
-    ast::Operator::RShift,
-    ast::Operator::BitOr,
-    ast::Operator::BitXor,
-    ast::Operator::BitAnd,
-    ast::Operator::FloorDiv,
-];
 
 /// The range of an `int`, which has to fit in 31 bits.
 pub(super) const INT_MIN: i64 = -(1 << 30);
@@ -1093,7 +1084,6 @@ pub(super) fn inplace_method(op: ast::Operator) -> &'static str {
 mod tests {
     use super::*;
     use crate::lower::class::declare::COMPILED_SPECIAL;
-    use crate::lower::special::order_methods;
 
     /// `Op::of_code` gives back each operator from its code.
     #[test]
@@ -1114,22 +1104,12 @@ mod tests {
     /// of the class has every name of the tables of the operators.
     #[test]
     fn compiled_special_has_each_method_of_an_operator() {
-        let operators = OPERATORS;
-        let orders = [
-            CmpOp::Eq,
-            CmpOp::Ne,
-            CmpOp::Lt,
-            CmpOp::Le,
-            CmpOp::Gt,
-            CmpOp::Ge,
-        ];
-        let names = operators
-            .into_iter()
-            .map(arith_methods)
-            .chain(orders.into_iter().filter_map(order_methods))
-            .flat_map(|(name, reflected)| [name, reflected])
-            .chain(operators.into_iter().map(inplace_method));
-        for name in names {
+        let ops = (ARITH.map(Op::Arith).into_iter()).chain(COMPARE.map(Op::Compare));
+        let names = ops.flat_map(|op| {
+            let (name, reflected) = op.methods();
+            [Some(name), Some(reflected), op.inplace()]
+        });
+        for name in names.flatten() {
             assert!(COMPILED_SPECIAL.contains(&name), "{name}");
         }
     }

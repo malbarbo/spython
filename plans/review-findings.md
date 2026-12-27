@@ -942,15 +942,6 @@ is the rest.
   Option<Self>`, with MathFunc, MathFunc2 and FloatFunc2 as variants with data.
   None gives 'this function of math', and an arm that does not match the
   arguments gives the other message. math_unary takes the enum too.
-- **R067**, low, `compiler/src/lower/special.rs:1544`: The 13 arithmetic
-  operators are written in two lists of the same file, in different orders.
-  Also: `compiler/src/lower/special.rs:1694`,
-  `compiler/src/lower/special.rs:1837`, `compiler/src/lower/protocol.rs:174`.
-  Proposal: Delete OPERATORS and use ARITH and COMPARE in the test. Add
-  `Op::has_method(self, name: &str) -> bool` for the direct, the reflected and
-  the inplace method, and call it in may_not_implement over ARITH and COMPARE,
-  and in check_protocol_method over ARITH alone, since the comparisons there
-  are decided by LOWERED_SPECIAL. ARITH becomes pub(super).
 - **R068**, low, `compiler/src/lower/special.rs:478`: special_of and
   special_code each gather the arms of a special method, and special_of repeats
   which arms exist.

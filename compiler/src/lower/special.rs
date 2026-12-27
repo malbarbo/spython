@@ -1313,11 +1313,7 @@ impl Lowering<'_, '_> {
     /// methods of the name keep one result, which holds the singleton.
     pub(super) fn may_not_implement(&self, class: ClassId, name: &str) -> bool {
         let mut ops = (ARITH.map(Op::Arith).into_iter()).chain(COMPARE.map(Op::Compare));
-        let operator = ops.any(|op| {
-            let (direct, reflected) = op.methods();
-            direct == name || reflected == name || op.inplace() == Some(name)
-        });
-        if !operator {
+        if !ops.any(|op| op.has_method(name)) {
             return false;
         }
         let classes = self.classes.borrow();

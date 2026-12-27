@@ -14,7 +14,7 @@ use super::class::declare::is_special;
 use super::class::{Method, MethodKind};
 use super::class_test::PRIMITIVES;
 use super::expr::is_literal;
-use super::operators::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};
+use super::operators::{ARITH, Op, inplace_method, operator_symbol};
 use super::params::{check_type_params, params_of};
 use super::prelude_class::PreludeClass;
 use super::resolve::TypeForm;
@@ -176,10 +176,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(decorator, "this decorator in a Protocol"));
         }
         let name = method.name.as_str();
-        let operator = OPERATORS.into_iter().any(|op| {
-            let (direct, reflected) = arith_methods(op);
-            [direct, reflected, inplace_method(op)].contains(&name)
-        });
+        let operator = (ARITH.into_iter()).any(|op| Op::Arith(op).has_method(name));
         if name.starts_with("__")
             && name.ends_with("__")
             && !LOWERED_SPECIAL.contains(&name)
