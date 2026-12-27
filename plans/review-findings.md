@@ -101,24 +101,6 @@ is the rest.
 
 ## Where the code lives
 
-- **R199**, medium, `compiler/src/lower/class.rs:1`: class.rs (8622 lines) and
-  mod.rs (4202 lines) hold most subjects of the lowering, so the file name no
-  longer says where code is: proposed layout of lower/.
-  Also: `compiler/src/lower/mod.rs:1`, `compiler/src/lower/expr.rs:1`,
-  `compiler/src/lower/prelude.rs:1`, `compiler/src/lower/call.rs:1` and 2 more.
-  Seen: wc gives class.rs 8622 lines, mod.rs 4202, expr.rs 3616, prelude.rs
-  2850, call.rs 1954, special.rs 1855 and tuple.rs 1631. Plan 003 says that
-  lower/ has one file for each subject. class.rs has the table of the classes,
-  their declaration, attributes, slots, repr, calls, __init__, __eq__ and
-  TypedDict, all as methods of Lowering. No plan records the size of the file
-  as a choice. A move does not change the emitted bytes.
-  Proposal: The layout as a guide, one commit for each file that moves, with
-  the bytes of the corpus compared. Start with class/, since it is the largest:
-  table, form, declare, attribute, init, call, text, eq. A method used from a
-  sibling file needs pub(super) or pub(in crate::lower). Decide the small
-  files, such as typed_dict or op, when the code is there, and take the numbers
-  of lines as estimates. Do it after the bugs, and before the changes of types
-  of 31 and 218.
 - **R204**, medium, `compiler/src/lower/expr.rs:571`: A builtin function has
   its name and its arguments in expr.rs and its body in call.rs.
   Also: `compiler/src/lower/expr.rs:475`, `compiler/src/lower/expr.rs:527`,
