@@ -327,6 +327,10 @@ hand, and no other target or job of CI runs it. A command over the workspace
 takes no `--workspace`: the crate `wasm`, which is not a default member,
 turns the feature on for the others.
 
+`scripts/same_modules.sh NEW BASE` runs `make test-rs` and compares the
+modules that the tests write with the ones of an earlier run, for a
+refactor of the compiler that must not change them.
+
 `make coverage` runs the tests of `make test-rs` with the code
 instrumented, in `target/coverage`, and fails when they cover less than
 80% of the lines of the code; `scripts/coverage.sh` sets the minimum.
