@@ -130,10 +130,33 @@ pub(crate) struct SiteRange {
 /// Where the code of the Python frames is in the module.
 pub(crate) struct CodeMap {
     /// The code of each function that runs the code of a Python frame.
-    pub frames: Vec<Range<u32>>,
+    frames: Vec<Range<u32>>,
     /// The code of the frame of the module, the outermost frame.
-    pub module: Range<u32>,
-    pub sites: Vec<SiteRange>,
+    module: Range<u32>,
+    sites: Vec<SiteRange>,
+}
+
+impl CodeMap {
+    /// Returns `true` if the instruction at `offset` runs in a Python
+    /// frame, `false` if it is of a function of the runtime.
+    pub fn in_a_frame(&self, offset: u32) -> bool {
+        self.frames.iter().any(|code| code.contains(&offset))
+    }
+
+    /// Returns `true` if the instruction at `offset` runs in the frame of
+    /// the module, `false` otherwise.
+    pub fn in_the_module(&self, offset: u32) -> bool {
+        self.module.contains(&offset)
+    }
+
+    /// The site that the instruction at `offset` runs at, the innermost of
+    /// the ones around it, and `None` for code without a site.
+    pub fn site(&self, offset: u32) -> Option<SiteId> {
+        (self.sites.iter())
+            .filter(|range| range.start <= offset && offset < range.end)
+            .max_by_key(|range| range.start)
+            .map(|range| range.site)
+    }
 }
 
 impl ModuleState {

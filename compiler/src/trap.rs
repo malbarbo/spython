@@ -52,17 +52,11 @@ impl Module {
         let mut outermost = None;
         for offset in offsets {
             // A function of the runtime has no frame in the traceback.
-            if !self.map.frames.iter().any(|code| code.contains(&offset)) {
+            if !self.map.in_a_frame(offset) {
                 continue;
             }
-            let site = self
-                .map
-                .sites
-                .iter()
-                .filter(|range| range.start <= offset && offset < range.end)
-                .max_by_key(|range| range.start);
             let innermost = outermost.replace(offset).is_none();
-            let Some(site) = site.map(|range| range.site) else {
+            let Some(site) = self.map.site(offset) else {
                 if trap == Trap::Cast && innermost {
                     continue;
                 }
@@ -71,7 +65,7 @@ impl Module {
             let frame = self.sites.get(site.index())?;
             frames.push((frame.line, frame.text.as_str()));
         }
-        if !self.map.module.contains(&outermost?) {
+        if !self.map.in_the_module(outermost?) {
             return None;
         }
         frames.reverse();

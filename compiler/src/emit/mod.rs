@@ -3,7 +3,7 @@
 mod dispatch;
 mod generator;
 mod layout;
-pub(crate) mod module;
+mod module;
 mod repr;
 mod runtime;
 
@@ -20,7 +20,8 @@ use crate::ir::{
 };
 use generator::Generator;
 use layout::HeaderField;
-use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Ins, Label, LocalIdx, ModuleState, TypeIdx};
+pub(crate) use module::CodeMap;
+use module::{FuncIdx, FuncState, GlobalIdx, Ins, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{LinkedFuncs, Reprs, Types};
 use runtime::exc::{CAUGHT, STRUCT, Try};
 use runtime::host::Host;

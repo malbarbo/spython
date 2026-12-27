@@ -135,7 +135,7 @@ pub struct Unsupported {
 pub struct Module {
     /// The module, a WASI command whose `_start` runs the program.
     pub bytes: Vec<u8>,
-    map: emit::module::CodeMap,
+    map: emit::CodeMap,
     sites: Vec<ir::SiteFrame>,
 }
 
