@@ -197,12 +197,14 @@ impl Lowering<'_, '_> {
                 Ok((rep != Rep::None).then(|| (self.hidden_var(rep), rep)))
             })
             .collect::<Result<Vec<Held>, Error>>()?;
-        let split = self.by_reps(self.site(node.range()), [(value, reps)], &|[value]| {
+        let site = self.site(node.range());
+        let split = self.by_reps(site, [(value, reps)], &|[value]| {
             let mut stmts = Vec::new();
             for (var, item) in vars.iter().zip(self.unpacked(target, value, &mut stmts)?) {
                 let rep = var.map_or(Rep::None, |(_, rep)| rep);
+                // A list gives its items as uniform values.
                 let item = self
-                    .coerce(item, rep)
+                    .coerce_or_narrow(item, rep, site)
                     .ok_or_else(|| unsupported(target, "items of two types"))?;
                 stmts.push(match var {
                     Some((var, _)) => Stmt::Assign {

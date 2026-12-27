@@ -1808,6 +1808,16 @@ fn an_unpacking_of_a_union_follows_the_type_of_its_value() {
                 print(a, b)
 
 
+            def i(x: str | list[str] | tuple[str, str]) -> None:
+                a, *b = x
+                print(a, b)
+                a, c = x
+                print(a, c)
+
+
+            i('ab')
+            i(['c', 'd'])
+            i(('e', 'f'))
             f([1, 2])
             f(['a', 'b'])
             g([1, 2, 3])
