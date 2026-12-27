@@ -4,8 +4,9 @@ with the parts of `sre.c` that it calls.
 `_match` keeps the contexts of `SRE(match)` on a stack of its own, as the original does, so a long
 text needs no deep recursion. A position is the index of a code point, and -1 stands for `NULL`.
 A word of the code turns into an `int` by `i32_int`. The bits of a charset stay `I32`s, and
-`u32_int` reads the two widths that may pass 2^31. `MAXREPEAT` is the word -1, and the engine
-compares it by equality before any other test, as the original does. Only a pattern of `bytes`
+`u32_int` reads the two widths that may pass 2^31. The word of the `MAXREPEAT` of CPython is
+`_UNBOUNDED` here, and the engine compares it by equality before any other test, as the original
+does. Only a pattern of `bytes`
 takes `re.LOCALE`, and the compiler has no `bytes`, so the operations of the locale stop the
 program."""
 
@@ -81,7 +82,6 @@ from __spython_prelude__.re_constants import (
     LITERAL_UNI_IGNORE,
     MARK,
     MAX_UNTIL,
-    MAXREPEAT,
     MIN_REPEAT_ONE,
     MIN_UNTIL,
     NEGATE,
@@ -100,6 +100,11 @@ from __spython_prelude__.re_constants import (
     SUCCESS,
 )
 from __spython_prelude__.str import is_alnum, is_line_break, is_space
+
+# The word of the `MAXREPEAT` of CPython, the maximum of a repeat without one, as `i32_int` reads it.
+_UNBOUNDED = -1
+
+_LARGEST_INT = 1073741823
 
 
 class State:
@@ -362,12 +367,12 @@ def _word(code: Array[I32], index: int) -> int:
 
 
 def u32_int(code: Array[I32], index: int) -> int:
-    """The word at `index` as a number without a sign, or `MAXREPEAT` when it is that or more,
+    """The word at `index` as a number without a sign, or the largest `int` when it is more,
     which no text reaches."""
     w = array_get(code, index)
-    if i32_lt_u(w, i32(MAXREPEAT)):
+    if i32_lt_u(w, i32(_LARGEST_INT)):
         return i32_int(w)
-    return MAXREPEAT
+    return _LARGEST_INT
 
 
 def _bit(code: Array[I32], at: int, c: int) -> bool:
@@ -530,13 +535,13 @@ def _charset(code: Array[I32], at: int, ch: int) -> bool:
 
 def _count(state: State, pattern: int, maxcount: int) -> int:
     """`SRE(count)`: How many times the item at `pattern` matches from `state.ptr`, up to
-    `maxcount`, which is -1 for `MAXREPEAT`."""
+    `maxcount`, or with no limit for `_UNBOUNDED`."""
     code = state.code
     string = state.string
     ptr = state.ptr
     end = state.end
 
-    if maxcount != -1 and maxcount < end - ptr:
+    if maxcount != _UNBOUNDED and maxcount < end - ptr:
         end = ptr + maxcount
 
     op = _word(code, pattern)
@@ -1082,7 +1087,7 @@ def _match(state: State, pattern: int, toplevel: bool) -> bool:
                     continue
 
                 most = _word(code, body + 2)
-                if (most == -1 or count < most) and state.ptr != array_get(
+                if (most == _UNBOUNDED or count < most) and state.ptr != array_get(
                     state.rep_last_ptr, u
                 ):
                     # we may have enough matches, but if we can
@@ -1384,7 +1389,7 @@ def _match(state: State, pattern: int, toplevel: bool) -> bool:
 
         elif step == _MIN_REPEAT_ONE_NEXT:
             most = _word(code, pattern + 2)
-            if most == -1 or count <= most:
+            if most == _UNBOUNDED or count <= most:
                 state.ptr = ptr
                 _save(
                     state, pattern, ptr, count, u, lastmark, lastindex, toplevel, jump
@@ -1478,7 +1483,7 @@ def _match(state: State, pattern: int, toplevel: bool) -> bool:
 
             body = array_get(state.rep_pattern, u)
             most = _word(code, body + 2)
-            if (most != -1 and count >= most) or state.ptr == array_get(
+            if (most != _UNBOUNDED and count >= most) or state.ptr == array_get(
                 state.rep_last_ptr, u
             ):
                 ret = False
@@ -1529,7 +1534,7 @@ def _match(state: State, pattern: int, toplevel: bool) -> bool:
 
         elif step == _POSS_REPEAT_MORE:
             most = _word(code, pattern + 2)
-            if (most == -1 or count < most) and state.ptr != ptr:
+            if (most == _UNBOUNDED or count < most) and state.ptr != ptr:
                 lastmark = state.lastmark
                 lastindex = state.lastindex
                 _mark_push(state, lastmark)

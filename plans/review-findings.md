@@ -496,18 +496,6 @@ is the rest.
   Proposal: Rename it to `takes_one_more`, with the docstring 'Takes one more
   item of `it` and drops it. Returns `True` if there was one, `False`
   otherwise.', in iterators.py and tuple.py.
-- **R156**, low, `compiler/prelude/__spython_prelude__/re_engine.py:7`:
-  MAXREPEAT means -1 in the docs of the engine and 1073741823 in its code, so
-  the engine writes the -1 as a bare literal.
-  Also: `compiler/prelude/__spython_prelude__/re_engine.py:363`,
-  `compiler/prelude/__spython_prelude__/re_engine.py:539`,
-  `compiler/prelude/__spython_prelude__/re_engine.py:545`,
-  `compiler/prelude/__spython_prelude__/re_engine.py:1091` and 4 more.
-  Proposal: Add `_UNBOUNDED = -1` with a comment that it is the word of the
-  MAXREPEAT of CPython read by `i32_int`, use it at lines 545, 1091, 1393, 1487
-  and 1538 and in the doc of the count function, and correct the docstring of
-  the module. In `u32_int`, name the bound as the largest `int` and drop the
-  import of MAXREPEAT.
 - **R165**, low, in part, `compiler/prelude/__spython_prelude__/number.py:68`:
   `as_int`, `as_float` and `is_digit` name different rules in different modules
   of the prelude.
