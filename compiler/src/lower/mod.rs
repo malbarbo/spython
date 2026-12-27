@@ -2287,15 +2287,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(())
     }
 
-    /// The `def`s of `defs` other than the overloads, which the program
-    /// never calls.
-    fn implementations(&self, defs: &[&'a ast::StmtFunctionDef]) -> Vec<&'a ast::StmtFunctionDef> {
-        defs.iter()
-            .copied()
-            .filter(|def| !self.is_overload(def))
-            .collect()
-    }
-
     /// Declares the variable of `def`, a `def` inside a function, which
     /// holds a value of the function.
     fn declare_inner(&self, def: &'a ast::StmtFunctionDef) -> Result<(), Error> {
