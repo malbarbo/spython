@@ -349,12 +349,6 @@ is the rest.
   interpreter for RustPython alone. Change the comment of OWN_PACKAGES and the
   doc of check_module too. The join of the two lists stays with its item in
   PENDING.md.
-- **R178**, low, `engine/src/checker.rs:2643`: Two `nested.bindings.clear()` do
-  nothing, and their comments say they stop a report.
-  Also: `engine/src/checker.rs:2644`, `engine/src/checker.rs:2791`,
-  `engine/src/checker.rs:2793`, `engine/src/checker.rs:2587`.
-  Proposal: Delete the two calls and their comments, and say in a doc of
-  add_nested that the bindings of the nested scope do not reach its parent.
 - **R191**, low, `engine/src/check.rs:116`: Comments give reasons of the
   interpreter for code that now serves the compiler, and some are false.
   Also: `engine/src/spython_lib.rs:1`, `cli/src/main.rs:34`,

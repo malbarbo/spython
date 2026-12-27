@@ -120,6 +120,8 @@ impl<'a> Scope<'a> {
             .chain(past_class)
     }
 
+    /// Adds what `nested` reads from this scope. Its own bindings, such as the
+    /// targets of a comprehension, stay out of this one, except a walrus.
     fn add_nested(&mut self, mut nested: Scope<'a>) {
         for (name, range) in std::mem::take(&mut nested.escaped) {
             if self.kind == ScopeKind::Comprehension {
@@ -176,8 +178,6 @@ impl<'a> Scope<'a> {
         for part in parts {
             nested.visit_expr(part);
         }
-        // The targets of a comprehension are not variables the check reports.
-        nested.bindings.clear();
         self.add_nested(nested);
     }
 }
@@ -324,9 +324,6 @@ impl<'a> Visitor<'a> for Scope<'a> {
                     self.visit_parameters_of(parameters, &mut nested);
                 }
                 nested.visit_expr(&lambda.body);
-                // A lambda binds only its parameters, which are not variables
-                // the check reports.
-                nested.bindings.clear();
                 self.add_nested(nested);
             }
             Expr::ListComp(c) => self.visit_comprehension_scope(&c.generators, &[&c.elt]),
