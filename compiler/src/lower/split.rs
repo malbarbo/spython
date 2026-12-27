@@ -240,11 +240,10 @@ impl Lowering<'_, '_> {
         values: Vec<(TextRange, Expr)>,
         lower: impl FnOnce() -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let ranges: Vec<TextRange> = values.iter().map(|(range, _)| *range).collect();
         let once = values
             .into_iter()
             .map(|(range, value)| (range, Substitute::Once(value)));
-        let (value, unread) = self.with_substitutes(once.collect(), &ranges, lower);
+        let (value, unread) = self.with_substitutes(once.collect(), lower);
         let value = value?;
         if unread {
             return Err(unsupported(node, "this code on a value of a union"));
@@ -261,18 +260,18 @@ impl Lowering<'_, '_> {
         lower: impl FnOnce() -> T,
     ) -> T {
         let locals = (ranges.iter()).map(|range| (*range, Substitute::Local(var, rep)));
-        self.with_substitutes(locals.collect(), ranges, lower).0
+        self.with_substitutes(locals.collect(), lower).0
     }
 
-    /// What `lower` gives with `added`, the substitutes of the nodes at
-    /// `ranges`, in the list, and whether one of them is there after it. No
+    /// What `lower` gives with `added`, the substitutes of the nodes at some
+    /// ranges, in the list, and whether one of them is there after it. No
     /// one stays there.
     fn with_substitutes<T>(
         &self,
         added: Vec<(TextRange, Substitute)>,
-        ranges: &[TextRange],
         lower: impl FnOnce() -> T,
     ) -> (T, bool) {
+        let ranges: Vec<TextRange> = added.iter().map(|(range, _)| *range).collect();
         self.context.substitutes.0.borrow_mut().extend(added);
         let value = lower();
         let mut substitutes = self.context.substitutes.0.borrow_mut();
