@@ -518,15 +518,22 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The function that gives the `str`, or the `repr` when `repr` is
+    /// `true`, of a value of `rep`, an object, or an object or `None`, and
+    /// `None` for the other reps.
+    pub(in crate::lower) fn object_str_or_repr(&self, rep: Rep, repr: bool) -> Option<FuncId> {
+        match rep {
+            Rep::Object(class) => Some(self.class_str_or_repr(class, repr)),
+            Rep::ObjectOrNone(class) => Some(self.or_none_str_or_repr(class, repr)),
+            _ => None,
+        }
+    }
+
+    /// The function that gives the `str`, or the `repr` when `repr` is
     /// `true`, of an object of `class` or `None`. The function has no
     /// frame, and the conversion of the object has the frame of the call.
-    pub(in crate::lower) fn or_none_str_or_repr(
-        &self,
-        class: ClassId,
-        repr: bool,
-    ) -> Result<FuncId, Error> {
+    fn or_none_str_or_repr(&self, class: ClassId, repr: bool) -> FuncId {
         if let Some(func) = *self.classes.borrow_mut().get_mut(class).funcs.or_none(repr) {
-            return Ok(func);
+            return func;
         }
         let convert = self.class_str_or_repr(class, repr);
         let param = || param(0, Rep::ObjectOrNone(class));
@@ -545,6 +552,6 @@ impl<'a> Lowering<'a, '_> {
         }))];
         let func = self.generated(vec![Rep::ObjectOrNone(class)], Rep::Str, body);
         *self.classes.borrow_mut().get_mut(class).funcs.or_none(repr) = Some(func);
-        Ok(func)
+        func
     }
 }

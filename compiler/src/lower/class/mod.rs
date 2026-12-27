@@ -820,6 +820,9 @@ pub(super) struct ClassFuncs {
     /// The method of each order of an object of a dataclass with an order,
     /// once a comparison needs it.
     pub orders: HashMap<CmpOp, FuncId>,
+    /// The function that compares two objects of a dataclass with
+    /// subclasses, once a comparison needs it.
+    pub objects_eq: Option<FuncId>,
     /// The function that compares two values of a dataclass that may be
     /// `None`, once a comparison needs it.
     pub eq_or_none: Option<FuncId>,

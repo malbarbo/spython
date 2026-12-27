@@ -469,11 +469,11 @@ impl Reprs {
                     continue;
                 }
                 let absent = match rep {
-                    Rep::Str => Absent::Null,
+                    Rep::Str | Rep::Object(_) => Absent::Null,
                     Rep::Int => self.int.absent(),
                     // `False` and `True` are 0 and 1.
                     Rep::Bool => Absent::I32(2),
-                    Rep::StrOrNone | Rep::Uniform | Rep::Object(_) | Rep::ObjectOrNone(_) => {
+                    Rep::StrOrNone | Rep::Uniform | Rep::ObjectOrNone(_) => {
                         let ty = self.local_type(rep).expect("a field has a value");
                         Absent::Sentinel(
                             *sentinels.entry(ty).or_insert_with(|| self.sentinel(m, rep)),
@@ -505,7 +505,7 @@ impl Reprs {
                 self.header(&mut ins, None);
                 ins.struct_new(self.layout.root());
             }
-            Rep::Object(class) | Rep::ObjectOrNone(class) => {
+            Rep::ObjectOrNone(class) => {
                 self.header(&mut ins, Some(class));
                 for (ty, _) in self.empty_fields.get(class.index()).expect("a class") {
                     zero(&mut ins, *ty, str);
@@ -2699,14 +2699,18 @@ impl Reprs {
                 self.str.literal(m, f, "None");
                 self.str.write(f);
             }
-            Rep::Object(class) | Rep::ObjectOrNone(class) => {
+            Rep::Object(class) => {
+                f.ins().call(self.class_str(class));
+                self.str.write(f);
+            }
+            Rep::ObjectOrNone(class) => {
                 let value = f.temp(self.class(class).ref_to(true));
                 f.ins().local_tee(value).ref_is_null();
                 f.if_(BlockType::Empty);
                 self.write(m, f, Rep::None);
                 f.else_();
-                f.ins().local_get(value).call(self.class_str(class));
-                self.str.write(f);
+                f.ins().local_get(value);
+                self.write(m, f, Rep::Object(class));
                 f.end();
                 f.free(value);
             }

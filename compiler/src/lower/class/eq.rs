@@ -214,18 +214,19 @@ impl Lowering<'_, '_> {
         if let (Some(a), Some(b)) = (left.rep().class(), right.rep().class())
             && a == b
         {
-            let rep = Rep::ObjectOrNone(a);
-            let coerced = |value| self.coerce(value, rep).expect("an object or None");
-            return Ok(generated_call(
-                self.eq_or_none(a)?,
-                vec![coerced(left), coerced(right)],
-                Rep::Bool,
-                site,
-            ));
+            let object = Rep::Object(a);
+            let (func, operands) = if left.rep() == object && right.rep() == object {
+                (self.objects_eq(a)?, vec![left, right])
+            } else {
+                let rep = Rep::ObjectOrNone(a);
+                let coerced = |value| self.coerce(value, rep).expect("an object or None");
+                (self.eq_or_none(a)?, vec![coerced(left), coerced(right)])
+            };
+            return Ok(generated_call(func, operands, Rep::Bool, site));
         }
         let eqs = classes
             .into_iter()
-            .map(|class| Ok((class, self.eq_or_none(class)?)))
+            .map(|class| Ok((class, self.objects_eq(class)?)))
             .collect::<Result<_, Error>>()?;
         let uniform = |value| Box::new(self.uniform(value));
         Ok(Expr::UniformEq {
@@ -315,70 +316,75 @@ impl Lowering<'_, '_> {
         Ok(Expr::compare(ours, CmpOp::Eq, theirs))
     }
 
+    /// The function that compares two objects of `class`, a dataclass, or
+    /// of a subclass. The `__eq__` of the class of an object compares it
+    /// with another object of the same class. Objects of two classes are
+    /// equal when they are the same object, since the `__eq__` of each gives
+    /// `NotImplemented`. The function of a class with subclasses has no
+    /// frame.
+    fn objects_eq(&self, class: ClassId) -> Result<FuncId, Error> {
+        let classes = self.descendants(class);
+        if let [only] = *classes {
+            return self.class_eq(only);
+        }
+        if let Some(func) = self.classes.borrow().get(class).funcs.objects_eq {
+            return Ok(func);
+        }
+        let arms = (classes.into_iter())
+            .map(|exact| Ok((exact, (exact, self.class_eq(exact)?))))
+            .collect::<Result<Vec<_>, Error>>()?;
+        let object = Rep::Object(class);
+        let param = |i| param(i, object);
+        let switch = switch(
+            || param(0),
+            arms,
+            |(exact, eq), a| {
+                vec![if_exact(
+                    || param(1),
+                    exact,
+                    |b| {
+                        vec![Stmt::Return(Some(generated_call(
+                            eq,
+                            vec![a, b],
+                            Rep::Bool,
+                            Site::Caller,
+                        )))]
+                    },
+                )]
+            },
+        );
+        let same = Expr::Is(Box::new(param(0)), Box::new(param(1)));
+        let body = vec![switch, Stmt::Return(Some(same))];
+        let func = self.generated(vec![object, object], Rep::Bool, body);
+        self.classes.borrow_mut().get_mut(class).funcs.objects_eq = Some(func);
+        Ok(func)
+    }
+
     /// The function that compares two values of `class`, a dataclass, that
-    /// may be `None`. A value is equal to `None` when it is `None`, and the
-    /// `__eq__` of the class of an object compares it with another object
-    /// of the same class. Objects of two classes are equal when they are
-    /// the same object, since the `__eq__` of each gives `NotImplemented`.
-    /// The function has no frame.
+    /// may be `None`. A value is equal to `None` when it is `None`, and
+    /// [`Self::objects_eq`] compares two objects. The function has no frame.
     fn eq_or_none(&self, class: ClassId) -> Result<FuncId, Error> {
         if let Some(func) = self.classes.borrow().get(class).funcs.eq_or_none {
             return Ok(func);
         }
-        let param = |i| param(i, Rep::ObjectOrNone(class));
-        let narrow = |i| Expr::Narrow {
+        let or_none = Rep::ObjectOrNone(class);
+        let param = |i| param(i, or_none);
+        let is_none = |i| Expr::IsNone(Box::new(param(i)));
+        let object = |i| Expr::Narrow {
             value: Box::new(param(i)),
             rep: Rep::Object(class),
         };
-        let mut body = vec![Stmt::If {
-            cond: Expr::logic(
-                LogicOp::Or,
-                Expr::IsNone(Box::new(param(0))),
-                Expr::IsNone(Box::new(param(1))),
-            ),
-            then: vec![Stmt::Return(Some(Expr::Is(
-                Box::new(param(0)),
-                Box::new(param(1)),
-            )))],
-            else_: Vec::new(),
-        }];
-        let classes = self.descendants(class);
-        if let [only] = *classes {
-            let eq = self.class_eq(only)?;
-            body.push(Stmt::Return(Some(generated_call(
-                eq,
-                vec![narrow(0), narrow(1)],
+        let body = Expr::IfElse {
+            cond: Box::new(Expr::logic(LogicOp::Or, is_none(0), is_none(1))),
+            then: Box::new(Expr::Is(Box::new(param(0)), Box::new(param(1)))),
+            else_: Box::new(generated_call(
+                self.objects_eq(class)?,
+                vec![object(0), object(1)],
                 Rep::Bool,
                 Site::Caller,
-            ))));
-        } else {
-            let arms = (classes.into_iter())
-                .map(|exact| Ok((exact, (exact, self.class_eq(exact)?))))
-                .collect::<Result<Vec<_>, Error>>()?;
-            body.push(switch(
-                || narrow(0),
-                arms,
-                |(exact, eq), a| {
-                    vec![if_exact(
-                        || narrow(1),
-                        exact,
-                        |b| {
-                            vec![Stmt::Return(Some(generated_call(
-                                eq,
-                                vec![a, b],
-                                Rep::Bool,
-                                Site::Caller,
-                            )))]
-                        },
-                    )]
-                },
-            ));
-            body.push(Stmt::Return(Some(Expr::Is(
-                Box::new(param(0)),
-                Box::new(param(1)),
-            ))));
-        }
-        let or_none = Rep::ObjectOrNone(class);
+            )),
+        };
+        let body = vec![Stmt::Return(Some(body))];
         let func = self.generated(vec![or_none, or_none], Rep::Bool, body);
         self.classes.borrow_mut().get_mut(class).funcs.eq_or_none = Some(func);
         Ok(func)

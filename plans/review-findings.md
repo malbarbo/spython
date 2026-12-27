@@ -1023,17 +1023,6 @@ is the rest.
   limit the last bit to the functions of `unary!` and f64_atan2, and say that
   nextafter, ldexp, fma, ulp and remainder are exact. Change the line of
   compiler/builtins/ in AGENTS.md with it.
-- **R228**, low, `compiler/src/ir.rs:807`: The docs disagree on whether a value
-  of `Rep::Object` may be null.
-  Also: `compiler/src/emit/repr/mod.rs:1391`,
-  `compiler/src/emit/dispatch.rs:148`, `compiler/src/emit/dispatch.rs:102`,
-  `compiler/src/lower/class.rs:6728` and 1 more.
-  Proposal: State at Rep::Object in ir.rs that a value is never null, except
-  the operand of Expr::NotNone, which or_null makes with a Narrow from
-  ObjectOrNone. Correct the comments listed. In a separate commit, check with
-  an assertion that no null reaches dataclass_eq, repr_at and the write of an
-  object, then let a Rep::Object skip the *_or_none function and the null test
-  there.
 - **R264**, low, `PENDING.md:43`: PENDING.md lists as open several cases that
   the compiler already runs as CPython.
   Also: `PENDING.md:60`, `PENDING.md:106`, `PENDING.md:150`, `PENDING.md:171`

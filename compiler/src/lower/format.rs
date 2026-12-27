@@ -325,7 +325,7 @@ impl Lowering<'_, '_> {
             Rep::Object(_) | Rep::ObjectOrNone(_) => {
                 self.shape_without_function(node, range, false)?;
                 let func = self
-                    .object_str(lowered.rep())?
+                    .object_str_or_repr(lowered.rep(), false)
                     .expect("the str of an object");
                 Ok(generated_call(
                     func,
@@ -334,17 +334,6 @@ impl Lowering<'_, '_> {
                     self.site(range),
                 ))
             }
-        }
-    }
-
-    /// The function that gives the `str` of a value of `rep`, for an object
-    /// or an object or `None`, and `None` for the other reps.
-    pub(super) fn object_str(&self, rep: Rep) -> Result<Option<FuncId>, Error> {
-        match rep {
-            Rep::Object(class) | Rep::ObjectOrNone(class) => {
-                self.or_none_str_or_repr(class, false).map(Some)
-            }
-            _ => Ok(None),
         }
     }
 }

@@ -287,6 +287,9 @@ In each step the renames come last.
     - R228, in two commits: the comments first. Then the tests of null of an
       object go away, which gives fewer bytes. A null that still got there would
       be a raw trap of V8, so the tests of commit 973a49c6 run on it first.
+      An assertion in each place found no null in the 2094 tests of the
+      compiler. A field without a value of an object is null now, with no object
+      of its own to mark it.
 16. The representations of the emitter: R025, R116, R118, R119, R121, R122,
     R123, R124, R125, R126, R127, R215, R251.
     - R215 moves code, so it comes after R123, R125, R126 and R127, which
