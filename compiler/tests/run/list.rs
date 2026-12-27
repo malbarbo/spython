@@ -1310,6 +1310,47 @@ fn radd_comes_before_the_items_of_an_iterable() {
     );
 }
 
+/// The static type of the operand has no `__iter__`, which a subclass of it
+/// has, and CPython takes the items after the `NotImplemented`.
+#[test]
+fn a_list_of_a_protocol_and_an_object_with_iter_in_a_subclass_stop() {
+    let output = run(
+        "a_list_of_a_protocol_and_an_object_with_iter_in_a_subclass_stop",
+        indoc! {"
+            from typing import Iterator, Protocol
+
+
+            class HasLen(Protocol):
+                def __len__(self) -> int: ...
+
+
+            class A:
+                def __radd__(self, other: HasLen) -> HasLen:
+                    return NotImplemented
+
+
+            class B(A):
+                def __iter__(self) -> Iterator[int]:
+                    return iter([1])
+
+
+            def f(p: HasLen, a: A) -> None:
+                p += a
+                print(len(p))
+
+
+            f([1], B())
+        "},
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.ends_with(
+            "spython: the wasmgc backend does not support += of a list and an object of a type without __iter__\n"
+        ),
+        "{stderr}"
+    );
+}
+
 #[test]
 fn a_list_times_an_int_repeats_its_items() {
     same_as_cpython(
