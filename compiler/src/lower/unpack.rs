@@ -62,7 +62,7 @@ impl Lowering<'_, '_> {
             return self.unpack_union(target, node, value, reps);
         }
         let value = match self.is_other_iterable(&value) {
-            true => self.program_items(target, (node, value))?,
+            true => self.iterated_items(target, (node, value))?,
             false => value,
         };
         self.assign_to(target, value)
@@ -264,7 +264,7 @@ impl Lowering<'_, '_> {
             if !matches!(value.rep(), Rep::Object(_)) {
                 return Err(unsupported(target, "an unpacking of a value of this type"));
             }
-            value = self.program_items(target, (target, value))?;
+            value = self.iterated_items(target, (target, value))?;
         }
         let rep = value.rep();
         let held = self.reread(stmts, value);
@@ -289,7 +289,7 @@ impl Lowering<'_, '_> {
     /// other than a tuple, a list or a `str`, that `target` takes. A count
     /// of items that does not fit the targets raises `ValueError` at
     /// `target`.
-    fn program_items(
+    fn iterated_items(
         &self,
         target: &ast::Expr,
         (node, value): (&ast::Expr, Expr),
@@ -374,7 +374,7 @@ impl Lowering<'_, '_> {
             let list = self
                 .starred_list(star)
                 .ok_or_else(|| self.unsupported_type(star, "a starred target of this type"))?;
-            let item = self.list_item_of(Rep::Object(list)).expect("a list");
+            let item = self.list_item_rep(Rep::Object(list)).expect("a list");
             let rest = (before..reps.len() - after)
                 .map(|i| {
                     self.coerce(field(i), item)
@@ -436,12 +436,12 @@ impl Lowering<'_, '_> {
             Sequence::Tuple(class) => Expr::Item {
                 array: Box::new(self.any_tuple_items(held.read(), class)),
                 index: Box::new(index),
-                rep: self.any_tuple_item(class),
+                rep: self.any_tuple_item_rep(class),
             },
             Sequence::List(class) => Expr::Item {
                 array: Box::new(self.list_field(held.read(), class, "items")),
                 index: Box::new(index),
-                rep: self.list_item_of(Rep::Object(class)).expect("a list"),
+                rep: self.list_item_rep(Rep::Object(class)).expect("a list"),
             },
             Sequence::Str => Expr::Index {
                 value: Box::new(held.read()),

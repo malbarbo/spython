@@ -303,8 +303,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 None => match self.rep_of(expr_shape(self.model(), *iter)) {
                     Some(Rep::Str) => Some(Rep::Str),
                     Some(rep) => self
-                        .list_item_of(rep)
-                        .or_else(|| self.iterator_item(rep))
+                        .list_item_rep(rep)
+                        .or_else(|| self.iterator_item_rep(rep))
                         .or_else(|| self.rep_of(self.iterated_shape(iter))),
                     None => None,
                 },
@@ -439,7 +439,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Shape::Tuple(items) => Some(Shape::Union(items)),
             Shape::Str | Shape::StrLit(_) => Some(Shape::Str),
             Shape::Instance(class, args) => match self.structural_kind(&class) {
-                Some(kind) => structural::loop_item(kind, args),
+                Some(kind) => structural::loop_item_shape(kind, args),
                 None => (self.iterator_item_shape(&class, args))
                     .or_else(|| self.program_item_shape(&class))
                     .or_else(|| self.protocol_item_shape(&class)),

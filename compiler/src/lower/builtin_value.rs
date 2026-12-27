@@ -351,7 +351,7 @@ impl<'a> Lowering<'a, '_> {
         let unit = self
             .prelude_unit("values")
             .expect("a module of the prelude");
-        let item = item.map(|item| self.value_item(item));
+        let item = item.map(|item| self.value_item_shape(item));
         let rep = item.clone().and_then(|item| self.rep_of(Some(item)));
         let typed = item.as_ref().and_then(type_name);
         let names = std::iter::once(format!("{builtin}_value"))
@@ -378,7 +378,7 @@ impl<'a> Lowering<'a, '_> {
     /// first, or `float` when one is a `float`, since an `int` and a
     /// `float` have the same rep and the function for a `float` takes an
     /// `int` too.
-    fn value_item(&self, item: Shape) -> Shape {
+    fn value_item_shape(&self, item: Shape) -> Shape {
         let Shape::Union(shapes) = &item else {
             return item;
         };

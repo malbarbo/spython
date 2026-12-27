@@ -931,31 +931,6 @@ is the rest.
   for `re`'s error by design.
   Joined: R092, The functions that create and raise exceptions have names that
   do not tell them apart, and call a class `object`.
-- **R249**, low, in part, `compiler/src/lower/mod.rs:1948`: The functions about
-  the items of an iterable give a type, a rep or an expression, and the name
-  does not say which.
-  Also: `compiler/src/lower/mod.rs:1954`, `compiler/src/lower/mod.rs:1824`,
-  `compiler/src/lower/mod.rs:1839`, `compiler/src/lower/mod.rs:3574` and 11
-  more.
-  Seen: The mixed names are there: `value_item`, `values_item`, `loop_item` and
-  `item_of` give a Shape, `list_item_of`, `iterator_item`, `program_item` and
-  `copy_item` give a Rep, and `program_items` of unpack.rs is not about a class
-  of the program. Each has a doc that says what it gives, and the result type
-  stops a confusion between Shape and Rep. The real cost is `item_of` beside
-  `iterated_shape`. `list(map(str, C))` with an Enum `C` is refused with "this
-  builtin as a value", since `map` asks `item_of`, which gives None for the
-  class of an Enum. `min`, `enumerate`, `zip`, `filter(None, C)`, unpacking and
-  `map` with a lambda over an Enum work. While probing this I met another
-  problem, not in this finding: `print(*C)` with an Enum `C` of two members
-  ends in a wasm trap (`RuntimeError: unreachable`), where CPython prints `C.A
-  C.B`. `[*C]` and `g(*C)` with `def g(*xs: object)` work.
-  Proposal: First make the callers of `item_of(node)` in iterators.rs,
-  consumer.rs, math.rs and prelude.rs use `iterated_shape`, made `pub(super)`,
-  and delete `item_of`, with a test of `list(map(str, C))`. Then rename the few
-  that mislead: `program_items` to `iterated_items`, `list_item_of`,
-  `iterator_item`, `program_item` and `copy_item` to names in `_item_rep`, and
-  `value_item`, `values_item` and `loop_item` to names in `_item_shape`. Treat
-  the trap of `print(*C)` as a bug of its own, with a test.
 - **R251**, low, in part, `compiler/src/emit/repr/mod.rs:65`: The emitter calls
   a representation Repr, the rest of the compiler calls it Rep, and repr is
   also the function of Python in the same type.

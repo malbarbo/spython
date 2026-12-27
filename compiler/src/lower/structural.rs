@@ -108,7 +108,7 @@ impl Kind {
 
 /// The items of a value of a structural type, as the `for` gives them, from
 /// `args`, the types of the type.
-pub(super) fn loop_item(kind: Kind, mut args: Vec<Shape>) -> Option<Shape> {
+pub(super) fn loop_item_shape(kind: Kind, mut args: Vec<Shape>) -> Option<Shape> {
     match kind {
         Kind::ItemsView => Some(Shape::Tuple(args)),
         _ => (!args.is_empty()).then(|| args.swap_remove(0)),
@@ -248,7 +248,7 @@ impl Lowering<'_, '_> {
             return None;
         };
         let kind = self.structural_kind(&class)?;
-        let item = self.type_arg(loop_item(kind, args.clone())?)?;
+        let item = self.type_arg(loop_item_shape(kind, args.clone())?)?;
         // Only a `yield from` reads the other types of a `Generator`.
         let count = if kind == Kind::Iterator {
             1
@@ -1016,12 +1016,12 @@ impl Lowering<'_, '_> {
         if self.program_method(class, name).is_some() {
             // The checker gives no item to an `__iter__` that gives a value
             // of an unknown type, which may hold any item.
-            return (self.program_item(class, name == "__next__"))
+            return (self.program_item_rep(class, name == "__next__"))
                 .is_none_or(|from| self.checker_may_widen(item.rep, from));
         }
         let items = match self.is_fixed_tuple(class) {
             true => self.field_reps(class),
-            false => match self.iterator_item(Rep::Object(class)) {
+            false => match self.iterator_item_rep(Rep::Object(class)) {
                 Some(from) => vec![from],
                 None => return false,
             },
@@ -1060,7 +1060,7 @@ impl Lowering<'_, '_> {
         if self.is_tuple_like(to) && self.is_tuple_like(from) {
             let items = |class| match self.is_fixed_tuple(class) {
                 true => self.field_reps(class),
-                false => vec![self.any_tuple_item(class)],
+                false => vec![self.any_tuple_item_rep(class)],
             };
             let (to_items, from_items) = (items(to), items(from));
             if self.is_fixed_tuple(to) && self.is_fixed_tuple(from) {
@@ -1074,7 +1074,7 @@ impl Lowering<'_, '_> {
         }
         if self.is_iterator(from) && self.is_prelude_class(to, PreludeClass::Iter) {
             let item = self.copy_args(to).map(|mut args| args.remove(0).rep);
-            let from = self.iterator_item(Rep::Object(from));
+            let from = self.iterator_item_rep(Rep::Object(from));
             return item
                 .zip(from)
                 .is_some_and(|(to, from)| self.checker_may_widen(to, from));

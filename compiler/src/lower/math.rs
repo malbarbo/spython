@@ -268,7 +268,7 @@ impl<'a> Lowering<'a, '_> {
     /// from a list of the coordinates.
     fn hypot(&self, call: &ast::ExprCall, args: &[ast::Expr]) -> Result<Expr, Error> {
         let list = self.prelude_class(PreludeClass::List);
-        let item = self.list_item_of(Rep::Object(list)).expect("a list");
+        let item = self.list_item_rep(Rep::Object(list)).expect("a list");
         let items = args
             .iter()
             .map(|arg| {

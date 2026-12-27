@@ -71,7 +71,7 @@ impl Lowering<'_, '_> {
     }
 
     /// The rep of the items of a tuple of `class`, a `Tuple`.
-    pub(super) fn any_tuple_item(&self, class: ClassId) -> Rep {
+    pub(super) fn any_tuple_item_rep(&self, class: ClassId) -> Rep {
         self.copy_args(class)
             .and_then(|args| args.first().map(|arg| arg.rep))
             .expect("a copy of Tuple")
@@ -415,7 +415,7 @@ impl Lowering<'_, '_> {
         match rep {
             Rep::Object(class) if self.is_fixed_tuple(class) => Some(self.field_reps(class)),
             Rep::Object(class) if self.any_tuple_or_none(rep).is_some() => {
-                Some(vec![self.any_tuple_item(class); count])
+                Some(vec![self.any_tuple_item_rep(class); count])
             }
             _ => None,
         }
@@ -757,7 +757,7 @@ impl Lowering<'_, '_> {
         let body = match (self.is_fixed_tuple(class), self.is_fixed_tuple(target)) {
             (true, true) => self.fields_conversion(class, target),
             (true, false) => self
-                .items_of_fields(class, self.any_tuple_item(target))
+                .items_of_fields(class, self.any_tuple_item_rep(target))
                 .map(|items| {
                     let array = self.any_tuple_array(target);
                     vec![Stmt::Return(Some(
@@ -803,7 +803,7 @@ impl Lowering<'_, '_> {
     /// type `tuple[int, int]` after `t = (1, 2)`, and a tuple of another
     /// length is a type that does not hold, which stops the program.
     fn length_conversion(&self, class: ClassId, target: ClassId) -> Option<Vec<Stmt>> {
-        let item = self.any_tuple_item(class);
+        let item = self.any_tuple_item_rep(class);
         let items = || self.any_tuple_items(param(0, Rep::Object(class)), class);
         let reps = self.field_reps(target);
         let fields = reps

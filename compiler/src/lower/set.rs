@@ -725,7 +725,8 @@ impl Lowering<'_, '_> {
             .filter(|class| self.is_prelude_class(*class, PreludeClass::DictKeys));
         match keys {
             Some(class)
-                if self.iterator_item(value.rep()) == self.iterator_item(Rep::Object(set)) =>
+                if self.iterator_item_rep(value.rep())
+                    == self.iterator_item_rep(Rep::Object(set)) =>
             {
                 let source = self
                     .method_func(class, "source")
@@ -816,8 +817,8 @@ impl Lowering<'_, '_> {
     /// `set` or a `dict`, as an [`Other`].
     fn set_other(&self, set: ClassId, (arg, value): (&ast::Expr, Expr)) -> Result<Other, Error> {
         let site = self.site(arg.range());
-        let items = self.iterator_item(Rep::Object(set));
-        let same_items = || self.iterator_item(value.rep()) == items;
+        let items = self.iterator_item_rep(Rep::Object(set));
+        let same_items = || self.iterator_item_rep(value.rep()) == items;
         Ok(match value.rep().class() {
             Some(other) if self.is_prelude_class(other, PreludeClass::Set) && same_items() => {
                 Other::Set(value)
@@ -946,7 +947,7 @@ impl Lowering<'_, '_> {
         elts: &[ast::Expr],
         site: Site,
     ) -> Result<Expr, Error> {
-        let item = self.iterator_item(Rep::Object(class)).expect("a set");
+        let item = self.iterator_item_rep(Rep::Object(class)).expect("a set");
         let add = self.method_func(class, "add").expect("Set has add");
         let put_item = |set, elt: &ast::Expr| {
             let value = self.literal_item(elt, item)?;

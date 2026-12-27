@@ -56,7 +56,7 @@ impl Lowering<'_, '_> {
         elts: &[ast::Expr],
         site: Site,
     ) -> Result<Expr, Error> {
-        let item = self.list_item_of(Rep::Object(class)).expect("a list");
+        let item = self.list_item_rep(Rep::Object(class)).expect("a list");
         let (before, after) = elts.split_at(first_starred(elts));
         let items = before
             .iter()
@@ -90,7 +90,7 @@ impl Lowering<'_, '_> {
         (iter_site, site): (Site, Site),
     ) -> Result<(), Error> {
         let class = list.1.class().expect("a list");
-        let item = self.list_item_of(list.1).expect("a list");
+        let item = self.list_item_rep(list.1).expect("a list");
         let put = |name, value| {
             let method = self.method_func(class, name).expect("a method of List");
             Stmt::Expr(self.call_own(method, read(list), vec![value], site))
@@ -430,7 +430,7 @@ impl Lowering<'_, '_> {
 
     /// The rep of each item of a list of `rep`, which may hold `None` too,
     /// and `None` for a rep of another type.
-    pub(super) fn list_item_of(&self, rep: Rep) -> Option<Rep> {
+    pub(super) fn list_item_rep(&self, rep: Rep) -> Option<Rep> {
         let args = self.copy_args(self.list_or_none(rep)?)?;
         Some(args.first().expect("the type of the items").rep)
     }

@@ -612,7 +612,7 @@ impl<'a> Lowering<'a, '_> {
                 let item = Expr::Item {
                     array: field("items"),
                     index: read(index, Rep::Int),
-                    rep: self.list_item_of(rep).expect("a list"),
+                    rep: self.list_item_rep(rep).expect("a list"),
                 };
                 (item, *field("length"))
             }
@@ -621,7 +621,7 @@ impl<'a> Lowering<'a, '_> {
                 let item = Expr::Item {
                     array: Box::new(items()),
                     index: read(index, Rep::Int),
-                    rep: self.any_tuple_item(class),
+                    rep: self.any_tuple_item_rep(class),
                 };
                 (item, Expr::ArrayLen(Box::new(items())))
             }

@@ -630,7 +630,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let item = match rest_items {
                     RestItems::Own => item,
                     RestItems::OfTuple => self
-                        .coerce_item(item, self.any_tuple_item(self.rest_class(sig, rest)))
+                        .coerce_item(item, self.any_tuple_item_rep(self.rest_class(sig, rest)))
                         .ok_or_else(|| {
                             self.unsupported_type(arg.value(), "an argument of this type")
                         })?,
@@ -745,7 +745,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // signature of a copy may leave it out.
             let func = func()?;
             let class = self.rest_class(self.funcs.borrow().get(func), rest);
-            let item = self.any_tuple_item(class);
+            let item = self.any_tuple_item_rep(class);
             for arg in args.rest_mut() {
                 let value = std::mem::replace(arg, Expr::None);
                 *arg = self
@@ -792,9 +792,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             && sig.def.is_some()
             && sig.cls.is_none()
             && sig.rest_items.is_none()
-            && sig
-                .rest()
-                .is_some_and(|rest| self.any_tuple_item(self.rest_class(sig, rest)) == Rep::Uniform)
+            && sig.rest().is_some_and(|rest| {
+                self.any_tuple_item_rep(self.rest_class(sig, rest)) == Rep::Uniform
+            })
     }
 
     /// The class of the tuple of `*args`, the parameter `rest` of `sig`.

@@ -12,7 +12,7 @@ use super::prelude_class::PreludeClass;
 use super::shapes::{
     ClassId as CheckerClass, Shape, expr_shape, function_info, is_builtins, is_module,
 };
-use super::structural::{Kind, Method, Structure, loop_item};
+use super::structural::{Kind, Method, Structure, loop_item_shape};
 use super::{Lowering, class, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -84,20 +84,20 @@ impl<'a> Lowering<'a, '_> {
             | PreludeClass::Zip4
             | PreludeClass::Zip5
             | PreludeClass::DictValues => args.pop(),
-            PreludeClass::DictItems => loop_item(Kind::ItemsView, args),
-            _ => loop_item(Kind::Iterable, args),
+            PreludeClass::DictItems => loop_item_shape(Kind::ItemsView, args),
+            _ => loop_item_shape(Kind::Iterable, args),
         }
     }
 
     /// The rep of the items of an iterator of `rep`, and `None` for a rep of
     /// another type.
-    pub(super) fn iterator_item(&self, rep: Rep) -> Option<Rep> {
+    pub(super) fn iterator_item_rep(&self, rep: Rep) -> Option<Rep> {
         let Rep::Object(class) = rep else {
             return None;
         };
         if let Some(iter) = self.own_iter(class) {
             let it = self.funcs.borrow().get(iter).ret;
-            return self.iterator_item(it);
+            return self.iterator_item_rep(it);
         }
         if !self.is_iterator(class) {
             return None;
@@ -636,7 +636,7 @@ impl<'a> Lowering<'a, '_> {
     /// The rep of the items of an object of `class`, a class of the
     /// program, that its `__next__` gives when `next` is `true`, and that
     /// a `for` takes otherwise.
-    pub(super) fn program_item(&self, class: ClassId, next: bool) -> Option<Rep> {
+    pub(super) fn program_item_rep(&self, class: ClassId, next: bool) -> Option<Rep> {
         self.rep_of(match next {
             true => self.method_ret_shape(class, "__next__"),
             false => self.class_item_shape(class),

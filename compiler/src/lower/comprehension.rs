@@ -27,7 +27,7 @@ impl<'a> Lowering<'a, '_> {
             return Err(self.unsupported_type(expr, "a list of this type"));
         };
         let rep = Rep::Object(list);
-        let item = self.list_item_of(rep).expect("a list");
+        let item = self.list_item_rep(rep).expect("a list");
         let append = self.method_func(list, "append").expect("List has append");
         let site = self.site(expr.range());
         let empty = self.list_of_items(list, &[], site)?;
