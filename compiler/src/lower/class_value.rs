@@ -42,11 +42,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.is_enum(class) || self.has_object(class)
     }
 
+    /// [`Self::type_class`] when the program has it already, and `None`
+    /// otherwise.
+    pub(super) fn existing_type_class(&self) -> Option<ClassId> {
+        let unit = self.prelude_unit("type").expect("a module of the prelude");
+        self.existing_copy(unit, "Type")
+    }
+
     /// Returns `true` if `class` is `Type` or a class that descends from
     /// it, whose objects are classes, `false` otherwise.
     pub(super) fn is_type_copy(&self, class: ClassId) -> bool {
-        let unit = self.prelude_unit("type").expect("a module of the prelude");
-        self.existing_copy(unit, "Type")
+        self.existing_type_class()
             .is_some_and(|type_class| self.classes.borrow().chain(class).any(|c| c == type_class))
     }
 
