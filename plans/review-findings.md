@@ -201,18 +201,6 @@ is the rest.
   Error::Stub keeps only the text of a statement. Put file.path in the panic of
   modules(). The test what_the_join_does_not_take_is_an_error changes with
   them, and gets the case of the decorator, which it does not have.
-- **R121**, low, `compiler/src/emit/repr/mod.rs:2362`: The facade of int relies
-  on an int being an i32 in several places, though IntRepr is there to take
-  another variant.
-  Also: `compiler/src/emit/repr/mod.rs:2378`,
-  `compiler/src/emit/repr/mod.rs:2635`, `compiler/src/emit/repr/mod.rs:1736`,
-  `compiler/src/emit/repr/mod.rs:1763` and 4 more.
-  Proposal: Fix the places that cost nothing now: an i32 comparison for the
-  order of two strs, as_i32 on the names in add_func_eq, the i32 kept in
-  add_identity with small_as_int at the returns, and the doc of box_int. For
-  str_set and float_digits, use temporaries as str_slice does. If the extra
-  locals are not wanted before the variant exists, keep a comment there that
-  names the assumption.
 - **R130**, low, `compiler/src/emit/mod.rs:812`: The exit of a finally is a
   bare i32, and leave_loop takes every value but WHICH_BREAK for a continue.
   Also: `compiler/src/emit/mod.rs:389`, `compiler/src/emit/mod.rs:877`,

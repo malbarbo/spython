@@ -26,7 +26,7 @@ use crate::ir::{
 };
 use array::ArrayRepr;
 use float::FloatRepr;
-use int::IntRepr;
+use int::{IntRepr, compare_i32};
 use str::{StrRepr, Text};
 pub(super) use uniform::UNIFORM;
 use uniform::{BOXED, UniformRepr};
@@ -606,7 +606,7 @@ impl Reprs {
             Literal::Tuple(tuple, items) => self.object_literal(ins, *tuple, items, texts),
             Literal::Boxed(number) => match *number {
                 Number::Int(value) => {
-                    self.int.init_literal(ins, value);
+                    ins.i32_const(value);
                     self.uniform.box_int(ins);
                 }
                 Number::Float(value) => {
@@ -867,7 +867,9 @@ impl Reprs {
             .struct_get(object, field)
             .local_tee(number);
         f.if_(BlockType::Empty);
-        f.ins().local_get(number).return_();
+        f.ins().local_get(number);
+        self.int.small_as_int(&mut f);
+        f.ins().return_();
         f.end();
         f.ins()
             .global_get(last)
@@ -875,6 +877,7 @@ impl Reprs {
             .i64_const(1)
             .i64_add();
         self.int.i64_as_int(&mut f);
+        self.int.as_i32(&mut f);
         f.ins()
             .local_tee(number)
             .global_set(last)
@@ -882,6 +885,7 @@ impl Reprs {
             .local_get(number)
             .struct_set(object, field)
             .local_get(number);
+        self.int.small_as_int(&mut f);
         m.add_func(ty, f.finish())
     }
 
@@ -1639,7 +1643,7 @@ impl Reprs {
         }
         let mut parts = Vec::new();
         for (value, other) in [(a, b), (b, a)] {
-            let (object, name) = (f.local(UNIFORM), f.local(self.int.val_type()));
+            let (object, name) = (f.local(UNIFORM), f.local(ValType::I32));
             let found = f.block(BlockType::Empty);
             for &(bound, first) in &self.bound {
                 f.ins().local_get(value).ref_test(bound.heap_type());
@@ -1648,8 +1652,11 @@ impl Reprs {
                     f.ins()
                         .local_get(value)
                         .ref_cast(bound.heap_type(), false)
-                        .struct_get(bound, field)
-                        .local_set(local);
+                        .struct_get(bound, field);
+                    if local == name {
+                        self.int.as_i32(&mut f);
+                    }
+                    f.ins().local_set(local);
                 }
                 f.br(found);
                 f.end();
@@ -2265,8 +2272,8 @@ impl Reprs {
     /// Pops a `str`, an `int` index in range and an `int` code point, and
     /// sets the code point of the `str` at the index.
     pub fn str_set(&self, f: &mut FuncState) {
-        // An `int` is the `i32` that the `str` holds for a code point, and
-        // that an index is.
+        // This takes that an `int` is an `i32`: the index is under the code
+        // point, so a conversion of it would need a local.
         self.str.set(f);
     }
 
@@ -2281,7 +2288,8 @@ impl Reprs {
     /// Pops a finite `float`, a mode and a number, two `int`s, and pushes
     /// the digits of the `float` that `f64_digits` gives for them.
     pub fn float_digits(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        // The two `int`s are on top, and each is its `i32`.
+        // This takes that an `int` is an `i32`: the mode is under the
+        // number, so a conversion of it would need a local.
         self.int.as_i32(f);
         self.float.digits(m, f, &mut self.str);
     }
@@ -2522,8 +2530,8 @@ impl Reprs {
             // `a op b` is `compare(a, b) op 0`.
             Rep::Str => {
                 self.str.compare(f);
-                self.int.literal(f, 0);
-                self.int.compare(f, op);
+                f.ins().i32_const(0);
+                compare_i32(&mut f.ins(), op);
             }
             Rep::Float => self.float.compare(f, op),
             // `False` and `True` are the `i32` 0 and 1.

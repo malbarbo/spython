@@ -50,7 +50,7 @@ impl UniformRepr {
         f.ins().ref_null(EQ);
     }
 
-    /// Pops an `int` and pushes it boxed.
+    /// Pops an `i32` that fits in 31 bits and pushes it as a boxed `int`.
     pub fn box_int(&self, ins: &mut Ins) {
         ins.ref_i31();
     }

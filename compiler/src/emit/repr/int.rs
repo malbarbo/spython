@@ -405,17 +405,7 @@ impl IntRepr {
     /// Pops two `int`s and pushes the `bool` of `op`.
     pub fn compare(&self, f: &mut FuncState, op: CmpOp) {
         match self {
-            IntRepr::I31 { .. } => {
-                let mut ins = f.ins();
-                match op {
-                    CmpOp::Eq => ins.i32_eq(),
-                    CmpOp::Ne => ins.i32_ne(),
-                    CmpOp::Lt => ins.i32_lt_s(),
-                    CmpOp::Le => ins.i32_le_s(),
-                    CmpOp::Gt => ins.i32_gt_s(),
-                    CmpOp::Ge => ins.i32_ge_s(),
-                };
-            }
+            IntRepr::I31 { .. } => compare_i32(&mut f.ins(), op),
         }
     }
 
@@ -444,6 +434,18 @@ impl IntRepr {
         self.str(f, str);
         str.write(f);
     }
+}
+
+/// Pops two `i32`s with sign and pushes the `bool` of `op`.
+pub(super) fn compare_i32(ins: &mut Ins, op: CmpOp) {
+    match op {
+        CmpOp::Eq => ins.i32_eq(),
+        CmpOp::Ne => ins.i32_ne(),
+        CmpOp::Lt => ins.i32_lt_s(),
+        CmpOp::Le => ins.i32_le_s(),
+        CmpOp::Gt => ins.i32_gt_s(),
+        CmpOp::Ge => ins.i32_ge_s(),
+    };
 }
 
 /// The function of an operator, which runs `op` on the two operands in
