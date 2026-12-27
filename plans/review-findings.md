@@ -85,17 +85,6 @@ is the rest.
 
 ## Where the code lives
 
-- **R113**, low, `compiler/src/lower/format.rs:333`: The reader of a
-  `str.format` template is mixed with the lowering of its fields, with its
-  state passed through seven parameters.
-  Also: `compiler/src/lower/format.rs:269`, `compiler/src/lower/format.rs:484`,
-  `compiler/src/lower/format.rs:192`, `compiler/src/lower/format.rs:332`.
-  Proposal: As proposed: a pure `read_template(&str) -> (Vec<Piece>,
-  Option<&'static str>)`, and the loop over the pieces in Lowering, with args
-  and numbering in one struct and an enum for the error of a field. Read the
-  format of a field with a second call of read_template only when the loop
-  lowers that field, so that the limit of the recursion and the numbering keep
-  their order. Unit tests of read_template can take their cases from CPython.
 - **R174**, low, `engine/src/checker.rs:2505`: The analysis of scopes lives
   inside the checker, under the name of one of its two users.
   Also: `engine/src/checker.rs:2487`, `engine/src/checker.rs:2462`,

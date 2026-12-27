@@ -62,6 +62,7 @@ mod split;
 mod stmt;
 mod structural;
 mod subscript;
+mod template;
 mod tuple;
 mod tuple_compare;
 mod typing;

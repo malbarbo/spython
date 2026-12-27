@@ -9,6 +9,7 @@ use ruff_text_size::{Ranged, TextRange};
 use super::build::{generated_call, param, read_held, switch};
 use super::class_test::{PRIMITIVES, primitive_tests};
 use super::expr::plain;
+use super::template::{Field, Piece, read_template};
 use super::{Error, Held, Lowering, expr_shape, unsupported};
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 
@@ -349,16 +350,25 @@ impl Lowering<'_, '_> {
     }
 }
 
-/// The arguments of a call of `str.format`, each held in a variable, which
-/// is `None` for the value `None`.
-struct Args<'n> {
+/// A call of `str.format`, whose fields the lowering reads in order.
+struct FormatCall<'n> {
+    node: &'n ast::ExprCall,
+    /// The arguments, each held in a variable, which is `None` for the
+    /// value `None`.
     positional: Vec<(Held, &'n ast::Expr)>,
     keywords: Vec<(&'n str, Held, &'n ast::Expr)>,
+    numbering: Numbering,
 }
 
-/// The argument of a field and its node, or the function of `format.py`
-/// that raises the error of a field without one, with its text.
-type Found<'n> = Result<(Expr, &'n ast::Expr), (&'static str, String)>;
+/// Why a template does not give its text, as `str.format` raises it.
+enum FieldError {
+    /// A `ValueError` with the message.
+    Template(String),
+    /// The `KeyError` of a field with a name that no argument has.
+    MissingKey(String),
+    /// The `IndexError` of a field with an index past the arguments.
+    MissingIndex(usize),
+}
 
 /// How the fields of a template of `str.format` find their arguments,
 /// which the first field with a number or without a name decides.
@@ -416,15 +426,15 @@ impl<'n> Lowering<'_, '_> {
                 &keyword.value,
             ));
         }
-        let args = Args {
+        let mut format = FormatCall {
+            node: call,
             positional,
             keywords,
+            numbering: Numbering::Undecided,
         };
         let site = self.site(call.range());
-        let chars: Vec<char> = text.chars().collect();
         let mut parts = Vec::new();
-        let mut numbering = Numbering::Undecided;
-        self.template(call, &chars, 2, &args, &mut numbering, &mut parts)?;
+        self.template(&mut format, text, 2, &mut parts)?;
         Ok(Expr::Block {
             stmts,
             value: Box::new(joined(parts, site)),
@@ -432,172 +442,62 @@ impl<'n> Lowering<'_, '_> {
     }
 
     /// Pushes to `parts` the parts of `text`, a template or the format of
-    /// a field of one, as `build_string` of CPython reads it with
-    /// `depth` levels of fields left, and returns whether the template
-    /// goes on after it.
+    /// a field of one, as `build_string` of CPython writes it with `depth`
+    /// levels of fields left, and returns whether the template goes on
+    /// after it.
     fn template(
         &self,
-        call: &ast::ExprCall,
-        text: &[char],
+        format: &mut FormatCall<'n>,
+        text: &str,
         depth: u32,
-        args: &Args,
-        numbering: &mut Numbering,
         parts: &mut Vec<Expr>,
     ) -> Result<Next, Error> {
-        let site = self.site(call.range());
+        let node = format.node;
         let fail = |parts: &mut Vec<Expr>, text: &str| {
-            self.template_fail(parts, "template_error", text, site)
+            self.template_fail(node, FieldError::Template(text.to_owned()), parts)
         };
         if depth == 0 {
             return fail(parts, "Max string recursion exceeded");
         }
-        let mut i = 0;
-        while i < text.len() {
-            // The literal up to the first brace, as `MarkupIterator_next`
-            // reads it.
-            let start = i;
-            let mut brace = None;
-            while let Some(&c) = text.get(i) {
-                i += 1;
-                if c == '{' || c == '}' {
-                    brace = Some(c);
-                    break;
+        let (pieces, error) = read_template(text);
+        for piece in pieces {
+            match piece {
+                Piece::Literal(text) => push_literal(parts, &text),
+                Piece::Field(field) => {
+                    if let Next::Stop = self.field(format, &field, depth, parts)? {
+                        return Ok(Next::Stop);
+                    }
                 }
-            }
-            let at_end = i >= text.len();
-            let mut end = i;
-            if brace == Some('}') && (at_end || text.get(i) != Some(&'}')) {
-                return fail(parts, "Single '}' encountered in format string");
-            }
-            if at_end && brace == Some('{') {
-                return fail(parts, "Single '{' encountered in format string");
-            }
-            let mut field = brace.is_some();
-            if !at_end && brace.is_some() {
-                if text.get(i) == brace.as_ref() {
-                    // A doubled brace is one brace of the literal.
-                    i += 1;
-                    field = false;
-                } else {
-                    end -= 1;
-                }
-            }
-            let literal: String = text.get(start..end).unwrap_or_default().iter().collect();
-            push_literal(parts, &literal);
-            if !field {
-                continue;
-            }
-            match self.field(call, text, &mut i, depth, args, numbering, parts)? {
-                Next::Continue => {}
-                Next::Stop => return Ok(Next::Stop),
             }
         }
-        Ok(Next::Continue)
+        match error {
+            Some(error) => fail(parts, error),
+            None => Ok(Next::Continue),
+        }
     }
 
-    /// Pushes to `parts` the text of the field of `text` that starts at
-    /// `i`, after its brace, as `parse_field` and `output_markup` of
-    /// CPython read and write it, and moves `i` past the field.
-    #[allow(clippy::too_many_arguments)]
+    /// Pushes to `parts` the text of `field`, as `output_markup` of CPython
+    /// writes it.
     fn field(
         &self,
-        call: &ast::ExprCall,
-        text: &[char],
-        i: &mut usize,
+        format: &mut FormatCall<'n>,
+        field: &Field,
         depth: u32,
-        args: &Args,
-        numbering: &mut Numbering,
         parts: &mut Vec<Expr>,
     ) -> Result<Next, Error> {
-        let site = self.site(call.range());
-        let fail = |parts: &mut Vec<Expr>, function: &str, text: &str| {
-            self.template_fail(parts, function, text, site)
-        };
-        let name_start = *i;
-        let mut stop = None;
-        while let Some(&c) = text.get(*i) {
-            *i += 1;
-            match c {
-                '{' => return fail(parts, "template_error", "unexpected '{' in field name"),
-                '[' => {
-                    while text.get(*i).is_some_and(|&c| c != ']') {
-                        *i += 1;
-                    }
-                }
-                '}' | ':' | '!' => {
-                    stop = Some(c);
-                    break;
-                }
-                _ => {}
-            }
-        }
-        let name: String = text
-            .get(name_start..i.saturating_sub(1))
-            .unwrap_or_default()
-            .iter()
-            .collect();
-        let mut conversion = None;
-        let mut spec: &[char] = &[];
-        if stop == Some('!') || stop == Some(':') {
-            let mut has_spec = true;
-            if stop == Some('!') {
-                let Some(&c) = text.get(*i) else {
-                    return fail(
-                        parts,
-                        "template_error",
-                        "end of string while looking for conversion specifier",
-                    );
-                };
-                *i += 1;
-                conversion = Some(c);
-                if let Some(&c) = text.get(*i) {
-                    *i += 1;
-                    if c == '}' {
-                        has_spec = false;
-                    } else if c != ':' {
-                        return fail(
-                            parts,
-                            "template_error",
-                            "expected ':' after conversion specifier",
-                        );
-                    }
-                }
-            }
-            if has_spec {
-                let spec_start = *i;
-                let mut count = 1;
-                loop {
-                    let Some(&c) = text.get(*i) else {
-                        return fail(parts, "template_error", "unmatched '{' in format spec");
-                    };
-                    *i += 1;
-                    if c == '{' {
-                        count += 1;
-                    } else if c == '}' {
-                        count -= 1;
-                        if count == 0 {
-                            break;
-                        }
-                    }
-                }
-                spec = text.get(spec_start..*i - 1).unwrap_or_default();
-            }
-        } else if stop != Some('}') {
-            return fail(parts, "template_error", "expected '}' before end of string");
-        }
-        // The argument of the field, as `get_field_object` finds it.
-        if name.contains(['.', '[']) {
+        let call = format.node;
+        let (range, site) = (call.range(), self.site(call.range()));
+        if field.name.contains(['.', '[']) {
             return Err(unsupported(
                 call,
                 "a field of str.format with an attribute or an index",
             ));
         }
-        let (value, node) = match self.field_arg(call, &name, args, numbering)? {
+        let (value, node) = match field_arg(format, &field.name)? {
             Ok(arg) => arg,
-            Err((function, text)) => return fail(parts, function, &text),
+            Err(error) => return self.template_fail(call, error, parts),
         };
-        let range = call.range();
-        let value = match conversion {
+        let value = match field.conversion {
             None => value,
             Some('s') => self.str_lowered(value, node, range)?,
             Some('r') => self.repr_lowered(value, node, range)?,
@@ -606,117 +506,103 @@ impl<'n> Lowering<'_, '_> {
                 self.prelude_call_exact_at(("builtins", "ascii_of"), vec![repr], site)?
             }
             Some(c) => {
-                let text = if c > ' ' && c < '\u{7f}' {
-                    format!("Unknown conversion specifier {c}")
-                } else {
-                    format!("Unknown conversion specifier \\x{:x}", u32::from(c))
+                let c = match c {
+                    '!'..='~' => c.to_string(),
+                    c => format!("\\x{:x}", u32::from(c)),
                 };
-                return fail(parts, "template_error", &text);
+                let text = format!("Unknown conversion specifier {c}");
+                return self.template_fail(call, FieldError::Template(text), parts);
             }
         };
         // Only a format with a field is a template of its own.
-        if !spec.contains(&'{') {
-            let spec = Expr::Str(spec.iter().collect());
+        if !field.spec.contains('{') {
+            let spec = Expr::Str(field.spec.clone());
             parts.push(self.format_lowered(value, node, spec, range)?);
             return Ok(Next::Continue);
         }
-        let mut spec_parts = Vec::new();
-        if let Next::Stop =
-            self.template(call, spec, depth - 1, args, numbering, &mut spec_parts)?
-        {
+        let mut spec = Vec::new();
+        if let Next::Stop = self.template(format, &field.spec, depth - 1, &mut spec)? {
             // The error of the format ends the template.
-            parts.push(Expr::after(value, joined(spec_parts, site)));
+            parts.push(Expr::after(value, joined(spec, site)));
             return Ok(Next::Stop);
         }
-        let spec = joined(spec_parts, site);
-        parts.push(self.format_lowered(value, node, spec, range)?);
+        parts.push(self.format_lowered(value, node, joined(spec, site), range)?);
         Ok(Next::Continue)
     }
 
-    /// Pushes to `parts` the call of `function` of `format.py`, which
-    /// raises the error of a template with `text`, and ends the call.
+    /// Pushes to `parts` the call of the function of `format.py` that raises
+    /// `error` at `node`, and ends the template.
     fn template_fail(
         &self,
+        node: &ast::ExprCall,
+        error: FieldError,
         parts: &mut Vec<Expr>,
-        function: &str,
-        text: &str,
-        site: Site,
     ) -> Result<Next, Error> {
-        let error = self.prelude_call_exact_at(
-            ("format", function),
-            vec![Expr::Str(text.to_owned())],
-            site,
-        )?;
-        parts.push(error);
+        let (function, text) = match error {
+            FieldError::Template(text) => ("template_error", text),
+            FieldError::MissingKey(name) => ("missing_key", name),
+            FieldError::MissingIndex(index) => ("missing_index", index.to_string()),
+        };
+        let site = self.site(node.range());
+        let args = vec![Expr::Str(text)];
+        parts.push(self.prelude_call_exact_at(("format", function), args, site)?);
         Ok(Next::Stop)
     }
+}
 
-    /// The argument of the field `name`, as `field_name_split` and
-    /// `get_field_object` of CPython find it.
-    fn field_arg(
-        &self,
-        call: &ast::ExprCall,
-        name: &str,
-        args: &Args<'n>,
-        numbering: &mut Numbering,
-    ) -> Result<Found<'n>, Error> {
-        let index = if name.is_empty() {
-            if *numbering == Numbering::Undecided {
-                *numbering = Numbering::Automatic { next: 0 };
+/// The argument of the field `name` of `format` and its node, as
+/// `field_name_split` and `get_field_object` of CPython find it.
+fn field_arg<'n>(
+    format: &mut FormatCall<'n>,
+    name: &str,
+) -> Result<Result<(Expr, &'n ast::Expr), FieldError>, Error> {
+    let fail = |text: &str| Ok(Err(FieldError::Template(text.to_owned())));
+    let index = if name.is_empty() {
+        let next = match format.numbering {
+            Numbering::Undecided => 0,
+            Numbering::Automatic { next } => next,
+            Numbering::Manual => {
+                return fail(
+                    "cannot switch from manual field specification to automatic field numbering",
+                );
             }
-            let Numbering::Automatic { next } = numbering else {
-                return Ok(Err((
-                    "template_error",
-                    "cannot switch from manual field specification to automatic field numbering"
-                        .to_owned(),
-                )));
-            };
-            *next += 1;
-            *next - 1
-        } else if name.chars().all(|c| c.is_ascii_digit()) {
-            let digits = name.trim_start_matches('0');
-            let digits = if digits.is_empty() { "0" } else { digits };
-            // `get_integer` of CPython reads at most a `Py_ssize_t`.
-            let Some(index) = digits
-                .parse::<i64>()
-                .ok()
-                .and_then(|index| usize::try_from(index).ok())
-            else {
-                return Ok(Err((
-                    "template_error",
-                    "Too many decimal digits in format string".to_owned(),
-                )));
-            };
-            if *numbering == Numbering::Undecided {
-                *numbering = Numbering::Manual;
-            }
-            if *numbering != Numbering::Manual {
-                return Ok(Err((
-                    "template_error",
-                    "cannot switch from automatic field numbering to manual field specification"
-                        .to_owned(),
-                )));
-            }
-            index
-        } else {
-            if let Some((_, value, node)) = args.keywords.iter().find(|(key, ..)| *key == name) {
-                return Ok(Ok((read_held(*value), *node)));
-            }
-            // A name of the program is an identifier, which starts with no
-            // digit, but a name of digits of another script is a number.
-            if name.chars().all(|c| c.is_ascii_digit() || !c.is_ascii()) {
-                return Err(unsupported(
-                    call,
-                    "a field of str.format whose name may be a number",
-                ));
-            }
-            return Ok(Err(("missing_key", name.to_owned())));
         };
-        Ok(match args.positional.get(index) {
-            Some((value, node)) => Ok((read_held(*value), *node)),
-            None => Err(("missing_index", index.to_string())),
-        })
-    }
+        format.numbering = Numbering::Automatic { next: next + 1 };
+        next
+    } else if name.chars().all(|c| c.is_ascii_digit()) {
+        let digits = name.trim_start_matches('0');
+        let digits = if digits.is_empty() { "0" } else { digits };
+        // `get_integer` of CPython reads at most a `Py_ssize_t`.
+        let Some(index) =
+            (digits.parse::<i64>().ok()).and_then(|index| usize::try_from(index).ok())
+        else {
+            return fail("Too many decimal digits in format string");
+        };
+        if let Numbering::Automatic { .. } = format.numbering {
+            return fail(
+                "cannot switch from automatic field numbering to manual field specification",
+            );
+        }
+        format.numbering = Numbering::Manual;
+        index
+    } else {
+        if let Some((_, value, node)) = format.keywords.iter().find(|(key, ..)| *key == name) {
+            return Ok(Ok((read_held(*value), *node)));
+        }
+        // A name of the program is an identifier, which starts with no
+        // digit, but a name of digits of another script is a number.
+        if name.chars().all(|c| c.is_ascii_digit() || !c.is_ascii()) {
+            return Err(unsupported(
+                format.node,
+                "a field of str.format whose name may be a number",
+            ));
+        }
+        return Ok(Err(FieldError::MissingKey(name.to_owned())));
+    };
+    Ok(match format.positional.get(index) {
+        Some((value, node)) => Ok((read_held(*value), *node)),
+        None => Err(FieldError::MissingIndex(index)),
+    })
 }
 
 /// The function of `format.py` that formats a value of `rep`, a builtin
