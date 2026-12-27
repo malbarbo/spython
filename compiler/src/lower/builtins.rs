@@ -6,6 +6,7 @@ use ruff_text_size::{Ranged, TextRange};
 use super::build::{generated_call, read};
 use super::call::{named_param, one_arg};
 use super::call_args::RestItems;
+use super::modules::Known;
 use super::number::float_value;
 use super::params::Sig;
 use super::prelude_class::PreludeClass;
@@ -159,17 +160,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(name) if let Some(unit) = self.prelude_builtin(name) => {
                 self.bound_call(call, (unit, name), None)
             }
-            _ => match self.library_member(&call.func) {
-                Some((read, module, member)) if module == "math" => {
-                    self.math_call(call, read, &member)
-                }
-                Some((read, module, member)) if module == "typing" => {
-                    self.typing_call(call, read, &member)
-                }
-                Some((read, module, member)) if module == "dataclasses" => {
+            _ => match self.known_member(&call.func) {
+                Some((read, Known::Math, member)) => self.math_call(call, read, &member),
+                Some((read, Known::Typing, member)) => self.typing_call(call, read, &member),
+                Some((read, Known::Dataclasses, member)) => {
                     self.dataclasses_call(call, read, &member)
                 }
-                Some((read, module, member)) if module == "re" => {
+                Some((read, Known::Re, member)) => {
                     let value = match self.enum_class_of(&call.func) {
                         Some(class) => self.enum_call(call, class)?,
                         None if let Some(class) = self.prelude_exception_call(call) => {
@@ -182,7 +179,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     };
                     self.after_member(read, value)
                 }
-                _ => match self.sys_stream_call(call) {
+                Some((_, Known::Enum | Known::Sys, _)) | None => match self.sys_stream_call(call) {
                     Some(value) => value,
                     None => self.call(call),
                 },

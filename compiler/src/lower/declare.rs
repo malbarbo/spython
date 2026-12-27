@@ -10,6 +10,7 @@ use ty_python_semantic::SemanticModel;
 
 use super::build::read;
 use super::flow::{Assigned, Bindings, Declared, bindings_within, is_pattern, pattern_elts};
+use super::modules::Known;
 use super::narrow::TupleUse;
 use super::params::{ParamKind, Sig, check_self, check_value_params, fill, params_of};
 use super::resolve::TypeForm;
@@ -28,12 +29,15 @@ pub(super) enum Imported {
     /// The name `name` that the code of `module`, a module of the program,
     /// defines.
     Name { module: ModuleId, name: String },
-    /// A module of the library, or a name in it.
-    Library {
-        module: String,
+    /// A module that the compiler knows, or a name in it.
+    Known {
+        module: Known,
         /// The name in the module, and `None` for the module itself.
         member: Option<String>,
     },
+    /// A name that the join of a file of the library with its stub imports
+    /// from another module, which only the types read.
+    Type,
 }
 
 /// The assignments of `None`, by the name of the variable and the value.

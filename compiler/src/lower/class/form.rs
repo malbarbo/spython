@@ -18,6 +18,7 @@ use crate::lower::class_flow::{changed_names, runs_in_body};
 use crate::lower::declare::Imported;
 use crate::lower::flow::{body_attribute, first_assignment, names_in, reads_in, statement_name};
 use crate::lower::init::{Base, Init, check_init};
+use crate::lower::modules::Known;
 use crate::lower::params::check_type_params;
 use crate::lower::prelude_class::PreludeClass;
 use crate::lower::resolve::{Named, TypeForm};
@@ -259,7 +260,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 base => base,
             })
             .filter(|base| {
-                self.member_before("typing", base, def.start()).as_deref() != Some("Generic")
+                self.member_before(Known::Typing, base, def.start())
+                    .as_deref()
+                    != Some("Generic")
             })
             .collect()
     }
@@ -317,7 +320,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// finds.
     pub(super) fn annotation_member(
         &self,
-        module: &str,
+        module: Known,
         node: &ast::StmtAnnAssign,
     ) -> Option<String> {
         let annotation = match &*node.annotation {
@@ -335,7 +338,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Returns `true` if the annotation of `node` is `ClassVar` of
     /// `typing`, `false` otherwise.
     pub(super) fn is_class_var(&self, node: &ast::StmtAnnAssign) -> bool {
-        self.annotation_member("typing", node).as_deref() == Some("ClassVar")
+        self.annotation_member(Known::Typing, node).as_deref() == Some("ClassVar")
     }
 
     /// Returns `true` if the one base of `def` is `NamedTuple` of `typing`,
@@ -345,7 +348,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let ([base], []) = (&*self.bases(def), def.keywords()) else {
             return false;
         };
-        self.member_before("typing", base, def.start()).as_deref() == Some("NamedTuple")
+        self.member_before(Known::Typing, base, def.start())
+            .as_deref()
+            == Some("NamedTuple")
     }
 
     /// Returns `true` if `def` is a `TypedDict`, whose objects are `dict`s,
@@ -355,7 +360,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let bases = self.bases(def);
         !bases.is_empty()
             && bases.iter().all(|base| {
-                self.member_before("typing", base, def.start()).as_deref() == Some("TypedDict")
+                self.member_before(Known::Typing, base, def.start())
+                    .as_deref()
+                    == Some("TypedDict")
                     || base
                         .as_name_expr()
                         .is_some_and(|name| self.is_typed_dict_name(name.id.as_str()))
@@ -790,7 +797,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(in crate::lower) fn is_global_enum(&self, decorator: &ast::Decorator) -> bool {
         self.in_prelude()
             && matches!(&decorator.expression, ast::Expr::Name(name)
-                if name.id.as_str() == "global_enum" && self.prelude_imports("enum", "global_enum"))
+                if name.id.as_str() == "global_enum" && self.prelude_imports(Known::Enum, "global_enum"))
     }
 
     /// Returns `true` if `decorator` of `def` is `unique` of `enum`, which

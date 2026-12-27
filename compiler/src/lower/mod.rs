@@ -94,6 +94,7 @@ use class::Classes;
 use doctest::Tests;
 use flow::{Bindings, global_names, has_annotation};
 use funcs::Funcs;
+use modules::Known;
 use name_error::{Suggestion, unbound_local};
 use operators::{Op, Side};
 use params::{MAX_PARAMS, Sig};
@@ -131,12 +132,10 @@ fn lower_program(
         None => MAIN,
     };
     let sources = modules::sources(db, &main, path, dir)?;
-    let names: HashSet<String> = std::iter::once(&main)
+    let imported: Vec<Known> = std::iter::once(&main)
         .chain(sources.iter().map(|source| &source.loaded))
         .flat_map(modules::modules_imported_by)
-        .collect();
-    let imported: Vec<&str> = (prelude::LIBRARIES.iter().copied())
-        .filter(|&library| names.contains(library))
+        .filter_map(|name| Known::named(&name))
         .collect();
     let prelude = prelude::load(db, file, &imported);
     let mut units = vec![Unit::new(&main, path, Module::Program(name))];

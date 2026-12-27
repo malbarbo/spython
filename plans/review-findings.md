@@ -137,27 +137,6 @@ is the rest.
   Decimal holds its digits in a Buffer<17>, and repr writes to a
   Buffer<REPR_MAX> that it copies to `out` at the end, as `digits` already
   does. Writer and Decimal::push go.
-- **R210**, low, in part, `compiler/src/lower/stmt.rs:24`: The rules on names
-  of the library and of typing are in stmt.rs, prelude.rs, imported.rs and
-  class.rs, while typing.rs has one function.
-  Also: `compiler/src/lower/stmt.rs:28`, `compiler/src/lower/stmt.rs:33`,
-  `compiler/src/lower/prelude.rs:45`, `compiler/src/lower/imported.rs:280` and
-  5 more.
-  Seen: The scattering is there: MODULES, is_library and ANNOTATION_NAMES are
-  in stmt.rs, LIBRARIES is in prelude.rs, the rule on overloads is in
-  imported.rs with `implementations` in mod.rs, and typing.rs has only
-  typing_call and assert_never. The header of imported.rs says 'The names that
-  an import binds, read as values', which the decorators do not fit. But the
-  proposed new file lower/library.rs already exists, with another subject:
-  LibraryFrame, the frames of the prelude in a traceback.
-  Proposal: Move typing_decorator, is_marker, is_overload_decorator,
-  is_overload and overload from imported.rs, and implementations from mod.rs,
-  to lower/typing.rs, and change its header to the names of typing.
-  prelude_imports can go along with typing_decorator. The lists of modules go
-  to modules.rs, or beside the enum, with R089. Do not create a second
-  lower/library.rs.
-  Joined: R109, imported.rs holds the lowering of `overload` and of the
-  decorators of `typing`, which its header does not name.
 - **R214**, low, in part, `compiler/src/emit/layout.rs:7`: In emit, layout,
   repr, dispatch and runtime import each other for a few types of values.
   Also: `compiler/src/emit/layout.rs:8`, `compiler/src/emit/dispatch.rs:13`,
@@ -975,25 +954,6 @@ is the rest.
   condition. Delete exception_arg. Turn the test of the refusal into
   comparisons with CPython for an int, None, a tuple and an object of the
   program as the message.
-- **R089**, low, `compiler/src/lower/stmt.rs:24`: The modules of the library,
-  and the names each one has, are listed in the lowering of statements and
-  again in the checker.
-  Also: `compiler/src/lower/stmt.rs:33`, `compiler/src/lower/stmt.rs:1051`,
-  `compiler/src/lower/stmt.rs:1056`, `engine/src/checker.rs:54` and 2 more.
-  Proposal: First, `pub const BUILT_IN: [&str; 6]` in the crate library, read
-  by available_modules and by is_library. Then, in the compiler, `enum
-  KnownModule { Math, Enum, Dataclasses, Typing, Re, Sys }` with `named(&str)
-  -> Option<Self>`, `name()` and `in_prelude()`, which takes the place of
-  LIBRARIES. Imported::Library, library_member, import_member and member_of
-  carry it, and the matches lose their wildcard. A test compares the enum with
-  BUILT_IN. imported_modules lets an unknown module fall in the same variant
-  before import_library refuses it, so that refusal has to come where the
-  variant is made. Move is_library, ANNOTATION_NAMES and import_library to
-  modules.rs, and cut the comment to why a name outside the list is refused.
-  Joined: R026, The library modules that a program may import are listed
-  separately in the checker and in the compiler; R102, The modules that the
-  compiler knows itself (math, enum, dataclasses, typing, re, sys) are strings,
-  listed again in four places.
 - **R090**, low, `compiler/src/lower/name_error.rs:33`: `name_error_with` does
   the whole `NameError` hint in one function of about 280 lines, under six
   borrows of the state.
@@ -1372,33 +1332,6 @@ is the rest.
 
 ## Names
 
-- **R247**, medium, `compiler/src/lower/stmt.rs:28`: "library" is the vendored
-  files of CPython, the six modules that the compiler knows by name, two of
-  them, and builtins.wasm.
-  Also: `compiler/src/lower/stmt.rs:24`, `compiler/src/lower/stmt.rs:1043`,
-  `compiler/src/lower/mod.rs:1144`, `compiler/src/lower/mod.rs:403` and 8 more.
-  Seen: Unit::library, Loaded and ModuleFile::library are files of
-  compiler/library, whose import gives Imported::Module. Imported::Library,
-  library_member, LibraryRead and is_library cover the six modules that the
-  compiler knows. The doc of is_library, 'a module of the library that a
-  program may import', is untrue for colorsys or textwrap, and so is the one of
-  MODULES, 'The modules that a program may import. No import runs code'. The
-  doc of imported_modules says 'None of them is a module of the library', and
-  the files of CPython are among them. lower/library.rs is a third meaning, and
-  forces `::library` for the crate. The standard library is the current work,
-  so each wave meets both. The name that the finding proposes, builtin_module,
-  is already a function of prelude.rs, the module of a method of a builtin
-  type, also used in closure.rs.
-  Proposal: Keep `library` for the files of CPython. Call the six the known
-  modules, which does not clash: KNOWN_MODULES, is_known_module,
-  Imported::Known, KnownRead, known_member, known_global, import_known, with
-  the enum KnownModule of R089 in the same change. LIBRARIES goes away with the
-  enum. Rename lower/library.rs to prelude_frame.rs, with PreludeFrame. Correct
-  the docs of MODULES, is_library and imported_modules. The Library of
-  emit/module/builtins.rs and the is_library of engine/src/check.rs are private
-  to their files and can stay.
-  Joined: R103, `library` names two disjoint sets of modules in lower/: the
-  ones built into the compiler and the files of CPython.
 - **R020**, low, `compiler/prelude/__spython_prelude__/iterators.py:140`:
   `has_next` consumes the item that it finds, which neither its name nor its
   docstring says.

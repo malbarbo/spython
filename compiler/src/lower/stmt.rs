@@ -65,7 +65,7 @@ impl<'a> Lowering<'a, '_> {
             {
                 self.import_from(i, module)
             }
-            ast::Stmt::ImportFrom(i) => self.import_library(i),
+            ast::Stmt::ImportFrom(i) => self.import_known(i),
             // Each target of `a = b = value` may need its own conversion
             // of the value, and so its own assignment.
             ast::Stmt::Assign(a)

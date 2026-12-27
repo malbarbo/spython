@@ -9,6 +9,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::{ImportingFile, ModuleName, resolve_module};
 use ty_python_semantic::Db;
 
+use super::modules::Known;
 use super::params::{Fill, ParamKind, Sig, params_of};
 use super::reps::TypeArg;
 use super::shapes::{ClassId as CheckerClass, DefId, Shape, function_info};
@@ -17,25 +18,21 @@ use crate::Error;
 use crate::cpython::names;
 use crate::ir::{ArrayId, ClassId, Expr, FuncId, Rep, Site};
 
-/// The modules of the library whose code is in modules of the prelude of
-/// their own, which the prelude has only for a program that imports them.
-pub(super) const LIBRARIES: [&str; 2] = ["re", "sys"];
-
 /// Each module of the prelude that the database of `file` has, by name. The
-/// modules of a library of [`LIBRARIES`] come only when `imported` has it,
+/// ones of a [`Known::is_optional`] module come only when `imported` has it,
 /// because a program that does not import it never calls them.
 pub(super) fn load<'db>(
     db: &'db dyn Db,
     file: File,
-    imported: &[&str],
+    imported: &[Known],
 ) -> Vec<(&'static str, Loaded<'db>)> {
     let importing = ImportingFile::ResolverFile(db.program_file(file).resolver_file(db));
     ::prelude::FILES
         .iter()
         .filter_map(|(path, _)| {
             let name = path.strip_suffix(".py")?;
-            let library = name.split_once('_').map_or(name, |(library, _)| library);
-            if LIBRARIES.contains(&library) && !imported.contains(&library) {
+            let known = Known::named(name.split_once('_').map_or(name, |(known, _)| known));
+            if known.is_some_and(|known| known.is_optional() && !imported.contains(&known)) {
                 return None;
             }
             let module = ModuleName::new(&format!("{}.{name}", ::prelude::PACKAGE))?;

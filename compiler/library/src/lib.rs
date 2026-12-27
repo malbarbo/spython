@@ -20,6 +20,10 @@ struct File {
     stub: &'static str,
 }
 
+/// The modules of the standard library that a program may import and that
+/// have no file here, since the compiler knows them by name.
+pub const KNOWN: [&str; 6] = ["dataclasses", "enum", "math", "re", "sys", "typing"];
+
 const FILES: &[File] = &[
     File {
         path: "colorsys.py",

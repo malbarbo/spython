@@ -108,7 +108,7 @@ impl Namespace {
             .chain(self.funcs.keys().map(String::as_str))
             // The names that the checker adds for the doctests are not names
             // of the program.
-            .filter(|name| !name.starts_with(library::RESERVED_PREFIX))
+            .filter(|name| !flow::is_added_name(name))
             .chain(self.imports.keys().map(String::as_str))
             .chain(self.classes.keys().map(String::as_str))
             .filter_map(|name| Some((self.binding(name)?, name.to_owned())))

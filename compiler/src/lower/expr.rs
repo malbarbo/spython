@@ -233,7 +233,7 @@ impl<'a> Lowering<'a, '_> {
                 Err(unsupported(name, "a type parameter as a value"))
             }
             ast::Expr::Name(_) | ast::Expr::Attribute(_)
-                if let Some(value) = self.library_global(expr) =>
+                if let Some(value) = self.known_global(expr) =>
             {
                 value
             }

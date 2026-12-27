@@ -5,7 +5,7 @@ use ruff_text_size::Ranged;
 
 use super::build::read;
 use super::consumer::start_keyword;
-use super::imported::LibraryRead;
+use super::imported::KnownRead;
 use super::number::float_value;
 use super::shapes::expr_shape;
 use super::{Lowering, unsupported};
@@ -17,7 +17,7 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn math_constant(
         &self,
         expr: &ast::Expr,
-        read: LibraryRead,
+        read: KnownRead,
         member: &str,
     ) -> Result<Expr, Error> {
         let value = match member {
@@ -38,7 +38,7 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn math_call(
         &self,
         call: &ast::ExprCall,
-        read: LibraryRead,
+        read: KnownRead,
         member: &str,
     ) -> Result<Expr, Error> {
         let known = matches!(

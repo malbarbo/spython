@@ -8,6 +8,7 @@ use ruff_text_size::Ranged;
 
 use super::doctest::DoctestScope;
 use super::flow::{Bindings, always_returns};
+use super::modules::Known;
 use super::params::{Fill, Sig, params_of};
 use super::scope::{Locals, Scope};
 use super::shapes::{DefId, Shape, expr_shape, function_info};
@@ -147,7 +148,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let ast::Expr::Call(call) = expr else {
                 return false;
             };
-            self.member_of("typing", &call.func)
+            self.member_of(Known::Typing, &call.func)
                 .is_some_and(|(_, member)| member == "assert_never")
                 || matches!(
                     self.builtin_name(&call.func).as_deref(),

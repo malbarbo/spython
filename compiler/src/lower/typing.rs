@@ -4,7 +4,8 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
-use super::imported::LibraryRead;
+use super::imported::KnownRead;
+use super::modules::Known;
 use super::params::params_of;
 use super::{Lowering, unsupported};
 use crate::Error;
@@ -16,7 +17,7 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn typing_call(
         &self,
         call: &ast::ExprCall,
-        read: LibraryRead,
+        read: KnownRead,
         member: &str,
     ) -> Result<Expr, Error> {
         let value = match member {
@@ -60,17 +61,20 @@ impl<'a> Lowering<'a, '_> {
             let ast::Expr::Name(name) = &decorator.expression else {
                 return None;
             };
-            return (self.prelude_imports("typing", name.id.as_str())).then(|| name.id.to_string());
+            return (self.prelude_imports(Known::Typing, name.id.as_str()))
+                .then(|| name.id.to_string());
         }
-        self.member_before("typing", &decorator.expression, decorator.start())
+        self.member_before(Known::Typing, &decorator.expression, decorator.start())
     }
 
     /// Returns `true` if a `from module import name` of the module of the
     /// prelude where the lowering is binds `name`, `false` otherwise.
-    pub(super) fn prelude_imports(&self, module: &str, name: &str) -> bool {
+    pub(super) fn prelude_imports(&self, module: Known, name: &str) -> bool {
         let imports = |stmt: &ast::Stmt| match stmt {
             ast::Stmt::ImportFrom(from) => {
-                from.module.as_ref().is_some_and(|from| from == module)
+                from.module
+                    .as_ref()
+                    .is_some_and(|from| from == module.name())
                     && (from.names.iter())
                         .any(|alias| alias.name.as_str() == name && alias.asname.is_none())
             }

@@ -13,6 +13,7 @@ use super::build::{if_rep, param, read_held, try_switch};
 use super::class::{Method, MethodKind};
 use super::class_test::PRIMITIVES;
 use super::expr::is_literal;
+use super::modules::Known;
 use super::operators::{Op, inplace_method, operator_symbol};
 use super::params::{check_type_params, params_of};
 use super::prelude_class::PreludeClass;
@@ -71,7 +72,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// bases, `false` otherwise.
     pub(super) fn is_protocol_def(&self, def: &ast::StmtClassDef) -> bool {
         self.bases(def).iter().any(|base| {
-            self.member_before("typing", base, def.start()).as_deref() == Some("Protocol")
+            self.member_before(Known::Typing, base, def.start())
+                .as_deref()
+                == Some("Protocol")
         })
     }
 

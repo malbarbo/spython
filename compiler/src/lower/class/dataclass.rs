@@ -14,8 +14,9 @@ use crate::ir::{ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
 use crate::lower::binding::Bound;
 use crate::lower::build::{generated_call, load_global, own, param, read, try_switch, widen};
 use crate::lower::call_args::CallArgs;
-use crate::lower::imported::LibraryRead;
+use crate::lower::imported::KnownRead;
 use crate::lower::init::check_post_init;
+use crate::lower::modules::Known;
 use crate::lower::params::{Fill, MAX_PARAMS, ParamKind};
 use crate::lower::prelude_class::PreludeClass;
 use crate::lower::shapes::{ArgBinding, ClassInfo, Shape, is_module};
@@ -504,7 +505,7 @@ impl<'a> Lowering<'a, '_> {
     pub(in crate::lower) fn dataclasses_call(
         &self,
         call: &ast::ExprCall,
-        read: LibraryRead,
+        read: KnownRead,
         member: &str,
     ) -> Result<Expr, Error> {
         let value = match member {
@@ -1176,7 +1177,7 @@ impl<'a> Lowering<'a, '_> {
     ) -> Option<&'v ast::ExprCall> {
         let call = value.as_call_expr()?;
         (self
-            .member_before("dataclasses", &call.func, value.start())
+            .member_before(Known::Dataclasses, &call.func, value.start())
             .as_deref()
             == Some("field"))
         .then_some(call)
@@ -1192,13 +1193,13 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if the annotation of `node` is `InitVar` of
     /// `dataclasses`, `false` otherwise.
     pub(super) fn is_init_var(&self, node: &ast::StmtAnnAssign) -> bool {
-        self.annotation_member("dataclasses", node).as_deref() == Some("InitVar")
+        self.annotation_member(Known::Dataclasses, node).as_deref() == Some("InitVar")
     }
 
     /// Returns `true` if the annotation of `node` is `KW_ONLY` of
     /// `dataclasses`, `false` otherwise.
     pub(in crate::lower) fn is_kw_only(&self, node: &ast::StmtAnnAssign) -> bool {
-        self.annotation_member("dataclasses", node).as_deref() == Some("KW_ONLY")
+        self.annotation_member(Known::Dataclasses, node).as_deref() == Some("KW_ONLY")
     }
 
     /// Returns `true` if `expr` reads the function `dataclass` of the

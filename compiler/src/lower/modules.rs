@@ -14,7 +14,7 @@ use ty_python_semantic::{Db, HasType, SemanticModel};
 
 use super::build::{generated_call, load_global, read};
 use super::declare::Imported;
-use super::flow::{Bindings, imported_name, is_added_import, live_clauses};
+use super::flow::{Bindings, imported_name, is_added_import, is_added_name, live_clauses};
 use super::module_names::is_reserved;
 use super::resolve::Named;
 use super::scope::Scope;
@@ -41,14 +41,85 @@ const MEMBER_FRAMES: i32 = 2;
 /// What follows the name of a package in the path of its file.
 pub(super) const PACKAGE_FILE: &str = "/__init__.py";
 
-/// The modules that a program may import. No import runs code in the
-/// compiled program.
-const MODULES: [&str; 6] = ["math", "enum", "dataclasses", "typing", "re", "sys"];
+/// A module of the standard library of CPython that the compiler knows by
+/// name, with no file in the crate `library`. The import of one runs no code
+/// in the compiled program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Known {
+    Dataclasses,
+    Enum,
+    Math,
+    Re,
+    Sys,
+    Typing,
+}
 
-/// Returns `true` if `module` is a module of the library that a program may
-/// import, `false` otherwise.
-fn is_library(module: &str) -> bool {
-    MODULES.contains(&module)
+impl Known {
+    const ALL: [Known; 6] = [
+        Known::Dataclasses,
+        Known::Enum,
+        Known::Math,
+        Known::Re,
+        Known::Sys,
+        Known::Typing,
+    ];
+
+    pub fn named(name: &str) -> Option<Known> {
+        Known::ALL.into_iter().find(|known| known.name() == name)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Known::Dataclasses => "dataclasses",
+            Known::Enum => "enum",
+            Known::Math => "math",
+            Known::Re => "re",
+            Known::Sys => "sys",
+            Known::Typing => "typing",
+        }
+    }
+
+    /// Returns `true` if the prelude has the modules of the code of this one
+    /// only for a program that imports it, `false` otherwise.
+    pub fn is_optional(self) -> bool {
+        match self {
+            Known::Re | Known::Sys => true,
+            Known::Dataclasses | Known::Enum | Known::Math | Known::Typing => false,
+        }
+    }
+
+    /// Returns `true` if a program may import `name` from the module,
+    /// `false` otherwise. A class and a decorator have a meaning in the form
+    /// of a class alone, some names of `typing` in an annotation alone, and
+    /// a name of `math`, of `re` or of `sys` is checked at its use.
+    fn has(self, name: &str) -> bool {
+        match self {
+            Known::Enum => [
+                "Enum", "IntEnum", "StrEnum", "Flag", "IntFlag", "auto", "unique",
+            ]
+            .contains(&name),
+            Known::Dataclasses => {
+                ["dataclass", "field", "KW_ONLY", "InitVar", "replace"].contains(&name)
+            }
+            Known::Typing => {
+                ANNOTATION_NAMES.contains(&name)
+                    || [
+                        "Generic",
+                        "NamedTuple",
+                        "NewType",
+                        "Protocol",
+                        "TypeVar",
+                        "TypedDict",
+                        "assert_never",
+                        "final",
+                        "overload",
+                        "override",
+                    ]
+                    .contains(&name)
+            }
+            Known::Math | Known::Re | Known::Sys => true,
+        }
+    }
 }
 
 /// The names of `typing` that the program reads in an annotation alone.
@@ -221,9 +292,8 @@ fn from_module(model: &SemanticModel, from: &ast::StmtImportFrom) -> Option<Modu
 
 /// The modules that `alias`, in the file of `model`, may load, in the
 /// statement `from` for a `from` import, each one after the package that it
-/// is in. None of them is a module of the library, and a file of the program
-/// with the name of a module of the library hides it, as the checker reads
-/// it.
+/// is in. None of them is a [`Known`] module, but a file of the program with
+/// the name of one hides it, as the checker reads it.
 fn imported_modules(
     model: &SemanticModel,
     alias: &ast::Alias,
@@ -236,7 +306,7 @@ fn imported_modules(
     let Some(module) = module else {
         return Vec::new();
     };
-    if is_library(&module) && !is_first_party(model, &module) {
+    if Known::named(&module).is_some() && !is_first_party(model, &module) {
         return Vec::new();
     }
     // CPython looks for a module when the package lacks the name.
@@ -460,55 +530,31 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     let read = packages.iter().rev().take(read);
                     stmts.extend(read.map(|id| self.refuse_failed(*id, import.range())));
                 }
-                None if is_library(name) && name != "typing" => {}
-                None => return Err(unsupported(alias, "an import of this module")),
+                None => match Known::named(name) {
+                    None | Some(Known::Typing) => {
+                        return Err(unsupported(alias, "an import of this module"));
+                    }
+                    Some(
+                        Known::Dataclasses | Known::Enum | Known::Math | Known::Re | Known::Sys,
+                    ) => {}
+                },
             }
             stmts.push(self.bind_import(imported_name(alias)));
         }
         Ok(stmts)
     }
 
-    /// The statement `i`, a `from` import from a module of the library.
-    pub(super) fn import_library(&self, i: &ast::StmtImportFrom) -> Result<Vec<Stmt>, Error> {
-        let module = i.module.as_ref().map(|module| module.as_str());
-        let Some(module) = module.filter(|module| i.level == 0 && MODULES.contains(module)) else {
-            return Err(unsupported(i, "an import from this module"));
-        };
+    /// The statement `i`, a `from` import from a module that the compiler
+    /// knows.
+    pub(super) fn import_known(&self, i: &ast::StmtImportFrom) -> Result<Vec<Stmt>, Error> {
+        let known = (i.module.as_ref())
+            .filter(|_| i.level == 0)
+            .and_then(|module| Known::named(module.as_str()))
+            .ok_or_else(|| unsupported(i, "an import from this module"))?;
         if let Some(alias) = i.names.iter().find(|alias| alias.name.as_str() == "*") {
             return Err(unsupported(alias, "an import of every name"));
         }
-        // The compiler reads `Enum`, `IntEnum`, `StrEnum`, `Flag`,
-        // `IntFlag`, `auto`, `unique`, `dataclass`, `field`, `KW_ONLY`,
-        // `InitVar` and `NamedTuple` in the form of a class alone, the other
-        // names of `typing` in an annotation or at their use, and every name
-        // of `math` at its use.
-        let known = |name: &str| match module {
-            "enum" => [
-                "Enum", "IntEnum", "StrEnum", "Flag", "IntFlag", "auto", "unique",
-            ]
-            .contains(&name),
-            "dataclasses" => {
-                ["dataclass", "field", "KW_ONLY", "InitVar", "replace"].contains(&name)
-            }
-            "typing" => {
-                ANNOTATION_NAMES.contains(&name)
-                    || [
-                        "Generic",
-                        "NamedTuple",
-                        "NewType",
-                        "Protocol",
-                        "TypeVar",
-                        "TypedDict",
-                        "assert_never",
-                        "final",
-                        "overload",
-                        "override",
-                    ]
-                    .contains(&name)
-            }
-            _ => true,
-        };
-        if let Some(alias) = i.names.iter().find(|alias| !known(alias.name.as_str())) {
+        if let Some(alias) = i.names.iter().find(|alias| !known.has(alias.name.as_str())) {
             return Err(unsupported(alias, "an import of this name"));
         }
         Ok((i.names.iter())
@@ -607,20 +653,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             return Ok(match self.program_module(name) {
                 Some(module) => Imported::Module(module),
-                None => Imported::Library {
-                    module: name.to_owned(),
+                None => Imported::Known {
+                    module: Known::named(name)
+                        .ok_or_else(|| unsupported(alias, "an import of this module"))?,
                     member: None,
                 },
             });
         };
         let unit = self.context.unit.get();
         let Some(module) = self.source_of(unit, from) else {
-            let module = from_module(unit.model, from)
-                .ok_or_else(|| unsupported(from, "an import from this module"))?;
-            return Ok(Imported::Library {
-                module: module.as_str().to_owned(),
-                member: Some(name.to_owned()),
-            });
+            let module =
+                from_module(unit.model, from).and_then(|module| Known::named(module.as_str()));
+            return match module {
+                Some(module) => Ok(Imported::Known {
+                    module,
+                    member: Some(name.to_owned()),
+                }),
+                None if is_added_name(imported_name(alias)) => Ok(Imported::Type),
+                None => Err(unsupported(from, "an import from this module")),
+            };
         };
         if name == "*" {
             return Err(unsupported(alias, "an import of every name"));
@@ -1286,5 +1337,15 @@ pub(super) fn without_literals(shape: &Shape) -> Shape {
         Shape::EnumMember(class, _) => Shape::Instance(class.clone(), Vec::new()),
         Shape::Tuple(items) => Shape::Tuple(items.iter().map(without_literals).collect()),
         shape => shape.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Known;
+
+    #[test]
+    fn the_checker_lets_each_known_module_through() {
+        assert_eq!(Known::ALL.map(Known::name), library::KNOWN);
     }
 }

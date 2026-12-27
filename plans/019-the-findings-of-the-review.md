@@ -176,8 +176,9 @@ and where the work differs from the proposal.
      before the ones of a class.
 6. What the user and the reader see:
    - R247, with R089: `library` is the files of CPython, and the six others are
-     the enum `KnownModule`. `ANNOTATION_NAMES` and `import_library` go to
-     `modules.rs`, in a commit before the rename;
+     the enum `Known`, since `KnownModule` is a type of ty that the same files
+     read. `ANNOTATION_NAMES` and `import_library` go to `modules.rs`, in a
+     commit before the rename;
    - R256, a refusal names the type, in the form that the user chooses (see
      "Decisions of the user"). About 180 places have one of 86 texts, so it goes
      by text, the ones with the most places first.

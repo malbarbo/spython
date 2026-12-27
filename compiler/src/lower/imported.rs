@@ -4,15 +4,16 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextSize};
 
 use super::declare::Imported;
+use super::modules::Known;
 use super::shapes::{Shape, expr_shape};
 use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::{Binding, Check, Expr, Place};
 
-/// A read of a name of a module of the library, with the binding that
+/// A read of a name of a [`Known`] module, with the binding that
 /// tells whether the import ran.
 #[derive(Clone, Copy)]
-pub(super) struct LibraryRead<'e> {
+pub(super) struct KnownRead<'e> {
     binding: Binding,
     read: ast::ExprRef<'e>,
 }
@@ -75,7 +76,7 @@ impl Lowering<'_, '_> {
     /// name of `module`.
     pub(super) fn member_of<'e>(
         &self,
-        module: &str,
+        module: Known,
         expr: &'e ast::Expr,
     ) -> Option<(&'e ast::ExprName, String)> {
         let (imported, from, member) = self.imported_member(expr)?;
@@ -88,7 +89,7 @@ impl Lowering<'_, '_> {
     pub(super) fn imported_member<'e>(
         &self,
         expr: &'e ast::Expr,
-    ) -> Option<(&'e ast::ExprName, String, String)> {
+    ) -> Option<(&'e ast::ExprName, Known, String)> {
         let (imported, attr) = match expr {
             ast::Expr::Name(imported) => (imported, None),
             ast::Expr::Attribute(ast::ExprAttribute { value, attr, .. }) => match &**value {
@@ -101,34 +102,34 @@ impl Lowering<'_, '_> {
         Some((imported, module, member))
     }
 
-    /// The read that a value of `expr` runs after, the module of the
-    /// library, and the name in the module that `expr` reads, as
+    /// The read that a value of `expr` runs after, the module that the
+    /// compiler knows, and the name in it that `expr` reads, as
     /// [`Self::imported_member`] gives them, or through a module of the
     /// program that imports the name, as `m.sqrt` after `from math import
-    /// sqrt` in `m`. `None` when `expr` reads no name of a module of the
-    /// library.
-    pub(super) fn library_member<'e>(
+    /// sqrt` in `m`. `None` when `expr` reads no name of a [`Known`]
+    /// module.
+    pub(super) fn known_member<'e>(
         &self,
         expr: &'e ast::Expr,
-    ) -> Option<(LibraryRead<'e>, String, String)> {
+    ) -> Option<(KnownRead<'e>, Known, String)> {
         if let ast::Expr::Attribute(attr) = expr
             && let Some(module) = self.module_of(&attr.value)
         {
             let names = self.module_unit(module).names.borrow();
-            let (import, Imported::Library { module, member }) =
+            let (import, Imported::Known { module, member }) =
                 names.imports.get(attr.attr.as_str())?
             else {
                 return None;
             };
-            let read = LibraryRead {
+            let read = KnownRead {
                 binding: Binding::Import(*import),
                 read: attr.into(),
             };
-            return Some((read, module.clone(), member.clone()?));
+            return Some((read, *module, member.clone()?));
         }
         let (imported, module, member) = self.imported_member(expr)?;
         let (binding, _) = (self.import_of(&imported.id)).expect("a declared import");
-        let read = LibraryRead {
+        let read = KnownRead {
             binding,
             read: imported.into(),
         };
@@ -136,15 +137,15 @@ impl Lowering<'_, '_> {
     }
 
     /// The value of `expr` when it reads a global of `math`, `typing`, `re`
-    /// or `sys`, as [`Self::library_member`] finds it, and `None` otherwise.
-    pub(super) fn library_global(&self, expr: &ast::Expr) -> Option<Result<Expr, Error>> {
-        let (read, module, member) = self.library_member(expr)?;
-        Some(match module.as_str() {
-            "math" => self.math_constant(expr, read, &member),
-            "re" => self.re_global(expr, read, &member),
-            "sys" => self.sys_global(expr, read, &member),
-            "typing" => Err(unsupported(expr, "this name of typing")),
-            _ => return None,
+    /// or `sys`, as [`Self::known_member`] finds it, and `None` otherwise.
+    pub(super) fn known_global(&self, expr: &ast::Expr) -> Option<Result<Expr, Error>> {
+        let (read, module, member) = self.known_member(expr)?;
+        Some(match module {
+            Known::Math => self.math_constant(expr, read, &member),
+            Known::Re => self.re_global(expr, read, &member),
+            Known::Sys => self.sys_global(expr, read, &member),
+            Known::Typing => Err(unsupported(expr, "this name of typing")),
+            Known::Dataclasses | Known::Enum => return None,
         })
     }
 
@@ -154,7 +155,7 @@ impl Lowering<'_, '_> {
     pub(super) fn re_global(
         &self,
         expr: &ast::Expr,
-        read: LibraryRead,
+        read: KnownRead,
         member: &str,
     ) -> Result<Expr, Error> {
         // A class of `re` other than `RegexFlag` is a class of C in CPython,
@@ -174,7 +175,7 @@ impl Lowering<'_, '_> {
     /// The value of `sys.argv`, the global `argv` of the module `sys` of the
     /// prelude, which `expr` reads after `read`. Every other name of `sys`
     /// is not a value that the compiler has.
-    fn sys_global(&self, expr: &ast::Expr, read: LibraryRead, member: &str) -> Result<Expr, Error> {
+    fn sys_global(&self, expr: &ast::Expr, read: KnownRead, member: &str) -> Result<Expr, Error> {
         if member != "argv" {
             return Err(unsupported(expr, "this name of sys"));
         }
@@ -186,7 +187,7 @@ impl Lowering<'_, '_> {
     fn module_global(
         &self,
         expr: &ast::Expr,
-        read: LibraryRead,
+        read: KnownRead,
         module: &str,
         member: &str,
     ) -> Result<Expr, Error> {
@@ -215,8 +216,8 @@ impl Lowering<'_, '_> {
         let ast::Expr::Attribute(method) = &*call.func else {
             return None;
         };
-        let (read, module, member) = self.library_member(&method.value)?;
-        if module != "sys" || !["stdin", "stdout", "stderr"].contains(&member.as_str()) {
+        let (read, module, member) = self.known_member(&method.value)?;
+        if module != Known::Sys || !["stdin", "stdout", "stderr"].contains(&member.as_str()) {
             return None;
         }
         let name = match (member.as_str(), method.attr.as_str()) {
@@ -230,17 +231,17 @@ impl Lowering<'_, '_> {
         Some(value.and_then(|value| self.after_member(read, value)))
     }
 
-    /// `value`, which runs after `read`, the read of a name of a module of
-    /// the library that [`Self::library_member`] gives.
-    pub(super) fn after_member(&self, read: LibraryRead, value: Expr) -> Result<Expr, Error> {
+    /// `value`, which runs after `read`, the read that
+    /// [`Self::known_member`] gives.
+    pub(super) fn after_member(&self, read: KnownRead, value: Expr) -> Result<Expr, Error> {
         self.after(read.binding, read.read, value)
     }
 
-    /// The module of the library of the import that binds `name`, and the
+    /// The [`Known`] module of the import that binds `name`, and the
     /// name in the module that `name` reads, or `name.attr` with `attr`.
     /// `None` when they read no name of a module.
-    pub(super) fn import_member(&self, name: &str, attr: Option<&str>) -> Option<(String, String)> {
-        let (_, Imported::Library { module, member }) = self.import_of(name)? else {
+    pub(super) fn import_member(&self, name: &str, attr: Option<&str>) -> Option<(Known, String)> {
+        let (_, Imported::Known { module, member }) = self.import_of(name)? else {
             return None;
         };
         match (member, attr) {
@@ -254,7 +255,7 @@ impl Lowering<'_, '_> {
     /// import of the module binds before `start`.
     pub(super) fn member_before(
         &self,
-        module: &str,
+        module: Known,
         expr: &ast::Expr,
         start: TextSize,
     ) -> Option<String> {

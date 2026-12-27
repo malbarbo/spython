@@ -103,7 +103,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// What `read`, the name of a global or an attribute of a module of the
     /// program, stands for, and `None` for another expression, for the name
-    /// of a module and for a name of the library.
+    /// of a module and for a name of a `Known` module.
     pub(super) fn origin<'e>(&self, read: impl Into<ast::ExprRef<'e>>) -> Option<Origin<'a, 'db>> {
         match read.into() {
             ast::ExprRef::Name(name) => match self.import_of(&name.id) {

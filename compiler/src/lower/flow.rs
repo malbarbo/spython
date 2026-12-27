@@ -304,7 +304,13 @@ pub(super) fn is_added_import(stmt: &ast::Stmt) -> bool {
     else {
         return false;
     };
-    (names.iter()).all(|alias| imported_name(alias).starts_with(library::RESERVED_PREFIX))
+    (names.iter()).all(|alias| is_added_name(imported_name(alias)))
+}
+
+/// Returns `true` if the join of a file of the library with its stub adds
+/// `name`, `false` otherwise.
+pub(super) fn is_added_name(name: &str) -> bool {
+    name.starts_with(library::RESERVED_PREFIX)
 }
 
 /// Returns `true` if `body` never reaches its end, `false` when it may.

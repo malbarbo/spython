@@ -51,7 +51,7 @@ fn available_modules(backend: Backend) -> Vec<&'static str> {
         #[cfg(feature = "interpreter")]
         Backend::RustPython => vec!["dataclasses", "enum", "math", "typing"],
         Backend::WasmGc => {
-            let mut names = vec!["dataclasses", "enum", "math", "re", "sys", "typing"];
+            let mut names = library::KNOWN.to_vec();
             names.extend(library::packages());
             names.sort_unstable();
             names
