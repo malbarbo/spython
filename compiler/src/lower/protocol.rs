@@ -184,7 +184,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         if let Some(default) = params_of(method)
             .filter_map(|param| param.default())
-            .find(|default| !is_constant(default))
+            .find(|default| !is_literal_default(default))
         {
             return Err(unsupported(default, "this default in a Protocol"));
         }
@@ -628,7 +628,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<(Vec<Expr>, Vec<HeldNode>), Error> {
         let mut values = leading;
         let mut held = Vec::new();
-        for node in nodes.iter().filter(|node| !is_constant(node)) {
+        for node in nodes.iter().filter(|node| !is_literal_default(node)) {
             let value = self.expr(node)?;
             let at = values.len();
             let rep = (value.rep() != Rep::None).then(|| value.rep());
@@ -1279,7 +1279,7 @@ fn builtins_have(
 
 /// Returns `true` if `default` is a literal, `None` or `...`, whose
 /// value runs nothing, `false` otherwise.
-fn is_constant(default: &ast::Expr) -> bool {
+fn is_literal_default(default: &ast::Expr) -> bool {
     is_literal(default)
         || matches!(
             default,

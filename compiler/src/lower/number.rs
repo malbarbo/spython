@@ -13,7 +13,7 @@ use super::prelude::arg_values;
 use super::shapes::{Shape, expr_shape};
 use super::subscript::index_nodes;
 use super::{Error, Lowering, unsupported};
-use crate::cpython::constants::is_constant;
+use crate::cpython::constants::folds_to_constant;
 use crate::ir::{Expr, Rep, Site, Stmt};
 
 impl Lowering<'_, '_> {
@@ -223,7 +223,7 @@ impl Lowering<'_, '_> {
     /// the lowering of the node, as the class of `isinstance` or the `None`
     /// of a slice, so it never goes into a hidden variable.
     fn is_fixed(&self, node: &ast::Expr) -> bool {
-        if is_constant(node) {
+        if folds_to_constant(node) {
             return true;
         }
         match node {

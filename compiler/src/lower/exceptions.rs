@@ -284,7 +284,7 @@ impl<'a> Lowering<'a, '_> {
             let then = match &handler.name {
                 Some(name) => {
                     let (place, assign) = self.bind_caught(name)?;
-                    vec![assign, Stmt::Bound { place, body }]
+                    vec![assign, Stmt::UnbindAfter { place, body }]
                 }
                 None => body,
             };

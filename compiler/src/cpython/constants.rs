@@ -32,7 +32,7 @@ enum Constant {
 
 /// Returns `true` if the optimizer of CPython folds `expr` into a
 /// constant, `false` otherwise.
-pub(crate) fn is_constant(expr: &ast::Expr) -> bool {
+pub(crate) fn folds_to_constant(expr: &ast::Expr) -> bool {
     constant(expr).is_some()
 }
 

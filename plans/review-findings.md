@@ -830,14 +830,6 @@ is the rest.
   Proposal: Rename the field `reraise` to `leave_with` and the field `raise` to
   `raise_in_context`, and the method `throw` to `raise_object`, with the
   forwarding method of Reprs. Keep the method `reraise`.
-- **R152**, low, `compiler/src/ir.rs:631`: Bound, Captured and is_constant name
-  unrelated things in the same modules.
-  Also: `compiler/src/ir.rs:686`, `compiler/src/ir.rs:676`,
-  `compiler/src/ir.rs:447`, `compiler/src/ir.rs:1094` and 2 more.
-  Proposal: The renames as proposed: Stmt::UnbindAfter, Expr::HasBinding,
-  Expr::ExampleOutput, Expr::ExampleException, is_literal_default in
-  protocol.rs, and folds_to_constant in constants.rs. Pure renames; the emitted
-  bytes stay the same.
 - **R156**, low, `compiler/prelude/__spython_prelude__/re_engine.py:7`:
   MAXREPEAT means -1 in the docs of the engine and 1073741823 in its code, so
   the engine writes the -1 as a bare literal.

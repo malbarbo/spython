@@ -774,7 +774,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // package has its name.
             if self.submodule(module, &alias.name).is_none() {
                 stmts.push(Stmt::If {
-                    cond: Expr::Bound(self.member_binding(module, &alias.name)),
+                    cond: Expr::HasBinding(self.member_binding(module, &alias.name)),
                     then: Vec::new(),
                     else_: self.import_error(from, module, &alias.name)?,
                 });

@@ -11,7 +11,7 @@ use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape};
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::cpython::constants::is_constant;
+use crate::cpython::constants::folds_to_constant;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
 
 /// The most items that a display of a `set` puts in at once, as
@@ -887,7 +887,7 @@ impl Lowering<'_, '_> {
         let done = self.method_func(class, "done").expect("Set has done");
         let [array] = self.array_params(done);
         let item = self.array_arg(array).rep;
-        let constant = set.elts.iter().all(is_constant);
+        let constant = set.elts.iter().all(folds_to_constant);
         let seen = match expr_shape(self.model(), expr) {
             Some(Shape::Set(item)) => self.hash_may_call(*item),
             _ => true,

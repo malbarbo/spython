@@ -746,7 +746,7 @@ impl Test {
                 rep: Rep::Bool,
                 check: None,
             },
-            Test::Binding(binding) => Expr::Bound(*binding),
+            Test::Binding(binding) => Expr::HasBinding(*binding),
             Test::Held { class, holder } => {
                 let field = holder.field.map(|(owner, field)| {
                     let object = captured_object(0, *class);
@@ -765,14 +765,14 @@ impl Test {
                 });
                 let globals = holder.globals.iter();
                 any((field.into_iter())
-                    .chain(globals.map(|var| Expr::Bound(Binding::Global(*var)))))
+                    .chain(globals.map(|var| Expr::HasBinding(Binding::Global(*var)))))
             }
             Test::Exact { class, objects } => any(objects.iter().map(|object| Expr::IsExact {
                 value: Box::new(captured_object(0, *class)),
                 class: *object,
             })),
             Test::Same { index, own, class } => Expr::IfElse {
-                cond: Box::new(Expr::Bound(Binding::Capture(*index))),
+                cond: Box::new(Expr::HasBinding(Binding::Capture(*index))),
                 then: Box::new(Expr::Is(
                     Box::new(captured_object(*index, *own)),
                     Box::new(captured_object(0, *class)),
@@ -804,7 +804,8 @@ impl Test {
                         class: *object,
                         field,
                     });
-                    let globals = (globals.iter()).map(|var| Expr::Bound(Binding::Global(*var)));
+                    let globals =
+                        (globals.iter()).map(|var| Expr::HasBinding(Binding::Global(*var)));
                     let always = field.is_none() && globals.len() == 0;
                     let then = (field.into_iter().chain(globals).rev())
                         .fold(Expr::Bool(always), |rest, test| either(test, rest));
@@ -819,7 +820,7 @@ impl Test {
                 });
                 // A `self` without a value has no attribute.
                 Expr::IfElse {
-                    cond: Box::new(Expr::Bound(Binding::Capture(*index))),
+                    cond: Box::new(Expr::HasBinding(Binding::Capture(*index))),
                     then: Box::new(has),
                     else_: Box::new(Expr::Bool(false)),
                 }
@@ -986,7 +987,7 @@ impl Suggestion {
                             compare(place(), CmpOp::Lt, load()),
                         );
                         body.push(when(
-                            Expr::Bound(*global),
+                            Expr::HasBinding(*global),
                             vec![when(older, vec![set(place())])],
                         ));
                     }
@@ -1077,7 +1078,7 @@ impl Frame<'_> {
                     return Test::Binding(Binding::Capture(self.cell(var)));
                 }
                 self.scope().vars.get_mut(var).flagged = true;
-                let flag = Captured::Value(Expr::Bound(binding));
+                let flag = Captured::Value(Expr::HasBinding(binding));
                 Test::Flag(self.capture(flag, Rep::Bool))
             }
             Binding::Capture(index) => match self.outer(index) {

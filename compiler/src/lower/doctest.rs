@@ -274,7 +274,7 @@ impl<'a> Lowering<'a, '_> {
             Named::Type { .. } | Named::Class(_) | Named::Classes => return run,
         };
         match named.binding() {
-            Some(binding) => when(Expr::Bound(binding), then),
+            Some(binding) => when(Expr::HasBinding(binding), then),
             None => then,
         }
     }

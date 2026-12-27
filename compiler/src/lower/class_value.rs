@@ -629,7 +629,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             false,
             vec![
                 Stmt::If {
-                    cond: Expr::Bound(Binding::Global(var)),
+                    cond: Expr::HasBinding(Binding::Global(var)),
                     then: Vec::new(),
                     else_: vec![Stmt::Assign {
                         targets: vec![Place::Global(var)],

@@ -535,8 +535,8 @@ impl Lowering<'_, '_> {
                     },
                 )
             }
-            "captured_output" => Some(Expr::Captured),
-            "captured_exception" => Some(Expr::CapturedException),
+            "captured_output" => Some(Expr::ExampleOutput),
+            "captured_exception" => Some(Expr::ExampleException),
             _ => None,
         };
         lowered.ok_or_else(|| unsupported(call, "this call of an intrinsic"))

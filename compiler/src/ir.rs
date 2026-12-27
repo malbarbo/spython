@@ -570,8 +570,8 @@ pub(crate) enum Stmt {
     /// Runs an example of a docstring. What the body writes to the standard
     /// output goes to a buffer, and an exception of the body ends the body
     /// and nothing else, unless its class is [`Class::Limit`]. After the
-    /// example, [`Expr::Captured`] gives what the body wrote, and
-    /// [`Expr::CapturedException`] the exception.
+    /// example, [`Expr::ExampleOutput`] gives what the body wrote, and
+    /// [`Expr::ExampleException`] the exception.
     Example(Vec<Stmt>),
     /// Ends the program, with the exit code 0 when the `int` is 0, and 1
     /// otherwise.
@@ -654,7 +654,7 @@ pub(crate) enum Stmt {
     /// exit of the body, as the name of an `except` loses its value in
     /// CPython. The exits are the end, a `break`, a `continue` or a
     /// `return` that leaves the body, and an exception, which goes on.
-    Bound {
+    UnbindAfter {
         place: Place,
         body: Vec<Stmt>,
     },
@@ -720,7 +720,7 @@ pub(crate) enum Expr {
     /// Whether the binding, flagged when it is a variable, has a value. The
     /// test of a global gives any number but 0 for `True`, so only a
     /// condition takes it.
-    Bound(Binding),
+    HasBinding(Binding),
     /// The place of the binding, an ordered global, among the ordered
     /// globals of its module, from 1, and 0 when it has no value.
     BindingPlace(Binding),
@@ -1119,11 +1119,11 @@ pub(crate) enum Expr {
     },
     /// What the body of the last [`Stmt::Example`] wrote to the standard
     /// output, as a `str`.
-    Captured,
+    ExampleOutput,
     /// The last line of the traceback of the exception that ended the body
     /// of the last [`Stmt::Example`], with its `\n`, as a `str`. An example
     /// that raised nothing gives an empty `str`.
-    CapturedException,
+    ExampleException,
     /// The exception of the handler of the innermost [`Stmt::Try`] around
     /// the expression, an object of `class`, the root of every exception.
     Caught(ClassId),
@@ -1954,8 +1954,8 @@ impl Expr {
             | Expr::Plain(_)
             | Expr::UniformRepr { .. }
             | Expr::UniformStr { .. }
-            | Expr::Captured
-            | Expr::CapturedException
+            | Expr::ExampleOutput
+            | Expr::ExampleException
             | Expr::Index { .. }
             | Expr::FloatDigits { .. } => Rep::Str,
             Expr::Int(_)
@@ -2020,7 +2020,7 @@ impl Expr {
             | Expr::IsNone(_)
             | Expr::IsBound(_)
             | Expr::IsBuiltinMethod(_)
-            | Expr::Bound(_)
+            | Expr::HasBinding(_)
             | Expr::Is(..)
             | Expr::IsExact { .. }
             | Expr::HasValue { .. }
@@ -2113,7 +2113,7 @@ impl Stmt {
     /// whose statements count as a body.
     pub fn bodies(&self) -> Vec<&[Stmt]> {
         match self {
-            Stmt::Bound { body, .. }
+            Stmt::UnbindAfter { body, .. }
             | Stmt::Example(body)
             | Stmt::Expr(Expr::Block { stmts: body, .. }) => vec![body],
             Stmt::Try {
@@ -2213,7 +2213,7 @@ impl Stmt {
                 v.body(else_);
             }
             Stmt::Example(body) => v.body(body),
-            Stmt::Bound { place, body, .. } => {
+            Stmt::UnbindAfter { place, body, .. } => {
                 v.body(body);
                 v.write(*place);
             }
@@ -2278,7 +2278,7 @@ impl Expr {
             | Expr::ClassId { .. }
             | Expr::Float(_)
             | Expr::Bool(_)
-            | Expr::Bound(_)
+            | Expr::HasBinding(_)
             | Expr::BindingPlace(_)
             | Expr::BoundGlobals(_)
             | Expr::None
@@ -2287,8 +2287,8 @@ impl Expr {
             | Expr::Empty(_)
             | Expr::Caught(_)
             | Expr::Member { .. }
-            | Expr::Captured
-            | Expr::CapturedException
+            | Expr::ExampleOutput
+            | Expr::ExampleException
             | Expr::ArgsBytes
             | Expr::ReadStdin(_)
             | Expr::MachineConst { .. }

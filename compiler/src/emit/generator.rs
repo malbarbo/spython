@@ -53,7 +53,7 @@ fn yields_of(stmt: &Stmt) -> u32 {
         | Stmt::While { .. }
         | Stmt::ForRange { .. }
         | Stmt::Try { .. }
-        | Stmt::Bound { .. } => inside,
+        | Stmt::UnbindAfter { .. } => inside,
         _ => {
             assert_eq!(inside, 0, "a yield where the code cannot go back");
             0

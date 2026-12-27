@@ -316,7 +316,7 @@ struct Code {
     /// The local that holds the exception of each handler that encloses the
     /// current statement.
     caught: Vec<(LocalIdx, bool)>,
-    /// What each [`Stmt::Bound`], each handler, and each body and cleanup
+    /// What each [`Stmt::UnbindAfter`], each handler, and each body and cleanup
     /// of a [`Stmt::Finally`] that encloses the current statement does at
     /// its exits, with the number of loops around it.
     exits: Vec<(Exit, usize)>,
@@ -360,7 +360,7 @@ impl Code {
     }
 }
 
-/// What the emitter does at an exit of a [`Stmt::Bound`], of a handler, or
+/// What the emitter does at an exit of a [`Stmt::UnbindAfter`], of a handler, or
 /// of the body or the cleanup of a [`Stmt::Finally`].
 #[derive(Clone, Copy)]
 enum Exit {
@@ -662,7 +662,7 @@ impl<'a> Emitter<'a> {
                 frame,
             } => self.try_(f, (body, handler, else_), *frame),
             Stmt::Finally { body, cleanup } => self.finally(f, body, cleanup),
-            Stmt::Bound { place, body } => self.bound_body(f, *place, body),
+            Stmt::UnbindAfter { place, body } => self.bound_body(f, *place, body),
             Stmt::Unbind(place) => self.unbind(f, *place),
             Stmt::NewCell(place) => {
                 let ty = self.reprs.cell_type(self.var(*place).rep);
@@ -1769,7 +1769,7 @@ impl<'a> Emitter<'a> {
             Expr::Int(value) => self.reprs.int_literal(f, *value),
             Expr::Float(value) => self.reprs.float_literal(f, *value),
             Expr::Bool(value) => self.reprs.bool_literal(f, *value),
-            Expr::Bound(binding) | Expr::BindingPlace(binding) => self.bound(f, *binding),
+            Expr::HasBinding(binding) | Expr::BindingPlace(binding) => self.bound(f, *binding),
             Expr::BoundGlobals(module) => match self.orders.get(module) {
                 Some(order) => _ = f.ins().global_get(order.count.unwrap_or(order.last)),
                 None => _ = f.ins().i32_const(0),
@@ -2172,8 +2172,8 @@ impl<'a> Emitter<'a> {
                     .collect();
                 self.at(f, *site, |e, f| e.reprs.uniform_eq(&mut e.m, f, eqs));
             }
-            Expr::Captured => self.reprs.captured(f),
-            Expr::CapturedException => self.reprs.captured_exception(f),
+            Expr::ExampleOutput => self.reprs.captured(f),
+            Expr::ExampleException => self.reprs.captured_exception(f),
             Expr::Target(_) => {
                 let target = self.code.target.expect("a target in an update of a field");
                 f.ins().local_get(target);
@@ -2739,7 +2739,7 @@ fn unbinds_ordered(program: &Program) -> BTreeSet<ModuleId> {
     let modules = RefCell::new(BTreeSet::new());
     // The search has to see every statement, so no statement ends it.
     let visit = |stmt: &Stmt| {
-        if let Stmt::Bound {
+        if let Stmt::UnbindAfter {
             place: Place::Global(var),
             ..
         }

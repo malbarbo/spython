@@ -706,7 +706,7 @@ impl<'a> Lowering<'a, '_> {
                         let mut test = when_is(value, Expr::Bool(true));
                         if let Some(known) = getter {
                             test = Stmt::If {
-                                cond: Expr::Bound(Binding::Global(known.var)),
+                                cond: Expr::HasBinding(Binding::Global(known.var)),
                                 then: vec![test],
                                 else_: Vec::new(),
                             };
