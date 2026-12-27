@@ -3,6 +3,8 @@ an `int`, a `float` and a `str` with it, for `format`, an f-string and `str.form
 `float` come from `float_digits`, which gives what `_Py_dg_dtoa` gives `format_float_short` in
 `Python/pystrtod.c`. A character of a format is its code point here, and 0 stands for none."""
 
+from typing import NoReturn
+
 from __spython_prelude__.builtins import hex, in_base
 from __spython_prelude__.intrinsics import (
     code_point,
@@ -201,12 +203,12 @@ def count_value(text: str, start: int, end: int, size: int) -> int:
     return value
 
 
-def invalid_separator(spec: Spec) -> None:
+def invalid_separator(spec: Spec) -> NoReturn:
     sep = chr_of(spec.separator)
     raise ValueError("Cannot specify '" + sep + "' with " + code_text(spec.kind) + ".")
 
 
-def unknown(kind: int, name: str) -> str:
+def unknown(kind: int, name: str) -> NoReturn:
     raise ValueError(
         "Unknown format code " + code_text(kind) + " for object of type '" + name + "'"
     )
@@ -251,7 +253,7 @@ def int_with(n: int, spec: Spec, name: str) -> str:
     # e, E, f, F, g, G and %
     if k == 101 or k == 69 or k == 102 or k == 70 or k == 103 or k == 71 or k == 37:
         return float_with(float(n), spec)
-    return unknown(k, name)
+    unknown(k, name)
 
 
 def int_digits(n: int, spec: Spec) -> str:
@@ -319,7 +321,7 @@ def format_float(x: float, text: str) -> str:
         or k == 37
     ):
         return float_with(x, spec)
-    return unknown(k, "float")
+    unknown(k, "float")
 
 
 def float_with(x: float, spec: Spec) -> str:
@@ -474,7 +476,7 @@ def format_str(s: str, text: str) -> str:
     name = type_name(s)
     spec = parse(text, name, 115, 60)
     if spec.kind != 115:  # s
-        return unknown(spec.kind, name)
+        unknown(spec.kind, name)
     if spec.sign == 32:
         raise ValueError("Space not allowed in string format specifier")
     if spec.sign != 0:

@@ -1,5 +1,7 @@
 """The functions of `float` that need no instruction of their own."""
 
+from typing import NoReturn
+
 from __spython_prelude__.int import ascii_at, is_ascii_digit, is_ascii_space
 from __spython_prelude__.intrinsics import (
     builder_done,
@@ -29,7 +31,7 @@ def as_integer_ratio(x: float) -> tuple[int, int]:
     return (int(x), int(den))
 
 
-def ratio_too_large() -> None:
+def ratio_too_large() -> NoReturn:
     stop(
         "the result of as_integer_ratio does not fit in an int, which goes from -1073741824 to "
         + "1073741823"

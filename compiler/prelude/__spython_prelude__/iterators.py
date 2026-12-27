@@ -3,7 +3,7 @@ next item, or `False` past the last one, without an exception. The builtin `next
 default calls `__next__`, which raises `StopIteration` past the last item."""
 
 # The checker of spython takes `Callable` from `typing` alone.
-from typing import Callable
+from typing import Callable, NoReturn
 
 from __spython_prelude__.format import default_repr
 from __spython_prelude__.intrinsics import identity, same, stop_unsupported, unset
@@ -142,7 +142,7 @@ def has_next[T](it: Iter[T]) -> bool:
     return found
 
 
-def zip_error(i: int, what: str) -> None:
+def zip_error(i: int, what: str) -> NoReturn:
     """Raises the error of a `zip` with `strict=True` whose argument at `i` is `what` than the
     ones before it, as `zip_next` of CPython 3.13 does."""
     plural = " "

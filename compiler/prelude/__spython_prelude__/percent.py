@@ -4,7 +4,7 @@ template up to the next place that takes one, and `give` writes the argument the
 of the template is its code point here."""
 
 # The checker of spython takes `Callable` from `typing` alone.
-from typing import Callable
+from typing import Callable, NoReturn
 
 from __spython_prelude__.builtins import ascii_of, in_base
 from __spython_prelude__.dict import Dict
@@ -527,7 +527,7 @@ def text_of_other(p: Percent, name: str) -> int:
     return p.ch
 
 
-def wrong_type(c: int, name: str) -> None:
+def wrong_type(c: int, name: str) -> NoReturn:
     """Raises the `TypeError` of the conversion `c` of a value of the type `name`."""
     if c == 99:  # c
         raise TypeError("%c requires int or char")

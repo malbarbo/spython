@@ -1,5 +1,7 @@
 """The operators of `int` that need no instruction of their own."""
 
+from typing import NoReturn
+
 from __spython_prelude__.intrinsics import (
     Number,
     code_point,
@@ -274,14 +276,14 @@ def digit_value(c: int) -> int:
     return 37
 
 
-def invalid(s: str, base: int) -> None:
+def invalid(s: str, base: int) -> NoReturn:
     text = repr_of(s)
     if len(text) > 200:
         text = text[:200]
     raise ValueError("invalid literal for int() with base " + str(base) + ": " + text)
 
 
-def too_large() -> None:
+def too_large() -> NoReturn:
     stop(
         "the result of int does not fit in an int, which goes from -1073741824 to 1073741823"
     )

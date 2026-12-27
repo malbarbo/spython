@@ -186,17 +186,6 @@ is the rest.
   as fields of FlagType, or become one boundary with three values, as `hex`
   only comes with `keep`. Measure the size of a program with a Flag and of one
   with a plain Enum.
-- **R167**, low, `compiler/prelude/__spython_prelude__/percent.py:503`: Helpers
-  that always raise or stop are typed as `-> None` or `-> str`.
-  Also: `compiler/prelude/__spython_prelude__/int.py:272`,
-  `compiler/prelude/__spython_prelude__/int.py:279`,
-  `compiler/prelude/__spython_prelude__/float.py:32`,
-  `compiler/prelude/__spython_prelude__/format.py:204` and 1 more.
-  Proposal: Give `-> NoReturn` to `wrong_type`, `invalid`, `too_large`,
-  `ratio_too_large`, `invalid_separator`, `unknown` and `zip_error`, and call
-  `unknown(k, name)` without `return` in format.py. Check that the code after
-  each call still compiles, since the checker gives no types to code that it
-  sees as unreachable.
 - **R176**, low, `engine/src/checker.rs:425`: Two booleans say which scope the
   checker is in, and one of their four values is impossible.
   Also: `engine/src/checker.rs:426`, `engine/src/checker.rs:430`,
