@@ -191,15 +191,6 @@ is the rest.
   Error::Stub keeps only the text of a statement. Put file.path in the panic of
   modules(). The test what_the_join_does_not_take_is_an_error changes with
   them, and gets the case of the decorator, which it does not have.
-- **R139**, low, `compiler/src/emit/module.rs:99`: `ModuleState` counts by hand
-  the globals, tags, data segments and imports that the sections already count.
-  Also: `compiler/src/emit/module.rs:105`, `compiler/src/emit/module.rs:107`,
-  `compiler/src/emit/module.rs:112`,
-  `compiler/src/emit/module/builtins.rs:296`.
-  Proposal: Remove the four fields. Read `len()` of the section before the push
-  for the new index, use `self.data.len()` in DataCountSection, and
-  `self.imports.len()` behind a small method for the number of imported
-  functions, which module.rs uses in five places.
 - **R142**, low, in part, `compiler/src/emit/module/builtins.rs:237`:
   `ModuleState::builtin` takes the name of a builtin as a string, checked only
   when a program that uses it compiles.

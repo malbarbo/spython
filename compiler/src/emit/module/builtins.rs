@@ -293,7 +293,6 @@ impl ModuleState {
             let (at, bytes) = *LIBRARY.data.get(segment).expect("a segment");
             self.data
                 .active(0, &ConstExpr::i32_const(at), bytes.iter().copied());
-            self.data_count += 1;
         }
     }
 }

@@ -95,21 +95,18 @@ pub(crate) struct ModuleState {
     type_groups: Vec<usize>,
     func_types: HashMap<(Vec<ValType>, Vec<ValType>), TypeIdx>,
     array_types: HashMap<(StorageType, bool), TypeIdx>,
+    /// The imports, which are all functions.
     imports: ImportSection,
-    imported_funcs: u32,
     /// The type and the body of each function the module defines, in the
     /// order of their indices. A reserved function has no body yet.
     funcs: Vec<(TypeIdx, Option<Function>)>,
     memories: MemorySection,
     tags: TagSection,
-    tag_count: u32,
     globals: GlobalSection,
-    global_count: u32,
     exports: ExportSection,
     /// The functions that the code takes a reference to.
     declared: Vec<u32>,
     data: DataSection,
-    data_count: u32,
     /// The code `_start` runs before the program, which fills the globals,
     /// in pieces of at most [`PER_INIT`] values.
     init: Vec<Vec<u8>>,
@@ -147,17 +144,13 @@ impl ModuleState {
             func_types: HashMap::new(),
             array_types: HashMap::new(),
             imports: ImportSection::new(),
-            imported_funcs: 0,
             funcs: Vec::new(),
             memories: MemorySection::new(),
             tags: TagSection::new(),
-            tag_count: 0,
             globals: GlobalSection::new(),
-            global_count: 0,
             exports: ExportSection::new(),
             declared: Vec::new(),
             data: DataSection::new(),
-            data_count: 0,
             init: Vec::new(),
             init_values: 0,
             frames: Vec::new(),
@@ -293,8 +286,7 @@ impl ModuleState {
             kind: TagKind::Exception,
             func_type_idx: func_type.0,
         });
-        self.tag_count += 1;
-        TagIdx(self.tag_count - 1)
+        TagIdx(self.tags.len() - 1)
     }
 
     /// Imports a function. The imports have to come before every function
@@ -306,15 +298,14 @@ impl ModuleState {
         );
         self.imports
             .import(module, name, EntityType::Function(ty.0));
-        self.imported_funcs += 1;
-        FuncIdx(self.imported_funcs - 1)
+        FuncIdx(self.imports.len() - 1)
     }
 
     /// The index of a new function, whose body [`Self::define`] gives later.
     pub fn reserve(&mut self, ty: TypeIdx) -> FuncIdx {
         self.funcs.push((ty, None));
         FuncIdx(
-            self.imported_funcs
+            self.imports.len()
                 + u32::try_from(self.funcs.len() - 1).expect("fewer than 2^32 functions"),
         )
     }
@@ -322,7 +313,7 @@ impl ModuleState {
     pub fn define(&mut self, index: FuncIdx, body: Function) {
         let slot = self
             .funcs
-            .get_mut((index.0 - self.imported_funcs) as usize)
+            .get_mut((index.0 - self.imports.len()) as usize)
             .expect("a reserved function");
         assert!(slot.1.is_none(), "function {} defined twice", index.0);
         slot.1 = Some(body);
@@ -346,7 +337,7 @@ impl ModuleState {
         // recursion.
         if !sites.is_empty() {
             self.frames
-                .push(((index.0 - self.imported_funcs) as usize, sites));
+                .push(((index.0 - self.imports.len()) as usize, sites));
         }
         self.define(index, f.finish_with_prefix(prefix));
     }
@@ -403,8 +394,7 @@ impl ModuleState {
             },
             init,
         );
-        self.global_count += 1;
-        GlobalIdx(self.global_count - 1)
+        GlobalIdx(self.globals.len() - 1)
     }
 
     /// Declares that the code takes a reference to `func`.
@@ -427,8 +417,7 @@ impl ModuleState {
 
     pub fn passive_data(&mut self, bytes: Vec<u8>) -> DataIdx {
         self.data.passive(bytes);
-        self.data_count += 1;
-        DataIdx(self.data_count - 1)
+        DataIdx(self.data.len() - 1)
     }
 
     pub fn export_func(&mut self, name: &str, index: FuncIdx) {
@@ -465,7 +454,7 @@ impl ModuleState {
         }
         module
             .section(&DataCountSection {
-                count: self.data_count,
+                count: self.data.len(),
             })
             .section(&code)
             .section(&self.data);
@@ -473,7 +462,7 @@ impl ModuleState {
         let map = code_map(
             &bytes,
             &self.frames,
-            (module_frame.0 - self.imported_funcs) as usize,
+            (module_frame.0 - self.imports.len()) as usize,
         );
         (bytes, map)
     }
