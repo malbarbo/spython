@@ -6,6 +6,7 @@ use std::mem::take;
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextSize};
 
+use super::around::qualified_name;
 use super::build::{generated_call, param, quiet_call, read, widen};
 use super::class::{Key, Method, MethodKind};
 use super::params::{ParamKind, Sig, params_of};
@@ -244,7 +245,7 @@ impl<'a> Lowering<'a, '_> {
         let at = usize::from(receiver.is_some());
         let object = receiver.map(|rep| move || param(0, rep));
         let (bind, values) = self.bind_values(
-            self.qualified(def),
+            qualified_name(sig.unit.suite, def),
             params,
             object.as_ref().map(|object| object as &dyn Fn() -> Expr),
             (param(at, lists), param(at + 1, dicts)),
@@ -390,19 +391,7 @@ impl<'a> Lowering<'a, '_> {
     /// error of an argument by name that a call gives twice.
     fn full_name(&self, sig: &Sig) -> String {
         let def = sig.def.expect("a function of the program");
-        sig.unit.qualified(&self.qualified(def))
-    }
-
-    /// The qualified name of `def`, as CPython gives it in the errors of a
-    /// call.
-    fn qualified(&self, def: &ast::StmtFunctionDef) -> String {
-        let classes = self.classes.borrow();
-        let owner = (classes.all().map(|id| classes.get(id)))
-            .find(|declared| (declared.methods.iter()).any(|method| std::ptr::eq(method.def, def)));
-        match owner {
-            Some(class) => format!("{}.{}", class.name(), def.name),
-            None => def.name.to_string(),
-        }
+        sig.unit.qualified(&qualified_name(sig.unit.suite, def))
     }
 
     /// Returns `true` if an import in the code of the module, out of any

@@ -819,13 +819,6 @@ is the rest.
   callee is no function. In call_function_value, bind the arguments to
   parameters first and then lower them. The arguments still have to be kept in
   variables when their order differs from the one of the parameters.
-- **R077**, low, `compiler/src/lower/binding.rs:395`: The qualified name of a
-  `def` has two implementations with different answers.
-  Also: `compiler/src/lower/yields.rs:537`.
-  Proposal: Delete Lowering::qualified, and let binder and full_name call
-  qualified_name(sig.unit.suite, def). Move Around and qualified_name to a file
-  of their own, or to flow.rs. The message of a call with *xs of a method has
-  to stay C.m, which the present tests of binding cover.
 - **R080**, low, `compiler/src/lower/unpack.rs:27`: assign_all lowers a single
   target by one path and several targets by another that knows less.
   Also: `compiler/src/lower/unpack.rs:34`, `compiler/src/lower/unpack.rs:47`,
