@@ -544,9 +544,3 @@ impl<'a> Lowering<'a, '_> {
         Ok(func)
     }
 }
-
-/// Returns `true` if `name` is `__str__`, `__repr__` or `__format__`, the
-/// methods that give the text of an object, `false` otherwise.
-pub(super) fn is_conversion(name: &str) -> bool {
-    matches!(name, "__str__" | "__repr__" | "__format__")
-}

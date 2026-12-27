@@ -678,35 +678,6 @@ is the rest.
 
 ## Repeated decisions and long functions
 
-- **R032**, medium, `compiler/src/lower/class.rs:8221`: What the compiler does
-  with a special method is written in several lists that have to agree.
-  Also: `compiler/src/lower/class.rs:2561`, `compiler/src/lower/class.rs:8208`,
-  `compiler/src/lower/class.rs:8298`, `compiler/src/lower/class.rs:7341` and 3
-  more.
-  Seen: COMPILED_SPECIAL (class.rs:8221) and the matches of check_special
-  (2561) both list the names, and a name only in the first falls to `_ if
-  COMPILED_SPECIAL.contains(&name)` and is checked as a binary operator. The
-  guard is written twice with the same four terms, at 7341 and 7830, with the
-  exception of __post_init__ in one and of __init__ and the prelude in the
-  other. LOWERED_SPECIAL (protocol.rs:1154) lists 24 names again. ARITH and
-  OPERATORS (special.rs) have the same 13 operators in two orders, where only
-  ARITH needs its order, for the codes, and the users of OPERATORS
-  (protocol.rs:174 and a test) do not depend on it. The test at special.rs:1829
-  ties only the operators. plans/009 names the lists to edit for a new method
-  (line 4764) but gives no reason for having several. LOWERED_SPECIAL is a
-  different set on purpose, since a Protocol does not lower __hash__ or __eq__.
-  Proposal: One `special_form(name) -> Option<SpecialForm>` in special.rs with
-  variants for unary with its result, equality, order, binary operator, item
-  with its count and result, format, text, free and pickle, taking the names of
-  the operators from arith_methods and inplace_method. check_special matches on
-  it, and one test replaces the two guards, with the exceptions of each body
-  (__init__, __post_init__, the prelude) kept at the caller. COMPILED_SPECIAL,
-  PICKLE_SPECIAL and is_conversion go away. For the Protocol, keep the set of
-  what it lowers as a match on the form, plus the few names that it leaves out.
-  Replace OPERATORS by ARITH. Move the list of the doc of check_special to the
-  variants.
-  Joined: R024, Three hand-written lists and a signature match decide which
-  special methods exist and what form each has.
 - **R041**, medium, `compiler/src/lower/mod.rs:248`: The loop of
   `lower_program` that waits for late code lists its conditions apart from the
   work, and only a debug build sees a miss.

@@ -10,11 +10,10 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
 use super::build::{if_rep, param, read_held, try_switch};
-use super::class::declare::is_special;
 use super::class::{Method, MethodKind};
 use super::class_test::PRIMITIVES;
 use super::expr::is_literal;
-use super::operators::{ARITH, Op, inplace_method, operator_symbol};
+use super::operators::{Op, inplace_method, operator_symbol};
 use super::params::{check_type_params, params_of};
 use super::prelude_class::PreludeClass;
 use super::resolve::TypeForm;
@@ -22,6 +21,7 @@ use super::shapes::{
     Builtin, ClassId as CheckerClass, DefId, Shape, builtins_satisfying, class_info,
     class_object_satisfies, expr_shape, function_info, satisfies,
 };
+use super::special_form::{is_special, protocol_calls};
 use super::split::HeldNode;
 use super::structural::Kind;
 use super::{Lowering, Unit, unsupported};
@@ -176,12 +176,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(decorator, "this decorator in a Protocol"));
         }
         let name = method.name.as_str();
-        let operator = (ARITH.into_iter()).any(|op| Op::Arith(op).has_method(name));
-        if name.starts_with("__")
-            && name.ends_with("__")
-            && !LOWERED_SPECIAL.contains(&name)
-            && !operator
-        {
+        if is_special(name) && !protocol_calls(name) {
             return Err(unsupported(&method.name, "a special method in a Protocol"));
         }
         if let Some(default) = params_of(method)
@@ -1143,35 +1138,6 @@ impl CopyKind {
         }
     }
 }
-
-/// The special methods that the compiler lowers on a value of a protocol,
-/// other than the methods of the operators of two operands.
-const LOWERED_SPECIAL: [&str; 24] = [
-    "__abs__",
-    "__bool__",
-    "__call__",
-    "__contains__",
-    "__delitem__",
-    "__enter__",
-    "__exit__",
-    "__float__",
-    "__ge__",
-    "__getitem__",
-    "__gt__",
-    "__index__",
-    "__int__",
-    "__invert__",
-    "__iter__",
-    "__le__",
-    "__len__",
-    "__lt__",
-    "__neg__",
-    "__next__",
-    "__pos__",
-    "__reversed__",
-    "__round__",
-    "__setitem__",
-];
 
 /// The builtin type of a value, for the operators of two operands.
 #[derive(Clone, Copy, PartialEq, Eq)]

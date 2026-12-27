@@ -7,9 +7,8 @@ use ty_module_resolver::KnownModule;
 use ty_python_semantic::types::KnownClass;
 
 use super::dataclass::{Options, dataclass_fields};
-use super::declare::{COMPILED_SPECIAL, Implicit, is_special};
+use super::declare::Implicit;
 use super::init::InitCalls;
-use super::text::is_conversion;
 use super::{Checked, Field, Kind, Method, MethodKind};
 use crate::Error;
 use crate::cpython::Class;
@@ -23,6 +22,7 @@ use crate::lower::params::check_type_params;
 use crate::lower::prelude_class::PreludeClass;
 use crate::lower::resolve::{Named, TypeForm};
 use crate::lower::shapes::{ClassInfo, Shape, class_info, declared_shape, expr_shape, is_module};
+use crate::lower::special_form::{is_conversion, is_special, is_uncalled};
 use crate::lower::{Lowering, Unit, unsupported};
 
 /// What a copy of a generic class of the prelude has, with the types of
@@ -50,19 +50,6 @@ pub(super) struct PlainForm<'a> {
     /// Each call of a setter on `self` in the own `__init__`.
     pub(super) calls: InitCalls,
 }
-
-/// The special methods that only `copy` and `pickle` call. A program
-/// cannot import either module, so each one is a plain method.
-pub(super) const PICKLE_SPECIAL: &[&str] = &[
-    "__copy__",
-    "__deepcopy__",
-    "__getnewargs__",
-    "__getnewargs_ex__",
-    "__getstate__",
-    "__reduce__",
-    "__reduce_ex__",
-    "__setstate__",
-];
 
 impl<'a, 'db> Lowering<'a, 'db> {
     /// The base, the fields and the methods of `def`, a generic class of
@@ -641,16 +628,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // a method assigns the name on `self`.
                 ast::Stmt::Assign(node) if matches!(&*node.targets, [ast::Expr::Name(_)]) => {}
                 ast::Stmt::FunctionDef(method) if self.is_overload(method) => {}
-                // The compiler calls no special method other than `__init__`
-                // for an operator or a builtin yet. The prelude calls the
-                // special methods that it declares by their names.
+                // The prelude calls the special methods that it declares by
+                // their names.
                 ast::Stmt::FunctionDef(method)
-                    if is_special(&method.name)
+                    if is_uncalled(&method.name)
                         && !self.in_prelude()
-                        && method.name.as_str() != "__init__"
-                        && !COMPILED_SPECIAL.contains(&method.name.as_str())
-                        && !PICKLE_SPECIAL.contains(&method.name.as_str())
-                        && !is_conversion(&method.name) =>
+                        && method.name.as_str() != "__init__" =>
                 {
                     return Err(unsupported(method, "this special method"));
                 }

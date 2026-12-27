@@ -5,9 +5,8 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::KnownModule;
 
-use super::declare::{COMPILED_SPECIAL, annotation_of, find_annotation, is_special};
-use super::form::{PICKLE_SPECIAL, is_filler};
-use super::text::is_conversion;
+use super::declare::{annotation_of, find_annotation};
+use super::form::is_filler;
 use super::{Checked, Field, InitVar, Kind, Method};
 use crate::Error;
 use crate::cpython::dataclasses::{DATACLASSES, REPLACE_FRAMES};
@@ -20,6 +19,7 @@ use crate::lower::init::check_post_init;
 use crate::lower::params::{Fill, MAX_PARAMS, ParamKind};
 use crate::lower::prelude_class::PreludeClass;
 use crate::lower::shapes::{ArgBinding, ClassInfo, Shape, is_module};
+use crate::lower::special_form::is_uncalled;
 use crate::lower::{Lowering, unsupported};
 
 /// The arguments of the decorator of a dataclass that the compiler takes.
@@ -1010,15 +1010,10 @@ impl<'a> Lowering<'a, '_> {
                 ast::Stmt::FunctionDef(method) if self.is_overload(method) => {}
                 // The decorator writes the special methods, and keeps one
                 // that the class defines.
-                // The compiler calls no other special method for an operator
-                // or a builtin yet, and the decorator keeps an `__init__` of
-                // the body, which assigns the fields itself.
+                // It keeps an `__init__` too, which assigns the fields itself,
+                // and the compiler does not take one.
                 ast::Stmt::FunctionDef(method)
-                    if is_special(&method.name)
-                        && !COMPILED_SPECIAL.contains(&method.name.as_str())
-                        && !PICKLE_SPECIAL.contains(&method.name.as_str())
-                        && !is_conversion(&method.name)
-                        && method.name.as_str() != "__post_init__" =>
+                    if is_uncalled(&method.name) && method.name.as_str() != "__post_init__" =>
                 {
                     return Err(unsupported(method, "this special method in a dataclass"));
                 }

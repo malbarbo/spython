@@ -10,13 +10,13 @@ use super::build::{
     widen,
 };
 use super::capture::{free_names_of_def, free_names_of_lambda};
-use super::class::declare::is_special;
 use super::class::{Method, MethodKind};
 use super::name_error::free_variable;
 use super::params::{ParamKind, check_value_params, params_of};
 use super::resolve::Named;
 use super::scope::{Locals, Scope, ScopeCapture};
 use super::shapes::{Builtin, DefId, Param as CheckerParam, Shape, expr_shape, function_info};
+use super::special_form::is_special;
 use super::yields::qualified_name;
 use super::{Loaded, Lowering, ValueGetter, unsupported};
 use crate::Error;

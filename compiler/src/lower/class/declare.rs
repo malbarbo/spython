@@ -29,6 +29,7 @@ use crate::lower::params::{
 use crate::lower::shapes::{
     Shape, class_info, declared_shape, declares_type_var, expr_shape, function_info,
 };
+use crate::lower::special_form::{SpecialForm, is_special, special_form};
 use crate::lower::{Lowering, unsupported};
 
 /// A field that the body of no class annotates, or that an assignment
@@ -43,77 +44,6 @@ pub(in crate::lower) struct Implicit<'a> {
     /// The path of the file of `range`.
     pub(super) path: &'a str,
 }
-
-/// The special methods other than `__init__`, `__str__` and `__repr__`
-/// that an operator or a builtin calls.
-pub(in crate::lower) const COMPILED_SPECIAL: &[&str] = &[
-    "__eq__",
-    "__ne__",
-    "__lt__",
-    "__le__",
-    "__gt__",
-    "__ge__",
-    "__add__",
-    "__radd__",
-    "__sub__",
-    "__rsub__",
-    "__mul__",
-    "__rmul__",
-    "__truediv__",
-    "__rtruediv__",
-    "__floordiv__",
-    "__rfloordiv__",
-    "__mod__",
-    "__rmod__",
-    "__pow__",
-    "__rpow__",
-    "__or__",
-    "__ror__",
-    "__and__",
-    "__rand__",
-    "__xor__",
-    "__rxor__",
-    "__matmul__",
-    "__rmatmul__",
-    "__lshift__",
-    "__rlshift__",
-    "__rshift__",
-    "__rrshift__",
-    "__neg__",
-    "__pos__",
-    "__invert__",
-    "__abs__",
-    "__index__",
-    "__int__",
-    "__float__",
-    "__len__",
-    "__bool__",
-    "__hash__",
-    "__contains__",
-    "__getitem__",
-    "__setitem__",
-    "__iadd__",
-    "__isub__",
-    "__imul__",
-    "__itruediv__",
-    "__ifloordiv__",
-    "__imod__",
-    "__ipow__",
-    "__ior__",
-    "__iand__",
-    "__ixor__",
-    "__imatmul__",
-    "__ilshift__",
-    "__irshift__",
-    "__call__",
-    "__round__",
-    "__reversed__",
-    "__iter__",
-    "__next__",
-    "__delitem__",
-    "__enter__",
-    "__exit__",
-];
 
 impl<'a> Lowering<'a, '_> {
     /// Declares the class of `def`, a `class` statement of the module. The
@@ -1016,129 +946,96 @@ impl<'a> Lowering<'a, '_> {
             })
     }
 
-    /// Refuses a special method of `class` whose parameters and result
-    /// differ from the ones that the operator gives and takes. `__eq__`
-    /// and `__ne__` take any value, and the methods of an order take one
-    /// value, and each of them gives a `bool`. The method of an arithmetic
-    /// operator takes one value, and `__neg__`, `__pos__`, `__invert__`,
-    /// `__abs__`, `__reversed__`, `__iter__`, `__next__`, `__len__`,
-    /// `__bool__`, `__hash__`, `__index__`, `__int__` and `__float__` take
-    /// none. `__len__`, `__hash__`, `__index__` and
-    /// `__int__` give an `int`, `__float__` a `float` and `__bool__` a
-    /// `bool`. `__contains__` takes a value and gives a `bool`, `__getitem__`
-    /// takes a key, `__setitem__` takes a key and a value and gives `None`,
-    /// and `__delitem__` takes a key and gives `None`. `__format__` takes a
-    /// `str` and gives a `str`. `__call__` and `__round__` take any
-    /// parameters.
+    /// Refuses `method`, a special method of `class` whose parameters and
+    /// result differ from the ones that [`SpecialForm`] gives it.
     fn check_special(&self, class: ClassId, method: Method<'a>) -> Result<(), Error> {
-        let name = method.def.name.as_str();
+        let Some(form) = special_form(&method.def.name) else {
+            return Ok(());
+        };
         let funcs = self.funcs.borrow();
         let sig = funcs.get(method.func());
         // A default, `*args` or `**kwargs` lets the count of the arguments
         // vary, and an operator gives the same count each time.
         let defaults =
             params_of(method.def).any(|param| param.default().is_some() || param.kind.gathers());
-        let unary = match name {
-            "__neg__" | "__pos__" | "__invert__" | "__abs__" | "__reversed__" | "__iter__"
-            | "__next__" => Some(None),
-            "__len__" => Some(Some(Rep::Int)),
-            "__bool__" => Some(Some(Rep::Bool)),
-            "__hash__" | "__index__" | "__int__" => Some(Some(Rep::Int)),
-            "__float__" => Some(Some(Rep::Float)),
-            _ => None,
-        };
-        if let Some(ret) = unary {
-            // An `int` of the program is a uniform value, which a call
-            // narrows to an `int`.
-            let gives = |ret: Rep| {
-                let shape = match ret {
-                    Rep::Int => Shape::Int,
-                    _ => Shape::Float,
-                };
-                sig.ret == ret
-                    || matches!(ret, Rep::Int | Rep::Float)
-                        && sig.ret == Rep::Uniform
-                        && function_info(self.model(), method.def)
-                            .is_some_and(|info| info.ret == shape)
-            };
-            if defaults || sig.params.len() != 1 || ret.is_some_and(|ret| !gives(ret)) {
-                return Err(unsupported(
-                    method.def,
-                    "a special method of one operand other than (self)",
-                ));
-            }
-            // CPython takes the `int` of a `bool` that `__index__` or
-            // `__int__` gives, with a `DeprecationWarning` that the compiler
-            // does not write, and raises `TypeError` for an `int` that
-            // `__float__` gives.
-            let wrong = match name {
-                "__index__" | "__int__" => self.returned(method.def, &[Shape::Bool]),
-                "__float__" => self.returned(method.def, &[Shape::Bool, Shape::Int]),
-                _ => None,
-            };
-            if let Some(value) = wrong {
-                return Err(unsupported(
-                    value,
-                    &format!("a {name} that gives a value of this type"),
-                ));
-            }
-            return Ok(());
-        }
-        if name == "__format__" {
-            if defaults || sig.params.get(1..) != Some(&[Rep::Str]) || sig.ret != Rep::Str {
-                return Err(unsupported(
-                    method.def,
-                    "a __format__ other than (self, format_spec: str) -> str",
-                ));
-            }
-            return Ok(());
-        }
-        let other = match name {
-            "__call__" | "__round__" | "__enter__" | "__exit__" => return Ok(()),
-            "__eq__" | "__ne__" => Some(Rep::Uniform),
-            "__lt__" | "__le__" | "__gt__" | "__ge__" => None,
-            "__contains__" | "__getitem__" | "__setitem__" | "__delitem__" => {
-                let (count, ret) = match name {
-                    "__contains__" => (2, Some(Rep::Bool)),
-                    "__getitem__" => (2, None),
-                    "__delitem__" => (2, Some(Rep::None)),
-                    _ => (3, Some(Rep::None)),
-                };
-                if defaults || sig.params.len() != count || ret.is_some_and(|ret| sig.ret != ret) {
-                    return Err(unsupported(
-                        method.def,
-                        "a method of an item of another form",
-                    ));
-                }
-                return Ok(());
-            }
-            _ if COMPILED_SPECIAL.contains(&name) => {
-                if defaults || sig.params.len() != 2 {
-                    return Err(unsupported(
-                        method.def,
-                        "a method of an operator other than (self, other)",
-                    ));
-                }
-                return Ok(());
-            }
-            _ => return Ok(()),
-        };
-        let params = match (&*sig.params, other) {
-            ([object, _], None) => *object == Rep::Object(class),
-            ([object, param], Some(other)) => *object == Rep::Object(class) && *param == other,
-            _ => false,
-        };
+        let taken = sig.params.len();
         // A method that may give `NotImplemented` gives a uniform value,
         // whose other values are its declared `bool`.
-        let gives_bool = self.declared_ret(method.func()) == Rep::Bool;
-        if defaults || !params || !gives_bool {
-            let what = match other {
-                Some(_) => "an __eq__ or __ne__ other than (self, other: object) -> bool",
-                None => "a method of an order other than (self, other) -> bool",
-            };
-            return Err(unsupported(method.def, what));
+        let gives_bool = || self.declared_ret(method.func()) == Rep::Bool;
+        let (fits, what) = match form {
+            SpecialForm::Unary(ret) => {
+                let fits = !defaults && taken == 1 && self.gives_unary(method.def, sig.ret, ret);
+                if fits {
+                    self.check_number(method.def)?;
+                }
+                (fits, "a special method of one operand other than (self)")
+            }
+            SpecialForm::Equality => (
+                !defaults && *sig.params == [Rep::Object(class), Rep::Uniform] && gives_bool(),
+                "an __eq__ or __ne__ other than (self, other: object) -> bool",
+            ),
+            SpecialForm::Order => (
+                !defaults
+                    && matches!(*sig.params, [object, _] if object == Rep::Object(class))
+                    && gives_bool(),
+                "a method of an order other than (self, other) -> bool",
+            ),
+            SpecialForm::Arith => (
+                !defaults && taken == 2,
+                "a method of an operator other than (self, other)",
+            ),
+            SpecialForm::Item { params, ret } => (
+                !defaults && taken == params && ret.is_none_or(|ret| sig.ret == ret),
+                "a method of an item of another form",
+            ),
+            SpecialForm::Format => (
+                !defaults && sig.params.get(1..) == Some(&[Rep::Str]) && sig.ret == Rep::Str,
+                "a __format__ other than (self, format_spec: str) -> str",
+            ),
+            SpecialForm::Text | SpecialForm::Free | SpecialForm::Pickle => return Ok(()),
+        };
+        match fits {
+            true => Ok(()),
+            false => Err(unsupported(method.def, what)),
         }
-        Ok(())
+    }
+
+    /// Returns `true` if `def`, a method that gives a value of `given`,
+    /// gives a value of `ret`, or any value when there is none, `false`
+    /// otherwise. An `int` of the program is a uniform value, which a call
+    /// narrows to an `int`, and so is a `float`.
+    fn gives_unary(&self, def: &ast::StmtFunctionDef, given: Rep, ret: Option<Rep>) -> bool {
+        let Some(ret) = ret.filter(|ret| *ret != given) else {
+            return true;
+        };
+        let shape = match ret {
+            Rep::Int => Shape::Int,
+            Rep::Float => Shape::Float,
+            _ => return false,
+        };
+        given == Rep::Uniform
+            && function_info(self.model(), def).is_some_and(|info| info.ret == shape)
+    }
+
+    /// Refuses `def`, an `__index__`, an `__int__` or a `__float__` that
+    /// gives a number of another type. CPython takes the `int` of a `bool`
+    /// that `__index__` or `__int__` gives, with a `DeprecationWarning` that
+    /// the compiler does not write, and raises `TypeError` for an `int` that
+    /// `__float__` gives.
+    fn check_number(&self, def: &ast::StmtFunctionDef) -> Result<(), Error> {
+        let name = def.name.as_str();
+        let wrong = match name {
+            "__index__" | "__int__" => self.returned(def, &[Shape::Bool]),
+            "__float__" => self.returned(def, &[Shape::Bool, Shape::Int]),
+            _ => None,
+        };
+        match wrong {
+            Some(value) => Err(unsupported(
+                value,
+                &format!("a {name} that gives a value of this type"),
+            )),
+            None => Ok(()),
+        }
     }
 
     /// The kind of `def`, a method, which a decorator `staticmethod`,
@@ -1299,12 +1196,6 @@ fn body_shapes(model: &SemanticModel, def: &ast::StmtClassDef, name: &str) -> Ve
         }
     }
     shapes
-}
-
-/// Returns `true` if `name` is the name of a special method, as `__eq__`
-/// is, `false` otherwise.
-pub(in crate::lower) fn is_special(name: &str) -> bool {
-    name.len() > 4 && name.starts_with("__") && name.ends_with("__")
 }
 
 /// The annotation of `name` in the body of `def`.

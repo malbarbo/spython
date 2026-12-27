@@ -1083,7 +1083,6 @@ pub(super) fn inplace_method(op: ast::Operator) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lower::class::declare::COMPILED_SPECIAL;
 
     /// `Op::of_code` gives back each operator from its code.
     #[test]
@@ -1098,19 +1097,5 @@ mod tests {
         let past = i32::try_from(ARITH.len() + COMPARE.len()).expect("a small code");
         assert_eq!(Op::of_code(-1), None);
         assert_eq!(Op::of_code(past), None);
-    }
-
-    /// A class may define each method that an operator calls, so the list
-    /// of the class has every name of the tables of the operators.
-    #[test]
-    fn compiled_special_has_each_method_of_an_operator() {
-        let ops = (ARITH.map(Op::Arith).into_iter()).chain(COMPARE.map(Op::Compare));
-        let names = ops.flat_map(|op| {
-            let (name, reflected) = op.methods();
-            [Some(name), Some(reflected), op.inplace()]
-        });
-        for name in names.flatten() {
-            assert!(COMPILED_SPECIAL.contains(&name), "{name}");
-        }
     }
 }

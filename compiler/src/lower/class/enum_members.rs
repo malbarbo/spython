@@ -4,15 +4,14 @@
 use ruff_python_ast as ast;
 use ty_python_semantic::types::KnownClass;
 
-use super::declare::is_special;
 use super::form::is_filler;
-use super::text::is_conversion;
 use super::{Classes, Declared, Field, Kind, Method};
 use crate::Error;
 use crate::ir::{ClassId, Expr, Literal, Rep};
 use crate::lower::expr::{int_literal, is_literal};
 use crate::lower::init::check_enum_init;
 use crate::lower::shapes::{ClassId as CheckerClass, ClassInfo, Shape, expr_shape};
+use crate::lower::special_form::{is_conversion, is_special};
 use crate::lower::{Lowering, unsupported};
 
 /// How a flag takes a value with a bit of no member, as `_boundary_` of
