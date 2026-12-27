@@ -102,9 +102,22 @@ pub(super) fn if_has_value(
 pub(super) fn try_switch<T, E>(
     value: impl Fn() -> Expr,
     arms: impl IntoIterator<Item = (ClassId, T)>,
-    mut arm: impl FnMut(T, Expr) -> Result<Vec<Stmt>, E>,
+    arm: impl FnMut(T, Expr) -> Result<Vec<Stmt>, E>,
 ) -> Result<Stmt, E> {
-    let arms = (arms.into_iter())
+    Ok(Stmt::Switch {
+        arms: switch_arms(&value, arms, arm)?,
+        value: value(),
+        complete: false,
+    })
+}
+
+/// The arms of [`try_switch`], for a [`Stmt::Switch`] that may be complete.
+pub(super) fn switch_arms<T, E>(
+    value: impl Fn() -> Expr,
+    arms: impl IntoIterator<Item = (ClassId, T)>,
+    mut arm: impl FnMut(T, Expr) -> Result<Vec<Stmt>, E>,
+) -> Result<Vec<(ClassId, Vec<Stmt>)>, E> {
+    (arms.into_iter())
         .map(|(class, item)| {
             let object = Expr::AsExact {
                 value: Box::new(value()),
@@ -112,12 +125,7 @@ pub(super) fn try_switch<T, E>(
             };
             Ok((class, arm(item, object)?))
         })
-        .collect::<Result<_, E>>()?;
-    Ok(Stmt::Switch {
-        value: value(),
-        arms,
-        complete: false,
-    })
+        .collect()
 }
 
 /// The statement that returns `then` when `value` is a value of `rep`.

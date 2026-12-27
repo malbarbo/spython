@@ -2,11 +2,13 @@
 //! `__int__` or `__float__` where a builtin asks for an `int` or a
 //! `float`.
 
+use std::convert::Infallible;
+
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::HasType;
 
-use super::build::{generated_call, read, switch, widen};
+use super::build::{generated_call, read, switch_arms, widen};
 use super::prelude::arg_values;
 use super::shapes::{Shape, expr_shape};
 use super::subscript::index_nodes;
@@ -90,22 +92,23 @@ impl Lowering<'_, '_> {
         let mut stmts = Vec::new();
         let object = self.hold(&mut stmts, value);
         let result = self.hidden_var(rep);
-        let mut switch = switch(
+        let Ok(arms) = switch_arms(
             || read(object),
             chosen,
             |name, exact| {
                 let class = exact.rep().class().expect("an object");
                 let func = self.method(class, name).expect("a method").func();
-                vec![Stmt::Assign {
+                Ok::<_, Infallible>(vec![Stmt::Assign {
                     targets: vec![result],
                     value: call(func, exact, name),
-                }]
+                }])
             },
         );
-        if let Stmt::Switch { complete, .. } = &mut switch {
-            *complete = true;
-        }
-        stmts.push(switch);
+        stmts.push(Stmt::Switch {
+            value: read(object),
+            arms,
+            complete: true,
+        });
         Some(Expr::Block {
             stmts,
             value: Box::new(read((result, rep))),

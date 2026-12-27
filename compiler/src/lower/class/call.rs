@@ -8,7 +8,7 @@ use super::{Key, Method, MethodKind, Slot};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 use crate::lower::binding::unpacks;
-use crate::lower::build::{generated_call, own, param, return_body, try_switch, widen};
+use crate::lower::build::{generated_call, own, param, return_body, switch_arms, widen};
 use crate::lower::params::{Fill, ParamKind, params_of};
 use crate::lower::shapes::ArgBinding;
 use crate::lower::{Lowering, unsupported};
@@ -201,14 +201,13 @@ impl<'a> Lowering<'a, '_> {
         if let Some(default) = default {
             arms.retain(|(_, func)| *func != default);
         }
-        let mut body = vec![try_switch(|| own(class), arms, call)?];
-        match default {
-            Some(default) => body.extend(call(default, own(class))?),
-            None => {
-                if let Some(Stmt::Switch { complete, .. }) = body.first_mut() {
-                    *complete = true;
-                }
-            }
+        let mut body = vec![Stmt::Switch {
+            value: own(class),
+            arms: switch_arms(|| own(class), arms, call)?,
+            complete: default.is_none(),
+        }];
+        if let Some(default) = default {
+            body.extend(call(default, own(class))?);
         }
         Ok(body)
     }

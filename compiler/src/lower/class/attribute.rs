@@ -9,7 +9,7 @@ use super::{Inherited, Key, Method, MethodKind};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{Binding, ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
-use crate::lower::build::{if_has_value, own, quiet_call, read, read_held, try_switch};
+use crate::lower::build::{if_has_value, own, quiet_call, read, read_held, switch_arms};
 use crate::lower::shapes::{Shape, expr_shape};
 use crate::lower::{Held, Lowering, unsupported};
 
@@ -276,7 +276,7 @@ impl<'a> Lowering<'a, '_> {
             stmts.extend(self.check_not_function(attr, (result, rep))?);
             Ok(stmts)
         };
-        let mut switch = try_switch(
+        let arms = switch_arms(
             || read(held),
             arms.into_iter().map(|arm| (arm.class, arm)),
             |Found {
@@ -312,9 +312,11 @@ impl<'a> Lowering<'a, '_> {
                 )])
             },
         )?;
-        if let Stmt::Switch { complete, .. } = &mut switch {
-            *complete = true;
-        }
+        let switch = Stmt::Switch {
+            value: read(held),
+            arms,
+            complete: true,
+        };
         match own {
             Some(field) => stmts.push(if_has_value(
                 read(held),

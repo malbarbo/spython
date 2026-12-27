@@ -21,14 +21,6 @@ is the rest.
 
 ## Interfaces
 
-- **R008**, low, `compiler/src/lower/class.rs:3786`: A complete Switch is made
-  by a pattern match that sets a flag on the Stmt that try_switch gives.
-  Also: `compiler/src/lower/class.rs:4523`, `compiler/src/lower/class.rs:8405`,
-  `compiler/src/lower/protocol.rs:976`, `compiler/src/lower/index.rs:103`.
-  Proposal: Give switch and try_switch a parameter such as `rest: Rest { Falls,
-  Unreachable }`, or add try_complete_switch and complete_switch, that build
-  the Stmt::Switch with its flag. The four callers drop the match, and
-  dispatch_body chooses the form from `default` before it builds the switch.
 - **R019**, low, `compiler/prelude/__spython_prelude__/iterators.py:18`: The
   base `Iter.next` gives an ended iterator, so a subclass that lacks `next` is
   an empty iterator in silence.
