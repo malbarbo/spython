@@ -191,15 +191,6 @@ is the rest.
   Error::Stub keeps only the text of a statement. Put file.path in the panic of
   modules(). The test what_the_join_does_not_take_is_an_error changes with
   them, and gets the case of the decorator, which it does not have.
-- **R138**, low, `compiler/src/emit/module.rs:643`: `FuncState::free` takes a
-  local that is not in use, so a second `free` hands the same local to two
-  temporaries.
-  Also: `compiler/src/emit/module.rs:629`, `compiler/src/emit/module.rs:619`.
-  Proposal: In free, find the local in `used`, take it out with expect("a
-  temporary in use"), and push the entry with its type to `free`. It is a few
-  lines and covers a double free and a free of a plain local. The type Temp
-  that free consumes is not worth it, since the locals are Copy and are read
-  many times between temp and free.
 - **R139**, low, `compiler/src/emit/module.rs:99`: `ModuleState` counts by hand
   the globals, tags, data segments and imports that the sections already count.
   Also: `compiler/src/emit/module.rs:105`, `compiler/src/emit/module.rs:107`,

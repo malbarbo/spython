@@ -668,14 +668,11 @@ impl FuncState {
         &self.used
     }
 
-    pub fn free(&mut self, local: LocalIdx) {
-        let ty = local
-            .0
-            .checked_sub(self.params)
-            .and_then(|i| self.locals.get(usize::try_from(i).ok()?))
-            .expect("a temporary is a local of the function");
-        self.free.push((*ty, local));
-        self.used.retain(|(_, used)| *used != local);
+    /// Gives back `temp`, which a second call would give to two users.
+    pub fn free(&mut self, temp: LocalIdx) {
+        let at = (self.used.iter().position(|(_, used)| *used == temp))
+            .expect("a temporary that the code uses");
+        self.free.push(self.used.remove(at));
     }
 
     /// The sink for the instructions other than those of blocks and
@@ -1034,5 +1031,19 @@ impl<'a> Ins<'a> {
         f64_neg();
         f64_sqrt();
         f64_sub();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "a temporary that the code uses")]
+    fn a_temporary_goes_back_once() {
+        let mut f = FuncState::new(0);
+        let temp = f.temp(ValType::I32);
+        f.free(temp);
+        f.free(temp);
     }
 }
