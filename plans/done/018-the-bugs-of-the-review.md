@@ -18,7 +18,7 @@ The prototypes are the local branches `prototype-018-a`, `prototype-018-b` and
 from them what it checks again. The programs of the reviewers are in
 `prototype-programs` of each one.
 
-The review of all the code (`plans/017-a-review-of-all-the-code.md`) found 42
+The review of all the code (`plans/done/017-a-review-of-all-the-code.md`) found 42
 bugs: 7 of high severity, 27 of medium and 8 of low. Each has its place, what
 was seen, a proposal and most of the time a program in
 `plans/review-findings.md`, under its id. This plan fixes 41 of them and leaves

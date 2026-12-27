@@ -16,6 +16,10 @@ against the tree on 2026-11-27, at the commit that edits this line.
 - **The rest of slice 7** (`plans/009-slice-7-language.md`, "O
   que a fatia entrega"): items 40, 42, 45, 28 to 31, 55 and 56, and
   the `abc` and the `__future__` of item 41.
+- **The findings of the review** (`plans/019-the-findings-of-the-review.md`):
+  in progress. The wave below waits for its end. R022, R171 and R172 of
+  `plans/review-findings.md` go against a recorded decision and wait for the
+  user.
 - **Wave C of the generics**
   (`plans/016-generic-functions-and-classes.md`): from step 14 on,
   `bisect`, `graphlib` and `heapq`.

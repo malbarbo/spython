@@ -1,6 +1,6 @@
 # Plan: a review of all the code
 
-Status: in progress, from 1c533ad1. The user approved it on 2026-12-26, with
+Status: done, on 2026-12-26, in ecf321f4, from 1c533ad1. The user approved it on 2026-12-26, with
 the limit of 65 agents. Three subagents checked it on 2026-12-26, against 4d95f03e.
 One tested the script with fake agents that fail in 19 ways: it found that a
 repeated id or an extra field lost findings in silence, made a call that fails
@@ -577,3 +577,12 @@ const unchecked = checked.filter((finding) => !finding.check).length
 log(`${checked.length} findings, ${unchecked} without a verdict; calls that failed: ${failed.join('; ') || 'none'}`)
 return { unread, failed, unchecked, merged: merged !== null, coverage, themesRead, gaps, findings: checked }
 ```
+
+## What landed
+
+The review found 231 findings, 42 of them bugs, in `plans/review-findings.md`.
+Plan 018 closed the bugs. The user chose on 2026-12-26 one plan for all the
+others, in place of one for each front: `plans/019-the-findings-of-the-review.md`,
+with the findings of high and medium severity first and the low ones by the code
+that they touch. R022, R171 and R172 go against a recorded decision and wait for
+the user.

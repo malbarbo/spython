@@ -1,23 +1,24 @@
 # Plan: the findings of the review that are not bugs
 
-Status: reviewed. Three subagents checked it on 2026-12-26 against de48aae0, one
-for each wave, each finding in the code of that day. The one of wave A ran the
-same tests twice and got the same 3944 modules, found that plan 018 had closed
-the bugs of R232, changed its struct from one `RefCell` to cells that are
-swapped whole, and settled which file gets what in step 3. The one of wave B
-refused three findings, put R234 before R220, and found six that make refused
-programs run. The one of wave C refused four, found a bug in the sign of the nan
-of `math.fma`, and gave R019 a test in place of a body that raises. The author
-ran the programs of `fma`, `str.join` and R169 again, and corrected R169: `match`
-is refused by the wasmgc backend. No prototype was built: that R232 and R041
-keep the bytes comes from reading the code.
+Status: in progress, from ecf321f4. The user approved it on 2026-12-26. Three
+subagents checked it on 2026-12-26 against de48aae0, one for each wave, each
+finding in the code of that day. The one of wave A ran the same tests twice and
+got the same 3944 modules, found that plan 018 had closed the bugs of R232,
+changed its struct from one `RefCell` to cells that are swapped whole, and
+settled which file gets what in step 3. The one of wave B refused three
+findings, put R234 before R220, and found six that make refused programs run.
+The one of wave C refused four, found a bug in the sign of the nan of
+`math.fma`, and gave R019 a test in place of a body that raises. The author ran
+the programs of `fma`, `str.join` and R169 again, and corrected R169: `match` is
+refused by the wasmgc backend. No prototype was built: that R232 and R041 keep
+the bytes comes from reading the code.
 
-The review of all the code (`plans/017-a-review-of-all-the-code.md`) left 189
-findings in `plans/review-findings.md` after plan 018 closed the bugs: 1 of high
-severity, 22 of medium and 166 of low. This plan looks at 186 of them: its
+The review of all the code (`plans/done/017-a-review-of-all-the-code.md`) left
+189 findings in `plans/review-findings.md` after plan 018 closed the bugs: 1 of
+high severity, 22 of medium and 166 of low. This plan looks at 186 of them: its
 review refused 7, and 179 are in the steps, 34 in wave A, 66 in wave B and 79 in
-wave C. The other three go against a recorded decision (R022, R171 and R172), and
-the user settles them one at a time, outside this plan.
+wave C. The other three go against a recorded decision (R022, R171 and R172),
+and the user settles them one at a time, outside this plan.
 
 Plan 017 thought of one plan for each front. The user chose one plan for all on
 2026-12-26: the 23 of high and medium severity first, but for the two that wait

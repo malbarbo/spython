@@ -1,7 +1,7 @@
 # Findings of the review of the code of 2026-12-26
 
 This is not a plan: it is the input for the plans of the fronts of the review
-(`plans/017-a-review-of-all-the-code.md`). It had 231 findings, 42 of them
+(`plans/done/017-a-review-of-all-the-code.md`). It had 231 findings, 42 of them
 bugs: 8 of high severity, 49 of medium and 174 of low. The lines are the ones of
 fcb5db85.
 
