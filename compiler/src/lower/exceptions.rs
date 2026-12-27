@@ -18,11 +18,11 @@ use super::prelude_class::PreludeClass;
 use super::shapes::{ClassId as CheckerClass, Shape, expr_shape, is_builtins};
 use super::split::HeldNode;
 use super::{Lowering, unsupported};
-use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{
     Binding, ClassId, Expr, FuncId, Link, LogicOp, Place, Raising, Rep, Site, Stmt, VarId,
 };
+use crate::{Error, NOT_SUPPORTED};
 
 /// The operand of a `raise` after the first phase.
 enum Raised {
@@ -945,6 +945,32 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn raise_class(&self, class: ClassId, arg: Option<Expr>, site: Site) -> Stmt {
         let value = self.exception_from_text(class, arg, site);
         Stmt::Raise { value, site }
+    }
+
+    /// The `raise` that stops the program at `site` with the limit `text`,
+    /// a sentence.
+    pub(super) fn limit(&self, text: &str, site: Site) -> Stmt {
+        self.raise_builtin(Class::Limit, Some(Expr::Str(text.to_owned())), site)
+    }
+
+    /// The `raise` that stops the program at `site` because the compiler
+    /// does not support `what`, a name as the one of a refusal.
+    pub(super) fn limit_unsupported(&self, what: &str, site: Site) -> Stmt {
+        self.limit(&format!("{NOT_SUPPORTED}{what}"), site)
+    }
+
+    /// [`Self::limit_unsupported`] of `what` and then the name of the type
+    /// of `value`, which the program finds when it runs, at `node`.
+    pub(super) fn limit_of_type(
+        &self,
+        node: &impl Ranged,
+        what: &str,
+        value: Expr,
+    ) -> Result<Stmt, Error> {
+        let args = vec![Expr::Str(format!("{NOT_SUPPORTED}{what} ")), value];
+        let text =
+            self.prelude_call_at(node, ("operators", "with_type_name"), args, Site::Caller)?;
+        Ok(self.raise_builtin(Class::Limit, Some(text), self.site(node.range())))
     }
 
     /// [`Self::raise_class`] with `text`, where the traceback adds `hint`,

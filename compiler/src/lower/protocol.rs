@@ -26,9 +26,9 @@ use super::special_form::{is_special, protocol_calls};
 use super::split::HeldNode;
 use super::structural::Kind;
 use super::{Lowering, Unit, unsupported};
+use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{ClassId, Expr, FuncTypeId, Place, Rep, Site, Stmt, VarId};
-use crate::{Error, NOT_SUPPORTED};
 
 /// The refusal of an operation on a value of a protocol, when the value may
 /// be of a builtin type that the compiler does not take there.
@@ -551,27 +551,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         };
         Ok(Expr::block(stmts, value))
-    }
-
-    /// The `raise` that stops the program at `site` with the limit `text`,
-    /// a sentence.
-    pub(super) fn limit(&self, text: &str, site: Site) -> Stmt {
-        self.raise_builtin(Class::Limit, Some(Expr::Str(text.to_owned())), site)
-    }
-
-    /// The `raise` that stops the program at `site` because the compiler
-    /// does not support `what`, a name as the one of a refusal.
-    pub(super) fn limit_unsupported(&self, what: &str, site: Site) -> Stmt {
-        self.limit(&format!("{NOT_SUPPORTED}{what}"), site)
-    }
-
-    /// [`Self::limit_unsupported`] of `what` and then the name of the type
-    /// of `value`, which the program finds when it runs, at `node`.
-    fn limit_of_type(&self, node: &impl Ranged, what: &str, value: Expr) -> Result<Stmt, Error> {
-        let args = vec![Expr::Str(format!("{NOT_SUPPORTED}{what} ")), value];
-        let text =
-            self.prelude_call_at(node, ("operators", "with_type_name"), args, Site::Caller)?;
-        Ok(self.raise_builtin(Class::Limit, Some(text), self.site(node.range())))
     }
 
     /// `raise`, a statement that raises, as a value of `ret` that never
