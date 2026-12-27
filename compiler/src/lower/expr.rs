@@ -4,7 +4,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
-use super::build::{generated_call, read, read_held, widen};
+use super::build::{read, read_held, widen};
 use super::class_value::TYPE_FIELDS;
 use super::flow::{constant_truth, live_operands};
 use super::intrinsics::{machine_binary, machine_compare};
@@ -17,8 +17,7 @@ use super::subscript::index_nodes;
 use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::{
-    ArithOp, BitOp, ClassId, CmpOp, DivOp, Expr, FloatOp, FuncId, LogicOp, MinMaxOp, Rep, Site,
-    Stmt,
+    ArithOp, BitOp, ClassId, CmpOp, DivOp, Expr, FloatOp, LogicOp, MinMaxOp, Rep, Site, Stmt,
 };
 
 /// The range of an `int`, which has to fit in 31 bits.
@@ -671,163 +670,6 @@ impl<'a> Lowering<'a, '_> {
         self.copy_file(class).map(|_| class)
     }
 
-    /// Refuses the text `value` of the literal `node` when it may hold a
-    /// surrogate. The parser reads the escape of a lone surrogate, as in
-    /// "\ud800", as U+FFFD. Python keeps the surrogate, and printing it
-    /// raises UnicodeEncodeError.
-    pub(super) fn check_surrogate(&self, node: &impl Ranged, value: &str) -> Result<(), Error> {
-        let source = self
-            .source()
-            .get(std::ops::Range::<usize>::from(node.range()));
-        if value.contains('\u{fffd}') && source.is_none_or(has_surrogate_escape) {
-            return Err(unsupported(node, "a str with the escape of a surrogate"));
-        }
-        Ok(())
-    }
-
-    /// An f-string.
-    fn fstring(&self, node: &ast::ExprFString) -> Result<Expr, Error> {
-        let mut parts: Vec<Expr> = Vec::new();
-        for part in &node.value {
-            match part {
-                ast::FStringPartRef::Literal(s) => {
-                    self.check_surrogate(node, &s.value)?;
-                    push_literal(&mut parts, &s.value);
-                }
-                ast::FStringPartRef::FString(f) => {
-                    self.fstring_elements(node, &f.elements, &mut parts)?
-                }
-            }
-        }
-        let site = self.site(node.range());
-        Ok(joined(parts, site))
-    }
-
-    /// Pushes to `parts` the text of each of `elements`, the literals and
-    /// the replacement fields of an f-string or of its format.
-    fn fstring_elements(
-        &self,
-        node: &ast::ExprFString,
-        elements: &ast::InterpolatedStringElements,
-        parts: &mut Vec<Expr>,
-    ) -> Result<(), Error> {
-        for element in elements {
-            match element {
-                ast::InterpolatedStringElement::Literal(l) => {
-                    self.check_surrogate(node, &l.value)?;
-                    push_literal(parts, &l.value);
-                }
-                ast::InterpolatedStringElement::Interpolation(field) => {
-                    if let Some(debug) = &field.debug_text {
-                        push_literal(parts, debug.as_str());
-                    }
-                    match self.replacement(node, field)? {
-                        Expr::Str(text) => push_literal(parts, &text),
-                        value => parts.push(value),
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// The text of `field`, a replacement field of an f-string. The
-    /// conversion runs before the fields of the format, and `=` without a
-    /// conversion and a format asks for the `repr`.
-    fn replacement(
-        &self,
-        node: &ast::ExprFString,
-        field: &ast::InterpolatedElement,
-    ) -> Result<Expr, Error> {
-        let mut value = self.expr(&field.expression)?;
-        let conversion = match field.conversion {
-            ast::ConversionFlag::None
-                if field.debug_text.is_some() && field.format_spec.is_none() =>
-            {
-                ast::ConversionFlag::Repr
-            }
-            conversion => conversion,
-        };
-        match conversion {
-            ast::ConversionFlag::None => {}
-            ast::ConversionFlag::Str => {
-                value = self.str_of(value, &field.expression, field.range())?;
-            }
-            ast::ConversionFlag::Repr => {
-                value = self.repr_of(value, &field.expression, field.range())?;
-            }
-            ast::ConversionFlag::Ascii => {
-                let repr = self.repr_of(value, &field.expression, field.range())?;
-                value = self.prelude_call_at(
-                    "builtins",
-                    "ascii_of",
-                    vec![repr],
-                    self.site(field.range()),
-                )?;
-            }
-        }
-        let spec = match &field.format_spec {
-            Some(spec) => {
-                let mut parts = Vec::new();
-                self.fstring_elements(node, &spec.elements, &mut parts)?;
-                joined(parts, self.site(spec.range()))
-            }
-            None => Expr::Str(String::new()),
-        };
-        self.format_of(&field.expression, value, spec, field.range())
-    }
-
-    /// The `str` of `lowered`, the value of `node`. The conversion covers
-    /// `range`.
-    pub(super) fn str_of(
-        &self,
-        lowered: Expr,
-        node: &ast::Expr,
-        range: TextRange,
-    ) -> Result<Expr, Error> {
-        let lowered = self.as_seen(lowered);
-        match lowered.rep() {
-            Rep::Str => Ok(plain(lowered)),
-            Rep::Int | Rep::Float | Rep::Bool => Ok(Expr::StrOf {
-                operand: Box::new(lowered),
-                site: self.site(range),
-            }),
-            Rep::None | Rep::StrOrNone => {
-                let value = self.coerce(lowered, Rep::StrOrNone).expect("a str or None");
-                self.prelude_call_at("str", "str_or_none", vec![value], self.site(range))
-            }
-            Rep::I64 | Rep::I32 | Rep::Array(_) => Err(unsupported(node, "str of this type")),
-            Rep::Func(_) if !self.is_builtin_func(node) => {
-                Err(unsupported(node, "str of a function"))
-            }
-            Rep::Func(_) => self.repr_at(lowered, self.site(range)),
-            Rep::Uniform => {
-                let shape = self.uniform_shape(node, range)?;
-                for class in self.str_classes_in(shape) {
-                    self.class_conversion(class, false);
-                }
-                Ok(Expr::UniformStr {
-                    value: Box::new(lowered),
-                    site: self.site(range),
-                })
-            }
-            // The `str` of a list is its `repr`.
-            rep if self.list_class(rep).is_some() => self.repr_of(lowered, node, range),
-            Rep::Object(_) | Rep::ObjectOrNone(_) => {
-                self.refuse_function_repr(node, range, false)?;
-                let func = self
-                    .object_str(lowered.rep())?
-                    .expect("the str of an object");
-                Ok(generated_call(
-                    func,
-                    vec![lowered],
-                    Rep::Str,
-                    self.site(range),
-                ))
-            }
-        }
-    }
-
     /// `field`, the read `expr` of the field `attr`, as a value of the type
     /// that the checker gives to the read. A call between the test that
     /// narrows the field and the read may assign the field. A read that the
@@ -1046,18 +888,6 @@ impl<'a> Lowering<'a, '_> {
             },
             value => value,
         })
-    }
-
-    /// The function that gives the `str` of a value of `rep`, for an object
-    /// or an object or `None`, and `None` for the other reps. An object may
-    /// be null.
-    pub(super) fn object_str(&self, rep: Rep) -> Result<Option<FuncId>, Error> {
-        match rep {
-            Rep::Object(class) | Rep::ObjectOrNone(class) => {
-                self.or_none_conversion(class, false).map(Some)
-            }
-            _ => Ok(None),
-        }
     }
 
     /// A chain of comparisons, where every operand is a `str`, or every
@@ -2005,33 +1835,6 @@ pub(super) fn int_literal(node: &impl Ranged, value: Option<i64>) -> Result<Expr
     }
 }
 
-/// Adds `text` to `parts`, joined to the literal at the end of `parts`, as
-/// Python joins the literals that come one after the other.
-pub(super) fn push_literal(parts: &mut Vec<Expr>, text: &str) {
-    match parts.last_mut() {
-        Some(Expr::Str(last)) => last.push_str(text),
-        _ => parts.push(Expr::Str(text.to_owned())),
-    }
-}
-
-/// The `str` that `parts` give together, which may raise at `site`. An
-/// empty literal adds nothing, and a join of more than one part makes a new
-/// `str`, so each part goes without [`Expr::Plain`]. A part alone
-/// is the result, as a field alone is in CPython.
-pub(super) fn joined(mut parts: Vec<Expr>, site: Site) -> Expr {
-    parts.retain(|part| !matches!(part, Expr::Str(text) if text.is_empty()));
-    if parts.len() > 1 {
-        let parts = (parts.into_iter())
-            .map(|part| match part {
-                Expr::Plain(value) => *value,
-                part => part,
-            })
-            .collect();
-        return Expr::Join { parts, site };
-    }
-    parts.pop().unwrap_or_else(|| Expr::Str(String::new()))
-}
-
 /// `value`, a `str`, as a `str` that is not a member of a `StrEnum`. A
 /// literal is no member.
 pub(super) fn plain(value: Expr) -> Expr {
@@ -2039,28 +1842,6 @@ pub(super) fn plain(value: Expr) -> Expr {
         Expr::Str(_) | Expr::Plain(_) => value,
         value => Expr::Plain(Box::new(value)),
     }
-}
-
-/// Returns `true` if `source`, the code of a literal, has the escape of a
-/// surrogate, from `\ud800` to `\udfff` or the same with `\U`, `false`
-/// otherwise.
-fn has_surrogate_escape(source: &str) -> bool {
-    let mut chars = source.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            continue;
-        }
-        let digits = match chars.next() {
-            Some('u') => 4,
-            Some('U') => 8,
-            _ => continue,
-        };
-        let hex: String = chars.clone().take(digits).collect();
-        if u32::from_str_radix(&hex, 16).is_ok_and(|code| (0xd800..=0xdfff).contains(&code)) {
-            return true;
-        }
-    }
-    false
 }
 
 #[cfg(test)]
