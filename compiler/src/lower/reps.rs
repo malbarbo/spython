@@ -324,14 +324,6 @@ impl Lowering<'_, '_> {
         !matches!(rep, Rep::Array(_))
     }
 
-    /// The copy of the class `List` of the prelude whose objects `rep`
-    /// holds, which may hold `None` too, and `None` for a rep of another
-    /// type.
-    pub(super) fn list_class(&self, rep: Rep) -> Option<ClassId> {
-        rep.class()
-            .filter(|class| self.is_copy(*class, "list", "List"))
-    }
-
     /// `value` as an argument of a function of the compiler, for a
     /// parameter of the rep of [`arg_rep`].
     pub(super) fn as_arg(&self, value: Expr) -> Expr {

@@ -29,6 +29,7 @@ mod intrinsics;
 mod iterators;
 mod late;
 mod library;
+mod list;
 mod math;
 mod method_call;
 mod module_names;
@@ -972,36 +973,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             stmts,
             value: Box::new(value),
         })
-    }
-
-    /// Returns `true` if `class` is a copy of the class `name` of the
-    /// module `module` of the prelude, `false` otherwise.
-    pub(super) fn is_copy(&self, class: ClassId, module: &str, name: &str) -> bool {
-        self.prelude_unit(module)
-            .is_some_and(|unit| self.copy_file(class) == Some(unit.file))
-            && self.classes.borrow().get(class).name() == name
-    }
-
-    /// The copy of the class `List` of the prelude whose objects `rep`
-    /// holds, and `None` for a rep that may hold `None` or of another type.
-    pub(super) fn list_object(&self, rep: Rep) -> Option<ClassId> {
-        match rep {
-            Rep::Object(_) => self.list_class(rep),
-            _ => None,
-        }
-    }
-
-    /// The copy of the class `List` of the prelude.
-    pub(super) fn list_copy(&self) -> Option<ClassId> {
-        let unit = self.prelude_unit("list")?;
-        self.prelude_class_of(unit, "List")
-    }
-
-    /// The rep of each item of a list of `rep`, which may hold `None` too,
-    /// and `None` for a rep of another type.
-    pub(super) fn list_item_of(&self, rep: Rep) -> Option<Rep> {
-        let args = self.copy_args(self.list_class(rep)?)?;
-        Some(args.first().expect("the type of the items").rep)
     }
 }
 
