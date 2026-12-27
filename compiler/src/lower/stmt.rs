@@ -526,11 +526,6 @@ impl<'a> Lowering<'a, '_> {
                 .map(|stmt| vec![stmt]);
         }
         let site = self.site(iter.range());
-        if self.is_dict_or_set(iter) {
-            let value = self.loop_iterable(iter)?;
-            let it = self.iter_from(iter, value, site)?;
-            return self.for_iter((target, iter), it, site, body, else_);
-        }
         let mut seq = self.loop_iterable(iter)?;
         if let Some(reps) = self.union_reps(&seq, iter) {
             let it = self.union_iter((iter, twice), (seq, reps), site)?;
@@ -603,24 +598,6 @@ impl<'a> Lowering<'a, '_> {
                 else_: self.body(else_)?,
             },
         ])
-    }
-
-    /// Returns `true` if `iter` is a `dict`, a call of `keys`, `values` or
-    /// `items` of one, or a `set`, whose iterator the prelude gives, `false`
-    /// otherwise.
-    fn is_dict_or_set(&self, iter: &ast::Expr) -> bool {
-        let is_dict =
-            |value: &ast::Expr| matches!(expr_shape(self.model(), value), Some(Shape::Dict(..)));
-        match iter {
-            ast::Expr::Call(call)
-                if call.arguments.is_empty()
-                    && let ast::Expr::Attribute(attr) = &*call.func
-                    && matches!(attr.attr.as_str(), "keys" | "values" | "items") =>
-            {
-                is_dict(&attr.value)
-            }
-            _ => is_dict(iter) || matches!(expr_shape(self.model(), iter), Some(Shape::Set(_))),
-        }
     }
 
     /// The call of `range` by its own name that `iter` is, which only a
