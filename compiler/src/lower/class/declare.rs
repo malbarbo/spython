@@ -8,7 +8,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::SemanticModel;
 use ty_python_semantic::types::KnownClass;
 
-use super::dataclass::{FieldOptions, annotation_range, annotations};
+use super::dataclass::{FieldOptions, annotations};
 use super::enum_members::{Boundary, member_fields};
 use super::init::InitCalls;
 use super::{
@@ -695,7 +695,8 @@ impl<'a> Lowering<'a, '_> {
         if !declared.kind.is_dataclass() {
             return Ok(());
         }
-        let range = annotation_range(declared.def(), name).unwrap_or(declared.def().range());
+        let range = (find_annotation(declared.def(), name))
+            .map_or_else(|| declared.def().range(), Ranged::range);
         Err(unsupported(
             &range,
             "a field of a dataclass that the __init__ of a subclass may leave without a value",

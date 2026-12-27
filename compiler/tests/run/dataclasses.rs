@@ -1438,6 +1438,37 @@ fn a_subclass_changes_which_fields_are_keyword_only() {
     );
 }
 
+/// A field that is no parameter of the `__init__` does not make a call with
+/// `*args` or through a class value depend on the keyword-only fields.
+#[test]
+fn a_keyword_only_field_without_init_is_no_parameter() {
+    same_as_cpython(
+        "a_keyword_only_field_without_init_is_no_parameter",
+        indoc! {"
+            from dataclasses import dataclass, field
+
+
+            @dataclass
+            class C:
+                x: int
+                y: int = field(default=2, init=False, kw_only=True)
+                z: int = 3
+
+
+            def f(xs: list[int]) -> None:
+                print(C(*xs))
+
+
+            def g(c: type[C]) -> None:
+                print(c(7), c(7, z=8))
+
+
+            f([4, 5])
+            g(C)
+        "},
+    );
+}
+
 /// The `__init__` calls `__post_init__` at the end, through the class of
 /// the object, and an exception there has the frame of the `__init__`.
 #[test]

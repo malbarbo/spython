@@ -2,17 +2,16 @@
 //! the module `dataclasses` writes, but for the comparisons.
 
 use ruff_python_ast as ast;
-use ruff_text_size::{Ranged, TextRange};
+use ruff_text_size::Ranged;
 use ty_module_resolver::KnownModule;
 
 use super::call::Callee;
 use super::declare::{annotation_of, find_annotation};
 use super::form::is_filler;
-use super::{Checked, Field, InitVar, Kind, Method};
+use super::{Checked, Field, InitField, InitVar, Kind, Method};
 use crate::Error;
 use crate::cpython::dataclasses::{DATACLASSES, REPLACE_FRAMES};
 use crate::ir::{ClassId, Expr, FieldId, FuncId, Place, Rep, Site, Stmt, VarId};
-use crate::lower::HashSet;
 use crate::lower::binding::Bound;
 use crate::lower::build::{generated_call, load_global, own, param, read, try_switch, widen};
 use crate::lower::call_args::CallArgs;
@@ -78,6 +77,8 @@ pub(in crate::lower) struct InitParam {
     pub rep: Rep,
     pub default: InitDefault,
     pub source: InitSource,
+    /// `Positional` or `KeywordOnly`.
+    pub kind: ParamKind,
 }
 
 /// What gives a parameter of an `__init__` the value that a call leaves out.
@@ -131,7 +132,7 @@ pub(super) struct DataclassForm<'a> {
     pub(super) init_vars: Checked,
     pub(super) methods: Vec<Method<'a>>,
     /// What [`Declared::init_order`] holds.
-    pub(super) init_order: Vec<(&'a str, bool)>,
+    pub(super) init_order: Vec<InitField<'a>>,
 }
 
 /// The parameters of the `__init__` of a dataclass, as
@@ -160,6 +161,8 @@ pub(in crate::lower) struct FieldOptions {
     /// `true` for `default_factory`, whose call gives the field a new
     /// `list`, `dict` or `set`.
     pub factory: bool,
+    /// The value of `kw_only`, when `field()` has it.
+    pub keyword_only: Option<bool>,
 }
 
 impl Default for FieldOptions {
@@ -169,6 +172,7 @@ impl Default for FieldOptions {
             repr: true,
             compare: true,
             factory: false,
+            keyword_only: None,
         }
     }
 }
@@ -362,16 +366,9 @@ impl<'a> Lowering<'a, '_> {
     /// call of the `__init__` of `class`, a dataclass or a `NamedTuple`.
     pub(super) fn bound_fields(&self, call: &ast::ExprCall, class: ClassId) -> Vec<Option<usize>> {
         let layout = self.init_layout(class);
-        let keyword_only = self.keyword_only_fields(class);
         // CPython puts the keyword-only fields after the others.
         let mut params: Vec<(usize, (&str, ParamKind))> = (layout.iter().enumerate())
-            .map(|(i, param)| {
-                let kind = match keyword_only.contains(param.name.as_str()) {
-                    true => ParamKind::KeywordOnly,
-                    false => ParamKind::Positional,
-                };
-                (i, (param.name.as_str(), kind))
-            })
+            .map(|(i, param)| (i, (param.name.as_str(), param.kind)))
             .collect();
         params.sort_by_key(|(_, (_, kind))| *kind == ParamKind::KeywordOnly);
         let (places, params): (Vec<usize>, Vec<_>) = params.into_iter().unzip();
@@ -385,31 +382,39 @@ impl<'a> Lowering<'a, '_> {
     pub(in crate::lower) fn init_layout(&self, class: ClassId) -> Vec<InitParam> {
         let classes = self.classes.borrow();
         let declared = classes.get(class);
-        let param = |id: FieldId| {
+        let param = |id: FieldId, kind: ParamKind| {
             let field = declared.field(id);
             (field.options.init).then(|| InitParam {
                 name: field.name.clone(),
                 rep: field.rep,
                 default: InitDefault::new(field.default, field.options.factory),
                 source: InitSource::Field(id),
+                kind,
             })
         };
         let Some(data) = declared.dataclass_data() else {
-            return (self.field_ids(class)).filter_map(param).collect();
+            return (self.field_ids(class))
+                .filter_map(|id| param(id, ParamKind::Positional))
+                .collect();
         };
         (data.init_order.iter())
-            .filter_map(|(name, _)| {
-                if let Some(field) = classes.field_index(class, name) {
-                    return param(field);
+            .filter_map(|init| {
+                let kind = match init.keyword_only {
+                    true => ParamKind::KeywordOnly,
+                    false => ParamKind::Positional,
+                };
+                if let Some(field) = classes.field_index(class, init.name) {
+                    return param(field, kind);
                 }
                 let init_var = (declared.init_vars.iter())
-                    .find(|init_var| init_var.name == *name)
+                    .find(|init_var| init_var.name == init.name)
                     .expect("a field or an InitVar of the class");
                 Some(InitParam {
                     name: init_var.name.clone(),
                     rep: init_var.rep,
                     default: InitDefault::new(init_var.default, false),
                     source: InitSource::InitVar,
+                    kind,
                 })
             })
             .collect()
@@ -601,6 +606,7 @@ impl<'a> Lowering<'a, '_> {
                 rep,
                 default,
                 source,
+                ..
             } in &layout
             {
                 let value = match (change(name, *rep)?, source, default) {
@@ -1012,6 +1018,7 @@ impl<'a> Lowering<'a, '_> {
         let mut fields = Vec::new();
         let mut init_vars = Vec::new();
         let mut methods = Vec::new();
+        let mut keyword_only = options.kw_only;
         for (i, stmt) in def.body.iter().enumerate() {
             match stmt {
                 ast::Stmt::FunctionDef(method) if self.is_overload(method) => {}
@@ -1043,10 +1050,10 @@ impl<'a> Lowering<'a, '_> {
                 {
                     return Err(unsupported(stmt, "a dataclass field annotated twice"));
                 }
-                // A `ClassVar` gives the class an attribute, not a field, and
-                // `KW_ONLY` makes the fields after it keyword-only, which the
-                // checker reads.
-                ast::Stmt::AnnAssign(node) if self.is_class_var(node) || self.is_kw_only(node) => {}
+                // A `ClassVar` gives the class an attribute, not a field.
+                ast::Stmt::AnnAssign(node) if self.is_class_var(node) => {}
+                // The fields after a `KW_ONLY` are keyword-only.
+                ast::Stmt::AnnAssign(node) if self.is_kw_only(node) => keyword_only = true,
                 ast::Stmt::AnnAssign(
                     node @ ast::StmtAnnAssign {
                         target,
@@ -1061,7 +1068,12 @@ impl<'a> Lowering<'a, '_> {
                     if name.id.as_str() == "self" {
                         return Err(unsupported(stmt, "a field named self"));
                     }
-                    fields.push((name.id.as_str(), self.has_default(node)?));
+                    let (default, options) = self.field_spec(node)?;
+                    fields.push(InitField {
+                        name: name.id.as_str(),
+                        has_default: default.is_some() || options.factory || !options.init,
+                        keyword_only: options.keyword_only.unwrap_or(keyword_only),
+                    });
                     if self.is_init_var(node) {
                         if node
                             .value
@@ -1087,14 +1099,14 @@ impl<'a> Lowering<'a, '_> {
                 .map(|data| data.init_order.clone())
                 .unwrap_or_default()
         };
-        for (name, default) in &fields {
-            merge_field(&mut merged, name, *default);
+        for field in &fields {
+            merge_field(&mut merged, *field);
         }
         // The checker leaves out of the fields an annotation such as
         // `ClassVar`, which the text alone does not tell apart.
         let agrees = checked.len() == merged.len()
-            && checked.iter().zip(&merged).all(|(field, (name, default))| {
-                field.name == *name && field.has_default == *default
+            && checked.iter().zip(&merged).all(|(field, init)| {
+                field.name == init.name && field.has_default == init.has_default
             });
         if !agrees {
             return Err(unsupported(
@@ -1109,8 +1121,8 @@ impl<'a> Lowering<'a, '_> {
             (name.to_owned(), field.shape.clone())
         };
         let own = (fields.iter())
-            .filter(|(name, _)| !init_vars.contains(name))
-            .map(|(name, _)| shape(name))
+            .filter(|field| !init_vars.contains(&field.name))
+            .map(|field| shape(field.name))
             .collect();
         let init_vars = init_vars.into_iter().map(shape).collect();
         Ok(DataclassForm {
@@ -1165,9 +1177,10 @@ impl<'a> Lowering<'a, '_> {
                 Some("init") => &mut options.init,
                 Some("repr") => &mut options.repr,
                 Some("compare") => &mut options.compare,
-                // The checker reads `kw_only`, which changes the parameters
-                // of the `__init__` alone.
-                Some("kw_only") => continue,
+                Some("kw_only") => {
+                    options.keyword_only = Some(flag.value);
+                    continue;
+                }
                 _ => return Err(refuse()),
             };
             *option = flag.value;
@@ -1187,13 +1200,6 @@ impl<'a> Lowering<'a, '_> {
             .as_deref()
             == Some("field"))
         .then_some(call)
-    }
-
-    /// Returns `true` if the `__init__` of a dataclass may leave out the
-    /// field that `node` declares, `false` otherwise.
-    fn has_default(&self, node: &ast::StmtAnnAssign) -> Result<bool, Error> {
-        let (default, options) = self.field_spec(node)?;
-        Ok(default.is_some() || options.factory || !options.init)
     }
 
     /// Returns `true` if the annotation of `node` is `InitVar` of
@@ -1285,45 +1291,7 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if the `__init__` of `class`, a dataclass, takes a
     /// field by name alone, `false` otherwise.
     pub(in crate::lower) fn has_keyword_only_fields(&self, class: ClassId) -> bool {
-        !self.keyword_only_fields(class).is_empty()
-    }
-
-    /// The names of the fields that the `__init__` of `class`, a dataclass,
-    /// takes by name alone, through `kw_only=True`, `KW_ONLY` or
-    /// `field(kw_only=...)`. The last class that declares a field says how
-    /// the `__init__` takes it.
-    fn keyword_only_fields(&self, class: ClassId) -> HashSet<&'a str> {
-        let mut names = HashSet::new();
-        let chain: Vec<ClassId> = self.classes.borrow().chain(class).collect();
-        for class in chain.into_iter().rev() {
-            let (kind, def) = {
-                let classes = self.classes.borrow();
-                let declared = classes.get(class);
-                (declared.kind, declared.statement())
-            };
-            let (Kind::Dataclass(options), Some(def)) = (kind, def) else {
-                continue;
-            };
-            let mut keyword_only = options.kw_only;
-            for node in def.body.iter().filter_map(ast::Stmt::as_ann_assign_stmt) {
-                if self.is_kw_only(node) {
-                    keyword_only = true;
-                    continue;
-                }
-                let Some(name) = node.target.as_name_expr() else {
-                    continue;
-                };
-                let own = (node.value.as_deref())
-                    .and_then(|value| self.field_call(value))
-                    .and_then(|field| field.arguments.find_keyword("kw_only"))
-                    .and_then(|option| option.value.as_boolean_literal_expr());
-                match own.map_or(keyword_only, |own| own.value) {
-                    true => names.insert(name.id.as_str()),
-                    false => names.remove(name.id.as_str()),
-                };
-            }
-        }
-        names
+        (self.init_layout(class).iter()).any(|param| param.kind == ParamKind::KeywordOnly)
     }
 
     /// The parameters of the `__init__` of `class`, a dataclass or a
@@ -1335,26 +1303,17 @@ impl<'a> Lowering<'a, '_> {
     }
 }
 
-/// Adds the field `name` to `fields`, the name of each field of a dataclass
-/// with whether it has a default. A field that `fields` has keeps its
-/// place and takes the default.
-fn merge_field<'n>(fields: &mut Vec<(&'n str, bool)>, name: &'n str, default: bool) {
-    match fields.iter_mut().find(|(field, _)| *field == name) {
-        Some(field) => field.1 = default,
-        None => fields.push((name, default)),
+/// Adds `field` to `fields`, the ones of the bases of a dataclass and the ones
+/// before it. It takes the place of a field of the same name.
+fn merge_field<'n>(fields: &mut Vec<InitField<'n>>, field: InitField<'n>) {
+    match fields.iter_mut().find(|other| other.name == field.name) {
+        Some(other) => *other = field,
+        None => fields.push(field),
     }
 }
 
 /// Each annotated assignment of the body of `def`, in order, a `ClassVar`, an
 /// `InitVar` and a `KW_ONLY` too.
 pub(super) fn annotations(def: &ast::StmtClassDef) -> impl Iterator<Item = &ast::StmtAnnAssign> {
-    def.body.iter().filter_map(|stmt| match stmt {
-        ast::Stmt::AnnAssign(field) => Some(field),
-        _ => None,
-    })
-}
-
-/// The range of the annotated assignment of `name` in the body of `def`.
-pub(super) fn annotation_range(def: &ast::StmtClassDef, name: &str) -> Option<TextRange> {
-    find_annotation(def, name).map(Ranged::range)
+    def.body.iter().filter_map(ast::Stmt::as_ann_assign_stmt)
 }

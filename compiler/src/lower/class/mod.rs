@@ -771,10 +771,20 @@ pub(super) struct EnumData {
 pub(super) struct DataclassData<'a> {
     /// The `InitVar`s that the body annotates, in the order of the body.
     pub own_init_vars: Checked,
-    /// The name of each field and of each `InitVar`, those of the bases
-    /// first, as the `__init__` takes them, and whether the `__init__` may
-    /// leave it out.
-    pub init_order: Vec<(&'a str, bool)>,
+    /// Each field and each `InitVar`, those of the bases first, as the
+    /// `__init__` takes them.
+    pub init_order: Vec<InitField<'a>>,
+}
+
+/// A field or an `InitVar` of a dataclass, for the `__init__`.
+#[derive(Clone, Copy)]
+pub(super) struct InitField<'a> {
+    pub name: &'a str,
+    /// Whether the `__init__` may leave it out.
+    pub has_default: bool,
+    /// Whether the `__init__` takes it by name alone, through
+    /// `kw_only=True`, `KW_ONLY` or `field(kw_only=...)`.
+    pub keyword_only: bool,
 }
 
 /// The functions that the compiler writes for a class, each one once the
