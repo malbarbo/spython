@@ -671,14 +671,6 @@ is the rest.
   global_flag_repr, named_tuple_repr and the arms of a plain class and of an
   Enum return only that. dataclass_repr returns the body of the wrapper and
   keeps its inner function to itself. Leave the other caches as they are.
-- **R009**, low, `compiler/src/lower/class.rs:3984`: The text of the
-  AttributeError of None is formatted by hand before each call of not_none.
-  Also: `compiler/src/lower/class.rs:3705`, `compiler/src/lower/class.rs:3844`,
-  `compiler/src/lower/class.rs:3963`, `compiler/src/lower/class.rs:4048` and 4
-  more.
-  Proposal: `not_none(object, access: Access, attr)` with `enum Access { Read,
-  Store }`, which formats the text. The eight callers pass Access::Read or
-  Access::Store.
 - **R016**, low, `compiler/prelude/__spython_prelude__/list.py:300`: Each
   search of a container is written twice, once for `T` and once for `object`,
   though one generic function serves both.

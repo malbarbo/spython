@@ -4,6 +4,7 @@
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
+use super::attribute::Access;
 use super::{Key, Method, MethodKind, Slot};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
@@ -225,15 +226,16 @@ impl<'a> Lowering<'a, '_> {
         if method.kind == MethodKind::Property {
             return Err(unsupported(call, "a call of a property"));
         }
-        let text = format!(
-            "'NoneType' object has no attribute '{}'",
-            self.attr_name(attr)
-        );
         let class = receiver.rep().class().expect("an object");
         if method.kind == MethodKind::Class {
             let key = Key::Method(attr.attr.to_string());
             let func = self.class_method_slot(class, key, method.func());
-            return self.call_with(call, self.not_none(receiver, text, attr), method, func);
+            return self.call_with(
+                call,
+                self.not_none(receiver, Access::Read, attr),
+                method,
+                func,
+            );
         }
         if method.kind == MethodKind::Static {
             if method.overridden {
@@ -242,7 +244,7 @@ impl<'a> Lowering<'a, '_> {
                     "a call of a staticmethod that a subclass overrides",
                 ));
             }
-            let receiver = Stmt::Expr(self.not_none(receiver, text, attr));
+            let receiver = Stmt::Expr(self.not_none(receiver, Access::Read, attr));
             return Ok(Expr::block(
                 vec![receiver],
                 self.class_call(call, (method, class), true)?,
@@ -253,7 +255,12 @@ impl<'a> Lowering<'a, '_> {
             self.check_raisable_init(call, class, method)?;
         }
         let func = self.method_slot(class, method);
-        self.call_with(call, self.not_none(receiver, text, attr), method, func)
+        self.call_with(
+            call,
+            self.not_none(receiver, Access::Read, attr),
+            method,
+            func,
+        )
     }
 
     /// The call `call` of `method`, a `staticmethod`, a `classmethod` with

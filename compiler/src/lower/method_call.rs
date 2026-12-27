@@ -8,6 +8,7 @@ use ruff_text_size::Ranged;
 use super::build::{generated_call, read};
 use super::call_args::CallArgs;
 use super::class::MethodKind;
+use super::class::attribute::Access;
 use super::class_test::primitive_name;
 use super::params::{Param, params_of};
 use super::prelude::{ArgKind, arg_values, builtin_module, literal};
@@ -403,7 +404,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         receiver: Expr,
     ) -> Result<Expr, Error> {
         let name = attr.attr.as_str();
-        let missing = || format!("'NoneType' object has no attribute '{name}'");
         // A method or a field of a `NamedTuple` comes before the methods of
         // `tuple`.
         if let Some(class) = self.tuple_object(receiver.rep())
@@ -418,7 +418,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 true => receiver,
                 false => self.items_only(receiver),
             };
-            return self.tuple_method(call, attr, self.not_none(receiver, missing(), attr));
+            return self.tuple_method(call, attr, self.not_none(receiver, Access::Read, attr));
         }
         // `sort` takes a key, and its items need an order, which a method
         // of `List` cannot ask of them.
@@ -426,7 +426,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.list_sort(
                 call,
                 self.item_of(&attr.value),
-                self.not_none(receiver, missing(), attr),
+                self.not_none(receiver, Access::Read, attr),
             );
         }
         if let Some(class) = receiver.rep().class()
@@ -760,9 +760,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if args.len() >= params.len() || (method.func.is_none() && keywords) {
             return Err(refused());
         }
-        let text = format!("'NoneType' object has no attribute '{name}'");
         let mut given = CallArgs::new(params.len());
-        given.push(0, self.not_none(receiver, text, attr));
+        given.push(0, self.not_none(receiver, Access::Read, attr));
         // The kind of the argument of each parameter.
         let mut kinds = vec![ArgKind::Other; params.len()];
         for (i, arg) in args.iter().enumerate() {

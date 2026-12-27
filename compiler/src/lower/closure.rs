@@ -9,6 +9,7 @@ use super::build::{
     if_rep, load_global, param, quiet_call, read, return_body, unwrap_first, when, when_is, widen,
 };
 use super::capture::{free_names_of_def, free_names_of_lambda};
+use super::class::attribute::Access;
 use super::class::{Method, MethodKind};
 use super::name_error::free_variable;
 use super::params::{ParamKind, check_value_params, params_of};
@@ -748,11 +749,7 @@ impl<'a> Lowering<'a, '_> {
             }
             self.check_bound(attr, class, method)?;
         }
-        let text = format!(
-            "'NoneType' object has no attribute '{}'",
-            self.attr_name(attr)
-        );
-        let object = match self.not_none(object, text, attr) {
+        let object = match self.not_none(object, Access::Read, attr) {
             object if let Rep::ObjectOrNone(class) = object.rep() => Expr::Narrow {
                 value: Box::new(object),
                 rep: Rep::Object(class),

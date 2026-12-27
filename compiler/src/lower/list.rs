@@ -5,6 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
 use super::build::{generated_call, read};
+use super::class::attribute::Access;
 use super::operators::{Op, Side};
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape};
@@ -160,10 +161,7 @@ impl Lowering<'_, '_> {
             ));
         };
         let receiver = match &*call.func {
-            ast::Expr::Attribute(attr) => {
-                let text = "'NoneType' object has no attribute 'extend'";
-                self.not_none(receiver, text.to_owned(), attr)
-            }
+            ast::Expr::Attribute(attr) => self.not_none(receiver, Access::Read, attr),
             _ => receiver,
         };
         let value = self.items_expr(arg)?;

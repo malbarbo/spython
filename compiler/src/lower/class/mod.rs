@@ -4,7 +4,7 @@
 //! types. The compiled program runs no code of the decorator, of the base
 //! nor of the annotations.
 
-mod attribute;
+pub(super) mod attribute;
 mod body;
 mod call;
 pub(super) mod dataclass;

@@ -13,6 +13,16 @@ use crate::lower::build::{if_has_value, own, quiet_call, read, read_held, switch
 use crate::lower::shapes::{Shape, expr_shape};
 use crate::lower::{Held, Lowering, unsupported};
 
+/// What the program does with an attribute, which chooses the text of the
+/// `AttributeError` of `None`.
+#[derive(Clone, Copy)]
+pub(in crate::lower) enum Access {
+    /// A read or a call.
+    Read,
+    /// An assignment or a `del`.
+    Store,
+}
+
 /// What an object of `class` has with a name. `field` is the index of its
 /// field of the name, and `attribute` is the attribute of the name that its
 /// class has.
@@ -231,11 +241,7 @@ impl<'a> Lowering<'a, '_> {
                 None => return Err(error),
             },
         };
-        let text = format!(
-            "'NoneType' object has no attribute '{}'",
-            self.attr_name(attr)
-        );
-        let object = self.not_none(object, text, attr);
+        let object = self.not_none(object, Access::Read, attr);
         if let Some(field) = own
             && !self.classes.borrow().is_optional(class, field)
         {
@@ -372,11 +378,7 @@ impl<'a> Lowering<'a, '_> {
         class: ClassId,
         method: Method<'a>,
     ) -> Expr {
-        let text = format!(
-            "'NoneType' object has no attribute '{}'",
-            self.attr_name(attr)
-        );
-        let object = self.not_none(object, text, attr);
+        let object = self.not_none(object, Access::Read, attr);
         self.direct_call(self.method_slot(class, method), vec![object], attr)
     }
 
@@ -491,11 +493,7 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(attr, "a del of this target"));
         }
         let mut stmts = Vec::new();
-        let text = format!(
-            "'NoneType' object has no attribute '{}' and no __dict__ for setting new attributes",
-            self.attr_name(attr)
-        );
-        let object = self.not_none(self.expr(&attr.value)?, text, attr);
+        let object = self.not_none(self.expr(&attr.value)?, Access::Store, attr);
         let held = self.hold(&mut stmts, object);
         let clear = Stmt::ClearField {
             object: read(held),
@@ -509,22 +507,27 @@ impl<'a> Lowering<'a, '_> {
         }))
     }
 
-    /// `object`, which raises `AttributeError` with `text` at the site of
+    /// `object`, which raises the `AttributeError` of `access` at the site of
     /// `attr` when it is `None`. A member of an `Enum` is never `None`, and
     /// neither is the `self` of a method of the prelude.
     pub(in crate::lower) fn not_none(
         &self,
         object: Expr,
-        text: String,
+        access: Access,
         attr: &ast::ExprAttribute,
     ) -> Expr {
         let own = || (attr.value.as_name_expr()).is_some_and(|name| name.id == "self");
         if matches!(object, Expr::Member { .. }) || self.in_prelude() && own() {
             return object;
         }
+        let end = match access {
+            Access::Read => "",
+            Access::Store => " and no __dict__ for setting new attributes",
+        };
+        let name = self.attr_name(attr);
         Expr::NotNone {
             value: Box::new(or_null(object)),
-            text,
+            text: format!("'NoneType' object has no attribute '{name}'{end}"),
             site: self.site(attr.range()),
         }
     }
@@ -581,11 +584,7 @@ impl<'a> Lowering<'a, '_> {
         class: ClassId,
     ) -> Result<Stmt, Error> {
         let mut stmts = Vec::new();
-        let text = format!(
-            "'NoneType' object has no attribute '{}'",
-            self.attr_name(attr)
-        );
-        let object = self.not_none(self.expr(&attr.value)?, text, attr);
+        let object = self.not_none(self.expr(&attr.value)?, Access::Read, attr);
         let object = self.hold(&mut stmts, object);
         let left = self.object_attribute(&a.target, attr, read(object), class)?;
         let right = self.expr(&a.value)?;
@@ -615,10 +614,6 @@ impl<'a> Lowering<'a, '_> {
         let rep = *(self.funcs.borrow().get(setter.func()).params.get(1))
             .expect("a setter takes a value");
         let value = self.coerced(attr, value, rep)?;
-        let text = format!(
-            "'NoneType' object has no attribute '{}' and no __dict__ for setting new attributes",
-            self.attr_name(attr)
-        );
         let params = vec![Rep::Object(class), rep];
         let func = self.slot(
             class,
@@ -627,7 +622,11 @@ impl<'a> Lowering<'a, '_> {
             Rep::None,
             Vec::new(),
         );
-        Ok(self.direct_call(func, vec![self.not_none(object, text, attr), value], attr))
+        Ok(self.direct_call(
+            func,
+            vec![self.not_none(object, Access::Store, attr), value],
+            attr,
+        ))
     }
 
     /// The function that an assignment to the `property` `name` of an
@@ -663,12 +662,8 @@ impl<'a> Lowering<'a, '_> {
         let value = self
             .coerce(value, rep)
             .ok_or_else(|| unsupported(attr, "a field with values of two types"))?;
-        let text = format!(
-            "'NoneType' object has no attribute '{}' and no __dict__ for setting new attributes",
-            self.attr_name(attr)
-        );
         Ok(Stmt::SetField {
-            object: self.not_none(object, text, attr),
+            object: self.not_none(object, Access::Store, attr),
             class,
             field,
             value,
