@@ -8,7 +8,7 @@ use super::modules::Known;
 use super::shapes::{Shape, expr_shape};
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{Binding, Check, Expr, Place};
+use crate::ir::{Binding, Check, Expr};
 
 /// A read of a name of a [`Known`] module, with the binding that
 /// tells whether the import ran.
@@ -193,15 +193,10 @@ impl Lowering<'_, '_> {
         let unit = self
             .prelude_unit(module)
             .expect("the module in the prelude");
-        let Some((var, rep)) = self.in_unit(unit, || self.prelude_global(member))? else {
+        let Some(value) = self.in_unit(unit, || self.prelude_global(member))? else {
             return Err(unsupported(expr, &format!("this name of {module}")));
         };
-        let load = Expr::Load {
-            place: Place::Global(var),
-            rep,
-            check: None,
-        };
-        self.after_known_read(read, load)
+        self.after_known_read(read, value)
     }
 
     /// The value of `call` when it calls a method of `sys.stdout`,

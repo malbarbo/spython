@@ -333,9 +333,13 @@ impl<'a> Lowering<'a, '_> {
             return Ok(Expr::Str(self.context.unit.get().name().to_owned()));
         }
         self.refuse_type(name)?;
-        let global = match self.in_prelude() {
-            true => self.prelude_global(id)?,
-            false => self.global_var(id),
+        let global = if self.in_prelude() {
+            if let Some(value) = self.prelude_global(id)? {
+                return self.narrowed(name, value);
+            }
+            None
+        } else {
+            self.global_var(id)
         };
         let Some((var, rep)) = global else {
             if let Some(value) = self.imported_value(name)? {
