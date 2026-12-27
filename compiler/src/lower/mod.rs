@@ -35,6 +35,7 @@ mod name_error;
 mod params;
 mod percent;
 mod prelude;
+mod prelude_globals;
 mod private;
 mod protocol;
 mod reps;
