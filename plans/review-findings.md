@@ -318,17 +318,6 @@ is the rest.
   over Command that gives the name of each variant, or at least a comment on
   Command that the cut reads the list, with a unit test that the parser knows
   each name of COMMANDS.
-- **R195**, low, `compiler/builtins/src/math.rs:14`: The guard that gives back
-  a nan argument is written by hand in some functions and missing in others.
-  Also: `compiler/builtins/src/tanh.rs:22`, `compiler/builtins/src/pow.rs:172`,
-  `compiler/builtins/src/pow.rs:99`, `compiler/builtins/src/math.rs:45` and 3
-  more.
-  Proposal: Let `unary!` take a path and write the exports of exp, exp2, log,
-  tanh, gamma and lgamma, with the guard once. A helper for the first nan of
-  two arguments for pow (after the cases that give 1), math_pow, remainder and
-  nextafter, and the same rule for the three arguments of f64_fma, which the
-  proposal leaves out. Keep f64_atan2 and fmod, whose nan is different on
-  purpose. Add the five functions to the test.
 - **R196**, low, `compiler/builtins/src/div.rs:122`: `div.rs` has its own
   `floor`, though the crate already calls the one of `libm`.
   Also: `compiler/builtins/src/gamma.rs:16`.

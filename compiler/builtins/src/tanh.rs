@@ -11,11 +11,6 @@
 
 use libm::{expm1, fabs};
 
-#[unsafe(no_mangle)]
-pub extern "C" fn f64_tanh(x: f64) -> f64 {
-    tanh(x)
-}
-
 /// The hyperbolic tangent of `x`.
 pub fn tanh(x: f64) -> f64 {
     let jx = (x.to_bits() >> 32) as u32 as i32;

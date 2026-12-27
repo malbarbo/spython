@@ -3,54 +3,53 @@
 //! bit.
 
 use crate::div::fmod;
+use crate::gamma::{gamma, lgamma};
+use crate::log::log;
+use crate::nan::first_nan;
+use crate::pow::{exp, exp2};
+use crate::tanh::tanh;
 
 macro_rules! unary {
-    ($($export:ident = $func:ident;)*) => {
+    ($($export:ident = $func:path;)*) => {
         $(
             #[unsafe(no_mangle)]
             pub extern "C" fn $export(x: f64) -> f64 {
-                // glibc gives back a nan `x`, and the arithmetic of wasm
-                // leaves the sign of a nan open.
-                if x.is_nan() {
-                    return x;
-                }
-                libm::$func(x)
+                first_nan([x]).unwrap_or_else(|| $func(x))
             }
         )*
     };
 }
 
 unary! {
-    f64_expm1 = expm1;
-    f64_log2 = log2;
-    f64_log10 = log10;
-    f64_log1p = log1p;
-    f64_sin = sin;
-    f64_cos = cos;
-    f64_tan = tan;
-    f64_asin = asin;
-    f64_acos = acos;
-    f64_atan = atan;
-    f64_sinh = sinh;
-    f64_cosh = cosh;
-    f64_asinh = asinh;
-    f64_acosh = acosh;
-    f64_atanh = atanh;
-    f64_cbrt = cbrt;
-    f64_erf = erf;
-    f64_erfc = erfc;
+    f64_exp = exp;
+    f64_exp2 = exp2;
+    f64_log = log;
+    f64_tanh = tanh;
+    f64_gamma = gamma;
+    f64_lgamma = lgamma;
+    f64_expm1 = libm::expm1;
+    f64_log2 = libm::log2;
+    f64_log10 = libm::log10;
+    f64_log1p = libm::log1p;
+    f64_sin = libm::sin;
+    f64_cos = libm::cos;
+    f64_tan = libm::tan;
+    f64_asin = libm::asin;
+    f64_acos = libm::acos;
+    f64_atan = libm::atan;
+    f64_sinh = libm::sinh;
+    f64_cosh = libm::cosh;
+    f64_asinh = libm::asinh;
+    f64_acosh = libm::acosh;
+    f64_atanh = libm::atanh;
+    f64_cbrt = libm::cbrt;
+    f64_erf = libm::erf;
+    f64_erfc = libm::erfc;
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn f64_nextafter(x: f64, y: f64) -> f64 {
-    // Of two nans, glibc on x86-64 gives back `y`.
-    if y.is_nan() {
-        return y;
-    }
-    if x.is_nan() {
-        return x;
-    }
-    libm::nextafter(x, y)
+    first_nan([y, x]).unwrap_or_else(|| libm::nextafter(x, y))
 }
 
 /// `math.ulp(x)`, as `math_ulp` of CPython computes it. The notice of
@@ -100,11 +99,8 @@ pub extern "C" fn f64_remainder(x: f64, y: f64) -> f64 {
         };
         return libm::copysign(1.0, x) * r;
     }
-    if x.is_nan() {
-        return x;
-    }
-    if y.is_nan() {
-        return y;
+    if let Some(nan) = first_nan([x, y]) {
+        return nan;
     }
     if x.is_infinite() {
         return f64::NAN;
@@ -114,14 +110,7 @@ pub extern "C" fn f64_remainder(x: f64, y: f64) -> f64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn f64_fma(x: f64, y: f64, z: f64) -> f64 {
-    // The instruction of x86-64 that glibc uses looks for a nan in this
-    // order.
-    for operand in [y, x, z] {
-        if operand.is_nan() {
-            return operand;
-        }
-    }
-    libm::fma(x, y, z)
+    first_nan([y, x, z]).unwrap_or_else(|| libm::fma(x, y, z))
 }
 
 #[unsafe(no_mangle)]

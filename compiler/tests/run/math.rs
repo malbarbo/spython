@@ -1080,7 +1080,7 @@ fn a_nan_keeps_the_sign_that_cpython_gives() {
             values = [inf - inf, abs(inf - inf), 1.0, 0.0, inf]
             for x in values:
                 for y in values:
-                    print(sign(math.nextafter(x, y)), sign(math.pow(x, y)))
+                    print(sign(math.nextafter(x, y)), sign(math.pow(x, y)), sign(math.remainder(x, y) if x < inf and y != 0.0 else 0.0))
                     for z in values:
                         invalid = x * y != x * y and x == x and y == y
                         if not invalid or z != z:

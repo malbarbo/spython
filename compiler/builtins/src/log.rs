@@ -8,11 +8,6 @@
 
 use libm::fma;
 
-#[unsafe(no_mangle)]
-pub extern "C" fn f64_log(x: f64) -> f64 {
-    log(x)
-}
-
 const TABLE_BITS: u32 = 7;
 const N: u64 = 1 << TABLE_BITS;
 
@@ -79,10 +74,6 @@ pub fn log(x: f64) -> f64 {
             return f64::NEG_INFINITY;
         }
         if x == f64::INFINITY {
-            return x;
-        }
-        // CPython gives back a nan `x`.
-        if x.is_nan() {
             return x;
         }
         if top & 0x8000 != 0 || top & 0x7ff0 == 0x7ff0 {

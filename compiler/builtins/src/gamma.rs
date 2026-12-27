@@ -84,16 +84,6 @@ const GAMMA_INTEGRAL: [f64; 23] = [
     1124000727777607680000.0,
 ];
 
-#[unsafe(no_mangle)]
-pub extern "C" fn f64_gamma(x: f64) -> f64 {
-    gamma(x)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn f64_lgamma(x: f64) -> f64 {
-    lgamma(x)
-}
-
 /// `sin(pi * x)` of a finite `x`, exact at the integers and accurate near
 /// them.
 fn sin_pi(x: f64) -> f64 {
@@ -132,7 +122,7 @@ fn lanczos_sum(x: f64) -> f64 {
 /// `math.gamma(x)`, or nan at a pole.
 pub fn gamma(x: f64) -> f64 {
     if !x.is_finite() {
-        return if x.is_nan() || x > 0.0 { x } else { f64::NAN };
+        return if x > 0.0 { x } else { f64::NAN };
     }
     if x == 0.0 {
         return f64::NAN;
@@ -194,9 +184,6 @@ pub fn gamma(x: f64) -> f64 {
 
 /// `math.lgamma(x)`, the log of `|gamma(x)|`, or nan at a pole.
 pub fn lgamma(x: f64) -> f64 {
-    if x.is_nan() {
-        return x;
-    }
     if !x.is_finite() {
         return fabs(x);
     }

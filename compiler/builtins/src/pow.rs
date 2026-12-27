@@ -14,17 +14,8 @@
 //!
 //! The notices of musl, Arm and CPython are in `NOTICE`.
 
+use crate::nan::first_nan;
 use libm::fma;
-
-#[unsafe(no_mangle)]
-pub extern "C" fn f64_exp(x: f64) -> f64 {
-    exp(x)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn f64_exp2(x: f64) -> f64 {
-    exp2(x)
-}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn f64_pow(x: f64, y: f64) -> f64 {
@@ -43,18 +34,16 @@ pub extern "C" fn f64_math_pow(x: f64, y: f64) -> f64 {
             pow(x, y)
         };
     }
-    if x.is_nan() {
-        return if y == 0.0 { 1.0 } else { x };
+    if y == 0.0 || x == 1.0 {
+        return 1.0;
     }
-    if y.is_nan() {
-        return if x == 1.0 { 1.0 } else { y };
+    if let Some(nan) = first_nan([x, y]) {
+        return nan;
     }
     if x.is_infinite() {
         let odd_y = y.is_finite() && crate::div::fmod(libm::fabs(y), 2.0) == 1.0;
         return if y > 0.0 {
             if odd_y { x } else { libm::fabs(x) }
-        } else if y == 0.0 {
-            1.0
         } else if odd_y {
             libm::copysign(0.0, x)
         } else {
@@ -96,8 +85,8 @@ pub fn pow(x: f64, y: f64) -> f64 {
             if iy << 1 == 0 || ix == ONE {
                 return 1.0;
             }
-            if ix << 1 > INF << 1 || iy << 1 > INF << 1 {
-                return x + y;
+            if let Some(nan) = first_nan([x, y]) {
+                return nan;
             }
             if ix << 1 == ONE << 1 {
                 return 1.0;
@@ -158,6 +147,7 @@ pub fn pow(x: f64, y: f64) -> f64 {
 /// `e` to the power `x`. The `exp` of musl is [`exp_inline`] with no tail
 /// and no sign.
 pub fn exp(x: f64) -> f64 {
+    // `exp_inline` takes a nan for a value out of range.
     if x.is_nan() {
         return x;
     }

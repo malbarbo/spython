@@ -22,6 +22,7 @@ pub mod hash;
 mod limits;
 mod log;
 mod math;
+mod nan;
 mod pow;
 mod repr;
 mod round;
