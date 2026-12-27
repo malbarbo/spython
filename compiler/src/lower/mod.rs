@@ -185,25 +185,16 @@ fn lower_program(
         classes: RefCell::new(Classes::default()),
         arrays: RefCell::new(Arrays::default()),
         func_types: RefCell::new(FuncTypes::default()),
-        values: RefCell::new(HashMap::new()),
-        value_getters: RefCell::new(HashMap::new()),
-        value_refreshers: RefCell::new(HashMap::new()),
+        func_values: closure::FuncValues::default(),
         rest_copies: RefCell::new(HashMap::new()),
-        func_adapters: RefCell::new(HashMap::new()),
-        func_normalizers: RefCell::new(HashMap::new()),
-        is_function: Cell::new(None),
         builtin_funcs: RefCell::new(Vec::new()),
         builtin_func_repr: Cell::new(None),
         func_type_name: Cell::new(None),
         str_adapters: RefCell::new(HashMap::new()),
-        is_staticmethod: Cell::new(None),
-        staticmethods: RefCell::new(Vec::new()),
-        bound_methods: RefCell::new(HashMap::new()),
         binders: RefCell::new(HashMap::new()),
         constructors: RefCell::new(HashMap::new()),
         class_constructors: RefCell::new(HashMap::new()),
         names: RefCell::new(HashMap::new()),
-        method_names: RefCell::new(HashMap::new()),
         inner_defs: RefCell::new(HashMap::new()),
         prelude_loads: RefCell::new(Vec::new()),
         lines: RefCell::new(HashMap::new()),
@@ -665,26 +656,10 @@ struct Lowering<'a, 'db> {
     classes: RefCell<Classes<'a, 'db>>,
     arrays: RefCell<Arrays>,
     func_types: RefCell<FuncTypes>,
-    /// The function that gives the value of each function of the module
-    /// whose name the program reads as a value.
-    values: RefCell<HashMap<FuncId, FuncId>>,
-    /// The getter of the value of each function of the module with
-    /// defaults, which holds them.
-    value_getters: RefCell<HashMap<FuncId, ValueGetter>>,
-    /// The function that each `def` of a function of the module with
-    /// defaults calls, as [`Self::value_refresher`] makes it.
-    value_refreshers: RefCell<HashMap<FuncId, FuncId>>,
+    func_values: closure::FuncValues,
     /// The copy of a function with `*args` for the reps of the items of
     /// `*args` in a call, by the file and the range of the `def`.
     rest_copies: RefCell<HashMap<RestKey, FuncId>>,
-    /// The code of a value of the second type of function that calls a
-    /// value of the first, for each pair that [`Self::adapt_func`] made.
-    func_adapters: RefCell<HashMap<(FuncTypeId, FuncTypeId), FuncId>>,
-    /// The function that [`Self::func_normalizer`] makes for each type
-    /// of function.
-    func_normalizers: RefCell<HashMap<FuncTypeId, FuncId>>,
-    /// The function of [`Lowering::is_function`].
-    is_function: Cell<Option<FuncId>>,
     /// Each function of the builtins that the program reads as a value,
     /// with the function that the value calls.
     builtin_funcs: RefCell<Vec<(BuiltinFunc, FuncId)>>,
@@ -695,14 +670,6 @@ struct Lowering<'a, 'db> {
     /// The code of `str` as a value of each type of function that
     /// [`Lowering::str_as_func`] made.
     str_adapters: RefCell<HashMap<FuncTypeId, FuncId>>,
-    /// The function of [`Lowering::is_staticmethod`].
-    is_staticmethod: Cell<Option<FuncId>>,
-    /// The function of each `staticmethod` that the body of its class reads
-    /// as a value.
-    staticmethods: RefCell<Vec<FuncId>>,
-    /// The code of a bound method that calls each slot of a method, for
-    /// each slot that [`Self::bound_method`] took.
-    bound_methods: RefCell<HashMap<FuncId, FuncId>>,
     /// The binder of each function that a call with `*xs` or `**d` calls,
     /// as [`Self::binder`] makes it, by whether it takes the object apart.
     binders: RefCell<HashMap<(FuncId, bool), FuncId>>,
@@ -715,8 +682,6 @@ struct Lowering<'a, 'db> {
     /// argument by name that a call gives twice, as [`Self::name_of`]
     /// makes it.
     names: RefCell<HashMap<FuncId, FuncId>>,
-    /// The number of each name of a method that a bound method holds.
-    method_names: RefCell<HashMap<String, i32>>,
     /// Each `def` inside a function, with its type of function.
     inner_defs: RefCell<HashMap<DefId, (&'a ast::StmtFunctionDef, FuncTypeId)>>,
     /// The function that runs the assignments of each module of the

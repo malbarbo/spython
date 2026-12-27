@@ -1,6 +1,9 @@
 //! Functions as values: the name of a function of the module, a `lambda`
 //! and a `def` inside a function, with the variables that they capture.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
@@ -25,6 +28,38 @@ use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncType, FuncTypeId,
     Place, Rep, Site, Stmt, Undefined, ValueKind, Var,
 };
+
+/// The functions that the lowering made for the values of the functions.
+#[derive(Default)]
+pub(super) struct FuncValues {
+    /// The function that gives the value of each function of the module
+    /// whose name the program reads as a value.
+    codes: RefCell<HashMap<FuncId, FuncId>>,
+    /// The getter of the value of each function of the module with
+    /// defaults, which holds them.
+    getters: RefCell<HashMap<FuncId, ValueGetter>>,
+    /// The function that each `def` of a function of the module with
+    /// defaults calls, as [`Lowering::value_refresher`] makes it.
+    refreshers: RefCell<HashMap<FuncId, FuncId>>,
+    /// The code of a value of the second type of function that calls a
+    /// value of the first, for each pair that [`Lowering::adapt_func`] made.
+    adapters: RefCell<HashMap<(FuncTypeId, FuncTypeId), FuncId>>,
+    /// The function that [`Lowering::func_normalizer`] makes for each type
+    /// of function.
+    normalizers: RefCell<HashMap<FuncTypeId, FuncId>>,
+    /// The function of [`Lowering::is_function`].
+    function_test: Cell<Option<FuncId>>,
+    /// The function of [`Lowering::is_staticmethod`].
+    staticmethod_test: Cell<Option<FuncId>>,
+    /// The function of each `staticmethod` that the body of its class reads
+    /// as a value.
+    staticmethods: RefCell<Vec<FuncId>>,
+    /// The code of a bound method that calls each slot of a method, for
+    /// each slot that [`Lowering::bound_method`] took.
+    bound_methods: RefCell<HashMap<FuncId, FuncId>>,
+    /// The number of each name of a method that a bound method holds.
+    method_names: RefCell<HashMap<String, i32>>,
+}
 
 impl<'a> Lowering<'a, '_> {
     /// The value of `lambda`, the node `expr`, whose code is a function of
@@ -459,7 +494,7 @@ impl<'a> Lowering<'a, '_> {
     /// of `to` does not convert to the parameter of `from`, or when the
     /// result of `from` does not convert to the result of `to`.
     pub(super) fn adapt_func(&self, value: Expr, from: FuncTypeId, to: FuncTypeId) -> Option<Expr> {
-        let known = self.func_adapters.borrow().get(&(from, to)).copied();
+        let known = self.func_values.adapters.borrow().get(&(from, to)).copied();
         let code = match known {
             Some(code) => code,
             None => {
@@ -501,7 +536,10 @@ impl<'a> Lowering<'a, '_> {
                 let body = return_body(self.convert(call, outer.ret, Site::Caller)?, outer.ret);
                 let code = self.reserve(outer.params.clone(), outer.ret);
                 self.define_value(code, (to, ValueKind::Adapter), &[Rep::Func(from)], body);
-                self.func_adapters.borrow_mut().insert((from, to), code);
+                self.func_values
+                    .adapters
+                    .borrow_mut()
+                    .insert((from, to), code);
                 code
             }
         };
@@ -522,11 +560,11 @@ impl<'a> Lowering<'a, '_> {
     /// give a value a type with more parameters than its adapter has. Its
     /// code waits for a later round, which knows every type of function.
     pub(super) fn func_normalizer(&self, to: FuncTypeId) -> FuncId {
-        if let Some(func) = self.func_normalizers.borrow().get(&to) {
+        if let Some(func) = self.func_values.normalizers.borrow().get(&to) {
             return *func;
         }
         let func = self.reserve(vec![Rep::Uniform], Rep::Uniform);
-        self.func_normalizers.borrow_mut().insert(to, func);
+        self.func_values.normalizers.borrow_mut().insert(to, func);
         self.define_later(
             func,
             false,
@@ -599,11 +637,11 @@ impl<'a> Lowering<'a, '_> {
     /// than a bound method, as a `bool`. Its code waits for a later round,
     /// which knows every type of function.
     pub(super) fn is_function(&self) -> FuncId {
-        if let Some(func) = self.is_function.get() {
+        if let Some(func) = self.func_values.function_test.get() {
             return func;
         }
         let func = self.reserve_quiet(vec![Rep::Uniform], Rep::Bool);
-        self.is_function.set(Some(func));
+        self.func_values.function_test.set(Some(func));
         self.define_later(
             func,
             false,
@@ -633,7 +671,7 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         let func = method.func();
         self.check_func_value(name, func)?;
-        let mut known = self.staticmethods.borrow_mut();
+        let mut known = self.func_values.staticmethods.borrow_mut();
         if !known.contains(&func) {
             known.push(func);
         }
@@ -644,18 +682,18 @@ impl<'a> Lowering<'a, '_> {
     /// [`Self::staticmethod_value`] gives for some `staticmethod`. The code
     /// of the test waits for a later round, which knows all of them.
     pub(super) fn is_staticmethod(&self, value: Expr) -> Expr {
-        let func = self.is_staticmethod.get().unwrap_or_else(|| {
+        let func = self.func_values.staticmethod_test.get().unwrap_or_else(|| {
             let func = self.reserve_quiet(vec![Rep::Uniform], Rep::Bool);
-            self.is_staticmethod.set(Some(func));
+            self.func_values.staticmethod_test.set(Some(func));
             self.define_later(
                 func,
                 false,
-                |this| this.staticmethods.borrow().clone(),
+                |this| this.func_values.staticmethods.borrow().clone(),
                 |this, known| {
                     let mut body = vec![unwrap_first()];
                     for func in known {
                         // A value with defaults exists after its first read.
-                        let getter = this.value_getters.borrow().get(&func).copied();
+                        let getter = this.func_values.getters.borrow().get(&func).copied();
                         let value = match getter {
                             Some(known) => load_global(known.var, Rep::Func(known.ty)),
                             None => this.value_of(func),
@@ -857,7 +895,7 @@ impl<'a> Lowering<'a, '_> {
                 })
                 .collect()
         };
-        let known = self.bound_methods.borrow().get(&slot).copied();
+        let known = self.func_values.bound_methods.borrow().get(&slot).copied();
         let code = match known {
             Some(code) => code,
             None => {
@@ -885,7 +923,10 @@ impl<'a> Lowering<'a, '_> {
                 let captures = [Rep::Object(class), Rep::Int];
                 let body = return_body(call, ret);
                 self.define_value(code, (ty, kind), &captures, body);
-                self.bound_methods.borrow_mut().insert(slot, code);
+                self.func_values
+                    .bound_methods
+                    .borrow_mut()
+                    .insert(slot, code);
                 code
             }
         };
@@ -893,7 +934,7 @@ impl<'a> Lowering<'a, '_> {
             .coerce(object, Rep::Object(class))
             .expect("an object of the class or of a subclass");
         let name = {
-            let mut names = self.method_names.borrow_mut();
+            let mut names = self.func_values.method_names.borrow_mut();
             let next = i32::try_from(names.len()).expect("fewer than 2^31 names");
             *names.entry(method.def.name.to_string()).or_insert(next)
         };
@@ -965,19 +1006,24 @@ impl<'a> Lowering<'a, '_> {
             (sig.params.clone(), sig.ret)
         };
         let ty = self.value_type(func);
-        let code = *self.values.borrow_mut().entry(func).or_insert_with(|| {
-            let args = (params.iter())
-                .enumerate()
-                .map(|(i, rep)| param(i, *rep))
-                .collect();
-            // The function of the module checks the limit of the recursion
-            // and has the frame of its code.
-            let call = quiet_call(func, args, ret);
-            let body = return_body(call, ret);
-            let code = self.reserve(params, ret);
-            self.define_value(code, (ty, ValueKind::Plain), &[], body);
-            code
-        });
+        let code = *self
+            .func_values
+            .codes
+            .borrow_mut()
+            .entry(func)
+            .or_insert_with(|| {
+                let args = (params.iter())
+                    .enumerate()
+                    .map(|(i, rep)| param(i, *rep))
+                    .collect();
+                // The function of the module checks the limit of the recursion
+                // and has the frame of its code.
+                let call = quiet_call(func, args, ret);
+                let body = return_body(call, ret);
+                let code = self.reserve(params, ret);
+                self.define_value(code, (ty, ValueKind::Plain), &[], body);
+                code
+            });
         let defaults = self.func_type_of(ty).defaults;
         if defaults == 0 {
             return Expr::Closure {
@@ -990,7 +1036,7 @@ impl<'a> Lowering<'a, '_> {
         // The value holds the defaults, which the `def` gives before any
         // read of the value, and the one value keeps `f is f` true until
         // the `def` runs again.
-        let known = self.value_getters.borrow().get(&func).copied();
+        let known = self.func_values.getters.borrow().get(&func).copied();
         let getter = known.map_or_else(
             || {
                 let getter = self.reserve(Vec::new(), Rep::Func(ty));
@@ -1002,7 +1048,7 @@ impl<'a> Lowering<'a, '_> {
                     code,
                     ty,
                 };
-                self.value_getters.borrow_mut().insert(func, value);
+                self.func_values.getters.borrow_mut().insert(func, value);
                 getter
             },
             |known| known.getter,
@@ -1034,14 +1080,17 @@ impl<'a> Lowering<'a, '_> {
     /// waits for a later round, which knows whether the program reads the
     /// value.
     pub(super) fn value_refresher(&self, func: FuncId) -> Expr {
-        let known = self.value_refreshers.borrow().get(&func).copied();
+        let known = self.func_values.refreshers.borrow().get(&func).copied();
         let refresher = known.unwrap_or_else(|| {
             let refresher = self.reserve_quiet(Vec::new(), Rep::None);
-            self.value_refreshers.borrow_mut().insert(func, refresher);
+            self.func_values
+                .refreshers
+                .borrow_mut()
+                .insert(func, refresher);
             self.define_later(
                 refresher,
                 false,
-                move |this| this.value_getters.borrow().get(&func).copied(),
+                move |this| this.func_values.getters.borrow().get(&func).copied(),
                 move |this, known| {
                     let Some(ValueGetter { var, code, ty, .. }) = known else {
                         return Ok(Vec::new());
