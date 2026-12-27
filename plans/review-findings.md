@@ -1331,15 +1331,6 @@ is the rest.
 
 ## Comments and docs
 
-- **R059**, low, `compiler/src/lower/prelude.rs:1879`: The doc of type_map is
-  on the constant PRIMITIVES, and part of it says what the code does not do.
-  Also: `compiler/src/lower/prelude.rs:1954`.
-  Proposal: Move the paragraph to type_map and correct it: `item` gives what
-  the items of an array stand for and `copy` the type arguments of a copy of a
-  class of the prelude; a variable inside a list, an array or a class of the
-  prelude takes the rep of the argument; one in a Callable is uniform; one that
-  nothing binds is uniform; `None` when a variable gets two reps. Leave on
-  PRIMITIVES only its own two sentences.
 - **R124**, low, `compiler/src/emit/repr/mod.rs:2572`: The doc of str_slice is
   on is_own_str, and the docs of the compare and the hash of a uniform value
   say what the code no longer does.

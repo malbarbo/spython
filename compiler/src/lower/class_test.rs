@@ -13,16 +13,6 @@ use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{Binding, Check, ClassId, Expr, LogicOp, Rep, Site, Stmt};
 
-/// The rep of each type variable of `names` for a call with arguments of
-/// `args` of a function whose parameters have the declared types `params`.
-/// `item` gives the rep of the items of a type of array, and `func` the
-/// parameters and the result of a type of function. A variable inside
-/// `list[...]`, `Array[...]` or `Callable[...]` takes the rep of the
-/// argument, since a list of one type holds no item of another, and a bare variable takes
-/// the argument as a value of that rep. A variable that only bare
-/// parameters have takes the rep of their argument, unless it is uniform,
-/// whose classes the call does not know, or `None`, which no parameter
-/// holds. `None` when a variable gets no rep or two.
 /// The reps of the primitive types, in the order that tells them apart in a
 /// uniform value. A `bool` is an `int` too, so its test comes first.
 pub(super) const PRIMITIVES: [Rep; 4] = [Rep::Bool, Rep::Int, Rep::Float, Rep::Str];

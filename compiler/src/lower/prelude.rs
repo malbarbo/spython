@@ -540,6 +540,14 @@ pub(super) fn arg_values(call: &ast::ExprCall) -> Vec<&ast::Expr> {
         .collect()
 }
 
+/// What each type variable of `names` stands for in a function of the prelude
+/// whose parameters have the types `params`, for arguments of the reps
+/// `args`. `item` gives what the items of a type of array are, and `copy`
+/// the type arguments of a copy of a class of the prelude. A variable inside
+/// a list, an array or a class of the prelude takes the rep of the argument,
+/// since a list of one type holds no item of another. One that a
+/// `Callable[...]` has or that nothing binds is a uniform value. `None` when
+/// a variable gets two reps.
 fn type_map(
     names: &[String],
     params: &[Shape],
