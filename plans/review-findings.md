@@ -78,15 +78,6 @@ is the rest.
   func_of when the function has no doctest. super_method reads it from the
   scope and enclosing_method goes away. It is worth doing with the next change
   to Sig or super(), not as a fix.
-- **R176**, low, `engine/src/checker.rs:425`: Two booleans say which scope the
-  checker is in, and one of their four values is impossible.
-  Also: `engine/src/checker.rs:426`, `engine/src/checker.rs:430`,
-  `engine/src/checker.rs:1792`, `engine/src/checker.rs:1845`.
-  Proposal: Use enum Scope { Module, Class, Function { return_type:
-  Option<Shape> } } in one field, with a method in_scope(scope, body) that
-  replaces the field, visits the body and puts the old scope back. in_doctest
-  stays a field of its own, saved by the def arm. The arm of Stmt::Return
-  clones the shape, or takes it out and puts it back as it does now.
 - **R188**, low, `engine/src/doctests.rs:205`: What is wrong with a docstring
   is split in four lists and four functions, though `Malformed` with its kind
   already says it.

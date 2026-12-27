@@ -263,10 +263,8 @@ pub fn check_file_annotations(
         level,
         repl_input,
         backend,
-        in_class: false,
-        in_function: false,
+        block: Block::Module,
         in_doctest: false,
-        return_type: None,
         diagnostics: Vec::new(),
     };
     checker.visit_body(module.suite());
@@ -419,21 +417,27 @@ impl<'a> Visitor<'a> for SysNames<'_> {
     }
 }
 
-/// Walks the AST collecting diagnostics. Contextual flags (`in_class`,
-/// `in_function`, `in_doctest`) flip when entering nested scopes and are
-/// saved/restored by the visitor.
+/// The innermost block of code that the checker is in, whose names it checks.
+enum Block {
+    Module,
+    Class,
+    Function {
+        /// The type of the return annotation, at the levels that check the
+        /// numbers of a `return`, and `None` without the annotation.
+        return_type: Option<Shape>,
+    },
+}
+
+/// Walks the AST collecting diagnostics.
 struct Checker<'a> {
     file: File,
     model: &'a SemanticModel<'a>,
     level: Level,
     repl_input: Option<TextSize>,
     backend: Backend,
-    in_class: bool,
-    in_function: bool,
+    block: Block,
+    /// Whether the checker is in the code of a doctest.
     in_doctest: bool,
-    /// The type of the return annotation of the function that the checker
-    /// is in, and `None` outside a function or without the annotation.
-    return_type: Option<Shape>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -543,6 +547,17 @@ impl Checker<'_> {
             _ => return,
         };
         self.push(&UNCHECKED_CODE, expr.range(), message.to_owned());
+    }
+
+    /// Visit `body`, the one of `block`.
+    fn visit_block(&mut self, block: Block, body: &[Stmt]) {
+        let outer = std::mem::replace(&mut self.block, block);
+        self.visit_body(body);
+        self.block = outer;
+    }
+
+    fn in_function(&self) -> bool {
+        matches!(self.block, Block::Function { .. })
     }
 
     /// Report `label`, a construct at `range`, by `lint` when the level is
@@ -1041,7 +1056,7 @@ impl Checker<'_> {
                 func.name.as_str(),
                 "__new__" | "__init_subclass__" | "__class_getitem__"
             );
-        let mut skip_first = self.in_class && !is_static;
+        let mut skip_first = matches!(self.block, Block::Class) && !is_static;
         let check_names = !has_decorator_named(&func.decorator_list, &["override"]);
 
         for pwd in params.posonlyargs.iter().chain(params.args.iter()) {
@@ -1822,27 +1837,13 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 if self.level.is_teaching() && !synthetic {
                     check_unused_variables(&func.body, self.file, &mut self.diagnostics);
                 }
-                let prev = (
-                    self.in_class,
-                    self.in_function,
-                    self.in_doctest,
-                    self.return_type.take(),
-                );
-                self.in_class = false;
-                self.in_function = true;
-                self.in_doctest = self.in_doctest || synthetic;
-                self.return_type = func
-                    .returns
-                    .as_ref()
+                let return_type = (func.returns.as_ref())
                     .filter(|_| self.level.is_teaching())
                     .and_then(|returns| expr_shape(self.model, &**returns));
-                self.visit_body(&func.body);
-                (
-                    self.in_class,
-                    self.in_function,
-                    self.in_doctest,
-                    self.return_type,
-                ) = prev;
+                let outside = self.in_doctest;
+                self.in_doctest |= synthetic;
+                self.visit_block(Block::Function { return_type }, &func.body);
+                self.in_doctest = outside;
                 for d in &func.decorator_list {
                     self.visit_decorator(d);
                 }
@@ -1875,13 +1876,9 @@ impl<'a> Visitor<'a> for Checker<'_> {
                         self.check_class_body(cls);
                     }
                 }
-                let prev = (self.in_class, self.in_function);
-                self.in_class = true;
-                self.in_function = false;
-                self.visit_body(&cls.body);
-                (self.in_class, self.in_function) = prev;
+                self.visit_block(Block::Class, &cls.body);
                 // Base classes and keyword arguments are evaluated in the
-                // enclosing scope, so visit them after restoring the flags.
+                // enclosing scope, so visit them after the body.
                 if let Some(args) = &cls.arguments {
                     self.visit_arguments(args);
                 }
@@ -1906,7 +1903,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                     );
                 }
                 self.visit_expr(&for_stmt.iter);
-                if self.in_function {
+                if self.in_function() {
                     self.check_assign_target_names(&for_stmt.target);
                 }
                 self.visit_assign_target_subexprs(&for_stmt.target);
@@ -1971,7 +1968,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 for item in &with_stmt.items {
                     self.visit_expr(&item.context_expr);
                     if let Some(target) = &item.optional_vars {
-                        if self.in_function {
+                        if self.in_function() {
                             self.check_assign_target_names(target);
                         }
                         self.visit_assign_target_subexprs(target);
@@ -1987,7 +1984,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                     if let Some(type_) = &h.type_ {
                         self.visit_expr(type_);
                     }
-                    if self.in_function
+                    if self.in_function()
                         && let Some(name) = &h.name
                     {
                         self.check_variable_name(name.as_str(), name.range());
@@ -2033,16 +2030,18 @@ impl<'a> Visitor<'a> for Checker<'_> {
             }
             Stmt::Return(ret) => {
                 if let Some(value) = &ret.value {
-                    let place = self.return_type.take();
-                    if let Some(place) = &place {
-                        self.reject_number_in_place(place, value);
+                    if let Block::Function {
+                        return_type: Some(place),
+                    } = &self.block
+                    {
+                        let place = place.clone();
+                        self.reject_number_in_place(&place, value);
                     }
-                    self.return_type = place;
                     self.visit_expr(value);
                 }
             }
             Stmt::Assign(assign) => {
-                if self.in_function {
+                if self.in_function() {
                     for target in &assign.targets {
                         self.check_assign_target_names(target);
                     }
@@ -2054,7 +2053,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 self.visit_expr(&assign.value);
             }
             Stmt::AnnAssign(ann) => {
-                if self.in_function {
+                if self.in_function() {
                     self.check_assign_target_names(&ann.target);
                 }
                 self.visit_assign_target_subexprs(&ann.target);
