@@ -759,7 +759,7 @@ impl<'a> Lowering<'a, '_> {
             let str = match any_args {
                 true => {
                     for class in this.str_classes_in(Some(Shape::Any)) {
-                        this.class_conversion(class, false);
+                        this.class_str_or_repr(class, false);
                     }
                     Expr::UniformStr {
                         value: Box::new(value),

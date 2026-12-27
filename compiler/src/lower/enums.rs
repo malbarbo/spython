@@ -368,7 +368,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         StrTest::Repr => {
                             let object =
                                 this.member_object(param(0, Rep::Str), class, Site::Caller);
-                            let repr = this.class_conversion(class, true);
+                            let repr = this.class_str_or_repr(class, true);
                             let text = generated_call(repr, vec![object], Rep::Str, Site::Caller);
                             this.coerce(text, ret).expect("a str or None")
                         }

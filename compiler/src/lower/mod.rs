@@ -213,7 +213,7 @@ fn lower_program(
         wasi: Cell::default(),
         hint_call: Cell::new(None),
         identity: RefCell::new(Identity::Roots(Vec::new())),
-        converts: Cell::new(false),
+        has_number_methods: Cell::new(false),
         object_str: Cell::new(false),
         any_args: Cell::new(false),
         uniform_hash: Cell::new(None),
@@ -728,7 +728,7 @@ struct Lowering<'a, 'db> {
     identity: RefCell<Identity>,
     /// Whether a class of the program has `__index__` or `__float__`.
     /// Without one, no operand of a call or a subscript converts.
-    converts: Cell<bool>,
+    has_number_methods: Cell<bool>,
     /// Whether the program writes or gives the `str` of a value of
     /// `object`, which may be an object of a copy that the lowering makes
     /// later.

@@ -157,7 +157,8 @@ impl Lowering<'_, '_> {
         expr: &ast::Expr,
         lower: impl FnOnce() -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
-        if !self.converts.get() || matches!(expr, ast::Expr::Call(call) if self.calls_program(call))
+        if !self.has_number_methods.get()
+            || matches!(expr, ast::Expr::Call(call) if self.calls_program(call))
         {
             return lower();
         }

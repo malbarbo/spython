@@ -240,7 +240,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             };
             for class in classes {
-                self.class_conversion(class, false);
+                self.class_str_or_repr(class, false);
             }
         }
         let def = sig.def.expect("print with a def");
@@ -298,12 +298,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if self.list_or_none(value.rep()).is_some() {
                     self.list_repr_func(value.rep())?;
                 }
-                self.class_conversion(class, false);
+                self.class_str_or_repr(class, false);
             }
             Rep::Uniform => {
                 let shape = self.uniform_shape(arg, call.range())?;
                 for class in self.str_classes_in(shape) {
-                    self.class_conversion(class, false);
+                    self.class_str_or_repr(class, false);
                 }
             }
             // CPython writes the address of the function too, which
@@ -751,7 +751,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             rep if self.list_or_none(rep).is_some() => self.list_repr(value, site)?,
             // An object may be null.
             Rep::Object(class) | Rep::ObjectOrNone(class) => generated_call(
-                self.or_none_conversion(class, true)?,
+                self.or_none_str_or_repr(class, true)?,
                 vec![value],
                 Rep::Str,
                 site,

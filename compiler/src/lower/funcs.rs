@@ -413,7 +413,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Option<FuncId>, Error> {
         for class in classes.map(ClassId::new) {
             if self.has_repr(class) {
-                self.class_conversion(class, true);
+                self.class_str_or_repr(class, true);
             }
         }
         self.prelude_named("str", "repr_of")

@@ -164,7 +164,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let classes = self.class_count();
             if self.object_str.get() && with_str < classes {
                 for class in (with_str..classes).map(ClassId::new) {
-                    self.class_conversion(class, false);
+                    self.class_str_or_repr(class, false);
                 }
                 with_str = classes;
                 worked = true;

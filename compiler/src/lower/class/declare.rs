@@ -174,13 +174,13 @@ impl<'a> Lowering<'a, '_> {
         // A uniform `int` may be a member, whose `str` and `repr` the
         // writing of a uniform value finds by its class.
         if self.is_int_enum(id) {
-            self.class_conversion(id, false);
-            self.class_conversion(id, true);
+            self.class_str_or_repr(id, false);
+            self.class_str_or_repr(id, true);
         }
         // The `repr` of a `str` finds a member of a `StrEnum` by its `own`
         // field and gives the `repr` of the member.
         if self.is_str_enum(id) {
-            self.class_conversion(id, true);
+            self.class_str_or_repr(id, true);
         }
         Ok(())
     }
@@ -1146,7 +1146,7 @@ impl<'a> Lowering<'a, '_> {
     fn declare_method(&self, method: Method<'a>, class: ClassId) -> Result<FuncId, Error> {
         let def = method.def;
         if matches!(def.name.as_str(), "__index__" | "__float__") {
-            self.converts.set(true);
+            self.has_number_methods.set(true);
         }
         let (id, params, declared) = self.signature(def, Some((class, method.kind)))?;
         let not_implemented = self.may_not_implement(class, def.name.as_str());

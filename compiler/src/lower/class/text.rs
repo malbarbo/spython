@@ -19,7 +19,7 @@ impl<'a> Lowering<'a, '_> {
     /// The function that gives the `repr` of a value of `class` when
     /// `repr` is `true`, and the one that gives the `str` otherwise. An
     /// object of a subclass may have its own.
-    pub(in crate::lower) fn class_conversion(&self, class: ClassId, repr: bool) -> FuncId {
+    pub(in crate::lower) fn class_str_or_repr(&self, class: ClassId, repr: bool) -> FuncId {
         let key = if repr { Key::Repr } else { Key::Str };
         self.slot(class, key, vec![Rep::Object(class)], Rep::Str, Vec::new())
     }
@@ -65,7 +65,7 @@ impl<'a> Lowering<'a, '_> {
     /// object of a dataclass is its `repr`, and so is the one of an object
     /// of a class without `__str__`. The class `Enum` has its own.
     pub(super) fn exact_str(&self, class: ClassId) -> Result<FuncId, Error> {
-        if let Some(func) = self.conversion(class, "__str__")? {
+        if let Some(func) = self.own_str_or_repr(class, "__str__")? {
             return Ok(func);
         }
         let (name, kind, own_str, global_enum) = {
@@ -220,7 +220,7 @@ impl<'a> Lowering<'a, '_> {
     /// `__repr__`, and `None` when neither the class nor a class that it
     /// descends from defines it. A dataclass takes no `__repr__` from its
     /// base.
-    fn conversion(&self, class: ClassId, name: &str) -> Result<Option<FuncId>, Error> {
+    fn own_str_or_repr(&self, class: ClassId, name: &str) -> Result<Option<FuncId>, Error> {
         let Some(method) = self.method(class, name) else {
             return Ok(None);
         };
@@ -304,7 +304,7 @@ impl<'a> Lowering<'a, '_> {
     /// which a member of an `Enum` writes as `<Cor.VERDE: 1>`, with the
     /// `repr` of its value.
     pub(super) fn exact_repr(&self, class: ClassId) -> Result<FuncId, Error> {
-        if let Some(func) = self.conversion(class, "__repr__")? {
+        if let Some(func) = self.own_str_or_repr(class, "__repr__")? {
             return Ok(func);
         }
         let (def, kind, own_repr) = {
@@ -519,7 +519,7 @@ impl<'a> Lowering<'a, '_> {
     /// The function that gives the `str`, or the `repr` when `repr` is
     /// `true`, of an object of `class` or `None`. The function has no
     /// frame, and the conversion of the object has the frame of the call.
-    pub(in crate::lower) fn or_none_conversion(
+    pub(in crate::lower) fn or_none_str_or_repr(
         &self,
         class: ClassId,
         repr: bool,
@@ -527,7 +527,7 @@ impl<'a> Lowering<'a, '_> {
         if let Some(func) = *self.classes.borrow_mut().get_mut(class).funcs.or_none(repr) {
             return Ok(func);
         }
-        let convert = self.class_conversion(class, repr);
+        let convert = self.class_str_or_repr(class, repr);
         let param = || param(0, Rep::ObjectOrNone(class));
         let body = vec![Stmt::Return(Some(Expr::IfElse {
             cond: Box::new(Expr::IsNone(Box::new(param()))),

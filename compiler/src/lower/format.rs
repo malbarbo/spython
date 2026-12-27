@@ -314,7 +314,7 @@ impl Lowering<'_, '_> {
             Rep::Uniform => {
                 let shape = self.uniform_shape(node, range)?;
                 for class in self.str_classes_in(shape) {
-                    self.class_conversion(class, false);
+                    self.class_str_or_repr(class, false);
                 }
                 Ok(Expr::UniformStr {
                     value: Box::new(lowered),
@@ -344,7 +344,7 @@ impl Lowering<'_, '_> {
     pub(super) fn object_str(&self, rep: Rep) -> Result<Option<FuncId>, Error> {
         match rep {
             Rep::Object(class) | Rep::ObjectOrNone(class) => {
-                self.or_none_conversion(class, false).map(Some)
+                self.or_none_str_or_repr(class, false).map(Some)
             }
             _ => Ok(None),
         }

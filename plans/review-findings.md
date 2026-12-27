@@ -1252,24 +1252,6 @@ is the rest.
   `number_as_float` and `number_as_int`. Do it last, after the moves of the
   other fronts. `int_value` is a conversion and not a variant of an operation,
   so it can keep its name.
-- **R248**, low, in part, `compiler/src/lower/mod.rs:830`: "conversion" is a
-  change of rep, a call of __index__, and the str or repr of an object, and
-  converts is both a field and a method.
-  Also: `compiler/src/lower/mod.rs:834`, `compiler/src/lower/tuple.rs:728`,
-  `compiler/src/lower/index.rs:115`, `compiler/src/lower/index.rs:124` and 7
-  more.
-  Seen: The clash is real in one place: the field `converts` (a Cell about
-  __index__ and __float__, mod.rs:830) and the method `converts(rep, from)`
-  about tuples (tuple.rs:728). `conversion`, `class_conversion` and
-  `or_none_conversion` give the function of str or repr, beside class_truth,
-  class_hash and class_format, which name what they give. `converting` and
-  `conversion_site` are about the conversion of an operand to a number, which
-  is what CPython calls it, and their docs say so. The field needs `.get()`, so
-  a mix does not compile.
-  Proposal: Rename the field `converts` to has_number_methods, class_conversion
-  to class_str_or_repr, or_none_conversion to or_none_str_or_repr, and
-  `conversion` to own_str_or_repr. Leave converting and conversion_site, and
-  the conversions of tuples.
 - **R249**, low, in part, `compiler/src/lower/mod.rs:1948`: The functions about
   the items of an iterable give a type, a rep or an expression, and the name
   does not say which.
