@@ -1090,8 +1090,7 @@ impl Checker<'_> {
                 ),
             ),
             Some(ret) => {
-                self.check_annotation(ret);
-                self.check_dynamic_annotation(ret);
+                self.check_type_expr(ret);
             }
         }
     }
@@ -1107,8 +1106,7 @@ impl Checker<'_> {
                 ),
             ),
             Some(ann) => {
-                self.check_annotation(ann);
-                self.check_dynamic_annotation(ann);
+                self.check_type_expr(ann);
             }
         }
     }
@@ -1213,6 +1211,12 @@ impl Checker<'_> {
                 ),
             );
         }
+    }
+
+    /// Report all that the lints find in `expr`, the expression of a type.
+    fn check_type_expr(&mut self, expr: &Expr) {
+        self.check_annotation(expr);
+        self.check_dynamic_annotation(expr);
     }
 
     /// Report the parts of the annotation `expr` where a dynamic type
@@ -1326,19 +1330,17 @@ impl Checker<'_> {
         }
     }
 
-    /// [`Self::check_annotation`] of the bound, of the constraints and of the
+    /// [`Self::check_type_expr`] of the bound, of the constraints and of the
     /// default of each of `params`.
     fn check_type_params(&mut self, params: Option<&ruff_python_ast::TypeParams>) {
         use ruff_python_ast::TypeParam;
         for param in params.into_iter().flat_map(|params| params.iter()) {
-            let (bound, default) = match param {
-                TypeParam::TypeVar(param) => (param.bound.as_deref(), param.default.as_deref()),
-                TypeParam::TypeVarTuple(param) => (None, param.default.as_deref()),
-                TypeParam::ParamSpec(param) => (None, param.default.as_deref()),
+            let bound = match param {
+                TypeParam::TypeVar(param) => param.bound.as_deref(),
+                TypeParam::TypeVarTuple(_) | TypeParam::ParamSpec(_) => None,
             };
-            for annotation in bound.into_iter().chain(default) {
-                self.check_annotation(annotation);
-                self.check_dynamic_annotation(annotation);
+            for annotation in bound.into_iter().chain(param.default()) {
+                self.check_type_expr(annotation);
             }
         }
     }
@@ -1995,8 +1997,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
             }
             Stmt::TypeAlias(alias) => {
                 self.check_type_params(alias.type_params.as_deref());
-                self.check_annotation(&alias.value);
-                self.check_dynamic_annotation(&alias.value);
+                self.check_type_expr(&alias.value);
             }
             Stmt::AugAssign(aug) => {
                 if self.level < Level::Repetition {
@@ -2044,8 +2045,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                     self.check_assign_target_names(&ann.target);
                 }
                 self.visit_assign_target_subexprs(&ann.target);
-                self.check_annotation(&ann.annotation);
-                self.check_dynamic_annotation(&ann.annotation);
+                self.check_type_expr(&ann.annotation);
                 if let Some(value) = &ann.value {
                     if self.level < Level::Classes
                         && let Some(place) = expr_shape(self.model, &*ann.annotation)
