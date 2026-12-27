@@ -8,7 +8,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::HasType;
 
-use super::build::{generated_call, read, switch_arms, widen};
+use super::build::{generated_call, read, switch_with, widen};
 use super::prelude::arg_values;
 use super::shapes::{Shape, expr_shape};
 use super::subscript::index_nodes;
@@ -92,9 +92,10 @@ impl Lowering<'_, '_> {
         let mut stmts = Vec::new();
         let object = self.hold(&mut stmts, value);
         let result = self.hidden_var(rep);
-        let Ok(arms) = switch_arms(
+        let Ok(switch) = switch_with(
             || read(object),
             chosen,
+            true,
             |name, exact| {
                 let class = exact.rep().class().expect("an object");
                 let func = self.method(class, name).expect("a method").func();
@@ -104,11 +105,7 @@ impl Lowering<'_, '_> {
                 }])
             },
         );
-        stmts.push(Stmt::Switch {
-            value: read(object),
-            arms,
-            complete: true,
-        });
+        stmts.push(switch);
         Some(Expr::Block {
             stmts,
             value: Box::new(read((result, rep))),

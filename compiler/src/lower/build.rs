@@ -104,20 +104,17 @@ pub(super) fn try_switch<T, E>(
     arms: impl IntoIterator<Item = (ClassId, T)>,
     arm: impl FnMut(T, Expr) -> Result<Vec<Stmt>, E>,
 ) -> Result<Stmt, E> {
-    Ok(Stmt::Switch {
-        arms: switch_arms(&value, arms, arm)?,
-        value: value(),
-        complete: false,
-    })
+    switch_with(value, arms, false, arm)
 }
 
-/// The arms of [`try_switch`], for a [`Stmt::Switch`] that may be complete.
-pub(super) fn switch_arms<T, E>(
+/// [`try_switch`], where the arms take every object when `complete` holds.
+pub(super) fn switch_with<T, E>(
     value: impl Fn() -> Expr,
     arms: impl IntoIterator<Item = (ClassId, T)>,
+    complete: bool,
     mut arm: impl FnMut(T, Expr) -> Result<Vec<Stmt>, E>,
-) -> Result<Vec<(ClassId, Vec<Stmt>)>, E> {
-    (arms.into_iter())
+) -> Result<Stmt, E> {
+    let arms = (arms.into_iter())
         .map(|(class, item)| {
             let object = Expr::AsExact {
                 value: Box::new(value()),
@@ -125,7 +122,12 @@ pub(super) fn switch_arms<T, E>(
             };
             Ok((class, arm(item, object)?))
         })
-        .collect()
+        .collect::<Result<_, E>>()?;
+    Ok(Stmt::Switch {
+        value: value(),
+        arms,
+        complete,
+    })
 }
 
 /// The statement that returns `then` when `value` is a value of `rep`.
