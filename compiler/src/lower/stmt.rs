@@ -3,21 +3,17 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
-use super::build::{read, read_held};
-use super::class_value::Copies;
-use super::exceptions::set_cause;
 use super::flow::{Declared, imported_name, is_added_import, is_pattern, live_body, live_clauses};
 use super::params::{check_type_params, func_params};
 use super::scope::ClassValue;
-use super::shapes::{Shape, declared_shape, expr_shape, is_builtins};
+use super::shapes::{Shape, declared_shape, expr_shape};
 use super::special::is_not_implemented;
-use super::split::{HeldNode, Substitute};
+use super::split::Substitute;
 use super::unpack::dict_part;
 use super::yields::yield_from_value;
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::cpython::Class;
-use crate::ir::{ArithOp, Binding, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
+use crate::ir::{ArithOp, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
 
 /// The modules that a program may import. No import runs code in the
 /// compiled program.
@@ -837,156 +833,6 @@ impl<'a> Lowering<'a, '_> {
             .collect())
     }
 
-    /// `raise E`, `raise E(...)`, `raise c` and `raise e`, where `E` is a
-    /// class of the builtins, `c` a class value of one and `e` an object of
-    /// one, each with a cause after `from` or without.
-    fn raise(&self, r: &ast::StmtRaise) -> Result<Stmt, Error> {
-        let site = self.site(r.range());
-        let Some(exc) = r.exc.as_deref() else {
-            // The exception of a handler is the handled exception, so the
-            // handler needs no test.
-            if self.in_handler() {
-                return Ok(Stmt::Reraise);
-            }
-            let text = Expr::Str("No active exception to reraise".to_owned());
-            let class = self.exception_class(Class::RuntimeError);
-            return Ok(Stmt::RaiseHandled {
-                missing: self.exception_object(class, Some(text), site),
-                site,
-            });
-        };
-        let raised = self.raised(exc, site)?;
-        let Some(cause) = r.cause.as_deref() else {
-            let value = self.raised_object(exc, raised)?;
-            return Ok(Stmt::Raise { value, site });
-        };
-        self.chained.set(true);
-        // The operand and the cause run before the second phase of each.
-        let mut stmts = Vec::new();
-        let raised = self.hold_raised(&mut stmts, raised);
-        let caused = self.raised(cause, site)?;
-        let caused = self.hold_raised(&mut stmts, caused);
-        let value = self.raised_object(exc, raised)?;
-        let object = self.hold(&mut stmts, value);
-        let value = self.raised_value(cause, caused)?;
-        let value = (self.exception_or_none(value))
-            .ok_or_else(|| unsupported(cause, "a cause of this type"))?;
-        set_cause(&mut stmts, object, value);
-        let value = Expr::block(stmts, read(object));
-        Ok(Stmt::Raise { value, site })
-    }
-
-    /// `raised` with the value that the first phase evaluated in a hidden
-    /// local, so that the second phase runs after `stmts`.
-    fn hold_raised(&self, stmts: &mut Vec<Stmt>, raised: Raised) -> Raised {
-        match raised {
-            Raised::Object(value) => Raised::Object(read_held(self.hold_value(stmts, value))),
-            Raised::Value(value, found) => Raised::Value(read(self.hold(stmts, value)), found),
-            Raised::Class(reads, class) => {
-                stmts.extend(reads);
-                Raised::Class(Vec::new(), class)
-            }
-        }
-    }
-
-    /// The first phase of the `raise` of `exc` at `site`, which evaluates
-    /// `exc`. A call of a class and a builtin class create their object
-    /// here. A class of the program and a class value wait for
-    /// [`Self::raised_object`], as `do_raise` of CPython creates them after
-    /// it evaluates the cause. A builtin class runs no code of the program,
-    /// so the order does not show.
-    fn raised(&self, exc: &ast::Expr, site: Site) -> Result<Raised, Error> {
-        let refused = || unsupported(exc, "a raise of this exception");
-        let call = match exc {
-            ast::Expr::Call(call) => Some(call),
-            _ => None,
-        };
-        let class = call.map_or(exc, |call| &*call.func);
-        Ok(match (expr_shape(self.model(), class), call) {
-            (Some(Shape::Class(id)), _)
-                if !self.is_alias(class)
-                    && let Some(class) = self.exception_copy(&id) =>
-            {
-                let args = call.map_or(&[][..], |call| &call.arguments.args);
-                let keywords = call.is_some_and(|call| !call.arguments.keywords.is_empty());
-                Raised::Object(match args {
-                    [] if !keywords => self.exception_object(class, None, site),
-                    [arg] if !keywords && !arg.is_starred_expr() => {
-                        let value = self.expr(arg)?;
-                        let key = self.is_key_error(class);
-                        if value.rep() == Rep::Str && !key {
-                            self.exception_object(class, Some(value), site)
-                        } else {
-                            let args = self.tuple_of_args(vec![(arg, value)], key)?;
-                            self.new_with_args(class, args)
-                        }
-                    }
-                    _ => {
-                        let call = call.expect("a call, since a class alone has no argument");
-                        self.new_exception(call, class)?
-                    }
-                })
-            }
-            // The name of a class of the program needs no class object.
-            (Some(Shape::Class(_)), None)
-                if let Some(class) = self.class_named(exc)
-                    && self.is_program_exception(class) =>
-            {
-                Raised::Class(self.name_check(Binding::Class(class), exc)?, class)
-            }
-            // A class value, which a call may give too.
-            _ if let Some(found) = self.class_value_of(exc)
-                && self.descends(found.0, self.raisable()) =>
-            {
-                Raised::Value(self.expr(exc)?, found)
-            }
-            // A builtin class that `exceptions.py` does not define.
-            (Some(Shape::Class(id) | Shape::SubclassOf(id)), _)
-                if is_builtins(self.model().db(), id.file)
-                    && self.exception_copy(&id).is_none() =>
-            {
-                return Err(refused());
-            }
-            _ => Raised::Object(self.expr(exc)?),
-        })
-    }
-
-    /// The second phase of the `raise` of `exc`, which creates the object
-    /// of the class or the class value that `raised` holds and gives the
-    /// exception as a `Raisable`.
-    fn raised_object(&self, exc: &ast::Expr, raised: Raised) -> Result<Expr, Error> {
-        let value = self.raised_value(exc, raised)?;
-        let root = self.raisable();
-        match value.rep() {
-            Rep::Object(class) if self.descends(class, root) => {
-                Ok(self.coerce(value, Rep::Object(root)).expect("an exception"))
-            }
-            _ => Err(unsupported(exc, "a raise of this exception")),
-        }
-    }
-
-    /// The value of `exc` that the second phase gives, with the object of
-    /// the class or the class value that `raised` holds.
-    fn raised_value(&self, exc: &ast::Expr, raised: Raised) -> Result<Expr, Error> {
-        Ok(match raised {
-            Raised::Object(value) => value,
-            Raised::Class(reads, class) => {
-                Expr::block(reads, self.exception_without_args(exc, class)?)
-            }
-            // A raise of a class value raises an object made without
-            // arguments.
-            Raised::Value(value, (class, exact)) => {
-                let copies = |value: Expr, _: &[HeldNode]| {
-                    self.new_of_value(exc, value, (self.empty_args(), false), (class, exact))
-                };
-                let rep = (exc, Rep::Object(class), Some(&copies as Copies<'_>));
-                self.switch_on_class_as((value, None), (class, exact), rep, |arm, _| {
-                    self.exception_without_args(exc, arm).map(Ok)
-                })?
-            }
-        })
-    }
-
     fn return_(&self, r: &ast::StmtReturn) -> Result<Stmt, Error> {
         let yields = (self.context.scope.borrow().as_ref()).and_then(|scope| scope.yields);
         if let Some(yields) = yields {
@@ -1011,16 +857,4 @@ impl<'a> Lowering<'a, '_> {
                 .ok_or_else(|| unsupported(value, "a return of this type")),
         }
     }
-}
-
-/// The operand of a `raise` after the first phase.
-enum Raised {
-    /// An object of an exception.
-    Object(Expr),
-    /// A class of the program that the `raise` names, with the statements
-    /// that check the name.
-    Class(Vec<Stmt>, ClassId),
-    /// A class value of a class, or of a class that descends from it unless
-    /// the flag is `true`.
-    Value(Expr, (ClassId, bool)),
 }
