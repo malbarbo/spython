@@ -338,7 +338,7 @@ impl Reprs {
         reprs.adapters = adapters;
         reprs.builtin_methods = builtin_methods;
         reprs.bound = bound;
-        reprs.define_types(m, types);
+        reprs.define_types(m, types, &with_defaults);
         if classes.iter().any(|class| class.repr_guard) {
             let node = reprs.layout.repr_node();
             let top = m.global(node.ref_to(true), &ConstExpr::ref_null(node.heap_type()));
@@ -362,7 +362,12 @@ impl Reprs {
 
     /// Defines the types of the program in the rec group that the layout
     /// describes, in its order.
-    fn define_types(&self, m: &mut ModuleState, types: &Types) {
+    fn define_types(
+        &self,
+        m: &mut ModuleState,
+        types: &Types,
+        with_defaults: &impl Fn(&FuncType, usize) -> usize,
+    ) {
         let layout = &self.layout;
         let mut group = m.rec_group();
         group.push(layout.root(), &layout.root_struct(), None, false);
@@ -395,7 +400,6 @@ impl Reprs {
         // The struct of a value of a type of function is open, for the
         // values whose code captures variables and for the values of the
         // type with one more default, which add its field.
-        let with_defaults = with_defaults(types.funcs);
         for (i, func) in types.funcs.iter().enumerate() {
             let (value, code) = layout.func(i);
             let params = std::iter::once(value.ref_to(true))
