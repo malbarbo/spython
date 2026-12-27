@@ -297,7 +297,11 @@ impl Lowering<'_, '_> {
             .map(|item| self.coerce(item, rep).expect("the join holds each value"))
             .collect();
         let list = self.prelude_class(PreludeClass::List);
-        Ok(self.list_from(list, items, self.site(ruff_text_size::Ranged::range(call))))
+        Ok(self.new_done(
+            list,
+            [items],
+            self.site(ruff_text_size::Ranged::range(call)),
+        ))
     }
 
     /// Checks that `it`, the iterator over `arg`, the iterable of `min` or

@@ -75,7 +75,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let list = self.prelude_class(PreludeClass::List);
         let lists =
-            [members, values, names, named].map(|items| self.list_from(list, items, Site::Caller));
+            [members, values, names, named].map(|items| self.new_done(list, [items], Site::Caller));
         let (flag, global_enum) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);

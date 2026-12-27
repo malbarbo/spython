@@ -62,7 +62,7 @@ impl Lowering<'_, '_> {
             .iter()
             .map(|elt| self.literal_item(elt, item))
             .collect::<Result<_, _>>()?;
-        let list = self.list_from(class, items, site);
+        let list = self.new_done(class, [items], site);
         if after.is_empty() {
             return Ok(list);
         }
@@ -338,22 +338,6 @@ impl Lowering<'_, '_> {
     fn is_empty_tuple_value(&self, value: &Expr) -> bool {
         self.tuple_object(value.rep())
             .is_some_and(|class| self.is_empty_tuple(class))
-    }
-
-    /// A new list of the copy `class` of `List` with `items`, which have
-    /// the rep of its items. The method `done` takes the array of the
-    /// items.
-    pub(super) fn list_from(&self, class: ClassId, items: Vec<Expr>, site: Site) -> Expr {
-        let done = self.method_func(class, "done").expect("List has done");
-        let params = self.funcs.borrow().get(done).params.clone();
-        let [_, Rep::Array(array)] = params[..] else {
-            unreachable!("done takes an array");
-        };
-        let args = vec![
-            self.new_copy(class, Vec::new(), site),
-            Expr::Array { array, items },
-        ];
-        generated_call(done, args, Rep::Object(class), site)
     }
 
     /// `node`, an item of a literal, as a value of `rep`, the rep of the

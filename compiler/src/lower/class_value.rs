@@ -817,6 +817,6 @@ impl Lowering<'_, '_> {
             .iter()
             .map(|item| Expr::Str((*item).to_owned()))
             .collect();
-        self.list_from(list, items, Site::Never)
+        self.new_done(list, [items], Site::Never)
     }
 }

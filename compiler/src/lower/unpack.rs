@@ -380,7 +380,7 @@ impl Lowering<'_, '_> {
                         .ok_or_else(|| self.unsupported_type(star, "a starred target of this type"))
                 })
                 .collect::<Result<_, _>>()?;
-            items.push(self.list_from(list, rest, self.site(star.range())));
+            items.push(self.new_done(list, [rest], self.site(star.range())));
         }
         items.extend((reps.len() - after..reps.len()).map(field));
         Ok(items)

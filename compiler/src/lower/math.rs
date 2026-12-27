@@ -314,7 +314,7 @@ impl<'a> Lowering<'a, '_> {
                     .expect("an item of a list holds a float"))
             })
             .collect::<Result<_, Error>>()?;
-        let list = self.list_from(list, items, self.site(call.range()));
+        let list = self.new_done(list, [items], self.site(call.range()));
         self.module_call(call, "math", "hypot", vec![list])
     }
 

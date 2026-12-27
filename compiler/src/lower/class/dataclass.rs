@@ -675,7 +675,7 @@ impl<'a> Lowering<'a, '_> {
     pub(in crate::lower) fn factory_value(&self, rep: Rep, site: Site) -> Expr {
         let class = self.factory_class(rep).expect("a field of a factory");
         let value = if self.list_class(Rep::Object(class)).is_some() {
-            self.list_from(class, Vec::new(), site)
+            self.new_done(class, [Vec::new()], site)
         } else {
             self.new_copy(class, Vec::new(), site)
         };

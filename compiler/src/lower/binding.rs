@@ -300,8 +300,8 @@ impl<'a> Lowering<'a, '_> {
         let params_class = self.prelude_class(PreludeClass::Params);
         let fields = vec![
             Expr::Str(qualified),
-            self.list_from(list_class, names, Site::Caller),
-            self.list_from(list_class, required, Site::Caller),
+            self.new_done(list_class, [names], Site::Caller),
+            self.new_done(list_class, [required], Site::Caller),
             count(|kind| kind == ParamKind::PositionalOnly),
             count(ParamKind::takes_position),
             has(ParamKind::Args),
@@ -338,7 +338,7 @@ impl<'a> Lowering<'a, '_> {
             generated_call(getter, Vec::new(), params_rep, Site::Caller),
             list,
             dict,
-            self.list_from(list_class, defaults, Site::Caller),
+            self.new_done(list_class, [defaults], Site::Caller),
         ];
         let bind = match receiver {
             Some(receiver) => {

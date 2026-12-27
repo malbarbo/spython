@@ -5,11 +5,12 @@ use std::collections::HashMap;
 
 use ty_python_semantic::types::KnownClass;
 
+use super::build::generated_call;
 use super::params::MAX_PARAMS;
 use super::prelude_class::PreludeClass;
 use super::shapes::Shape;
 use super::{Lowering, tuple};
-use crate::ir::{ArrayId, ClassId, Expr, FuncType, FuncTypeId, Rep, Site, Stmt};
+use crate::ir::{ArrayId, ClassId, Expr, FuncId, FuncType, FuncTypeId, Rep, Site, Stmt};
 
 /// What a type variable of a copy of a generic function of the prelude
 /// stands for. A uniform value of the variable may be an object of any
@@ -314,6 +315,36 @@ impl Lowering<'_, '_> {
             .get(array.index())
             .expect("a type of array of the program")
             .clone()
+    }
+
+    /// The arrays that `func`, a method of the prelude, takes after `self`.
+    pub(super) fn array_params<const N: usize>(&self, func: FuncId) -> [ArrayId; N] {
+        let funcs = self.funcs.borrow();
+        let params = funcs.get(func).params.iter().skip(1);
+        let arrays: Vec<ArrayId> = params
+            .map(|rep| match rep {
+                Rep::Array(array) => *array,
+                _ => unreachable!("the method takes arrays alone"),
+            })
+            .collect();
+        arrays.try_into().expect("the method takes N arrays")
+    }
+
+    /// A new object of `class`, a copy of `List`, `Set` or `Dict`, with
+    /// `items`, which the method `done` puts in. `Dict.done` takes the keys
+    /// and then the values. The items have the rep of the ones of the array.
+    pub(super) fn new_done<const N: usize>(
+        &self,
+        class: ClassId,
+        items: [Vec<Expr>; N],
+        site: Site,
+    ) -> Expr {
+        let done = self.method_func(class, "done").expect("a class with done");
+        let arrays = (self.array_params::<N>(done).into_iter().zip(items))
+            .map(|(array, items)| Expr::Array { array, items });
+        let object = self.new_copy(class, Vec::new(), site);
+        let args = std::iter::once(object).chain(arrays).collect();
+        generated_call(done, args, Rep::Object(class), site)
     }
 
     /// Returns `true` if a uniform value may hold a value of `rep`, `false`

@@ -862,10 +862,7 @@ impl Lowering<'_, '_> {
             .ok_or_else(|| self.unsupported_type(set, "a set of this type"))?;
         let site = self.site(expr.range());
         let done = self.method_func(class, "done").expect("Set has done");
-        let params = self.funcs.borrow().get(done).params.clone();
-        let [_, Rep::Array(array)] = params[..] else {
-            unreachable!("done takes an array");
-        };
+        let [array] = self.array_params(done);
         let item = self.array_arg(array).rep;
         let constant = set.elts.iter().all(is_constant);
         let seen = match expr_shape(self.model(), expr) {
@@ -882,11 +879,7 @@ impl Lowering<'_, '_> {
             .iter()
             .map(|elt| self.literal_item(elt, item))
             .collect::<Result<_, _>>()?;
-        let args = vec![
-            self.new_copy(class, Vec::new(), site),
-            Expr::Array { array, items },
-        ];
-        let built = generated_call(done, args, Rep::Object(class), site);
+        let built = self.new_done(class, [items], site);
         if !after.is_empty() {
             return self.starred_set(class, built, after, site);
         }

@@ -672,16 +672,6 @@ is the rest.
   rounded and rounded_to, which other code calls. Keep the refusal for a
   uniform operand that is no number, as a value of `object`. Put an unreachable
   in place of the deleted code first and run the tests.
-- **R049**, low, `compiler/src/lower/expr.rs:1083`: The array reps of a prelude
-  method are read by position out of its params in four places.
-  Also: `compiler/src/lower/expr.rs:1278`, `compiler/src/lower/expr.rs:1365`,
-  `compiler/src/lower/expr.rs:1608`.
-  Proposal: `array_params<const N: usize>(&self, func: FuncId) -> [ArrayId;
-  N]`, with the one `unreachable!`, used by `new_done`, `set` and `dict_args`.
-  `new_done<const N: usize>(&self, class, items: [Vec<Expr>; N], site) -> Expr`
-  builds the object and the call. `list_from` and `dict_done` become calls of
-  it or go away, and `set` calls it after it lowers its items by
-  `array_arg(array_params(done)[0]).rep`.
 - **R056**, low, in part, `compiler/src/lower/prelude.rs:461`: bound_call and
   copy_method_call each match the arguments of a call to the parameters of the
   prelude, with different rules.

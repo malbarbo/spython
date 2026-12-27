@@ -669,8 +669,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
                 Fill::Keywords => {
                     let class = self.keywords_class(sig, param);
-                    let pairs = (take(&mut names), take(&mut values));
-                    let dict = self.dict_done(class, pairs, self.site(call.range()));
+                    let pairs = [take(&mut names), take(&mut values)];
+                    let dict = self.new_done(class, pairs, self.site(call.range()));
                     Expr::block(take(&mut held), dict)
                 }
             };
