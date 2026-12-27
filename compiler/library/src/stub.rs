@@ -22,6 +22,9 @@ pub(crate) enum Name {
     Alias(ast::Expr),
     /// A variable, which is no type.
     Variable,
+    /// A name whose value the join does not read, with the text of its
+    /// assignment.
+    Unread(String),
 }
 
 /// The types that a type variable may stand for.
@@ -63,14 +66,14 @@ impl Stub {
         Error::Stub(slice(&self.text, node.range()).to_owned())
     }
 
-    /// The name of the module `typing` that `expr`, a base of a class with
-    /// its type arguments or without them, stands for.
+    /// The name of the module `typing` that `expr`, with its type arguments
+    /// or without them, stands for. `typing_extensions` has the same names.
     pub fn typing_name(&self, expr: &ast::Expr) -> Option<&str> {
         match self.names.get(name_of(expr)?)? {
             Name::Import {
                 module,
                 name: Some(name),
-            } if module == "typing" => Some(name),
+            } if module == "typing" || module == "typing_extensions" => Some(name),
             _ => None,
         }
     }
@@ -86,9 +89,10 @@ impl Stub {
             match stmt {
                 ast::Stmt::FunctionDef(def) => {
                     let name = qualified(&def.name);
-                    let others = self.functions.entry(name.clone()).or_default();
-                    others.push(def);
-                    if others.len() > 1 && !others.iter().all(is_overload) {
+                    (self.functions.entry(name.clone()).or_default()).push(def);
+                    if let Some(defs @ [_, _, ..]) = self.functions.get(&name).map(Vec::as_slice)
+                        && !defs.iter().all(|def| self.is_overload(def))
+                    {
                         return Err(Error::ManySignatures(name));
                     }
                 }
@@ -108,7 +112,7 @@ impl Stub {
                         return Err(self.error(&assign));
                     };
                     let name = target.id.to_string();
-                    let is_alias = name_of(&assign.annotation) == Some("TypeAlias");
+                    let is_alias = self.typing_name(&assign.annotation) == Some("TypeAlias");
                     if class.is_empty() {
                         let value = match assign.value {
                             Some(value) if is_alias => Name::Alias(*value),
@@ -146,17 +150,21 @@ impl Stub {
                         self.names.insert(name.to_string(), import);
                     }
                 }
-                // A type variable, or another name that the file has too, as
-                // `__all__`.
-                ast::Stmt::Assign(assign) => {
-                    if let ([ast::Expr::Name(target)], ast::Expr::Call(call)) =
-                        (&*assign.targets, &*assign.value)
-                        && self.typing_name(&call.func) == Some("TypeVar")
-                    {
-                        let variable = Name::TypeVar(self.type_var(call)?);
-                        self.names.insert(target.id.to_string(), variable);
+                // Only a type reads a name of the stub, and a method or an
+                // attribute of a class is no type.
+                ast::Stmt::Assign(assign) if class.is_empty() => {
+                    let variable = (assign.value.as_call_expr())
+                        .filter(|call| self.typing_name(&call.func) == Some("TypeVar"))
+                        .and_then(type_var);
+                    let value = variable.map_or_else(
+                        || Name::Unread(slice(&self.text, assign.range()).to_owned()),
+                        Name::TypeVar,
+                    );
+                    if let [ast::Expr::Name(target)] = &*assign.targets {
+                        self.names.insert(target.id.to_string(), value);
                     }
                 }
+                ast::Stmt::Assign(_) => {}
                 ast::Stmt::If(test) => {
                     let body = self.taken(test)?;
                     self.read(body, class)?;
@@ -191,21 +199,11 @@ impl Stub {
             .ok_or_else(|| self.error(def))
     }
 
-    /// The type variable that `call`, a call of `TypeVar`, gives. A type
-    /// parameter has no variance, which the checker infers.
-    fn type_var(&self, call: &ast::ExprCall) -> Result<TypeVar, Error> {
-        let mut variable = TypeVar {
-            bound: None,
-            constraints: call.arguments.args.iter().skip(1).cloned().collect(),
-        };
-        for keyword in &call.arguments.keywords {
-            match keyword.arg.as_deref() {
-                Some("bound") => variable.bound = Some(keyword.value.clone()),
-                Some("covariant" | "contravariant") => {}
-                _ => return Err(self.error(call)),
-            }
-        }
-        Ok(variable)
+    /// Returns `true` if `def` has the decorator `overload`, `false`
+    /// otherwise.
+    fn is_overload(&self, def: &ast::StmtFunctionDef) -> bool {
+        (def.decorator_list.iter())
+            .any(|decorator| self.typing_name(&decorator.expression) == Some("overload"))
     }
 
     /// The body of the clause of `stmt` that holds for [`VERSION`].
@@ -257,9 +255,22 @@ fn name_of(expr: &ast::Expr) -> Option<&str> {
     }
 }
 
-/// Returns `true` if `def` has the decorator `overload`, `false` otherwise.
-fn is_overload(def: &ast::StmtFunctionDef) -> bool {
-    (def.decorator_list.iter()).any(|decorator| name_of(&decorator.expression) == Some("overload"))
+/// The type variable that `call`, a call of `TypeVar`, gives, and `None` for
+/// one with a default, which the join does not read. A type parameter has no
+/// variance, which the checker infers.
+fn type_var(call: &ast::ExprCall) -> Option<TypeVar> {
+    let mut variable = TypeVar {
+        bound: None,
+        constraints: call.arguments.args.iter().skip(1).cloned().collect(),
+    };
+    for keyword in &call.arguments.keywords {
+        match keyword.arg.as_deref() {
+            Some("bound") => variable.bound = Some(keyword.value.clone()),
+            Some("covariant" | "contravariant") => {}
+            _ => return None,
+        }
+    }
+    Some(variable)
 }
 
 /// The range of the signature of `def` after its name, without its colon,

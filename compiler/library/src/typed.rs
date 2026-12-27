@@ -518,6 +518,7 @@ impl Join<'_> {
                 // A builtin.
                 None if Rc::ptr_eq(stub, first) => return Ok(name.clone()),
                 None | Some(Name::Variable) => return Err(Error::Name(id.to_owned())),
+                Some(Name::Unread(text)) => return Err(Error::Stub(text.clone())),
                 // No module of this name runs, so the text gets what the
                 // name stands for.
                 Some(Name::Import {
@@ -1098,6 +1099,26 @@ mod tests {
         );
     }
 
+    /// The error comes only when a type reads the name.
+    #[test]
+    fn a_name_that_the_join_does_not_read_stays_out_of_the_text() {
+        let stub = indoc! {"
+            from typing_extensions import ParamSpec, TypeAlias, TypeVar
+            _P = ParamSpec('_P')
+            _D = TypeVar('_D', default=int)
+            _T = TypeVar('_T')
+            Items: TypeAlias = list[_T]
+            def f(a: Items[_T]) -> _T: ...
+        "};
+        assert_eq!(
+            text("def f(a): pass\n", stub),
+            indoc! {"
+                type __spython_Items[__spython__T] = list[__spython__T]
+                def f[__spython__T](a: __spython_Items[__spython__T]) -> __spython__T: pass
+            "}
+        );
+    }
+
     #[test]
     fn a_protocol_without_a_body_has_a_body_in_the_text() {
         let joined = text(
@@ -1246,8 +1267,13 @@ mod tests {
             ),
             (
                 "def f(a): pass\n",
-                "from typing import TypeVar\nT = TypeVar('T', default=int)\n",
-                Error::Stub(f("TypeVar('T', default=int)")),
+                "from typing import TypeVar\nT = TypeVar('T', default=int)\ndef f(a: T) -> None: ...\n",
+                Error::Stub(f("T = TypeVar('T', default=int)")),
+            ),
+            (
+                "def f(a): pass\n",
+                "from typing import ParamSpec\nP = ParamSpec('P')\ndef f(a: P) -> None: ...\n",
+                Error::Stub(f("P = ParamSpec('P')")),
             ),
             (
                 "def f(a): pass\n",
@@ -1256,13 +1282,14 @@ mod tests {
             ),
             (
                 "def f(a): pass\n",
-                "@overload\ndef f(a: int) -> None: ...\n@overload\ndef f(a: str) -> None: ...\n",
+                "from typing_extensions import overload\n@overload\ndef f(a: int) -> None: ...\n@overload\ndef f(a: str) -> None: ...\n",
                 Error::ManySignatures(f("f")),
             ),
         ] {
             assert_eq!(error(source, stub), expected, "{source}");
         }
         let overloads = "@overload\ndef f() -> int: ...\n".repeat(2);
+        let overloads = format!("from typing import overload\n{overloads}");
         let missing = join("def f(): pass\n", "", &overloads).expect_err("no signature of ours");
         assert_eq!(missing, Error::OnlyOverloads(f("f")));
         let one = "def f() -> int: ...\n";

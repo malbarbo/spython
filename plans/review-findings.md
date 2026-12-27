@@ -87,28 +87,6 @@ is the rest.
   func_of when the function has no doctest. super_method reads it from the
   scope and enclosing_method goes away. It is worth doing with the next change
   to Sig or super(), not as a fix.
-- **R104**, low, in part, `compiler/library/src/stub.rs:151`: The join takes a
-  name that a stub binds in a form it does not read for a builtin, and copies
-  it into the text.
-  Also: `compiler/library/src/typed.rs:495`, `compiler/library/src/stub.rs:68`,
-  `compiler/library/src/stub.rs:111`, `compiler/library/src/stub.rs:262`.
-  Seen: Stub::read drops every Assign that is no TypeVar of `typing`, and
-  Join::name takes a name without an entry for a builtin, so a `_P` of
-  atexit.pyi, abc.pyi or _operator.pyi goes bare into the text. Two of the
-  examples are wrong: contextlib.pyi, functools.pyi and types.pyi have a
-  TypeVar of `typing` with `default=`, which type_var already refuses with
-  Error::Stub. No module of today is affected, and
-  the_checker_finds_nothing_in_the_library fails for a name that is not
-  defined, so the cost is a worse error for who adds a module. Taking
-  typing_extensions as typing would make warnings.pyi fail at once, for `_W_co`
-  with `default=`, even when no type of the file reads it.
-  Proposal: Record an Assign at the top of a stub that the join does not read,
-  a dunder apart, as Name::Unread with its text, and give Error::Stub(text)
-  when a type reads it. Do the same for a TypeVar with a `default`, so the
-  error comes only when a type reads it, and only then accept typing_extensions
-  in typing_name; the test of the join with TypeVar('T', default=int) has to
-  read T. Overload and TypeAlias can go through typing_name. The table of
-  builtins is optional after that.
 - **R176**, low, `engine/src/checker.rs:425`: Two booleans say which scope the
   checker is in, and one of their four values is impossible.
   Also: `engine/src/checker.rs:426`, `engine/src/checker.rs:430`,
