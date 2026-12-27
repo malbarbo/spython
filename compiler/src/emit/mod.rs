@@ -293,9 +293,8 @@ struct Code {
     loops: Vec<Loop>,
     /// The locals of each variable of the function.
     vars: Vec<Slots<LocalIdx>>,
-    /// The local that holds the exception of each handler that encloses the
-    /// current statement.
-    caught: Vec<(LocalIdx, bool)>,
+    /// The exception of each handler that encloses the current statement.
+    caught: Vec<Caught>,
     /// What each [`Stmt::UnbindAfter`], each handler, and each body and cleanup
     /// of a [`Stmt::Finally`] that encloses the current statement does at
     /// its exits, with the number of loops around it.
@@ -351,6 +350,16 @@ enum Exit {
     /// Jumps to the cleanup of the [`Stmt::Finally`] at the place among
     /// [`Code::cleanups`], which runs the outer exits after it.
     Finally(usize),
+}
+
+/// The exception that a handler caught.
+#[derive(Clone, Copy)]
+struct Caught {
+    /// The local that holds the exception.
+    exception: LocalIdx,
+    /// Whether its traceback has the frame of the code already. Otherwise
+    /// a `raise` alone in the handler adds it.
+    has_frame: bool,
 }
 
 /// The state of a [`Stmt::Finally`] whose body the emitter is in.
@@ -678,12 +687,15 @@ impl<'a> Emitter<'a> {
                 }
             }
             Stmt::Reraise => {
-                let (caught, frame) = *self.code.caught.last().expect("a raise in a handler");
-                if let (false, Some(site)) = (frame, self.code.site) {
-                    f.ins().local_get(caught).ref_as_non_null().local_get(site);
+                let caught = *self.code.caught.last().expect("a raise in a handler");
+                if let (false, Some(site)) = (caught.has_frame, self.code.site) {
+                    f.ins()
+                        .local_get(caught.exception)
+                        .ref_as_non_null()
+                        .local_get(site);
                     self.reprs.add_frame(f);
                 }
-                self.reraise(f, caught);
+                self.reraise(f, caught.exception);
             }
             Stmt::RaiseHandled { missing, site } => {
                 self.reprs.handled(f);
@@ -930,7 +942,8 @@ impl<'a> Emitter<'a> {
     }
 
     /// Closes the `else` of `open`, and returns a new temp that holds the
-    /// exception of its body. The handler comes next.
+    /// exception of its body, to whose traceback `frame` adds the frame of
+    /// the code. The handler comes next.
     fn catch(&mut self, f: &mut FuncState, open: &Try, frame: bool) -> LocalIdx {
         let caught = f.temp(CAUGHT);
         self.reprs
@@ -1015,26 +1028,23 @@ impl<'a> Emitter<'a> {
         self.body(f, body);
         self.reprs.end_try_body(f);
         self.body(f, else_);
-        let caught = self.catch(f, &open, frame);
-        f.ins().local_get(caught);
+        let exception = self.catch(f, &open, frame);
+        f.ins().local_get(exception);
         self.reprs.set_handled(f);
-        self.handler(f, handler, (caught, frame), saved);
+        let caught = Caught {
+            exception,
+            has_frame: frame,
+        };
+        self.handler(f, handler, caught, saved);
         f.end();
-        f.free(caught);
+        f.free(exception);
         f.free(saved);
     }
 
-    /// The handler of a [`Stmt::Try`] with `frame`, whose exception is in
-    /// `caught`. Each exit makes the exception in `around` the handled
-    /// exception.
-    fn handler(
-        &mut self,
-        f: &mut FuncState,
-        handler: &[Stmt],
-        (caught, frame): (LocalIdx, bool),
-        around: LocalIdx,
-    ) {
-        self.code.caught.push((caught, frame));
+    /// The handler of a [`Stmt::Try`], whose exception is `caught`. Each exit
+    /// makes the exception in `around` the handled exception.
+    fn handler(&mut self, f: &mut FuncState, handler: &[Stmt], caught: Caught, around: LocalIdx) {
+        self.code.caught.push(caught);
         (self.code.exits).push((Exit::Handled(around), self.code.loops.len()));
         self.body(f, handler);
         self.code.exits.pop();
@@ -2401,8 +2411,8 @@ impl<'a> Emitter<'a> {
             }),
             Expr::Empty(class) => self.reprs.empty_object(f, *class),
             Expr::Caught(class) => {
-                let (caught, _) = *self.code.caught.last().expect("an exception in a handler");
-                f.ins().local_get(caught);
+                let caught = self.code.caught.last().expect("an exception in a handler");
+                f.ins().local_get(caught.exception);
                 dispatch::cast_class(f, self.reprs.layout(), *class);
             }
             Expr::Unset(rep) => self.reprs.unset(&mut self.m, f, *rep),

@@ -7,7 +7,7 @@
 use wasm_encoder::{BlockType, StorageType, ValType};
 
 use super::module::{FuncState, Label, LocalIdx, TypeIdx};
-use super::{CAUGHT, Code, Emitter, Slots, any_stmt};
+use super::{CAUGHT, Caught, Code, Emitter, Slots, any_stmt};
 use crate::ir::{
     CellStart, ClassId, Expr, FieldId, FuncCode, FuncId, GeneratorClass, Place, Rep, Stmt, VarId,
 };
@@ -21,7 +21,7 @@ pub(super) struct Generator {
     object: LocalIdx,
     /// The local that holds the struct with the locals that a `yield`
     /// saves, and the type of the struct.
-    frame: (LocalIdx, TypeIdx),
+    saved: (LocalIdx, TypeIdx),
     /// The local that holds the number of the `yield` that the code goes
     /// back to, and 0 once the code is there.
     resume: LocalIdx,
@@ -95,7 +95,7 @@ impl Emitter<'_> {
             env,
             generator: Some(Generator {
                 object,
-                frame: (frame, frame_type),
+                saved: (frame, frame_type),
                 resume,
                 fields: Vec::new(),
                 yields: 0,
@@ -230,7 +230,7 @@ impl Emitter<'_> {
         generator.yields += 1;
         let number = i32::try_from(generator.yields).expect("fewer than 2^31 yields");
         let (object, resume) = (generator.object, generator.resume);
-        let (frame, frame_type) = generator.frame;
+        let (frame, frame_type) = generator.saved;
         let temps = f.used_temps().to_vec();
         let mut locals = self.saved_locals(saved);
         locals.extend(temps);
@@ -264,7 +264,7 @@ impl Emitter<'_> {
                 .local_get(*local)
                 .struct_set(frame_type, *field);
         }
-        let caught = self.code.caught.last().map(|(caught, _)| *caught);
+        let caught = self.code.caught.last().map(|caught| caught.exception);
         if caught.is_some() {
             f.ins().local_get(self.outer());
             self.reprs.set_handled(f);
@@ -307,7 +307,7 @@ impl Emitter<'_> {
         (body, handler, else_): (&[Stmt], &[Stmt], &[Stmt]),
         frame: bool,
     ) {
-        let around = self.code.caught.last().map(|(caught, _)| *caught);
+        let around = self.code.caught.last().map(|caught| caught.exception);
         let around = around.unwrap_or_else(|| self.outer());
         let generator = self.generator().expect("a yield in a generator");
         let (resume, first) = (generator.resume, generator.yields + 1 + yields_in(body));
@@ -327,15 +327,19 @@ impl Emitter<'_> {
         self.body(f, body);
         self.reprs.end_try_body(f);
         f.br(else_start);
-        let caught = self.catch(f, &open, frame);
-        f.ins().local_get(caught);
+        let exception = self.catch(f, &open, frame);
+        f.ins().local_get(exception);
         self.reprs.set_handled(f);
         f.br(handler_start);
         f.end();
         f.ins().unreachable();
         f.end();
-        self.handler(f, handler, (caught, frame), around);
-        f.free(caught);
+        let caught = Caught {
+            exception,
+            has_frame: frame,
+        };
+        self.handler(f, handler, caught, around);
+        f.free(exception);
         f.br(after);
         f.end();
         self.body(f, else_);

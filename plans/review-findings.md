@@ -191,13 +191,6 @@ is the rest.
   Error::Stub keeps only the text of a statement. Put file.path in the panic of
   modules(). The test what_the_join_does_not_take_is_an_error changes with
   them, and gets the case of the decorator, which it does not have.
-- **R132**, low, `compiler/src/emit/mod.rs:314`: The handlers of Code::caught
-  are a pair with a bool that no comment explains.
-  Also: `compiler/src/emit/mod.rs:686`, `compiler/src/emit/mod.rs:1024`,
-  `compiler/src/emit/generator.rs:306`.
-  Proposal: A `struct Caught { exception: LocalIdx, has_frame: bool }`, Copy,
-  with a doc on each field, in Code::caught, handler and Stmt::Reraise. Rename
-  Generator::frame to `saved`.
 - **R138**, low, `compiler/src/emit/module.rs:643`: `FuncState::free` takes a
   local that is not in use, so a second `free` hands the same local to two
   temporaries.
