@@ -15,6 +15,7 @@ use super::params::{Param, params_of};
 use super::prelude::{ArgKind, arg_values, builtin_module, literal};
 use super::prelude_class::PreludeClass;
 use super::reps::TypeArg;
+use super::set::SetCall;
 use super::shapes::{Shape, call_bindings, expr_shape, function_info};
 use super::{Lowering, Unit, is_plain, unsupported};
 use crate::Error;
@@ -29,7 +30,7 @@ pub(super) enum LoweredMethod {
     DictUpdate,
     FromKeys,
     ViewIsDisjoint,
-    SetIterable,
+    SetIterable(SetCall),
 }
 
 impl<'a, 'db> Lowering<'a, 'db> {
@@ -89,7 +90,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             {
                 let receiver = self.expr(first)?;
                 if let Some(method) = self.lowered_method(copy, name) {
-                    return self.lowered_method_call(call, (method, name), (first, receiver), rest);
+                    return self.lowered_method_call(call, method, (first, receiver), rest);
                 }
                 return self.copy_method_call(call, (attr, rest), receiver, (copy, file));
             }
@@ -171,17 +172,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "update" if dict => Some(LoweredMethod::DictUpdate),
             "fromkeys" if dict => Some(LoweredMethod::FromKeys),
             "isdisjoint" if self.is_set_view(class) => Some(LoweredMethod::ViewIsDisjoint),
-            _ if self.is_set_iterable_method(class, name) => Some(LoweredMethod::SetIterable),
-            _ => None,
+            _ => (self.set_method_call(class, name)).map(LoweredMethod::SetIterable),
         }
     }
 
-    /// The call `call` of the method `name`, which `lowered_method` gives
-    /// as `method`, on `receiver`, the value of `node`, with `args`.
+    /// The call `call` of `method`, from `lowered_method`, on `receiver`, the value of `node`, with `args`.
     fn lowered_method_call(
         &self,
         call: &ast::ExprCall,
-        (method, name): (LoweredMethod, &str),
+        method: LoweredMethod,
         (node, receiver): (&ast::Expr, Expr),
         args: &[ast::Expr],
     ) -> Result<Expr, Error> {
@@ -195,7 +194,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Ok(Expr::block(vec![Stmt::Expr(receiver)], dict))
             }
             LoweredMethod::ViewIsDisjoint => self.view_isdisjoint(call, (node, receiver), args),
-            LoweredMethod::SetIterable => self.set_iterable_method(call, name, receiver, args),
+            LoweredMethod::SetIterable(method) => {
+                self.set_iterable_method(call, method, receiver, args)
+            }
         }
     }
 
@@ -436,7 +437,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         {
             return self.lowered_method_call(
                 call,
-                (method, name),
+                method,
                 (&attr.value, receiver),
                 &call.arguments.args,
             );

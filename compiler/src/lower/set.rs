@@ -40,87 +40,98 @@ pub(super) enum Other {
     Iter(Expr),
 }
 
-/// A method of a `set` that takes iterables. `update` says that the
-/// method changes the receiver, as `difference_update` does.
+/// A method of a `set` that takes iterables.
 #[derive(Clone, Copy)]
-enum SetMethod {
-    Update,
-    Union,
-    Intersection {
+pub(super) enum SetCall {
+    Test(SetTest),
+    /// `update` says that the method changes the receiver, as
+    /// `difference_update` does.
+    Combine {
+        op: SetOp,
         update: bool,
     },
-    Difference {
-        update: bool,
-    },
-    SymmetricDifference {
-        update: bool,
-    },
-    /// `issubset`, `issuperset` or `isdisjoint`.
-    Test,
 }
 
-impl SetMethod {
-    fn of(name: &str) -> Option<SetMethod> {
+/// A method of a `set` that compares it with an iterable.
+#[derive(Clone, Copy)]
+pub(super) enum SetTest {
+    Subset,
+    Superset,
+    Disjoint,
+}
+
+/// What a method of a `set` does with the items of its arguments.
+#[derive(Clone, Copy)]
+pub(super) enum SetOp {
+    Union,
+    Intersection,
+    Difference,
+    SymmetricDifference,
+}
+
+impl SetCall {
+    fn of(name: &str) -> Option<SetCall> {
+        let combine = |op, update| SetCall::Combine { op, update };
         Some(match name {
-            "update" => SetMethod::Update,
-            "union" => SetMethod::Union,
-            "intersection" => SetMethod::Intersection { update: false },
-            "intersection_update" => SetMethod::Intersection { update: true },
-            "difference" => SetMethod::Difference { update: false },
-            "difference_update" => SetMethod::Difference { update: true },
-            "symmetric_difference" => SetMethod::SymmetricDifference { update: false },
-            "symmetric_difference_update" => SetMethod::SymmetricDifference { update: true },
-            "issubset" | "issuperset" | "isdisjoint" => SetMethod::Test,
+            "issubset" => SetCall::Test(SetTest::Subset),
+            "issuperset" => SetCall::Test(SetTest::Superset),
+            "isdisjoint" => SetCall::Test(SetTest::Disjoint),
+            "union" => combine(SetOp::Union, false),
+            "update" => combine(SetOp::Union, true),
+            "intersection" => combine(SetOp::Intersection, false),
+            "intersection_update" => combine(SetOp::Intersection, true),
+            "difference" => combine(SetOp::Difference, false),
+            "difference_update" => combine(SetOp::Difference, true),
+            "symmetric_difference" => combine(SetOp::SymmetricDifference, false),
+            "symmetric_difference_update" => combine(SetOp::SymmetricDifference, true),
             _ => return None,
         })
     }
+}
 
-    /// Returns `true` if the method changes the receiver, `false`
-    /// otherwise.
-    fn updates(self) -> bool {
-        matches!(
-            self,
-            SetMethod::Update
-                | SetMethod::Intersection { update: true }
-                | SetMethod::Difference { update: true }
-                | SetMethod::SymmetricDifference { update: true }
-        )
-    }
+/// The receiver of a method of a `set`.
+struct SetReceiver {
+    /// The class of the receiver, a copy of `Set` or of `FrozenSet`.
+    class: ClassId,
+    /// The copy of `Set` that has the items.
+    set: ClassId,
+    /// The `set` of the items, which a `frozenset` holds.
+    so: (Place, Rep),
 }
 
 impl Lowering<'_, '_> {
-    /// Returns `true` if `name` is a method of `class`, a copy of `Set` or
-    /// of `FrozenSet`, that takes iterables, `false` otherwise.
-    pub(super) fn is_set_iterable_method(&self, class: ClassId, name: &str) -> bool {
-        match SetMethod::of(name) {
-            Some(method) if method.updates() => self.is_prelude_class(class, PreludeClass::Set),
-            Some(_) => self.is_any_set(class),
-            None => false,
-        }
+    /// The method `name` of `class`, when `class` is a copy of `Set` or of
+    /// `FrozenSet` and the method takes iterables, and `None` otherwise.
+    pub(super) fn set_method_call(&self, class: ClassId, name: &str) -> Option<SetCall> {
+        let method = SetCall::of(name)?;
+        let has = match method {
+            SetCall::Combine { update: true, .. } => {
+                self.is_prelude_class(class, PreludeClass::Set)
+            }
+            _ => self.is_any_set(class),
+        };
+        has.then_some(method)
     }
 
-    /// The call `call` of the method `name` on `receiver`, with
-    /// `args`, as [`Self::is_set_iterable_method`] says. As in CPython, the
-    /// method runs after every argument has its value, and it takes the
-    /// items of each argument in turn. A `frozenset` runs the method of the
-    /// `set` that it holds.
+    /// The call `call` of `method`, from [`Self::set_method_call`], on `receiver`,
+    /// with `args`. As in CPython, the method runs after every argument has
+    /// its value, and it takes the items of each argument in turn. A
+    /// `frozenset` runs the method of the `set` that it holds.
     pub(super) fn set_iterable_method(
         &self,
         call: &ast::ExprCall,
-        name: &str,
+        method: SetCall,
         receiver: Expr,
         args: &[ast::Expr],
     ) -> Result<Expr, Error> {
         let site = self.site(call.range());
-        let method = SetMethod::of(name).expect("a method of Set that takes iterables");
         let class = receiver
             .rep()
             .class()
             .expect("the receiver of a method of Set");
-        let frozen = self.is_prelude_class(class, PreludeClass::FrozenSet);
         let mut stmts = Vec::new();
         let mut so = self.hold(&mut stmts, receiver);
-        if frozen {
+        if self.is_prelude_class(class, PreludeClass::FrozenSet) {
             let body = self.frozen_body(read(so), site);
             so = self.hold(&mut stmts, body);
         }
@@ -133,40 +144,58 @@ impl Lowering<'_, '_> {
             let value = self.hold(&mut stmts, self.items_expr(arg)?);
             values.push((arg, read(value)));
         }
-        if let SetMethod::Test = method {
-            let Some((arg, value)) = values.pop().filter(|_| values.is_empty()) else {
-                return Err(unsupported(
-                    call,
-                    "a call of this method with these arguments",
-                ));
-            };
-            let step = |other| self.set_test(name, set, read(so), (arg, other), site);
-            let value = self.each_other(set, (arg, value), &step)?;
-            return Ok(Expr::block(stmts, value));
-        }
-        let acc = match method {
-            SetMethod::Update
-            | SetMethod::Difference { update: true }
-            | SetMethod::SymmetricDifference { update: true } => so,
-            SetMethod::SymmetricDifference { .. } => {
-                let empty = self.new_copy(set, Vec::new(), site);
-                self.hold(&mut stmts, empty)
+        let value = match method {
+            SetCall::Test(test) => {
+                let Some((arg, value)) = values.pop().filter(|_| values.is_empty()) else {
+                    return Err(unsupported(
+                        call,
+                        "a call of this method with these arguments",
+                    ));
+                };
+                let step = |other| self.set_test(test, set, read(so), (arg, other), site);
+                self.each_other(set, (arg, value), &step)?
             }
-            SetMethod::Difference { .. } if !values.is_empty() => {
+            SetCall::Combine { op, update } => {
+                let receiver = SetReceiver { class, set, so };
+                self.set_combine(&mut stmts, (op, update), &receiver, values, site)?
+            }
+        };
+        Ok(Expr::block(stmts, value))
+    }
+
+    /// The value of the method of `op` on `receiver` with `values`, each
+    /// argument with its value, after the code that it adds to `stmts`. The
+    /// method changes the receiver when `update` holds.
+    fn set_combine(
+        &self,
+        stmts: &mut Vec<Stmt>,
+        (op, update): (SetOp, bool),
+        &SetReceiver { class, set, so }: &SetReceiver,
+        mut values: Vec<(&ast::Expr, Expr)>,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        // The `set` that takes the items of each argument.
+        let acc = match (op, update) {
+            (SetOp::Union | SetOp::Difference | SetOp::SymmetricDifference, true) => so,
+            (SetOp::SymmetricDifference, false) => {
+                let empty = self.new_copy(set, Vec::new(), site);
+                self.hold(stmts, empty)
+            }
+            (SetOp::Difference, false) if !values.is_empty() => {
                 let (arg, value) = values.remove(0);
                 let step = |other| self.set_difference(set, read(so), (arg, other), site);
                 let value = self.each_other(set, (arg, value), &step)?;
-                self.hold(&mut stmts, value)
+                self.hold(stmts, value)
             }
-            SetMethod::Intersection { .. } if !values.is_empty() => self.hold(&mut stmts, read(so)),
-            _ => {
+            (SetOp::Intersection, _) if !values.is_empty() => self.hold(stmts, read(so)),
+            (SetOp::Union | SetOp::Difference, false) | (SetOp::Intersection, _) => {
                 let copy = self.call_own(self.set_method(set, "copy"), read(so), Vec::new(), site);
-                self.hold(&mut stmts, copy)
+                self.hold(stmts, copy)
             }
         };
         for (arg, value) in values {
-            let step = |other| match (method, other) {
-                (SetMethod::Intersection { .. }, other) => {
+            let step = |other| match (op, update, other) {
+                (SetOp::Intersection, _, other) => {
                     let value = self.set_intersection(set, read(acc), (arg, other), site)?;
                     Ok(Expr::block(
                         vec![Stmt::Assign {
@@ -176,15 +205,15 @@ impl Lowering<'_, '_> {
                         Expr::None,
                     ))
                 }
-                (SetMethod::SymmetricDifference { update: true }, other) => {
+                (SetOp::SymmetricDifference, true, other) => {
                     self.set_toggle(set, read(acc), (arg, other), site)
                 }
-                (SetMethod::Difference { .. }, other) => {
+                (SetOp::Difference, _, other) => {
                     self.set_remove(set, read(acc), (arg, other), site)
                 }
                 // `union` skips the receiver itself. A `set_merge` of it
                 // would make room for its items again and may grow the table.
-                (SetMethod::Union, Other::Set(other)) => {
+                (SetOp::Union, false, Other::Set(other)) => {
                     let mut stmts = Vec::new();
                     let other = self.hold(&mut stmts, other);
                     let put = Other::Set(read(other));
@@ -196,25 +225,27 @@ impl Lowering<'_, '_> {
                     });
                     Ok(Expr::block(stmts, Expr::None))
                 }
-                (_, other) => {
+                (SetOp::Union, _, other) | (SetOp::SymmetricDifference, false, other) => {
                     let put = self.set_update_from(set, read(acc), (arg, other), site)?;
                     Ok(Expr::after(put, Expr::None))
                 }
             };
             stmts.push(Stmt::Expr(self.each_other(set, (arg, value), &step)?));
         }
-        let value = match method {
-            SetMethod::Intersection { update: true } => {
+        match (op, update) {
+            (SetOp::Intersection, true) => {
                 let swap = self.set_method(set, "become");
-                Expr::after(
+                return Ok(Expr::after(
                     self.call_own(swap, read(so), vec![read(acc)], site),
                     Expr::None,
-                )
+                ));
             }
-            _ if method.updates() => Expr::None,
+            (SetOp::Union | SetOp::Difference | SetOp::SymmetricDifference, true) => {
+                return Ok(Expr::None);
+            }
             // The result takes the items of the argument, and then each
             // item of the receiver goes in or out of it.
-            SetMethod::SymmetricDifference { .. } => {
+            (SetOp::SymmetricDifference, false) => {
                 let toggle = self.set_method(set, "toggle_all");
                 stmts.push(Stmt::Expr(self.call_own(
                     toggle,
@@ -222,11 +253,11 @@ impl Lowering<'_, '_> {
                     vec![read(so)],
                     site,
                 )));
-                self.frozen_if(frozen, class, read(acc), site)
             }
-            _ => self.frozen_if(frozen, class, read(acc), site),
-        };
-        Ok(Expr::block(stmts, value))
+            (SetOp::Union | SetOp::Intersection | SetOp::Difference, false) => {}
+        }
+        let frozen = self.is_prelude_class(class, PreludeClass::FrozenSet);
+        Ok(self.frozen_if(frozen, class, read(acc), site))
     }
 
     /// The intersection of `acc`, a `set` of `set`, and `other`, the value
@@ -324,11 +355,11 @@ impl Lowering<'_, '_> {
     }
 
     /// `so.issubset(other)`, `so.issuperset(other)` or `so.isdisjoint(other)`
-    /// as `name` says, for `so`, a `set` of `set`, and `other`, the value of
+    /// as `test` says, for `so`, a `set` of `set`, and `other`, the value of
     /// `arg`. A `dict` is an iterable there, whose keys go to `hash` again.
     fn set_test(
         &self,
-        name: &str,
+        test: SetTest,
         set: ClassId,
         so: Expr,
         (arg, other): (&ast::Expr, Other),
@@ -337,14 +368,22 @@ impl Lowering<'_, '_> {
         let call = |method, object, other| {
             self.call_own(self.set_method(set, method), object, vec![other], site)
         };
-        Ok(match (name, other) {
-            ("issuperset", Other::Set(other)) => call("issubset", other, so),
-            (_, Other::Set(other)) => call(name, so, other),
-            (_, other) => {
-                let it = self.other_iter(arg, other)?;
-                call(&format!("{name}_iter"), so, it)
+        let other = match other {
+            Other::Set(other) => {
+                return Ok(match test {
+                    SetTest::Subset => call("issubset", so, other),
+                    SetTest::Superset => call("issubset", other, so),
+                    SetTest::Disjoint => call("isdisjoint", so, other),
+                });
             }
-        })
+            other => self.other_iter(arg, other)?,
+        };
+        let name = match test {
+            SetTest::Subset => "issubset_iter",
+            SetTest::Superset => "issuperset_iter",
+            SetTest::Disjoint => "isdisjoint_iter",
+        };
+        Ok(call(name, so, other))
     }
 
     /// The iterator over `other`, the value of `arg`.

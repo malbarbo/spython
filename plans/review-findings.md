@@ -179,17 +179,6 @@ is the rest.
   keeping the `repr` of the object for the message, and remove `int_of`. Do it
   together with R014, which changes `index_object`. `kind_of` stays in
   percent.py and enum.py.
-- **R082**, low, `compiler/src/lower/set.rs:27`: SetMethod loses which test the
-  method is, so the name of the method goes on as a string and is parsed twice.
-  Also: `compiler/src/lower/set.rs:40`, `compiler/src/lower/set.rs:54`,
-  `compiler/src/lower/set.rs:76`, `compiler/src/lower/set.rs:96` and 2 more.
-  Proposal: `enum SetCall { Test(SetTest), Combine { op: SetOp, update: bool }
-  }`, where SetTest gives the two names of the prelude as literals.
-  Special::SetIterable carries the SetCall that is_set_iterable_method, now
-  returning Option<SetCall>, parsed. Split set_iterable_method into the test
-  and the combination, with matches on `op` without `_`. Keep the start of
-  Difference and Intersection without arguments as a copy, and the test of
-  `union` with the receiver itself.
 - **R104**, low, in part, `compiler/library/src/stub.rs:151`: The join takes a
   name that a stub binds in a form it does not read for a builtin, and copies
   it into the text.
