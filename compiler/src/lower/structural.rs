@@ -34,9 +34,26 @@ struct Call {
     /// The reps of the arguments after the value.
     args: Vec<Rep>,
     ret: Rep,
-    /// The types of the type, for a method whose arm converts a value of
-    /// them, and then the type of the default of `get`.
-    types: Vec<TypeArg>,
+    types: Types,
+}
+
+/// The types of a structural type, for a method whose arm converts a value
+/// of them.
+#[derive(Clone, PartialEq, Eq)]
+enum Types {
+    /// The method converts no value.
+    None,
+    /// The item of an `Iterable`, an `Iterator` or a `Sequence`.
+    Item(TypeArg),
+    /// The types of a `Mapping`, and the type of the default of `get` when
+    /// the call gives one.
+    Mapping {
+        key: TypeArg,
+        value: TypeArg,
+        default: Option<TypeArg>,
+    },
+    /// The types of a view of a `dict`.
+    View(Vec<TypeArg>),
 }
 
 /// A structural type of `typing` that the compiler takes.
@@ -290,14 +307,25 @@ impl Lowering<'_, '_> {
         // as values of the item.
         let items = method.gives_items() || (method == Method::Contains && kind != Kind::Sequence);
         let types = match kind {
-            Kind::Iterable | Kind::Iterator | Kind::Sequence if items => vec![structure.item],
-            Kind::Iterable | Kind::Iterator | Kind::Sequence => Vec::new(),
-            _ => structure.args.into_iter().chain(default).collect(),
+            Kind::Iterable | Kind::Iterator | Kind::Sequence if items => {
+                Types::Item(structure.item)
+            }
+            Kind::Iterable | Kind::Iterator | Kind::Sequence => Types::None,
+            Kind::Mapping => {
+                let [key, value] = <[_; 2]>::try_from(structure.args)
+                    .unwrap_or_else(|_| unreachable!("a Mapping has two types"));
+                Types::Mapping {
+                    key,
+                    value,
+                    default,
+                }
+            }
+            Kind::KeysView | Kind::ValuesView | Kind::ItemsView => Types::View(structure.args),
         };
         // The key of `[]` and of `get` on a `Mapping` takes the rep of the
         // keys when that rep holds it, as a `None` of `str | None` does.
-        let key = match (method, types.first()) {
-            (Method::Item | Method::Get, Some(key)) if kind.dict_class().is_some() => Some(key.rep),
+        let key = match (method, &types) {
+            (Method::Item | Method::Get, Types::Mapping { key, .. }) => Some(key.rep),
             _ => None,
         };
         // A parameter of a function holds no value of `None`.
@@ -403,7 +431,7 @@ impl Lowering<'_, '_> {
             kind: Kind::Iterable,
             args: Vec::new(),
             ret: Rep::Uniform,
-            types: Vec::new(),
+            types: Types::None,
         };
         self.structural_func(node, call)
     }
@@ -898,8 +926,11 @@ impl Lowering<'_, '_> {
     fn get_arm(&self, object: Expr, call: &Call) -> Option<Expr> {
         let class = object.rep().class()?;
         let key = arg(call, 0);
-        let default = call.args.get(1).and(call.types.get(2));
-        let Some(default) = default else {
+        let Types::Mapping {
+            default: Some(default),
+            ..
+        } = &call.types
+        else {
             return self.try_own_call(class, "get", object, vec![key]);
         };
         let def = self.method(class, "get_or")?.def;
@@ -962,11 +993,21 @@ impl Lowering<'_, '_> {
     /// Returns `true` if the checker may take an object of `class` as a
     /// value of the structural type of `call`, `false` otherwise.
     fn may_reach(&self, class: ClassId, call: &Call) -> bool {
-        if call.kind.dict_class().is_some() {
-            return self.may_reach_dict(class, call);
-        }
-        let Some(item) = call.types.first() else {
-            return false;
+        let item = match &call.types {
+            // Each class of a `Sequence` has the method.
+            Types::None => return call.kind == Kind::Sequence,
+            Types::Item(item) => item,
+            Types::Mapping { key, value, .. } => {
+                return self.copy_args(class).is_some_and(|args| match &args[..] {
+                    // The keys have the type of the `Mapping`, and the
+                    // values may widen.
+                    [from_key, from_value] => {
+                        key.rep == from_key.rep && self.checker_may_widen(value.rep, from_value.rep)
+                    }
+                    _ => false,
+                });
+            }
+            Types::View(types) => return self.may_reach_view(class, call.kind, types),
         };
         let name = match call.method {
             Method::Next | Method::NextValue | Method::AsIter => "__next__",
@@ -990,24 +1031,19 @@ impl Lowering<'_, '_> {
             .all(|from| self.checker_may_widen(item.rep, from))
     }
 
-    /// [`Self::may_reach`] for `class`, a copy of `Dict` or of a view of
-    /// it. The keys of a `Mapping` have the type of the `Mapping`, and the
-    /// other types may widen.
-    fn may_reach_dict(&self, class: ClassId, call: &Call) -> bool {
+    /// [`Self::may_reach`] for `class`, a copy of a view of a `dict`, and a
+    /// view of `kind` with `types`, which may widen.
+    fn may_reach_view(&self, class: ClassId, kind: Kind, types: &[TypeArg]) -> bool {
         let Some(args) = self.copy_args(class) else {
             return false;
         };
-        let args = match call.kind {
+        let args = match kind {
             Kind::ValuesView => args.get(1..),
             Kind::KeysView => args.get(..1),
             _ => Some(args.as_slice()),
         };
-        (call.types.iter().zip(args.unwrap_or_default()))
-            .enumerate()
-            .all(|(i, (to, from))| match (call.kind, i) {
-                (Kind::Mapping, 0) => to.rep == from.rep,
-                _ => self.checker_may_widen(to.rep, from.rep),
-            })
+        (types.iter().zip(args.unwrap_or_default()))
+            .all(|(to, from)| self.checker_may_widen(to.rep, from.rep))
     }
 
     /// Returns `true` if the checker may take a value of `from` as a value

@@ -189,29 +189,6 @@ is the rest.
   test of `substitute` that `lower_expr` does first, by putting it in
   `lowered_with`, so that a display that a split holds is not lowered twice.
   `set` takes `Option<SetUse>`, and the field goes.
-- **R066**, low, in part, `compiler/src/lower/structural.rs:35`: `Call.types`
-  of a structural function is a list whose meaning depends on the kind, the
-  method and the position.
-  Also: `compiler/src/lower/structural.rs:279`,
-  `compiler/src/lower/structural.rs:818`,
-  `compiler/src/lower/structural.rs:871`,
-  `compiler/src/lower/structural.rs:901` and 1 more.
-  Seen: The list is as described. structural_method fills it with the item,
-  with nothing, or with the arguments of the type followed by the default.
-  get_arm reads types.get(2), may_reach returns false for an empty list, and
-  structural_body then drops Ok(None) and Err arms, which leaves
-  Stmt::Unreachable. The defect is latent: for a Sequence without a type (Len,
-  Index, Count, Contains) every class in `takes` has an arm, since
-  index_object, count_object and contains_object take any value, and the
-  finding found no failing program either. The cost is only for a later change.
-  The proposal needs one correction: Method is Copy and is compared with == in
-  many places, so it should not carry a TypeArg.
-  Proposal: Replace types: Vec<TypeArg> by an enum in Call, such as
-  Types::None, Types::Item(TypeArg), Types::Mapping { key, value, default:
-  Option<TypeArg> } and Types::View(Vec<TypeArg>). Leave Method as a Copy enum
-  without data. get_arm reads the default from the enum. may_reach matches it
-  and returns true for Types::None on a Sequence, so that an arm that does not
-  lower refuses the program in place of a trap.
 - **R082**, low, `compiler/src/lower/set.rs:27`: SetMethod loses which test the
   method is, so the name of the method goes on as a string and is parsed twice.
   Also: `compiler/src/lower/set.rs:40`, `compiler/src/lower/set.rs:54`,
