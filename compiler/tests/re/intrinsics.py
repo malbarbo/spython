@@ -168,7 +168,8 @@ def is_numeric(c):
     return chr(c).isnumeric()
 
 
-# The other intrinsics that `str.py` imports, which the regular expressions do not call.
+# The other intrinsics that `str.py` and `int.py` import, which the regular expressions do not call.
+Number = decimal_value = kind_of = mul_mod = natural_power = None
 StrBuilder = builder_done = builder_new = fold_at = is_case_ignorable = is_cased = None
 is_lowercase = is_printable = is_uppercase = is_xid_continue = is_xid_start = None
 member_repr = plain = title_at = None

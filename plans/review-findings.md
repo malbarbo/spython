@@ -338,16 +338,6 @@ is the rest.
   the `_CALL` step only if measure_re shows no loss. In that case `_CALL`
   itself sets next_toplevel back to `toplevel` (or the arm passes a flag that
   `_CALL` clears), so an arm that says nothing keeps the context's own value.
-- **R157**, low, `compiler/prelude/__spython_prelude__/re_engine.py:381`: The
-  engine has its own copies of the tests for an ASCII space and an ASCII digit
-  that the prelude already has.
-  Also: `compiler/prelude/__spython_prelude__/re_engine.py:377`,
-  `compiler/prelude/__spython_prelude__/int.py:245`,
-  `compiler/prelude/__spython_prelude__/float.py:328`,
-  `compiler/prelude/__spython_prelude__/percent.py:373`.
-  Proposal: Put `is_ascii_digit` in int.py beside `is_ascii_space`, and use
-  both in re_engine.py, float.py and percent.py, without the four local copies.
-  This closes the `is_digit` part of R165.
 - **R169**, low, in part, `engine/src/checker.rs:1451`: Four functions walk the
   targets of an assignment, and the lint of variable names knows fewer binding
   forms than the scope walker.

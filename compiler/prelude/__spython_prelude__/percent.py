@@ -15,6 +15,7 @@ from __spython_prelude__.format import (
     stop_float_precision,
     stop_width,
 )
+from __spython_prelude__.int import is_ascii_digit
 from __spython_prelude__.intrinsics import (
     array_get,
     as_bool,
@@ -211,7 +212,7 @@ class Percent:
             self.stage = 2
             self.wanted = 1
             return 1
-        if is_digit(self.ch):
+        if is_ascii_digit(self.ch):
             digits = self.digits()
             if above(digits, 0, len(digits), "9223372036854775807"):
                 raise ValueError("width too big")
@@ -230,7 +231,7 @@ class Percent:
                 break
             self.ch = self.read()
             self.pos += 1
-            if not is_digit(self.ch):
+            if not is_ascii_digit(self.ch):
                 break
         end = self.pos
         if self.count >= 0:
@@ -249,7 +250,7 @@ class Percent:
                 self.stage = 3
                 self.wanted = 2
                 return 2
-            if is_digit(ch):
+            if is_ascii_digit(ch):
                 digits = self.digits()
                 if above(digits, 0, len(digits), "2147483647"):
                     raise ValueError("precision too big")
@@ -373,10 +374,6 @@ class Percent:
         if width > n:
             out = out + " " * (width - n)
         self.parts.append(out)
-
-
-def is_digit(c: int) -> bool:
-    return 48 <= c <= 57
 
 
 def is_text(c: int) -> bool:

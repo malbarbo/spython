@@ -1,6 +1,6 @@
 """The functions of `float` that need no instruction of their own."""
 
-from __spython_prelude__.int import ascii_at, is_ascii_space
+from __spython_prelude__.int import ascii_at, is_ascii_digit, is_ascii_space
 from __spython_prelude__.intrinsics import (
     builder_done,
     builder_new,
@@ -318,15 +318,11 @@ def float_end(s: str, i: int, end: int) -> int:
 def digits_end(s: str, i: int, end: int) -> int:
     """The index after the digits at `i` of `s`, with an underscore between
     two of them."""
-    while i < end and is_digit(ascii_at(s, i)):
+    while i < end and is_ascii_digit(ascii_at(s, i)):
         i += 1
-        if i + 1 < end and ascii_at(s, i) == 95 and is_digit(ascii_at(s, i + 1)):
+        if i + 1 < end and ascii_at(s, i) == 95 and is_ascii_digit(ascii_at(s, i + 1)):
             i += 1
     return i
-
-
-def is_digit(c: int) -> bool:
-    return 48 <= c <= 57
 
 
 def word_at(s: str, i: int, end: int, word: str) -> bool:

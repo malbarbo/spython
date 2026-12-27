@@ -243,6 +243,10 @@ def ascii_at(s: str, i: int) -> int:
     return 63
 
 
+def is_ascii_digit(c: int) -> bool:
+    return 48 <= c <= 57
+
+
 def is_ascii_space(c: int) -> bool:
     return c == 32 or 9 <= c <= 13
 

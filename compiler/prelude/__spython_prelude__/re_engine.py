@@ -10,6 +10,7 @@ takes `re.LOCALE`, and the compiler has no `bytes`, so the operations of the loc
 program."""
 
 from __spython_prelude__.arrays import resized
+from __spython_prelude__.int import is_ascii_digit, is_ascii_space
 from __spython_prelude__.intrinsics import (
     I32,
     Array,
@@ -375,14 +376,6 @@ def _bit(code: Array[I32], at: int, c: int) -> bool:
     return i32_int((word >> i32(c & 31)) & i32(1)) != 0
 
 
-def _is_digit(ch: int) -> bool:
-    return 48 <= ch <= 57
-
-
-def _is_space(ch: int) -> bool:
-    return ch == 32 or 9 <= ch <= 13
-
-
 def _is_word(ch: int) -> bool:
     return 48 <= ch <= 57 or 65 <= ch <= 90 or 97 <= ch <= 122 or ch == 95
 
@@ -431,13 +424,13 @@ def _at(state: State, ptr: int, at: int) -> bool:
 def _category(category: int, ch: int) -> bool:
     """`sre_category`."""
     if category == CATEGORY_DIGIT:
-        return _is_digit(ch)
+        return is_ascii_digit(ch)
     if category == CATEGORY_NOT_DIGIT:
-        return not _is_digit(ch)
+        return not is_ascii_digit(ch)
     if category == CATEGORY_SPACE:
-        return _is_space(ch)
+        return is_ascii_space(ch)
     if category == CATEGORY_NOT_SPACE:
-        return not _is_space(ch)
+        return not is_ascii_space(ch)
     if category == CATEGORY_WORD:
         return _is_word(ch)
     if category == CATEGORY_NOT_WORD:
