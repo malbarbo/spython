@@ -351,13 +351,7 @@ impl Lowering<'_, '_> {
     /// The array of the items of `object`, a tuple of `class`, a
     /// `Tuple`.
     pub(super) fn any_tuple_items(&self, object: Expr, class: ClassId) -> Expr {
-        let (field, rep) = self.named_field(class, "items");
-        Expr::Field {
-            object: Box::new(object),
-            class,
-            field,
-            rep,
-        }
+        self.field_named(object, class, "items")
     }
 
     /// A new tuple of `class`, a `Tuple`, with `items`, whose values

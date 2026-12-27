@@ -32,7 +32,7 @@ impl Lowering<'_, '_> {
     pub(super) fn sequence_len(&self, sequence: Sequence, value: Expr, site: Site) -> Expr {
         match sequence {
             Sequence::Tuple(class) => Expr::ArrayLen(Box::new(self.any_tuple_items(value, class))),
-            Sequence::List(class) => self.list_field(value, class, "length"),
+            Sequence::List(class) => self.field_named(value, class, "length"),
             Sequence::Str => Expr::Len {
                 operand: Box::new(value),
                 site,
@@ -57,7 +57,7 @@ impl Lowering<'_, '_> {
                 rep: self.any_tuple_item_rep(class),
             },
             Sequence::List(class) => Expr::Item {
-                array: Box::new(self.list_field(value, class, "items")),
+                array: Box::new(self.field_named(value, class, "items")),
                 index,
                 rep: self.list_item_rep(Rep::Object(class)).expect("a list"),
             },
@@ -66,17 +66,6 @@ impl Lowering<'_, '_> {
                 index,
                 site,
             },
-        }
-    }
-
-    /// The field `name` of `list`, a list of the copy `class` of `List`.
-    fn list_field(&self, list: Expr, class: ClassId, name: &str) -> Expr {
-        let (field, rep) = self.named_field(class, name);
-        Expr::Field {
-            object: Box::new(list),
-            class,
-            field,
-            rep,
         }
     }
 }

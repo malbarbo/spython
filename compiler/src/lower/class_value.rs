@@ -362,14 +362,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The id of the class that `value`, an object of `Type`, holds.
     pub(super) fn class_id_of(&self, value: Expr) -> Expr {
-        let type_class = self.type_class();
-        let (field, rep) = self.named_field(type_class, "first");
-        Expr::Field {
-            object: Box::new(value),
-            class: type_class,
-            field,
-            rep,
-        }
+        self.field_named(value, self.type_class(), "first")
     }
 
     /// The parameters of the `__init__` that `call`, a call of a class

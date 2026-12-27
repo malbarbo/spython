@@ -814,6 +814,11 @@ impl<'a> Lowering<'a, '_> {
         self.field_at(own(class), class, field)
     }
 
+    /// The field `name` of `object`, an object of `class`, which has it.
+    pub(in crate::lower) fn field_named(&self, object: Expr, class: ClassId, name: &str) -> Expr {
+        self.field_at(object, class, self.named_field(class, name).0)
+    }
+
     /// The field at `field` of `object`, an object of `class`.
     pub(in crate::lower) fn field_at(&self, object: Expr, class: ClassId, field: FieldId) -> Expr {
         let rep = self.classes.borrow().get(class).field(field).rep;
