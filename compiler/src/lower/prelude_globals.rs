@@ -78,11 +78,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// loads of the modules that its module imports from. A function of a
     /// module reads the global of another module only through such an
     /// import, so a load that calls a function of its module runs after
-    /// the globals of that function.
+    /// the globals of that function. The code of a builtin type, as the
+    /// one of a display of a `set`, runs without an import, so the loads
+    /// that only assign literals, which read nothing, come first.
     pub(super) fn ordered_prelude_loads(&self) -> Vec<FuncId> {
         let loads = self.prelude_loads.take();
         let mut ordered = Vec::with_capacity(loads.len());
         let mut seen = HashSet::new();
+        for (place, func) in &loads {
+            let unit = self.prelude.get(*place).expect("a module of the prelude");
+            if assigns_only_literals(unit) {
+                seen.insert(*place);
+                ordered.push(*func);
+            }
+        }
         for (place, _) in &loads {
             self.order_load(*place, &loads, &mut seen, &mut ordered);
         }
@@ -134,6 +143,30 @@ fn is_assignment(stmt: &ast::Stmt) -> bool {
         stmt,
         ast::Stmt::Assign(_) | ast::Stmt::AnnAssign(ast::StmtAnnAssign { value: Some(_), .. })
     )
+}
+
+/// Returns `true` if each global of `unit`, a module of the prelude, has a
+/// literal of a number or of a `str` as its value, `false` otherwise.
+fn assigns_only_literals(unit: &Unit) -> bool {
+    unit.suite.iter().all(|stmt| match stmt {
+        ast::Stmt::ClassDef(def) => !is_enum_def(unit.model, def),
+        ast::Stmt::Assign(assign) => is_number_or_str(&assign.value),
+        ast::Stmt::AnnAssign(ast::StmtAnnAssign {
+            value: Some(value), ..
+        }) => is_number_or_str(value),
+        _ => true,
+    })
+}
+
+/// Returns `true` if `value` is a literal of a number, with a `-` or without
+/// it, or of a `str`, `false` otherwise.
+fn is_number_or_str(value: &ast::Expr) -> bool {
+    match value {
+        ast::Expr::UnaryOp(unary) => {
+            unary.op == ast::UnaryOp::USub && unary.operand.is_number_literal_expr()
+        }
+        value => value.is_number_literal_expr() || value.is_string_literal_expr(),
+    }
 }
 
 /// The names that the assignments of a module of the prelude bind.
