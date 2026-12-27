@@ -17,7 +17,7 @@ use crate::lower::build::widen;
 use crate::lower::class_flow::{changed_names, runs_in_body};
 use crate::lower::declare::Imported;
 use crate::lower::flow::{body_attribute, first_assignment, names_in, reads_in, statement_name};
-use crate::lower::init::{Base, Init, check_init};
+use crate::lower::init::{Base, Init, init_effects};
 use crate::lower::modules::Known;
 use crate::lower::params::check_type_params;
 use crate::lower::prelude_class::PreludeClass;
@@ -765,7 +765,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // A class without `__init__` takes the one of its base, which
         // assigns the fields of the base alone.
         let init = match init {
-            Some(init) => check_init(init.def, &fields, base, &setters)?,
+            Some(init) => init_effects(init.def, &fields, base, &setters)?,
             None => {
                 let own = fields.get(inherited..).unwrap_or_default();
                 Init {

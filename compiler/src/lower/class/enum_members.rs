@@ -9,7 +9,7 @@ use super::{Classes, Declared, Field, Kind, Method};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FieldId, Literal, Rep};
 use crate::lower::expr::{int_literal, is_literal};
-use crate::lower::init::check_enum_init;
+use crate::lower::init::enum_init_unset;
 use crate::lower::shapes::{ClassId as CheckerClass, ClassInfo, Shape, expr_shape};
 use crate::lower::special_form::{is_conversion, is_special};
 use crate::lower::{Lowering, unsupported};
@@ -108,7 +108,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .into_iter()
             .chain(fields.iter().map(|field| field.name.as_str()))
             .collect();
-        if !check_enum_init(init.def, &names)?.is_empty() {
+        if !enum_init_unset(init.def, &names)?.is_empty() {
             return Err(unsupported(
                 init.def,
                 "an __init__ of an Enum that may leave a field without a value",

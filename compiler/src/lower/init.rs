@@ -28,7 +28,7 @@ pub(super) struct Base<'f> {
     pub escapes: bool,
 }
 
-/// What [`check_init`] finds in an `__init__`.
+/// What [`init_effects`] finds in an `__init__`.
 pub(super) struct Init {
     /// `true` when `self` may escape.
     pub escapes: bool,
@@ -66,7 +66,7 @@ pub(super) type Setters<'s, 'a> = &'s dyn Fn(&str) -> Option<Setter<'a>>;
 /// lets `self` escape when the `__init__` of the base does. An assignment
 /// to a `property` on `self` runs the code of the setter that `setters`
 /// gives, with the fields that have a value there.
-pub(super) fn check_init<'a>(
+pub(super) fn init_effects<'a>(
     init: &'a ast::StmtFunctionDef,
     fields: &'a [&'a str],
     base: Base<'a>,
@@ -90,7 +90,7 @@ pub(super) fn check_init<'a>(
 /// leave without a value at a read of the field, where `self` escapes, or
 /// where it returns. The name and the value of a member have a value when
 /// it starts.
-pub(super) fn check_enum_init<'a>(
+pub(super) fn enum_init_unset<'a>(
     init: &'a ast::StmtFunctionDef,
     fields: &'a [&'a str],
 ) -> Result<Vec<String>, Error> {
@@ -108,7 +108,7 @@ pub(super) fn check_enum_init<'a>(
 /// dataclass with `fields`, may leave without a value at a read of the
 /// field, where `self` escapes, or where it returns. The other fields have
 /// a value when it starts, and `super()` lets `self` escape.
-pub(super) fn check_post_init<'a>(
+pub(super) fn post_init_unset<'a>(
     post_init: &'a ast::StmtFunctionDef,
     fields: &'a [&'a str],
     unset: &[&str],

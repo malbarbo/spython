@@ -15,7 +15,7 @@ use crate::lower::binding::Bound;
 use crate::lower::build::{generated_call, load_global, own, param, read, try_switch, widen};
 use crate::lower::call_args::CallArgs;
 use crate::lower::imported::KnownRead;
-use crate::lower::init::check_post_init;
+use crate::lower::init::post_init_unset;
 use crate::lower::modules::Known;
 use crate::lower::params::{Fill, MAX_PARAMS, ParamKind};
 use crate::lower::prelude_class::PreludeClass;
@@ -839,7 +839,7 @@ impl<'a> Lowering<'a, '_> {
         let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let unit = self.classes.borrow().get(owner).unit();
-        let unset = unit.name_file(check_post_init(post_init.def, &fields, &names))?;
+        let unset = unit.name_file(post_init_unset(post_init.def, &fields, &names))?;
         match unset.first() {
             Some(name) => Err(refuse(name)),
             None => Ok(()),

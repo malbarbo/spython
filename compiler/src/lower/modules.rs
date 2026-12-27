@@ -534,7 +534,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         None => 1,
                     };
                     let read = packages.iter().rev().take(read);
-                    stmts.extend(read.map(|id| self.refuse_failed(*id, import.range())));
+                    stmts.extend(read.map(|id| self.failed_module_check(*id, import.range())));
                 }
                 None => match Known::named(name) {
                     None | Some(Known::Typing) => {
@@ -766,7 +766,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 stmts.push(
                     self.when_unloaded(member, counted(MEMBER_FRAMES, vec![run], Vec::new())),
                 );
-                stmts.push(self.refuse_failed(member, from.range()));
+                stmts.push(self.failed_module_check(member, from.range()));
             }
         }
         for alias in &from.names {
@@ -888,7 +888,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let run = self.run_module(module, range);
         stmts.push(self.when_unloaded(module, vec![run]));
-        stmts.push(self.refuse_failed(module, range));
+        stmts.push(self.failed_module_check(module, range));
         stmts
     }
 
@@ -911,7 +911,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Stops the program at `range`, an import of `module`, when the code of
     /// the module raised before. CPython runs the code again, in a new
     /// module, while the program has one copy of each global.
-    fn refuse_failed(&self, module: ModuleId, range: TextRange) -> Stmt {
+    fn failed_module_check(&self, module: ModuleId, range: TextRange) -> Stmt {
         let text = "the program imports again a module whose code raised an exception";
         let text = Some(Expr::Str(text.to_owned()));
         Stmt::If {

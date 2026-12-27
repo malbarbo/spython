@@ -1296,27 +1296,6 @@ is the rest.
   finders by their key is optional.
   Joined: R057, prelude_call and module_call do different things and their
   names and parameters do not say so.
-- **R242**, low, in part, `compiler/src/lower/resolve.rs:199`: "check" and
-  "refuse" do not say if the compiler refuses the program or the program tests
-  a value when it runs.
-  Also: `compiler/src/lower/private.rs:272`,
-  `compiler/src/lower/resolve.rs:229`, `compiler/src/lower/resolve.rs:253`,
-  `compiler/src/lower/modules.rs:769` and 14 more.
-  Seen: The exceptions exist: check_not_function returns Option<Stmt> that
-  stops the program when it runs, refuse_failed returns a Stmt::If, check_init
-  returns Init, and refuse_function_repr returns Option<Shape>. The rest
-  follows a rule by position: about thirty `check_x` refuse the program, nearly
-  all with Result<(), Error>, and the `x_check` give a Check or statements that
-  run. Renaming all the check_x to refuse_x would touch dozens of names that
-  already follow the rule. The result of refuse_failed is used in each place
-  that I read, and no bug came from the names.
-  Proposal: Rename only the ones that break the rule: refuse_failed to
-  failed_module_check, check_not_function to function_check, check_init (and
-  check_post_init and check_enum_init, if they return the same) to init_effects
-  or a like noun, refuse_function_repr to shape_without_function, and
-  private.rs check_read to check_private_read, so that it does not mirror
-  read_check. Keep `check_x` for a refusal at compile time and `x_check` for
-  what runs in the program.
 - **R244**, low, `compiler/src/lower/exceptions.rs:531`: Nine names for making
   an exception of exceptions.py, among them new_exception and exception_new,
   and a class id named object.

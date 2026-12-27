@@ -279,7 +279,7 @@ impl<'a> Lowering<'a, '_> {
         };
         let shared = |value: Expr| -> Result<Vec<Stmt>, Error> {
             let mut stmts = assign(value)?;
-            stmts.extend(self.check_not_function(attr, (result, rep))?);
+            stmts.extend(self.function_check(attr, (result, rep))?);
             Ok(stmts)
         };
         let arms = switch_arms(
@@ -342,7 +342,7 @@ impl<'a> Lowering<'a, '_> {
     /// the class of an object gives `attr`, is a function, which CPython
     /// binds to the object. A bound method stays as it is in CPython. The
     /// lowering refuses `attr` when its type is a function.
-    fn check_not_function(
+    fn function_check(
         &self,
         attr: &ast::ExprAttribute,
         held: (Place, Rep),

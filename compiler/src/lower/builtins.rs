@@ -230,12 +230,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for arg in &call.arguments.args {
             let classes = match arg {
                 ast::Expr::Starred(starred) => {
-                    self.refuse_function_repr(&starred.value, call.range(), false)?;
+                    self.shape_without_function(&starred.value, call.range(), false)?;
                     let item = self.iterated_shape(&starred.value);
                     self.str_classes_in_uniform(item.unwrap_or(Shape::Any))
                 }
                 arg => {
-                    let shape = self.refuse_function_repr(arg, call.range(), false)?;
+                    let shape = self.shape_without_function(arg, call.range(), false)?;
                     self.str_classes_in(shape)
                 }
             };
@@ -294,7 +294,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let value = self.as_seen(self.expr(arg)?);
         match value.rep() {
             Rep::Object(class) | Rep::ObjectOrNone(class) => {
-                self.refuse_function_repr(arg, call.range(), false)?;
+                self.shape_without_function(arg, call.range(), false)?;
                 if self.list_class(value.rep()).is_some() {
                     self.list_repr_func(value.rep())?;
                 }
@@ -669,7 +669,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.uniform_shape(node, range)?;
             }
             Rep::Object(_) | Rep::ObjectOrNone(_) => {
-                self.refuse_function_repr(node, range, true)?;
+                self.shape_without_function(node, range, true)?;
             }
             _ => {}
         }
@@ -684,7 +684,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The type that the checker gives `node`, and an error for the `str`
     /// at `range` when the type holds a function, which CPython writes with
     /// its address. With `repr`, the conversion is the `repr`.
-    pub(super) fn refuse_function_repr(
+    pub(super) fn shape_without_function(
         &self,
         node: &ast::Expr,
         range: TextRange,

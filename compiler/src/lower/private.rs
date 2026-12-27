@@ -216,7 +216,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for (unit, attributes) in &code {
             self.in_unit(unit, || {
                 (attributes.reads.iter())
-                    .try_for_each(|(class, attr)| self.check_read(*class, attr, &owned))
+                    .try_for_each(|(class, attr)| self.check_private_read(*class, attr, &owned))
             })?;
         }
         for (unit, attributes) in &code {
@@ -270,7 +270,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Checks `attr`, a private attribute in the code of `class`, or in the
     /// code outside the classes, where CPython keeps the name `__x`, which
     /// only a module has. `owned` has the private names of every class.
-    fn check_read(
+    fn check_private_read(
         &self,
         class: Option<&ast::StmtClassDef>,
         attr: &ast::ExprAttribute,
