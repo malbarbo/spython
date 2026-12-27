@@ -394,23 +394,14 @@ impl<'a> Lowering<'a, '_> {
                     let ret = self
                         .value_rep(expr_shape(self.model(), expr))
                         .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
-                    let (args, held) = self.protocol_operands(vec![value], &index)?;
-                    let (owned, class) = (expr.clone(), protocol.clone());
-                    return self.protocol_op(
-                        expr,
-                        &protocol,
-                        (args, 0, ret),
-                        move |this, mut ops| {
-                            let ast::Expr::Subscript(sub) = &owned else {
-                                unreachable!("a subscript");
-                            };
-                            let object = ops.swap_remove(0);
-                            let method = (&class, "__getitem__");
-                            let operands = (vec![&*sub.slice], &*held);
-                            this.in_arm(&owned, method, operands, object, |object| {
-                                this.subscript(&owned, sub, object)
-                            })
-                        },
+                    let owned = expr.clone();
+                    let method = (&protocol, "__getitem__");
+                    return self.item_op(
+                        sub,
+                        method,
+                        vec![value],
+                        ret,
+                        move |this, sub, _, object| this.subscript(&owned, sub, object),
                     );
                 }
                 if self.union_reps(&value, &sub.value).is_none() {

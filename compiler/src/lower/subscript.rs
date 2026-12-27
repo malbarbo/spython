@@ -4,13 +4,38 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
 use super::build::{read, widen};
-use super::shapes::expr_shape;
+use super::shapes::{ClassId as CheckerClass, expr_shape};
 use super::structural::{Kind, Method, Structure};
 use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::{Expr, Place, Rep, Stmt};
 
-impl Lowering<'_, '_> {
+impl<'a> Lowering<'a, '_> {
+    /// The call of `method`, a method of the class of `protocol` that takes
+    /// the index of `sub`, which gives a value of `ret`. The object is the
+    /// last of `leading`, after the value that an assignment stores. `arm`
+    /// lowers `sub` for that value and the object of one class.
+    pub(super) fn item_op(
+        &self,
+        sub: &ast::ExprSubscript,
+        (protocol, method): (&CheckerClass, &'static str),
+        leading: Vec<Expr>,
+        ret: Rep,
+        arm: impl Fn(&Self, &ast::ExprSubscript, Option<Expr>, Expr) -> Result<Expr, Error> + 'a,
+    ) -> Result<Expr, Error> {
+        let at = leading.len() - 1;
+        let (args, held) = self.protocol_operands(leading, &index_nodes(sub))?;
+        let (owned, class) = (sub.clone(), protocol.clone());
+        self.protocol_op(sub, protocol, (args, at, ret), move |this, mut ops| {
+            ops.truncate(at + 1);
+            let object = ops.pop().expect("the object of the subscript");
+            let operands = (vec![&*owned.slice], &*held);
+            this.in_arm(&owned, (&class, method), operands, object, |object| {
+                arm(this, &owned, ops.pop(), object)
+            })
+        })
+    }
+
     /// The slice `sub` of `value`, an object of a copy of a class of the
     /// prelude, which the function `slice_of` or `slice_step` of the module
     /// of the class gives, as for a `list`, a `tuple` or a `range`.
@@ -206,20 +231,15 @@ impl Lowering<'_, '_> {
         self.converting(target, || {
             let object = self.expr(&target.value)?;
             if let Some(protocol) = self.protocol_value(&object, &target.value) {
-                let (args, held) = self.protocol_operands(vec![object], &index_nodes(target))?;
-                let (owned, class) = (target.clone(), protocol.clone());
-                let call = self.protocol_op(
+                let method = (&protocol, "__delitem__");
+                let call = self.item_op(
                     target,
-                    &protocol,
-                    (args, 0, Rep::None),
-                    move |this, mut ops| {
-                        let object = ops.swap_remove(0);
-                        let method = (&class, "__delitem__");
-                        let operands = (vec![&*owned.slice], &*held);
-                        this.in_arm(&owned, method, operands, object, |object| {
-                            let stmt = this.delete_item_of(&owned, object)?;
-                            Ok(Expr::block(vec![stmt], Expr::None))
-                        })
+                    method,
+                    vec![object],
+                    Rep::None,
+                    |this, target, _, object| {
+                        let stmt = this.delete_item_of(target, object)?;
+                        Ok(Expr::block(vec![stmt], Expr::None))
                     },
                 )?;
                 return Ok(Stmt::Expr(call));
@@ -274,25 +294,18 @@ impl Lowering<'_, '_> {
         self.converting(target, || {
             let container = self.expr(&target.value)?;
             if let Some(protocol) = self.protocol_value(&container, &target.value) {
-                let (args, held) =
-                    self.protocol_operands(vec![value, container], &index_nodes(target))?;
-                let (owned, class) = (target.clone(), protocol.clone());
-                let call = self.protocol_op(
-                    target,
-                    &protocol,
-                    (args, 1, Rep::None),
-                    move |this, mut ops| {
-                        let container = ops.remove(1);
-                        let value = (this.item_in_arm(&class, container.rep(), ops.remove(0)))
-                            .ok_or_else(|| unsupported(&owned, "an assignment of this type"))?;
-                        let method = (&class, "__setitem__");
-                        let operands = (vec![&*owned.slice], &*held);
-                        this.in_arm(&owned, method, operands, container, |container| {
-                            let stmt = this.assign_item_of(&owned, value, container)?;
-                            Ok(Expr::block(vec![stmt], Expr::None))
-                        })
-                    },
-                )?;
+                let class = protocol.clone();
+                let method = (&protocol, "__setitem__");
+                let leading = vec![value, container];
+                let call = self.item_op(target, method, leading, Rep::None, {
+                    move |this, target, value, container| {
+                        let value = (value
+                            .and_then(|v| this.item_in_arm(&class, container.rep(), v)))
+                        .ok_or_else(|| unsupported(target, "an assignment of this type"))?;
+                        let stmt = this.assign_item_of(target, value, container)?;
+                        Ok(Expr::block(vec![stmt], Expr::None))
+                    }
+                })?;
                 return Ok(Stmt::Expr(call));
             }
             self.assign_item_of(target, value, container)

@@ -175,20 +175,6 @@ is the rest.
   Decimal holds its digits in a Buffer<17>, and repr writes to a
   Buffer<REPR_MAX> that it copies to `out` at the end, as `digits` already
   does. Writer and Decimal::push go.
-- **R206**, low, `compiler/src/lower/expr.rs:1968`: The read, the assignment
-  and the deletion of a subscript are in four files, and index.rs is about
-  another subject.
-  Also: `compiler/src/lower/expr.rs:649`, `compiler/src/lower/expr.rs:692`,
-  `compiler/src/lower/expr.rs:723`, `compiler/src/lower/expr.rs:3526` and 15
-  more.
-  Proposal: lower/subscript.rs with the functions of expr.rs and stmt.rs,
-  `special_getitem`, `special_setitem` and `special_delitem`, and one helper
-  for the arm of a protocol that takes the method, the operands, the position
-  of the object and the result rep. `tuple_item`, `tuple_index` and
-  `fixed_slice` may stay in tuple.rs, since they read the layout of a tuple.
-  Rename index.rs to number.rs and move there `int_operand`, `int_value`,
-  `index_or_int`, `is_int_only`, `int_arg`, `number_reps`, `is_number_union`
-  and `is_number_shape`.
 - **R207**, low, `compiler/src/lower/class.rs:1401`: The code of enums is half
   in class.rs, and three files know the order of the fields of a member.
   Also: `compiler/src/lower/class.rs:1451`, `compiler/src/lower/class.rs:1461`,
