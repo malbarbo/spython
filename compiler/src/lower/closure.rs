@@ -9,12 +9,10 @@ use super::build::{
     generated_call, if_rep, load_global, param, read, return_body, unwrap_first, when, when_is,
     widen,
 };
-use super::builtin_value::BuiltinFunc;
 use super::capture::{free_names_of_def, free_names_of_lambda};
 use super::class::{Method, MethodKind, is_special};
 use super::name_error::free_variable;
 use super::params::{ParamKind, check_value_params, params_of};
-use super::prelude::builtin_module;
 use super::resolve::Named;
 use super::scope::{Locals, Scope, ScopeCapture};
 use super::shapes::{Builtin, DefId, Param as CheckerParam, Shape, expr_shape, function_info};
@@ -963,101 +961,6 @@ impl<'a> Lowering<'a, '_> {
         Ok(())
     }
 
-    /// The value of `node`, the function of `map` or of `filter`, or the
-    /// `key` of `sorted`, `min`, `max` or `sort`, for items of the type
-    /// `item`. A builtin there is a function of the prelude for the type
-    /// of the items, since the value never reaches the program, which
-    /// would see that `str` as a function is not the class `str`.
-    pub(super) fn func_arg(&self, node: &ast::Expr, item: Option<Shape>) -> Result<Expr, Error> {
-        if let ast::Expr::Attribute(attr) = node
-            && let Some(Shape::Class(class)) = expr_shape(self.model(), &*attr.value)
-            && self.is_builtin_class(&class)
-            && let Some(module) = builtin_module(&class.name, attr.attr.as_str())
-        {
-            let reads = self.alias_check(&attr.value)?;
-            let value = self.method_value(attr, (&class.name, module), item)?;
-            return Ok(Expr::block(reads, value));
-        }
-        let Some(builtin) = self.builtin_name(node) else {
-            return self.expr(node);
-        };
-        let unit = self
-            .prelude_unit("values")
-            .expect("a module of the prelude");
-        let item = item.map(|item| self.value_item(item));
-        let rep = item.clone().and_then(|item| self.rep_of(Some(item)));
-        let typed = item.as_ref().and_then(type_name);
-        let names = std::iter::once(format!("{builtin}_value"))
-            .chain(typed.map(|ty| format!("{builtin}_of_{ty}_value")));
-        if let Some(rep) = rep {
-            for name in names {
-                if let Some((func, _)) =
-                    self.prelude_for(node, unit, &name, &[rep], &[param(0, rep)])?
-                {
-                    return Ok(Expr::block(self.alias_check(node)?, self.value_of(func)));
-                }
-            }
-        }
-        // The function for the type of the items is shorter than the one
-        // that takes a value of any type.
-        match BuiltinFunc::named(&builtin) {
-            Some(_) => self.expr(node),
-            None => Err(unsupported(node, "this builtin as a value")),
-        }
-    }
-
-    /// The type of the items of the type `item` for the function of a
-    /// builtin. A union whose types have one rep takes the type of the
-    /// first, or `float` when one is a `float`, since an `int` and a
-    /// `float` have the same rep and the function for a `float` takes an
-    /// `int` too.
-    fn value_item(&self, item: Shape) -> Shape {
-        let Shape::Union(shapes) = &item else {
-            return item;
-        };
-        let Some(first) = shapes.first() else {
-            return item;
-        };
-        let rep = self.rep_of(Some(first.clone()));
-        if !shapes
-            .iter()
-            .all(|shape| self.rep_of(Some(shape.clone())) == rep)
-        {
-            return item;
-        }
-        if shapes.contains(&Shape::Float) {
-            return Shape::Float;
-        }
-        first.clone()
-    }
-
-    /// The value of `attr`, a method of the builtin type `class` read on
-    /// the class, as the function of `map` or of `filter`, or as a `key`,
-    /// for items of the type `item`. It is the function of the method in
-    /// the prelude `module`, which takes the value first. The compiler
-    /// takes a function whose one parameter has the rep of the items,
-    /// without a default.
-    fn method_value(
-        &self,
-        attr: &ast::ExprAttribute,
-        (class, module): (&str, &str),
-        item: Option<Shape>,
-    ) -> Result<Expr, Error> {
-        let unit = self.prelude_unit(module).expect("a module of the prelude");
-        let name = attr.attr.as_str();
-        let rep = item.and_then(|item| self.rep_of(Some(item)));
-        if let Some(rep) = rep
-            && let Some(func) = self.prelude_plain_func(unit, name)?
-            && self.funcs.borrow().get(func).params == [rep]
-        {
-            return Ok(self.value_of(func));
-        }
-        Err(unsupported(
-            attr,
-            &format!("this method of {class} as a value"),
-        ))
-    }
-
     /// The type of the value of `func`, a function of the module, which
     /// holds the defaults of its last parameters.
     pub(super) fn value_type(&self, func: FuncId) -> FuncTypeId {
@@ -1186,23 +1089,6 @@ fn captures_of(captures: &[ScopeCapture]) -> Vec<Capture> {
             cell: capture.cell,
         })
         .collect()
-}
-
-/// The name of the type of `item` in the names of the functions of the
-/// prelude module `values`, as `len_of_list_value`. The parameter of the
-/// function has the type of the items, never a narrower one, which a
-/// uniform item would have to fit.
-fn type_name(item: &Shape) -> Option<&'static str> {
-    Some(match item {
-        Shape::Int | Shape::IntLit(_) => "int",
-        Shape::Float => "float",
-        Shape::Str | Shape::StrLit(_) => "str",
-        Shape::List(_) => "list",
-        Shape::TupleOf(_) => "tuple",
-        Shape::Dict(..) => "dict",
-        Shape::Set(_) => "set",
-        _ => return None,
-    })
 }
 
 /// The function that `suite` defines, itself or in a class, at `range`, the
