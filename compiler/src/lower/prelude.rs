@@ -139,11 +139,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         site: Site,
     ) -> Result<Expr, Error> {
         let (func, args) = self.module_args(module, node, name, args)?;
-        let raises = self.funcs.borrow().raises.get(func.index()).copied();
-        let site = match raises.unwrap_or(true) {
-            true => site,
-            false => Site::Never,
-        };
+        let site = self.site_if_raises(func, || site);
         Ok(self.prelude_call_of(func, args, site))
     }
 
@@ -485,9 +481,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The site of the call of `func` at `node`.
     pub(super) fn call_site(&self, func: FuncId, node: &impl Ranged) -> Site {
+        self.site_if_raises(func, || self.site(node.range()))
+    }
+
+    /// `site`, the site of a call of `func`, and [`Site::Never`] for a
+    /// function that never raises. A function without its code yet may raise.
+    fn site_if_raises(&self, func: FuncId, site: impl FnOnce() -> Site) -> Site {
         let raises = self.funcs.borrow().raises.get(func.index()).copied();
         match raises.unwrap_or(true) {
-            true => self.site(node.range()),
+            true => site(),
             false => Site::Never,
         }
     }
