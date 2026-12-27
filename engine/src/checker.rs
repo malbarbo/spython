@@ -221,6 +221,12 @@ impl std::fmt::Display for Level {
 }
 
 impl Level {
+    /// Returns `true` if the level has the lints that only a first program
+    /// needs, as the one of a condition that is no `bool`, `false` otherwise.
+    fn is_teaching(self) -> bool {
+        self < Level::Classes
+    }
+
     pub fn from_u8(n: u8) -> Option<Level> {
         match n {
             0 => Some(Level::Functions),
@@ -539,12 +545,17 @@ impl Checker<'_> {
         self.push(&UNCHECKED_CODE, expr.range(), message.to_owned());
     }
 
-    fn forbidden(&mut self, range: TextRange, label: &str, min_level: Level) {
-        self.push(
-            &FORBIDDEN_CONSTRUCT,
-            range,
-            forbidden_msg(label, self.level, min_level),
-        );
+    /// Report `label`, a construct at `range`, by `lint` when the level is
+    /// below `min_level`.
+    fn require(&mut self, min_level: Level, lint: &LintMetadata, range: TextRange, label: &str) {
+        if self.level < min_level {
+            let level = self.level;
+            self.push(
+                lint,
+                range,
+                format!("{label} is not allowed at level {level}, requires level {min_level}"),
+            );
+        }
     }
 
     /// Check that `expr` (used in a boolean context) has type `bool`.
@@ -553,7 +564,7 @@ impl Checker<'_> {
     /// they are each in a boolean context, so reporting on the compound
     /// expression would be redundant. Only applies at levels 0–3.
     fn check_bool_ctx(&mut self, expr: &Expr) {
-        if self.level >= Level::Classes {
+        if !self.level.is_teaching() {
             return;
         }
         if matches!(expr, Expr::BoolOp(_)) {
@@ -621,7 +632,7 @@ impl Checker<'_> {
     /// ty joins `bool | int` into `int`, so the check looks at each branch
     /// of a conditional expression on its own.
     fn reject_bool_arith_operand(&mut self, expr: &Expr) {
-        if self.level >= Level::Classes {
+        if !self.level.is_teaching() {
             return;
         }
         if let Expr::If(e) = expr {
@@ -655,7 +666,7 @@ impl Checker<'_> {
     /// Reject an `int` on one side of an arithmetic operator and a `float`
     /// on the other. Only applies at teaching levels 0–3.
     fn reject_int_with_float(&mut self, left: &Expr, right: &Expr) {
-        if self.level >= Level::Classes {
+        if !self.level.is_teaching() {
             return;
         }
         let (int, float) = match [left, right].map(|operand| number_of_expr(self.model, operand)) {
@@ -688,7 +699,7 @@ impl Checker<'_> {
     /// ty joins `bool | int` into `int` and `int | float` into `float`, so
     /// the check looks at each branch of a conditional expression on its own.
     fn reject_number_in_place(&mut self, place: &Shape, value: &Expr) {
-        if self.level >= Level::Classes {
+        if !self.level.is_teaching() {
             return;
         }
         let members = shape_members(place);
@@ -787,7 +798,7 @@ impl Checker<'_> {
     /// target takes the items of a tuple or list value of the same length one
     /// by one.
     fn reject_number_in_target(&mut self, target: &Expr, value: &Expr) {
-        if self.level >= Level::Classes {
+        if !self.level.is_teaching() {
             return;
         }
         let Some(targets) = sequence_items(target) else {
@@ -821,7 +832,7 @@ impl Checker<'_> {
     /// the standard library or of `spython` stays out, so `math.sqrt(2)` is
     /// fine.
     fn check_number_arguments(&mut self, call: &ExprCall) {
-        if self.level >= Level::Classes || call.arguments.is_empty() {
+        if !self.level.is_teaching() || call.arguments.is_empty() {
             return;
         }
         let in_program = match call_target(self.model, call) {
@@ -1346,19 +1357,16 @@ impl Checker<'_> {
     }
 
     fn check_param_default(&mut self, pwd: &ruff_python_ast::ParameterWithDefault) {
-        if self.level >= Level::Classes {
-            return;
-        }
         if let Some(default) = &pwd.default {
-            self.push(
+            let label = format!(
+                "Default value for parameter `{}`",
+                pwd.parameter.name.as_str()
+            );
+            self.require(
+                Level::Classes,
                 &FORBIDDEN_DEFAULT_ARG,
                 default.range(),
-                format!(
-                    "Default value for parameter `{}` is not allowed at level {}, requires level {}",
-                    pwd.parameter.name.as_str(),
-                    self.level,
-                    Level::Classes,
-                ),
+                &label,
             );
         }
     }
@@ -1780,7 +1788,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
         // an earlier function/class in the same block. Only at teaching
         // levels 0–3: at level 4+ shadowing is a legitimate technique.
         // `@overload` stubs and synthetic doctest functions are ignored.
-        if self.level < Level::Classes {
+        if self.level.is_teaching() {
             self.check_redefinitions(body);
         }
         for stmt in body {
@@ -1791,8 +1799,13 @@ impl<'a> Visitor<'a> for Checker<'_> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         match stmt {
             Stmt::FunctionDef(func) => {
-                if func.is_async && self.level < Level::Full {
-                    self.forbidden(func.range(), "`async def`", Level::Full);
+                if func.is_async {
+                    self.require(
+                        Level::Full,
+                        &FORBIDDEN_CONSTRUCT,
+                        func.range(),
+                        "`async def`",
+                    );
                 }
                 self.check_function(func);
                 self.check_type_params(func.type_params.as_deref());
@@ -1806,7 +1819,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 if !synthetic {
                     self.check_function_name(func);
                 }
-                if self.level <= Level::Repetition && !synthetic {
+                if self.level.is_teaching() && !synthetic {
                     check_unused_variables(&func.body, self.file, &mut self.diagnostics);
                 }
                 let prev = (
@@ -1821,7 +1834,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 self.return_type = func
                     .returns
                     .as_ref()
-                    .filter(|_| self.level < Level::Classes)
+                    .filter(|_| self.level.is_teaching())
                     .and_then(|returns| expr_shape(self.model, &**returns));
                 self.visit_body(&func.body);
                 (
@@ -1837,22 +1850,21 @@ impl<'a> Visitor<'a> for Checker<'_> {
             Stmt::ClassDef(cls) => {
                 self.check_class_name(cls);
                 self.check_type_params(cls.type_params.as_deref());
-                if self.level < Level::UserTypes {
-                    self.push(
-                        &FORBIDDEN_CLASS,
-                        cls.name.range(),
-                        forbidden_msg("`class`", self.level, Level::UserTypes),
-                    );
-                } else {
-                    if self.level < Level::Classes {
-                        for body_stmt in &cls.body {
-                            if let Stmt::FunctionDef(func) = body_stmt {
-                                self.push(
-                                    &FORBIDDEN_CLASS_METHOD,
-                                    func.name.range(),
-                                    forbidden_msg("Methods in classes", self.level, Level::Classes),
-                                );
-                            }
+                self.require(
+                    Level::UserTypes,
+                    &FORBIDDEN_CLASS,
+                    cls.name.range(),
+                    "`class`",
+                );
+                if self.level >= Level::UserTypes {
+                    for body_stmt in &cls.body {
+                        if let Stmt::FunctionDef(func) = body_stmt {
+                            self.require(
+                                Level::Classes,
+                                &FORBIDDEN_CLASS_METHOD,
+                                func.name.range(),
+                                "Methods in classes",
+                            );
                         }
                     }
                     // Skip annotation check for Enum subclasses. Enum
@@ -1878,13 +1890,19 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 }
             }
             Stmt::For(for_stmt) => {
-                if for_stmt.is_async && self.level < Level::Full {
-                    self.forbidden(for_stmt.range(), "`async for`", Level::Full);
-                } else if self.level < Level::Repetition {
-                    self.push(
+                if for_stmt.is_async {
+                    self.require(
+                        Level::Full,
+                        &FORBIDDEN_CONSTRUCT,
+                        for_stmt.range(),
+                        "`async for`",
+                    );
+                } else {
+                    self.require(
+                        Level::Repetition,
                         &FORBIDDEN_LOOP,
                         for_stmt.range(),
-                        forbidden_msg("`for` loop", self.level, Level::Repetition),
+                        "`for` loop",
                     );
                 }
                 self.visit_expr(&for_stmt.iter);
@@ -1896,26 +1914,24 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 self.visit_body(&for_stmt.orelse);
             }
             Stmt::While(while_stmt) => {
-                if self.level < Level::Repetition {
-                    self.push(
-                        &FORBIDDEN_LOOP,
-                        while_stmt.range(),
-                        forbidden_msg("`while` loop", self.level, Level::Repetition),
-                    );
-                }
+                self.require(
+                    Level::Repetition,
+                    &FORBIDDEN_LOOP,
+                    while_stmt.range(),
+                    "`while` loop",
+                );
                 self.check_bool_ctx(&while_stmt.test);
                 self.visit_expr(&while_stmt.test);
                 self.visit_body(&while_stmt.body);
                 self.visit_body(&while_stmt.orelse);
             }
             Stmt::If(if_stmt) => {
-                if self.level < Level::Selection {
-                    self.push(
-                        &FORBIDDEN_SELECTION,
-                        if_stmt.range(),
-                        forbidden_msg("`if`", self.level, Level::Selection),
-                    );
-                }
+                self.require(
+                    Level::Selection,
+                    &FORBIDDEN_SELECTION,
+                    if_stmt.range(),
+                    "`if`",
+                );
                 self.check_needless_bool(if_stmt);
                 self.check_bool_ctx(&if_stmt.test);
                 self.visit_expr(&if_stmt.test);
@@ -1929,13 +1945,12 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 }
             }
             Stmt::Match(match_stmt) => {
-                if self.level < Level::UserTypes {
-                    self.push(
-                        &FORBIDDEN_MATCH,
-                        match_stmt.range(),
-                        forbidden_msg("`match`", self.level, Level::UserTypes),
-                    );
-                }
+                self.require(
+                    Level::UserTypes,
+                    &FORBIDDEN_MATCH,
+                    match_stmt.range(),
+                    "`match`",
+                );
                 self.visit_expr(&match_stmt.subject);
                 for case in &match_stmt.cases {
                     self.visit_pattern(&case.pattern);
@@ -1947,9 +1962,12 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 }
             }
             Stmt::With(with_stmt) => {
-                if self.level < Level::Full {
-                    self.forbidden(with_stmt.range(), "`with`", Level::Full);
-                }
+                self.require(
+                    Level::Full,
+                    &FORBIDDEN_CONSTRUCT,
+                    with_stmt.range(),
+                    "`with`",
+                );
                 for item in &with_stmt.items {
                     self.visit_expr(&item.context_expr);
                     if let Some(target) = &item.optional_vars {
@@ -1962,9 +1980,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 self.visit_body(&with_stmt.body);
             }
             Stmt::Try(try_stmt) => {
-                if self.level < Level::Full {
-                    self.forbidden(try_stmt.range(), "`try`", Level::Full);
-                }
+                self.require(Level::Full, &FORBIDDEN_CONSTRUCT, try_stmt.range(), "`try`");
                 self.visit_body(&try_stmt.body);
                 for handler in &try_stmt.handlers {
                     let ruff_python_ast::ExceptHandler::ExceptHandler(h) = handler;
@@ -1981,16 +1997,14 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 self.visit_body(&try_stmt.orelse);
                 self.visit_body(&try_stmt.finalbody);
             }
-            Stmt::Global(s) if self.level < Level::Full => {
-                self.forbidden(s.range(), "`global`", Level::Full);
+            Stmt::Global(s) => {
+                self.require(Level::Full, &FORBIDDEN_CONSTRUCT, s.range(), "`global`");
             }
-            Stmt::Nonlocal(s) if self.level < Level::Full => {
-                self.forbidden(s.range(), "`nonlocal`", Level::Full);
-            }
-            Stmt::Delete(s) if self.level < Level::Full => {
-                self.forbidden(s.range(), "`del`", Level::Full);
+            Stmt::Nonlocal(s) => {
+                self.require(Level::Full, &FORBIDDEN_CONSTRUCT, s.range(), "`nonlocal`");
             }
             Stmt::Delete(s) => {
+                self.require(Level::Full, &FORBIDDEN_CONSTRUCT, s.range(), "`del`");
                 for target in &s.targets {
                     self.visit_assign_target_subexprs(target);
                 }
@@ -2000,13 +2014,12 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 self.check_type_expr(&alias.value);
             }
             Stmt::AugAssign(aug) => {
-                if self.level < Level::Repetition {
-                    self.push(
-                        &FORBIDDEN_AUG_ASSIGN,
-                        aug.range(),
-                        forbidden_msg("Augmented assignment", self.level, Level::Repetition),
-                    );
-                }
+                self.require(
+                    Level::Repetition,
+                    &FORBIDDEN_AUG_ASSIGN,
+                    aug.range(),
+                    "Augmented assignment",
+                );
                 if is_arithmetic_op(aug.op) {
                     self.reject_bool_arith_operand(&aug.target);
                     self.reject_bool_arith_operand(&aug.value);
@@ -2047,7 +2060,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 self.visit_assign_target_subexprs(&ann.target);
                 self.check_type_expr(&ann.annotation);
                 if let Some(value) = &ann.value {
-                    if self.level < Level::Classes
+                    if self.level.is_teaching()
                         && let Some(place) = expr_shape(self.model, &*ann.annotation)
                     {
                         self.reject_number_in_place(&place, value);
@@ -2058,7 +2071,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
             Stmt::Expr(expr_stmt) => {
                 if self.repl_input.is_none()
                     && !self.in_doctest
-                    && self.level < Level::Classes
+                    && self.level.is_teaching()
                     && !matches!(
                         &*expr_stmt.value,
                         Expr::Call(_) | Expr::StringLiteral(_) | Expr::EllipsisLiteral(_)
@@ -2116,14 +2129,8 @@ impl<'a> Visitor<'a> for Checker<'_> {
                     }
                 }
             }
-            // Always allowed (or allowed at level 5): no checks, no
-            // sub-expressions to recurse into.
-            Stmt::Pass(_)
-            | Stmt::Break(_)
-            | Stmt::Continue(_)
-            | Stmt::IpyEscapeCommand(_)
-            | Stmt::Global(_)
-            | Stmt::Nonlocal(_) => {}
+            // Always allowed: no checks, no sub-expressions to recurse into.
+            Stmt::Pass(_) | Stmt::Break(_) | Stmt::Continue(_) | Stmt::IpyEscapeCommand(_) => {}
         }
     }
 
@@ -2163,57 +2170,64 @@ impl Checker<'_> {
 
         // Forbidden constructs and expression-level lints.
         match expr {
-            Expr::List(e) if self.level < Level::Repetition => self.push(
+            Expr::List(e) => self.require(
+                Level::Repetition,
                 &FORBIDDEN_COLLECTION_LITERAL,
                 e.range(),
-                forbidden_msg("List literal", self.level, Level::Repetition),
+                "List literal",
             ),
-            Expr::Tuple(e) if self.level < Level::Repetition => self.push(
+            Expr::Tuple(e) => self.require(
+                Level::Repetition,
                 &FORBIDDEN_COLLECTION_LITERAL,
                 e.range(),
-                forbidden_msg("Tuple literal", self.level, Level::Repetition),
+                "Tuple literal",
             ),
-            Expr::Dict(e) if self.level < Level::Classes => self.push(
+            Expr::Dict(e) => self.require(
+                Level::Classes,
                 &FORBIDDEN_COLLECTION_LITERAL,
                 e.range(),
-                forbidden_msg("Dict literal", self.level, Level::Classes),
+                "Dict literal",
             ),
-            Expr::Set(e) if self.level < Level::Classes => self.push(
+            Expr::Set(e) => self.require(
+                Level::Classes,
                 &FORBIDDEN_COLLECTION_LITERAL,
                 e.range(),
-                forbidden_msg("Set literal", self.level, Level::Classes),
+                "Set literal",
             ),
-            Expr::ListComp(e) if self.level < Level::Classes => self.push(
+            Expr::ListComp(e) => self.require(
+                Level::Classes,
                 &FORBIDDEN_COMPREHENSION,
                 e.range(),
-                forbidden_msg("List comprehension", self.level, Level::Classes),
+                "List comprehension",
             ),
-            Expr::SetComp(e) if self.level < Level::Classes => self.push(
+            Expr::SetComp(e) => self.require(
+                Level::Classes,
                 &FORBIDDEN_COMPREHENSION,
                 e.range(),
-                forbidden_msg("Set comprehension", self.level, Level::Classes),
+                "Set comprehension",
             ),
-            Expr::DictComp(e) if self.level < Level::Classes => self.push(
+            Expr::DictComp(e) => self.require(
+                Level::Classes,
                 &FORBIDDEN_COMPREHENSION,
                 e.range(),
-                forbidden_msg("Dict comprehension", self.level, Level::Classes),
+                "Dict comprehension",
             ),
-            Expr::Generator(e) if self.level < Level::Classes => self.push(
+            Expr::Generator(e) => self.require(
+                Level::Classes,
                 &FORBIDDEN_COMPREHENSION,
                 e.range(),
-                forbidden_msg("Generator expression", self.level, Level::Classes),
+                "Generator expression",
             ),
-            Expr::If(e) if self.level < Level::Selection => self.push(
+            Expr::If(e) => self.require(
+                Level::Selection,
                 &FORBIDDEN_SELECTION,
                 e.range(),
-                forbidden_msg("Conditional expression", self.level, Level::Selection),
+                "Conditional expression",
             ),
-            Expr::Lambda(e) if self.level < Level::Classes => self.push(
-                &FORBIDDEN_LAMBDA,
-                e.range(),
-                forbidden_msg("`lambda`", self.level, Level::Classes),
-            ),
-            Expr::Compare(cmp) if self.level < Level::Classes && cmp.comparators().len() > 1 => {
+            Expr::Lambda(e) => {
+                self.require(Level::Classes, &FORBIDDEN_LAMBDA, e.range(), "`lambda`")
+            }
+            Expr::Compare(cmp) if self.level.is_teaching() && cmp.comparators().len() > 1 => {
                 self.push(
                     &CHAINED_COMPARISON,
                     cmp.range(),
@@ -2223,15 +2237,11 @@ impl Checker<'_> {
             Expr::Compare(cmp) => self.check_literal_comparisons(cmp),
             Expr::UnaryOp(u) if u.op == UnaryOp::Not => self.check_not_test(u),
             Expr::FString(fs) => self.check_f_string_placeholders(fs),
-            Expr::Yield(y) if self.level < Level::Full => {
-                self.forbidden(y.range(), "`yield`", Level::Full);
+            Expr::Yield(y) => self.require(Level::Full, &FORBIDDEN_CONSTRUCT, y.range(), "`yield`"),
+            Expr::YieldFrom(y) => {
+                self.require(Level::Full, &FORBIDDEN_CONSTRUCT, y.range(), "`yield from`")
             }
-            Expr::YieldFrom(y) if self.level < Level::Full => {
-                self.forbidden(y.range(), "`yield from`", Level::Full);
-            }
-            Expr::Await(a) if self.level < Level::Full => {
-                self.forbidden(a.range(), "`await`", Level::Full);
-            }
+            Expr::Await(a) => self.require(Level::Full, &FORBIDDEN_CONSTRUCT, a.range(), "`await`"),
             _ => {}
         }
 
@@ -2494,11 +2504,6 @@ fn check_unused_variables(body: &[Stmt], file: File, diagnostics: &mut Vec<Diagn
             ));
         }
     }
-}
-
-/// Format a "not allowed" message with current and required levels.
-fn forbidden_msg(construct: &str, level: Level, min_level: Level) -> String {
-    format!("{construct} is not allowed at level {level}, requires level {min_level}")
 }
 
 /// The note for an error of ty about a power of two `int`s. The type of

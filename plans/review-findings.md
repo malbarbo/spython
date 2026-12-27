@@ -169,16 +169,6 @@ is the rest.
   the captures of a function, without the names in `global` and `nonlocal`, and
   drop the calls of check_assign_target_names from visit_stmt. unused-variable
   keeps reading only the kinds it reports today.
-- **R170**, low, `engine/src/checker.rs:542`: Each rule of a level writes its
-  level twice, in the test and in the message.
-  Also: `engine/src/checker.rs:1775`, `engine/src/checker.rs:1819`,
-  `engine/src/checker.rs:1826`, `engine/src/checker.rs:1860` and 13 more.
-  Proposal: Add require(min_level, lint, range, label), which tests self.level
-  < min_level and pushes the message, in place of forbidden and of each pair,
-  check_param_default included. Keep the else-if of `async for`, so that it
-  gives one message and not two. The arms of the match on expressions lose
-  their guards, except the one of CHAINED_COMPARISON, whose message has no
-  level. Add Level::is_teaching() for the lints that stop at Classes.
 - **R173**, low, `engine/src/checker.rs:1296`: `missing-type-parameter` finds
   bare `list` by its name, though `dynamic-type` finds every bare generic, and
   it hides the other reports.
