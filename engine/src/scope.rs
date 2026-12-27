@@ -78,30 +78,25 @@ impl<'a> Scope<'a> {
         self.locals.insert(name);
     }
 
-    /// Record every `Name` reachable through tuple/list/starred unpacking
-    /// as a binding. Attribute / subscript targets aren't local bindings.
+    /// Record the names of `target` as bindings. Attribute / subscript
+    /// targets aren't local bindings.
     fn add_target(&mut self, target: &'a Expr) {
-        match target {
-            Expr::Name(n) => self.bind(n.id.as_str(), n.range()),
-            Expr::Tuple(t) => t.elts.iter().for_each(|v| self.add_target(v)),
-            Expr::List(l) => l.elts.iter().for_each(|v| self.add_target(v)),
-            Expr::Starred(s) => self.add_target(&s.value),
-            _ => {}
-        }
+        for_each_target(target, &mut |target| {
+            if let Expr::Name(name) = target {
+                self.bind(name.id.as_str(), name.range());
+            }
+        });
     }
 
     /// For an assignment target like `x[i] = 1` or `obj.attr = 1`, the
     /// outer expression isn't a binding but the inner names *are* read.
-    /// Walk into Subscript/Attribute targets so those uses are recorded;
-    /// recurse through tuple/list/starred wrappers to reach nested ones.
+    /// Walk into Subscript/Attribute targets so those uses are recorded.
     fn visit_target_reads(&mut self, target: &'a Expr) {
-        match target {
-            Expr::Subscript(_) | Expr::Attribute(_) => self.visit_expr(target),
-            Expr::Tuple(t) => t.elts.iter().for_each(|v| self.visit_target_reads(v)),
-            Expr::List(l) => l.elts.iter().for_each(|v| self.visit_target_reads(v)),
-            Expr::Starred(s) => self.visit_target_reads(&s.value),
-            _ => {}
-        }
+        for_each_target(target, &mut |target| {
+            if matches!(target, Expr::Subscript(_) | Expr::Attribute(_)) {
+                self.visit_expr(target);
+            }
+        });
     }
 
     /// The names the scope reads from the scopes around it.
@@ -179,6 +174,17 @@ impl<'a> Scope<'a> {
             nested.visit_expr(part);
         }
         self.add_nested(nested);
+    }
+}
+
+/// Calls `visit` with each target of `target`, which has more than one when
+/// it unpacks a value: a name, an attribute or a subscript.
+pub(crate) fn for_each_target<'a>(target: &'a Expr, visit: &mut impl FnMut(&'a Expr)) {
+    match target {
+        Expr::Tuple(t) => t.elts.iter().for_each(|e| for_each_target(e, visit)),
+        Expr::List(l) => l.elts.iter().for_each(|e| for_each_target(e, visit)),
+        Expr::Starred(s) => for_each_target(&s.value, visit),
+        _ => visit(target),
     }
 }
 

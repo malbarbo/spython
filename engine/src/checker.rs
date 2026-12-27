@@ -10,12 +10,13 @@ use ruff_db::parsed::parsed_module;
 use ruff_db::source::source_text;
 use std::collections::HashMap;
 
+use ruff_python_ast::name::Name;
 use ruff_python_ast::token::{TokenKind, Tokens};
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{
     ArgOrKeyword, CmpOp, Decorator, Expr, ExprAttribute, ExprCall, ExprContext, ExprList,
-    ExprListComp, ExprName, ExprSet, ExprSetComp, ExprTuple, Keyword, Number, Operator, Parameter,
-    Parameters, Stmt, StmtAssign, StmtClassDef, StmtFunctionDef, UnaryOp,
+    ExprListComp, ExprName, ExprSet, ExprSetComp, ExprTuple, Identifier, Keyword, Number, Operator,
+    Parameter, Parameters, Stmt, StmtAssign, StmtClassDef, StmtFunctionDef, UnaryOp,
 };
 use ruff_python_stdlib::str as stdlib_str;
 use ruff_text_size::{Ranged, TextRange, TextSize};
@@ -46,7 +47,7 @@ use crate::lints::{
     TRUE_FALSE_COMPARISON, UNAVAILABLE_MODULE, UNCHECKED_CODE, UNNECESSARY_PASS,
     UNSUPPORTED_SYS_MEMBER, UNUSED_VARIABLE,
 };
-use crate::scope::Scope;
+use crate::scope::{Scope, for_each_target};
 
 /// The modules of the standard library that a program of `backend` can
 /// import.
@@ -432,6 +433,9 @@ enum Block {
         /// The type of the return annotation, at the levels that check the
         /// numbers of a `return`, and `None` without the annotation.
         return_type: Option<Shape>,
+        /// The names that a `global` or a `nonlocal` before the current
+        /// statement takes from another scope.
+        outer_names: Vec<Name>,
     },
 }
 
@@ -561,10 +565,6 @@ impl Checker<'_> {
         let outer = std::mem::replace(&mut self.block, block);
         self.visit_body(body);
         self.block = outer;
-    }
-
-    fn in_function(&self) -> bool {
-        matches!(self.block, Block::Function { .. })
     }
 
     /// Report `label`, a construct at `range`, by `lint` when the level is
@@ -1495,48 +1495,43 @@ impl Checker<'_> {
     /// expressions, so they are descended into without being flagged. Plain
     /// `Name` targets carry `ctx=Store` and have nothing to check.
     fn visit_assign_target_subexprs(&mut self, target: &Expr) {
-        match target {
-            Expr::Tuple(t) => t
-                .elts
-                .iter()
-                .for_each(|e| self.visit_assign_target_subexprs(e)),
-            Expr::List(l) => l
-                .elts
-                .iter()
-                .for_each(|e| self.visit_assign_target_subexprs(e)),
-            Expr::Starred(s) => self.visit_assign_target_subexprs(&s.value),
-            Expr::Subscript(_) | Expr::Attribute(_) => self.visit_expr(target),
-            _ => {}
-        }
+        for_each_target(target, &mut |target| {
+            if matches!(target, Expr::Subscript(_) | Expr::Attribute(_)) {
+                self.visit_expr(target);
+            }
+        });
     }
 
     /// N806: variables assigned inside a function should be lowercase.
-    /// Walks tuple/list unpacking targets recursively. Attribute and
-    /// subscript targets (`self.x`, `a[0]`) are not name introductions.
+    /// Attribute and subscript targets (`self.x`, `a[0]`) are not name
+    /// introductions.
     fn check_assign_target_names(&mut self, target: &Expr) {
-        match target {
-            Expr::Name(n) => self.check_variable_name(n.id.as_str(), n.range()),
-            Expr::Tuple(t) => t
-                .elts
-                .iter()
-                .for_each(|v| self.check_assign_target_names(v)),
-            Expr::List(l) => l
-                .elts
-                .iter()
-                .for_each(|v| self.check_assign_target_names(v)),
-            Expr::Starred(s) => self.check_assign_target_names(&s.value),
-            _ => {}
-        }
+        for_each_target(target, &mut |target| {
+            if let Expr::Name(name) = target {
+                self.check_variable_name(name.id.as_str(), name.range());
+            }
+        });
     }
 
-    /// N806 for one name that a function binds.
+    /// N806 for one name that a statement binds, which is a variable of the
+    /// function that the statement is in, if any.
     fn check_variable_name(&mut self, name: &str, range: TextRange) {
-        if !stdlib_str::is_lowercase(name) {
+        let Block::Function { outer_names, .. } = &self.block else {
+            return;
+        };
+        if !stdlib_str::is_lowercase(name) && !outer_names.iter().any(|outer| outer == name) {
             self.push(
                 &NON_LOWERCASE_VARIABLE_IN_FUNCTION,
                 range,
                 format!("Variable `{name}` in function should be lowercase"),
             );
+        }
+    }
+
+    /// Note that `names` are of a scope outside the current function.
+    fn take_outer_names(&mut self, names: &[Identifier]) {
+        if let Block::Function { outer_names, .. } = &mut self.block {
+            outer_names.extend(names.iter().map(|name| name.id.clone()));
         }
     }
 
@@ -1846,7 +1841,11 @@ impl<'a> Visitor<'a> for Checker<'_> {
                     .and_then(|returns| expr_shape(self.model, &**returns));
                 let outside = self.in_doctest;
                 self.in_doctest |= synthetic;
-                self.visit_block(Block::Function { return_type }, &func.body);
+                let block = Block::Function {
+                    return_type,
+                    outer_names: Vec::new(),
+                };
+                self.visit_block(block, &func.body);
                 self.in_doctest = outside;
                 for d in &func.decorator_list {
                     self.visit_decorator(d);
@@ -1907,9 +1906,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                     );
                 }
                 self.visit_expr(&for_stmt.iter);
-                if self.in_function() {
-                    self.check_assign_target_names(&for_stmt.target);
-                }
+                self.check_assign_target_names(&for_stmt.target);
                 self.visit_assign_target_subexprs(&for_stmt.target);
                 self.visit_body(&for_stmt.body);
                 self.visit_body(&for_stmt.orelse);
@@ -1972,9 +1969,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 for item in &with_stmt.items {
                     self.visit_expr(&item.context_expr);
                     if let Some(target) = &item.optional_vars {
-                        if self.in_function() {
-                            self.check_assign_target_names(target);
-                        }
+                        self.check_assign_target_names(target);
                         self.visit_assign_target_subexprs(target);
                     }
                 }
@@ -1988,9 +1983,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                     if let Some(type_) = &h.type_ {
                         self.visit_expr(type_);
                     }
-                    if self.in_function()
-                        && let Some(name) = &h.name
-                    {
+                    if let Some(name) = &h.name {
                         self.check_variable_name(name.as_str(), name.range());
                     }
                     self.visit_body(&h.body);
@@ -2000,9 +1993,11 @@ impl<'a> Visitor<'a> for Checker<'_> {
             }
             Stmt::Global(s) => {
                 self.require(Level::Full, &FORBIDDEN_CONSTRUCT, s.range(), "`global`");
+                self.take_outer_names(&s.names);
             }
             Stmt::Nonlocal(s) => {
                 self.require(Level::Full, &FORBIDDEN_CONSTRUCT, s.range(), "`nonlocal`");
+                self.take_outer_names(&s.names);
             }
             Stmt::Delete(s) => {
                 self.require(Level::Full, &FORBIDDEN_CONSTRUCT, s.range(), "`del`");
@@ -2036,6 +2031,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 if let Some(value) = &ret.value {
                     if let Block::Function {
                         return_type: Some(place),
+                        ..
                     } = &self.block
                     {
                         let place = place.clone();
@@ -2045,10 +2041,8 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 }
             }
             Stmt::Assign(assign) => {
-                if self.in_function() {
-                    for target in &assign.targets {
-                        self.check_assign_target_names(target);
-                    }
+                for target in &assign.targets {
+                    self.check_assign_target_names(target);
                 }
                 for target in &assign.targets {
                     self.reject_number_in_target(target, &assign.value);
@@ -2057,9 +2051,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 self.visit_expr(&assign.value);
             }
             Stmt::AnnAssign(ann) => {
-                if self.in_function() {
-                    self.check_assign_target_names(&ann.target);
-                }
+                self.check_assign_target_names(&ann.target);
                 self.visit_assign_target_subexprs(&ann.target);
                 self.check_type_expr(&ann.annotation);
                 if let Some(value) = &ann.value {
@@ -3141,6 +3133,36 @@ mod tests {
             diags.contains(&"f-string-missing-placeholders".to_string()),
             "{diags:?}"
         );
+    }
+
+    #[test]
+    fn a_name_of_another_scope_is_no_variable_of_the_function() {
+        let source = indoc! {"
+            X = 1
+
+
+            def f() -> None:
+                global X
+                X = 2
+
+                def g() -> None:
+                    X = 3
+
+                g()
+
+
+            def h() -> None:
+                Total = 0
+
+                def k() -> None:
+                    nonlocal Total
+                    Total = 1
+
+                k()
+        "};
+        let diags = check(source, Level::Full);
+        // The `X` of `g` and the `Total` of `h`.
+        assert_eq!(diags, ["non-lowercase-variable-in-function"; 2]);
     }
 
     // -- Stmt::With.optional_vars is name-checked and visited ----------------
