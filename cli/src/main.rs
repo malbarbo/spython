@@ -17,11 +17,17 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+/// The short and the long name of the option of the level.
+const LEVEL: (char, &str) = ('l', "level");
+
+/// The name of the option of the backend.
+const BACKEND: &str = "backend";
+
 /// Teaching level (0-5). The parser turns down a level nobody teaches, where
 /// it turns down every other bad argument.
 fn level_arg() -> impl bpaf::Parser<Level> {
-    bpaf::short('l')
-        .long("level")
+    bpaf::short(LEVEL.0)
+        .long(LEVEL.1)
         .help("Teaching level (0-5): 0=functions, 1=selection, 2=user types, 3=repetition, 4=classes, 5=full")
         .argument::<u8>("LEVEL")
         .parse(|n| Level::from_u8(n).ok_or(format!("invalid level {n}: must be 0-5")))
@@ -35,7 +41,7 @@ fn level_arg() -> impl bpaf::Parser<Level> {
 /// the `PATH`. The option is hidden, since a program has no other backend
 /// without the feature `interpreter`.
 fn backend_arg() -> impl bpaf::Parser<Option<String>> {
-    bpaf::long("backend")
+    bpaf::long(BACKEND)
         .help("Backend the program is for: rustpython or wasmgc")
         .argument::<String>("BACKEND")
         .optional()
@@ -163,14 +169,25 @@ fn cli() -> bpaf::OptionParser<Option<Command>> {
         .footer("Levels: 0=functions, 1=selection, 2=user types, 3=repetition, 4=classes, 5=full")
 }
 
+/// The name of each [`Command`] but `run`, whose line has no arguments of a
+/// program.
+const COMMANDS: [&str; 5] = ["repl", "check", "test", "format", "help"];
+
+/// Returns `true` if `option` of the command line takes the next argument as
+/// its value, `false` otherwise.
+fn takes_a_value(option: &str) -> bool {
+    match option.strip_prefix("--") {
+        Some(long) => long == LEVEL.1 || long == BACKEND,
+        None => option.strip_prefix('-') == Some(LEVEL.0.to_string().as_str()),
+    }
+}
+
 /// Splits the command line of a run at its file, and returns the part up to
 /// the file and the arguments of the program. Every argument after the file
 /// goes to the program, also one that starts with `-`, as in CPython. The
 /// parser would find an option anywhere in the line, so the cut comes
 /// before it. A line of another command, or with no file, stays whole.
 fn split_at_the_file(mut args: Vec<OsString>) -> (Vec<OsString>, Vec<OsString>) {
-    const COMMANDS: [&str; 5] = ["repl", "check", "test", "format", "help"];
-    const WITH_VALUE: [&str; 3] = ["-l", "--level", "--backend"];
     let first = args.first().and_then(|arg| arg.to_str());
     if first.is_some_and(|arg| COMMANDS.contains(&arg)) {
         return (args, Vec::new());
@@ -180,7 +197,7 @@ fn split_at_the_file(mut args: Vec<OsString>) -> (Vec<OsString>, Vec<OsString>) 
         match args.get(i).map(|arg| arg.to_str()) {
             None => return (args, Vec::new()),
             Some(Some("--")) => break i + 1,
-            Some(Some(option)) if WITH_VALUE.contains(&option) => i += 2,
+            Some(Some(option)) if takes_a_value(option) => i += 2,
             Some(Some(option)) if option.starts_with('-') => i += 1,
             Some(_) => break i,
         }
@@ -332,5 +349,47 @@ fn run_command() -> ExitCode {
                 _ => ExitCode::FAILURE,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The name of the command of `args`, a line that the parser takes.
+    fn command_of(args: &[&str]) -> &'static str {
+        let command = cli().run_inner(args).expect("a line that the parser takes");
+        // A new command goes to `COMMANDS` too.
+        match command.expect("a command") {
+            Command::Repl { .. } => "repl",
+            Command::Run { .. } => "run",
+            Command::Check { .. } => "check",
+            Command::Format { .. } => "format",
+            Command::Test { .. } => "test",
+            Command::Help { .. } => "help",
+        }
+    }
+
+    #[test]
+    fn the_parser_has_each_name_of_commands() {
+        for name in COMMANDS {
+            let args = [name, "main.py"];
+            assert_eq!(command_of(&args), name);
+        }
+    }
+
+    #[test]
+    fn a_line_is_cut_after_the_file_and_not_after_a_value() {
+        let cut = |line: &str| {
+            let args = line.split(' ').map(OsString::from).collect();
+            let (_, program) = split_at_the_file(args);
+            program.join(" ".as_ref())
+        };
+        assert_eq!(
+            cut("-l 2 --level 3 --backend wasmgc a.py -l b.py"),
+            "-l b.py"
+        );
+        assert_eq!(cut("run --level=3 a.py b.py"), "b.py");
+        assert_eq!(cut("check a.py b.py"), "");
     }
 }

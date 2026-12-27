@@ -156,22 +156,6 @@ is the rest.
   examples: [{ line, source, want, exc_msg }] } in a crate that both already
   use only if one fits its subject. Otherwise leave the two maps, since the
   compiler turns a forgotten field into an error.
-- **R189**, low, in part, `cli/src/main.rs:172`: `split_at_the_file` repeats by
-  hand the commands and the options with a value that the parser declares.
-  Also: `cli/src/main.rs:173`, `cli/src/main.rs:46`.
-  Seen: COMMANDS and WITH_VALUE in split_at_the_file repeat what Command,
-  level_arg and backend_arg declare, and nothing ties them.
-  the_wasmgc_backend_passes_the_arguments_after_the_file covers the options of
-  today, not a new one. The proposed test through the help does not work: I ran
-  `spython --help` and `spython run --help`, and the hidden `--backend` and the
-  hidden `repl` are in neither, so the test would miss one of the three options
-  and one of the five commands.
-  Proposal: Name the options once: constants for the short and long names of
-  the level and for `backend`, which level_arg, backend_arg and
-  split_at_the_file read. For the commands, a function with an exhaustive match
-  over Command that gives the name of each variant, or at least a comment on
-  Command that the cut reads the list, with a unit test that the parser knows
-  each name of COMMANDS.
 
 ## Tests
 
