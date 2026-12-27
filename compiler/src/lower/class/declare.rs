@@ -27,10 +27,10 @@ use crate::lower::params::{
     MAX_PARAMS, ParamKind, Sig, check_type_params, fill, func_params, params_of,
 };
 use crate::lower::shapes::{
-    Shape, class_info, declared_shape, declares_type_var, expr_shape, function_info, type_text,
+    Shape, class_info, declared_shape, declares_type_var, expr_shape, function_info,
 };
 use crate::lower::special_form::{SpecialForm, is_special, special_form};
-use crate::lower::{Lowering, unsupported, unsupported_as};
+use crate::lower::{Lowering, unsupported};
 
 /// A field that the body of no class annotates, or that an assignment
 /// through an object gives to an attribute of the class, with the type
@@ -487,14 +487,14 @@ impl<'a> Lowering<'a, '_> {
         else {
             return Ok(None);
         };
-        self.rep_of(declared_shape(unit.model, node))
-            .filter(|rep| *rep != Rep::None)
-            .map(Some)
-            .ok_or_else(|| {
+        let rep = (self.rep_of(declared_shape(unit.model, node))).filter(|rep| *rep != Rep::None);
+        match rep {
+            Some(rep) => Ok(Some(rep)),
+            None => self.in_unit(unit, || {
                 let what = "an attribute of a class of this type";
-                unsupported_as(node, what, type_text(unit.model, &*node.annotation))
-                    .in_file(unit.path)
-            })
+                Err(self.unsupported_type_of(node, what, &*node.annotation))
+            }),
+        }
     }
 
     /// Makes the attribute `attr` of an object of `class` a field without a

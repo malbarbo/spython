@@ -825,7 +825,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let ty = (!self.in_prelude())
             .then(|| type_text(self.model(), typed))
             .flatten();
-        unsupported_as(node, what, ty)
+        match ty {
+            Some(ty) => unsupported(node, &format!("{what}: {ty}")),
+            None => unsupported(node, what),
+        }
     }
 
     /// The names of the module that the lowering is in.
@@ -962,15 +965,6 @@ fn is_plain(node: &ast::Expr) -> bool {
             | ast::Expr::NoneLiteral(_)
             | ast::Expr::EllipsisLiteral(_)
     )
-}
-
-/// The refusal of `what` at `node`, with the text of a type after it, when
-/// there is one.
-fn unsupported_as(node: &impl Ranged, what: &str, ty: Option<String>) -> Error {
-    match ty {
-        Some(ty) => unsupported(node, &format!("{what}: {ty}")),
-        None => unsupported(node, what),
-    }
 }
 
 fn unsupported(node: &impl Ranged, what: &str) -> Error {
