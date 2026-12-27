@@ -9,7 +9,9 @@
 //!
 //! The notice of CPython is in `NOTICE`.
 
+use crate::buffer::Buffer;
 use crate::limits::{DIGITS, DIGITS_TEXT_MAX};
+use crate::repr::Decimal;
 
 /// Above this many digits, every float is already round. CPython calls it
 /// `NDIGITS_MAX`.
@@ -49,7 +51,7 @@ pub fn digits(x: f64, mode: i32, n: i32, out: &mut [u8; DIGITS_TEXT_MAX]) -> usi
         1
     } else if mode == 0 {
         let mut buffer = ryu::Buffer::new();
-        let d = crate::Decimal::parse(buffer.format_finite(x.abs()).as_bytes());
+        let d = Decimal::parse(buffer.format_finite(x.abs()).as_bytes());
         for &c in d.digits.iter().take(d.len) {
             text.push(c);
         }
@@ -298,47 +300,6 @@ fn carry(digits: &mut [u8]) {
         } else {
             *c += 1;
             return;
-        }
-    }
-}
-
-struct Buffer<const N: usize> {
-    bytes: [u8; N],
-    len: usize,
-}
-
-impl<const N: usize> Buffer<N> {
-    fn new() -> Self {
-        Buffer {
-            bytes: [0; N],
-            len: 0,
-        }
-    }
-
-    fn push(&mut self, c: u8) {
-        if let Some(slot) = self.bytes.get_mut(self.len) {
-            *slot = c;
-            self.len += 1;
-        }
-    }
-
-    fn bytes(&self) -> &[u8] {
-        self.bytes.get(..self.len).unwrap_or_default()
-    }
-
-    fn bytes_mut(&mut self) -> &mut [u8] {
-        self.bytes.get_mut(..self.len).unwrap_or_default()
-    }
-
-    /// Writes `v` in decimal, with no zero in front.
-    fn decimal(&mut self, v: u32) {
-        let mut power = 1;
-        while power <= v / 10 {
-            power *= 10;
-        }
-        while power > 0 {
-            self.push(b'0' + (v / power % 10) as u8);
-            power /= 10;
         }
     }
 }
