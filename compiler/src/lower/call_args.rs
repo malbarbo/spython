@@ -120,22 +120,6 @@ impl CallArgs {
             .collect()
     }
 
-    /// The arguments that `change` gives for each one, with its parameter,
-    /// in the order of the call.
-    pub(super) fn try_map<E>(
-        mut self,
-        mut change: impl FnMut(usize, Expr) -> Result<Expr, E>,
-    ) -> Result<Self, E> {
-        let mut params = vec![0; self.args.len()];
-        for param in 0..self.places.len() {
-            *params.get_mut(self.place(param)).expect("an argument") = param;
-        }
-        self.args = (params.into_iter().zip(self.args))
-            .map(|(param, arg)| change(param, arg))
-            .collect::<Result<_, _>>()?;
-        Ok(self)
-    }
-
     /// The arguments that `change` gives for all of them, which it takes and
     /// gives in the order of the parameters.
     pub(super) fn try_map_by_param<E>(

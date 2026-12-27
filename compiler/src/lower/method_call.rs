@@ -710,16 +710,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (func, params) = self
             .prelude_for(call, unit, name, &args.reps(), &[])?
             .ok_or_else(|| unsupported(call, &format!("a call of this {what}")))?;
-        let sig = self.funcs.borrow().get(func).clone();
-        let args = args.try_map(|param, value| {
-            let kind = *kinds.get(param).expect("a parameter");
-            sig.params
-                .get(param)
-                .zip(params.0.get(param))
-                .and_then(|(rep, shape)| self.prelude_arg(value, (*rep, shape), kind, call))
-                .ok_or_else(|| unsupported(call, "an argument of this type"))
+        let args = args.try_map_by_param(|by_param| {
+            let count = format!("a call of this {what} with these arguments");
+            self.prelude_args(call, (func, &params.0), (by_param, &kinds), &count)
         })?;
-        Ok(args.call(func, sig.ret, self.call_site(func, call)))
+        let ret = self.funcs.borrow().get(func).ret;
+        Ok(args.call(func, ret, self.call_site(func, call)))
     }
 
     /// The call of the method of `attr` through `receiver`, an object of
