@@ -114,9 +114,9 @@ where
         ),
     ]);
     let environment = EnvironmentOptions {
-        // The version RustPython runs. Without it, ty takes the version of
-        // whatever Python it finds on the machine, and a 3.13 there rejects
-        // an annotation that names a class defined later, which 3.14 runs.
+        // An annotation may name a class defined later, as in 3.14, since no
+        // backend evaluates it. Without a version, ty takes the one of
+        // whatever Python it finds on the machine.
         python_version: Some(RangedValue::cli(SupportedPythonVersion::Py314)),
         ..EnvironmentOptions::default()
     };
@@ -130,7 +130,7 @@ where
     // replace whatever it found, so a failure there does not matter.
     let mut db = ProjectDatabase::use_defaults(metadata, system);
     // Left to itself, ty also looks in `src` and `python` and in the
-    // site-packages of the installation. The interpreter does neither.
+    // site-packages of the installation, where no backend looks.
     let search_paths = SearchPathSettings {
         extra_paths,
         src_roots: roots,

@@ -1,8 +1,9 @@
 // Runs the compiled module that the first argument names, as `wasmtime run`
 // does. The second argument is the first argument of the program, as
 // `--argv0` of wasmtime, and the program gets the rest after it. The module
-// imports `fd_write`, `fd_fdstat_get`, `proc_exit`, `args_get` and `fd_read`
-// from WASI. It needs `--allow-read` and `--allow-env=WASI_TIMES`.
+// imports `fd_write`, `fd_fdstat_get`, `proc_exit`, `args_sizes_get`,
+// `args_get` and `fd_read` from WASI. It needs `--allow-read` and
+// `--allow-env=WASI_TIMES`.
 //
 // An error of V8 ends the run with 1 and a file beside the module, with
 // `.trap` at the end of its name. For a trap that the compiler gives a

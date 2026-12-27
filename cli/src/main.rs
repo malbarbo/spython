@@ -32,8 +32,8 @@ fn level_arg() -> impl bpaf::Parser<Level> {
 /// `cli`, so the parser takes any name.
 ///
 /// `wasmgc` is the compiler to WasmGC, with the module run in the deno on
-/// the `PATH`. The option stays hidden until the compiler covers the
-/// programs of the interpreter.
+/// the `PATH`. The option is hidden, since a program has no other backend
+/// without the feature `interpreter`.
 fn backend_arg() -> impl bpaf::Parser<Option<String>> {
     bpaf::long("backend")
         .help("Backend the program is for: rustpython or wasmgc")

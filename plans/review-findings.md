@@ -285,16 +285,6 @@ is the rest.
 
 ## Comments and docs
 
-- **R191**, low, `engine/src/check.rs:116`: Comments give reasons of the
-  interpreter for code that now serves the compiler, and some are false.
-  Also: `engine/src/spython_lib.rs:1`, `cli/src/main.rs:34`,
-  `engine/src/error.rs:27`, `engine/src/error.rs:77` and 1 more.
-  Proposal: Write the reason of today in each: the annotations follow 3.14 and
-  ty must not take the version of the Python of the machine (check.rs); the
-  checker and the compiler read these sources (spython_lib.rs); the program or
-  the runner wrote the traceback (error.rs, both places); the full list of the
-  imports with args_sizes_get (wasi.ts). In main.rs say what still hides
-  --backend, which the user should confirm, or show the option.
 - **R264**, low, `PENDING.md:43`: PENDING.md lists as open several cases that
   the compiler already runs as CPython.
   Also: `PENDING.md:60`, `PENDING.md:106`, `PENDING.md:150`, `PENDING.md:171`

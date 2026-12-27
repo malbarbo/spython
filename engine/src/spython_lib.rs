@@ -1,10 +1,10 @@
 //! Embedded copy of `lib/spython/*.py`, the prelude of the compiler and the
-//! stubs of the native modules, so ty's resolver can see them at type-check
-//! time. The frozen RustPython bytecode handles runtime; these embedded
-//! sources are only consumed by the type checker.
+//! stubs of the native modules, so ty's resolver can see them. The compiler
+//! reads the prelude from the database of the checker, and RustPython runs
+//! its own frozen copy of `lib/spython`.
 //!
-//! They are written to a `_spython_lib/` directory under whatever root the
-//! caller provides, then that directory is added to ty's `extra-paths`.
+//! They are written to a `_spython_lib/` directory in memory, which is added
+//! to ty's `extra-paths`.
 
 use ruff_db::system::{MemoryFileSystem, SystemPath};
 

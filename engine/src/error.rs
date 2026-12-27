@@ -25,8 +25,8 @@ pub enum SpythonError {
     /// prints them.
     TypeErrors(Box<TypeErrors>),
 
-    /// A program that raised, and whose traceback the interpreter printed as
-    /// it did, with its exit code.
+    /// A program that raised, and whose traceback it or its runner already
+    /// printed, with its exit code.
     ProgramFailed(NonZeroU8),
 
     /// Doctests that failed, and said so as they ran.
@@ -81,8 +81,8 @@ pub fn show_error(err: &SpythonError) {
             print_type_errors(&errors.db, &errors.diagnostics, color_stderr())
         }
         SpythonError::Other(err) => eprintln!("spython: {err}"),
-        // Whoever failed already said so: the interpreter printed the
-        // traceback, and the doctest runner printed its own count.
+        // Whoever failed already said so: the program or its runner printed
+        // the traceback, and the doctests printed their own count.
         SpythonError::ProgramFailed(_) | SpythonError::TestsFailed => (),
     }
 }
