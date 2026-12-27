@@ -807,6 +807,61 @@ fn index_and_remove_of_a_missing_item_raise_value_error() {
     }
 }
 
+/// The search goes on over the items that an `__eq__` puts in the list, up to
+/// the `stop` of `index`, which may be after the end.
+#[test]
+fn a_search_sees_the_items_that_a_comparison_appends() {
+    same_as_cpython(
+        "a_search_sees_the_items_that_a_comparison_appends",
+        indoc! {"
+            from typing import Sequence
+
+
+            class A:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __eq__(self, other: object) -> bool:
+                    if len(xs) < 3:
+                        xs.append(A(len(xs) + 1))
+                    return isinstance(other, A) and self.n == other.n
+
+
+            def fresh() -> list[A]:
+                xs.clear()
+                xs.append(A(1))
+                return xs
+
+
+            def as_sequence() -> Sequence[A]:
+                return fresh()
+
+
+            def show(stop: int) -> None:
+                try:
+                    print(stop, fresh().index(A(3), 0, stop))
+                except ValueError:
+                    print(stop, 'no')
+                try:
+                    print(stop, as_sequence().index(A(3), 0, stop))
+                except ValueError:
+                    print(stop, 'no')
+
+
+            xs: list[A] = []
+            print(A(3) in fresh(), len(xs))
+            print(A(4) in fresh(), len(xs))
+            print(A(3) in as_sequence(), len(xs))
+            print(fresh().index(A(3)), fresh().index(A(2), 0), as_sequence().index(A(3)))
+            print(fresh().count(A(3)))
+            fresh().remove(A(3))
+            print([x.n for x in xs])
+            for stop in [-5, -1, 0, 1, 2, 3, 100]:
+                show(stop)
+        "},
+    );
+}
+
 /// The `__eq__` that finds the item of `remove` may leave the list shorter.
 #[test]
 fn remove_of_an_item_whose_eq_shortens_the_list() {

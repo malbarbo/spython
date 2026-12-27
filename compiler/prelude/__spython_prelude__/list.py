@@ -78,7 +78,7 @@ class List[T]:
     def __contains__(self, x: T) -> bool:
         """Returns `True` if an item is equal to `x`, `False` otherwise. The comparison has the
         item on the left. An item that is `x` itself is equal to it without the comparison."""
-        return find_item(self, x, 0, self.length) >= 0
+        return find_item(self, x, None, None) >= 0
 
     def __add__(self, other: List[T]) -> List[T]:
         """A new list with the items of `self` and then the items of `other`."""
@@ -202,8 +202,7 @@ class List[T]:
     def index(self, x: T, start: int | None = None, stop: int | None = None) -> int:
         """The index of the first item equal to `x`, between `start` and `stop`, which go from the
         end when they are negative."""
-        n = self.length
-        i = find_item(self, x, slice_start(start, n), slice_end(stop, n))
+        i = find_item(self, x, start, stop)
         if i < 0:
             raise ValueError(repr(x) + " is not in list")
         return i
@@ -213,12 +212,11 @@ class List[T]:
 
     def contains_object(self, x: object) -> bool:
         """`x in self`, for an `x` outside the type of the items, which a `Sequence` gives."""
-        return find_item(self, x, 0, self.length) >= 0
+        return find_item(self, x, None, None) >= 0
 
     def index_object(self, x: object, start: int | None, stop: int | None) -> int:
         """`index`, for an `x` outside the type of the items, which a `Sequence` gives."""
-        n = self.length
-        i = find_item(self, x, slice_start(start, n), slice_end(stop, n))
+        i = find_item(self, x, start, stop)
         if i < 0:
             raise ValueError(repr(x) + " is not in list")
         return i
@@ -229,7 +227,7 @@ class List[T]:
 
     def remove(self, x: T) -> None:
         """Removes the first item equal to `x`."""
-        i = find_item(self, x, 0, self.length)
+        i = find_item(self, x, None, None)
         if i < 0:
             raise ValueError("list.remove(x): x not in list")
         # The comparison may have shortened the list, and CPython deletes a slice of it.
@@ -266,11 +264,14 @@ def concat_into[T, U](zs: List[T | U], xs: List[T], ys: List[U]) -> None:
     zs.length = n + m
 
 
-def find_item[T, U](xs: List[T], x: U, start: int, last: int) -> int:
-    """The index of the first item of `xs` equal to `x`, from `start` up to `last`, or -1. The
-    comparison has the item on the left, and a comparison that shortens `xs` ends the search
-    sooner."""
-    i = start
+def find_item[T, U](xs: List[T], x: U, start: int | None, stop: int | None) -> int:
+    """The index of the first item of `xs` equal to `x`, from `start` up to `stop`, which go from
+    the end when they are negative, or -1. The comparison has the item on the left. One that
+    shortens `xs` ends the search sooner, and the search goes on over the items that one puts in
+    `xs`, so a `stop` after the end stays there."""
+    n = xs.length
+    i = slice_start(start, n)
+    last = 1073741823 if stop is None else stop + n if stop < 0 else stop
     while i < last and i < xs.length:
         y = array_get(xs.items, i)
         if same(y, x) or y == x:
