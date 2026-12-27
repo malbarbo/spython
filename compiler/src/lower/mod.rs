@@ -2566,8 +2566,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         unit.name_file(self.in_context(unit, Vec::new(), Vec::new(), f))
     }
 
-    /// Runs `f` in the context of [`Self::context_in`]. The code that asked
-    /// for it may raise if `f` may.
+    /// Runs `f` in the context of [`Self::context_in`].
     fn in_context<T>(
         &self,
         unit: &'a Unit<'a, 'db>,
@@ -2575,11 +2574,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         ops: Vec<(String, Op)>,
         f: impl FnOnce() -> T,
     ) -> T {
-        let (value, context) = self.entering(self.context_in(unit, types, ops), f);
-        if context.raises.get() {
-            self.context.raises.set(true);
-        }
-        value
+        self.entering(self.context_in(unit, types, ops), f).0
     }
 
     fn func_of(&self, sig: &Sig<'a, 'db>) -> Result<Func, Error> {
