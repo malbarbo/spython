@@ -137,22 +137,9 @@ pub(crate) struct Reprs {
     empty_fields: Vec<Vec<(ValType, Option<Absent>)>>,
     /// The global of each member of each class, which `_start` fills.
     members: Vec<Vec<GlobalIdx>>,
-    /// The function that gives the `str` of an object of each class, when
-    /// the program writes one.
-    class_strs: Vec<Option<FuncIdx>>,
-    /// The function that gives the `repr` of an object of each class, and
-    /// the one that gives the `repr` of a `str`, when the program gives the
-    /// `repr` of a value of a union.
-    class_reprs: Vec<Option<FuncIdx>>,
-    str_repr: Option<FuncIdx>,
-    /// As [`Program::func_repr`](crate::ir::Program::func_repr).
-    func_repr: Option<FuncIdx>,
-    /// The `__eq__` of each copy of a generic class of the prelude, which
-    /// takes the object and a uniform value.
-    copy_eqs: Vec<(ClassId, FuncIdx)>,
-    /// The function that tells whether a tuple of each class of a tuple is
-    /// equal to a uniform value.
-    tuple_eqs: Vec<(ClassId, FuncIdx)>,
+    /// The functions of the program that the module calls, once
+    /// [`Self::link`] takes them.
+    funcs: Option<LinkedFuncs>,
     /// The rep of the items of each type of array.
     array_items: Vec<Rep>,
     /// The struct of a node of the stack of the objects whose `repr` runs,
@@ -171,6 +158,27 @@ pub(crate) struct Reprs {
     /// The type of the field of each default of each type of function,
     /// from the last parameter to the first.
     func_defaults: Vec<Vec<ValType>>,
+}
+
+/// The functions of the program that the module calls for a value whose
+/// type it finds when it runs.
+pub(crate) struct LinkedFuncs {
+    /// The function that gives the `str` of an object of each class, when
+    /// the program writes one.
+    pub class_str: Vec<Option<FuncIdx>>,
+    /// The function that gives the `repr` of an object of each class, and
+    /// the one that gives the `repr` of a `str`, when the program gives the
+    /// `repr` of a value of a union.
+    pub class_repr: Vec<Option<FuncIdx>>,
+    pub str_repr: Option<FuncIdx>,
+    /// As [`Program::func_repr`](crate::ir::Program::func_repr).
+    pub func_repr: Option<FuncIdx>,
+    /// The `__eq__` of each copy of a generic class of the prelude, which
+    /// takes the object and a uniform value.
+    pub copy_eqs: Vec<(ClassId, FuncIdx)>,
+    /// The function that tells whether a tuple of each class of a tuple is
+    /// equal to a uniform value.
+    pub tuple_eqs: Vec<(ClassId, FuncIdx)>,
 }
 
 /// The place in `funcs` of the type of a function of `funcs` with another
@@ -265,13 +273,8 @@ impl Reprs {
             exc,
             layout,
             members: Vec::new(),
-            class_strs: Vec::new(),
-            class_reprs: Vec::new(),
             empty_fields: Vec::new(),
-            str_repr: None,
-            func_repr: None,
-            copy_eqs: Vec::new(),
-            tuple_eqs: Vec::new(),
+            funcs: None,
             array_items: arrays.iter().map(|array| array.item).collect(),
             repr_stack: None,
             cells: cells.to_vec(),
@@ -624,37 +627,9 @@ impl Reprs {
         }
     }
 
-    /// Takes the function that gives the `str` of an object of each class,
-    /// for the classes whose objects the program writes.
-    pub fn set_class_strs(&mut self, strs: Vec<Option<FuncIdx>>) {
-        self.class_strs = strs;
-    }
-
-    /// Takes the function that gives the `repr` of an object of each class,
-    /// and the one that gives the `repr` of a `str`, for a program that
-    /// gives the `repr` of a value of a union, and the one for a function
-    /// of the builtins.
-    pub fn set_reprs(
-        &mut self,
-        classes: Vec<Option<FuncIdx>>,
-        str: Option<FuncIdx>,
-        func: Option<FuncIdx>,
-    ) {
-        self.func_repr = func;
-        self.class_reprs = classes;
-        self.str_repr = str;
-    }
-
-    /// Takes the `__eq__` of each copy of a generic class of the prelude
-    /// whose objects the program makes.
-    pub fn set_copy_eqs(&mut self, eqs: Vec<(ClassId, FuncIdx)>) {
-        self.copy_eqs = eqs;
-    }
-
-    /// Sets the function that tells whether a tuple of each class of a
-    /// tuple is equal to a uniform value.
-    pub fn set_tuple_eqs(&mut self, eqs: Vec<(ClassId, FuncIdx)>) {
-        self.tuple_eqs = eqs;
+    /// The functions that [`Self::link`] took.
+    fn funcs(&self) -> &LinkedFuncs {
+        self.funcs.as_ref().expect("the functions of the program")
     }
 
     /// The function of `which`, which the module gets at the first use.
@@ -720,9 +695,13 @@ impl Reprs {
         self.add_uniform_dispatch(m, &results, classes, |reprs, m, f, rep| match rep {
             Rep::None => reprs.str.literal(m, f, "None"),
             Rep::Str => {
-                f.ins().call(reprs.str_repr.expect("the repr of a str"));
+                f.ins()
+                    .call(reprs.funcs().str_repr.expect("the repr of a str"));
             }
-            Rep::Object(class) => match reprs.class_reprs.get(class.index()).copied().flatten() {
+            Rep::Object(class) => match (reprs.funcs().class_repr.get(class.index()))
+                .copied()
+                .flatten()
+            {
                 Some(repr) => {
                     f.ins().call(repr);
                 }
@@ -788,7 +767,7 @@ impl Reprs {
             f.ins().return_();
         });
         // A function of the builtins has a `repr` without an address.
-        if let Some(repr) = self.func_repr {
+        if let Some(repr) = self.funcs().func_repr {
             let found = f.local(self.str.val_type(true));
             f.ins().local_get(value).call(repr).local_tee(found);
             f.ins().ref_is_null().i32_eqz();
@@ -1708,16 +1687,18 @@ impl Reprs {
         self.exc.raise(m, &mut self.str, f, message);
     }
 
-    /// Defines the functions that read the struct of an exception, with the
-    /// classes and the functions of `exceptions.py` that `raising` names.
-    /// `index` gives the index of a function of the program.
-    pub fn link_exceptions(
+    /// Takes `funcs`, and defines the functions that read the struct of an
+    /// exception, with the classes and the functions of `exceptions.py` that
+    /// `raising` names. `index` gives the index of a function of the program.
+    pub fn link(
         &mut self,
         m: &mut ModuleState,
         host: &Host,
+        funcs: LinkedFuncs,
         raising: &Raising,
         index: impl Fn(FuncId) -> FuncIdx,
     ) {
+        self.funcs = Some(funcs);
         let place = |field| self.layout.header_place(Some(raising.root), field);
         let raisable = Raisable {
             ty: self.layout.class(raising.root),
@@ -2650,7 +2631,8 @@ impl Reprs {
 
     /// The function that gives the `str` of an object of `class`.
     fn class_str(&self, class: ClassId) -> FuncIdx {
-        self.class_strs
+        self.funcs()
+            .class_str
             .get(class.index())
             .copied()
             .flatten()
@@ -2736,11 +2718,11 @@ impl Reprs {
     /// order. Two `str`s compare by their code points. `None` is equal to
     /// `None` alone, and a number and a `str` have no order. Two objects of
     /// a copy, and a tuple and any value, go to the functions of
-    /// [`Self::set_copy_eqs`] and of [`Self::set_tuple_eqs`], and two
-    /// functions to the one of [`Self::add_func_eq`], which find whether
-    /// they are equal. Any other object is equal to itself alone. The checker
-    /// rejects an order between values without one, so only `==` and `!=`
-    /// see a 2 that is not a NaN.
+    /// [`LinkedFuncs`], and two functions to the one of
+    /// [`Self::add_func_eq`], which find whether they are equal. Any other
+    /// object is equal to itself alone. The checker rejects an order
+    /// between values without one, so only `==` and `!=` see a 2 that is
+    /// not a NaN.
     fn add_compare_uniform(&mut self, m: &mut ModuleState) -> FuncIdx {
         let uniform = UNIFORM;
         let ty = m.func_type(&[uniform, uniform], &[ValType::I32]);
@@ -2786,10 +2768,15 @@ impl Reprs {
         f.free(strs);
         // Two objects of a copy, as two `dict`s of the same types, compare
         // with the `__eq__` of the copy.
-        let classes: Vec<ClassId> = self.copy_eqs.iter().map(|(class, _)| *class).collect();
+        let classes: Vec<ClassId> = self
+            .funcs()
+            .copy_eqs
+            .iter()
+            .map(|(class, _)| *class)
+            .collect();
         let id = self.uniform_id(&mut f, a);
         self.same_class(&mut f, (id, b), &classes, &mut |f, i| {
-            let (class, eq) = *self.copy_eqs.get(i).expect("a class of an arm");
+            let (class, eq) = *self.funcs().copy_eqs.get(i).expect("a class of an arm");
             f.ins().local_get(a);
             dispatch::as_exact(f, &self.layout, class);
             f.ins()
@@ -2804,9 +2791,9 @@ impl Reprs {
         // another class with the same items is equal to it.
         f.ins().local_get(id);
         f.free(id);
-        let ids = (self.layout).ids_of(self.tuple_eqs.iter().map(|(class, _)| *class));
+        let ids = (self.layout).ids_of(self.funcs().tuple_eqs.iter().map(|(class, _)| *class));
         dispatch::by_id(&mut f, &ids, false, &mut |f, i| {
-            let (class, eq) = *self.tuple_eqs.get(i).expect("a class of an arm");
+            let (class, eq) = *self.funcs().tuple_eqs.get(i).expect("a class of an arm");
             f.ins().local_get(a);
             dispatch::as_exact(f, &self.layout, class);
             f.ins()
@@ -2898,7 +2885,7 @@ impl Reprs {
     /// of the union.
     fn str_classes(&self) -> Vec<ClassId> {
         (0..self.layout.classes())
-            .filter(|&i| self.class_strs.get(i).copied().flatten().is_some())
+            .filter(|&i| self.funcs().class_str.get(i).copied().flatten().is_some())
             .map(ClassId::new)
             .collect()
     }

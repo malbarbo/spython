@@ -213,15 +213,6 @@ is the rest.
   str_set and float_digits, use temporaries as str_slice does. If the extra
   locals are not wanted before the variant exists, keep a comment there that
   names the assumption.
-- **R123**, low, `compiler/src/emit/repr/mod.rs:649`: Reprs can be used before
-  it is linked, and a table that nobody set reads as an empty one.
-  Also: `compiler/src/emit/repr/mod.rs:657`,
-  `compiler/src/emit/repr/mod.rs:670`, `compiler/src/emit/repr/mod.rs:676`,
-  `compiler/src/emit/repr/mod.rs:1778` and 3 more.
-  Proposal: One struct with the tables, built whole in emit/mod.rs and given to
-  one `link` with the data of the exceptions. Reprs keeps it in an Option read
-  by an accessor that expects it. func_repr and str_repr stay Option inside it,
-  since a program may have none.
 - **R127**, low, `compiler/src/emit/repr/mod.rs:51`: How an optional field
   shows that it has no value is decided in needs_flag and again in mark_absent,
   and None in a place means three things.

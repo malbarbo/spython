@@ -16,12 +16,12 @@ use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
     Binding, Capture, Captured, CellStart, Check, ClassId, CmpOp, Expr, Func, FuncCode, FuncId,
     FuncTypeId, ImportId, Link, LogicOp, MachineOp, MinMaxOp, ModuleId, Place, Program, Rep, Role,
-    Site, SiteId, Spread, Stmt, Tolerance, Undefined, ValueKind, Var, VarId,
+    Site, SiteId, Spread, Stmt, Tolerance, Undefined, UserClass, ValueKind, Var, VarId,
 };
 use generator::Generator;
 use layout::HeaderField;
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Ins, Label, LocalIdx, ModuleState, TypeIdx};
-use repr::{Reprs, Types};
+use repr::{LinkedFuncs, Reprs, Types};
 use runtime::exc::{CAUGHT, STRUCT, Try};
 use runtime::host::Host;
 
@@ -132,13 +132,11 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
         .into_iter()
         .map(|slots| slots.expect("the slots of each function"))
         .collect();
-    let index = |func: Option<FuncId>| {
-        func.map(|func| {
-            funcs
-                .get(func.index())
-                .expect("a function of the program")
-                .index
-        })
+    let index = |func: FuncId| {
+        funcs
+            .get(func.index())
+            .expect("a function of the program")
+            .index
     };
     debug_assert!(
         (program.raising.exit).is_none_or(|(_, code)| {
@@ -147,41 +145,25 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
         }),
         "exit_code gives its tuple as values of the wasm"
     );
-    reprs.link_exceptions(&mut m, &host, &program.raising, |func| {
-        index(Some(func)).expect("a function")
-    });
-    reprs.set_class_strs(
-        program
-            .classes
-            .iter()
-            .map(|class| index(class.str))
-            .collect(),
-    );
-    reprs.set_reprs(
-        program
-            .classes
-            .iter()
-            .map(|class| index(class.repr))
-            .collect(),
-        index(program.str_repr),
-        index(program.func_repr),
-    );
-    reprs.set_copy_eqs(
-        program
-            .classes
-            .iter()
-            .enumerate()
-            .filter_map(|(i, class)| Some((ClassId::new(i), index(class.copy_eq)?)))
-            .collect(),
-    );
-    reprs.set_tuple_eqs(
-        program
-            .classes
-            .iter()
-            .enumerate()
-            .filter_map(|(i, class)| Some((ClassId::new(i), index(class.tuple_eq)?)))
-            .collect(),
-    );
+    let of_classes = |func: fn(&UserClass) -> Option<FuncId>| -> Vec<Option<FuncIdx>> {
+        (program.classes.iter())
+            .map(|class| func(class).map(index))
+            .collect()
+    };
+    let eqs = |func: fn(&UserClass) -> Option<FuncId>| -> Vec<(ClassId, FuncIdx)> {
+        (of_classes(func).into_iter().enumerate())
+            .filter_map(|(i, func)| Some((ClassId::new(i), func?)))
+            .collect()
+    };
+    let linked = LinkedFuncs {
+        class_str: of_classes(|class| class.str),
+        class_repr: of_classes(|class| class.repr),
+        str_repr: program.str_repr.map(index),
+        func_repr: program.func_repr.map(index),
+        copy_eqs: eqs(|class| class.copy_eq),
+        tuple_eqs: eqs(|class| class.tuple_eq),
+    };
+    reprs.link(&mut m, &host, linked, &program.raising, index);
     // The flag of each name that an import binds, as the flag of a `def`.
     let imports = program
         .imports
