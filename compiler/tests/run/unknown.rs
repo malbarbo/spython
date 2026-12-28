@@ -77,6 +77,15 @@ fn the_next_of_an_unknown_iterator_is_a_value_with_its_object() {
     );
 }
 
+/// Asserts that `source` prints `stdout`, then stops since the compiler
+/// does not support `what`.
+fn stops_with(name: &str, source: &str, stdout: &str, what: &str) {
+    let main = write_files(name, &[("main.py", source)]);
+    let module = compile_file_with(&main, &LINTS).expect("the program to compile");
+    let limit = format!("the wasmgc backend does not support {what}");
+    stops_with_limit(&run_module(name, &module), stdout, "", &limit);
+}
+
 /// Asserts that `print` of `f(value)`, where `f` returns `result` of its
 /// `x`, stops with `limit`.
 fn stops_at(name: &str, (result, value): (&str, &str), limit: &str) {
@@ -89,10 +98,7 @@ fn stops_at(name: &str, (result, value): (&str, &str), limit: &str) {
 
         print(f({value}))
     "};
-    let main = write_files(name, &[("main.py", &source)]);
-    let module = compile_file_with(&main, &LINTS).expect("the program to compile");
-    let limit = format!("the wasmgc backend does not support {limit}");
-    stops_with_limit(&run_module(name, &module), "", "", &limit);
+    stops_with(name, &source, "", limit);
 }
 
 #[test]
@@ -104,6 +110,8 @@ fn an_unknown_value_of_another_type_stops_the_program() {
     stops_at("the_self_of_an_int", ("x.__self__", "3"), object);
     stops_at("the_self_of_a_lambda", ("x.__self__", "lambda: 3"), object);
 }
+
+const CLOSES: &str = "a yield from over an iterator with a close";
 
 const CLOSED: &str = indoc! {"
     from typing import Iterator
@@ -165,10 +173,7 @@ fn a_yield_from_looks_for_a_close_in_the_iterator() {
 
         print(next(f(Other())))
     "};
-    let main = write_files(name, &[("main.py", &source)]);
-    let module = compile_file_with(&main, &LINTS).expect("the program to compile");
-    let limit = "the wasmgc backend does not support a yield from over an iterator with a close";
-    stops_with_limit(&run_module(name, &module), "", "", limit);
+    stops_with(name, &source, "", CLOSES);
 }
 
 /// The library goes over an unknown value, so a class of the program with a
@@ -181,10 +186,7 @@ fn an_iterator_with_a_close_stops_a_yield_from_when_it_gets_there() {
     );
     let name = "an_iterator_with_a_close_in_a_yield_from";
     let source = format!("{CLOSED}print(next(f(iter([1]))))\nprint(next(f(Closed())))\n");
-    let main = write_files(name, &[("main.py", &source)]);
-    let module = compile_file_with(&main, &LINTS).expect("the program to compile");
-    let limit = "the wasmgc backend does not support a yield from over an iterator with a close";
-    stops_with_limit(&run_module(name, &module), "1\n", "", limit);
+    stops_with(name, &source, "1\n", CLOSES);
 }
 
 #[test]

@@ -6,20 +6,27 @@ use std::process::Output;
 use indoc::indoc;
 
 use super::{
-    assert_runs_to_the_end, assert_same, compile_file_with, python, run_module,
+    assert_fails, assert_runs_to_the_end, assert_same, compile_file_with, python, run_module,
     same_as_cpython_files, stops_with, succeeds_as_cpython, write_files,
 };
 
 /// Asserts that the compiled `source` ends with the error of CPython.
 fn fails_as_cpython(name: &str, source: &str) {
     let theirs = same_as_cpython_files(name, &[("main.py", source)]);
-    assert!(!theirs.status.success(), "CPython runs to the end");
+    assert_fails(&theirs);
 }
 
 /// The modules in C of CPython, which it reads from here, so it runs the
-/// Python of `bisect` and of `heapq`, the one that the compiler has.
-const NO_BISECT: (&str, &str) = ("_bisect.py", "raise ImportError('no C here')\n");
-const NO_HEAPQ: (&str, &str) = ("_heapq.py", NO_BISECT.1);
+/// Python of the library, the one that the compiler has.
+const NO_C: [(&str, &str); 2] = [("_bisect.py", NO_MODULE), ("_heapq.py", NO_MODULE)];
+const NO_MODULE: &str = "raise ImportError('no C here')\n";
+
+/// Asserts that `source` gives the result of the Python of the library of
+/// CPython, and gives the output.
+fn runs_as_the_python_of_cpython(name: &str, source: &str) -> Output {
+    let [bisect, heapq] = NO_C;
+    same_as_cpython_files(name, &[("main.py", source), bisect, heapq])
+}
 
 /// The tests of CPython in `source`, a file of `tests/library`, pass in
 /// CPython and in the compiled program.
@@ -38,12 +45,13 @@ fn the_tests_of_cpython_pass(name: &str, source: &str) {
             tests.push(format!("{class}.test_{test} ok"));
         }
     }
+    let [bisect, heapq] = NO_C;
     let files = [
         ("main.py", source),
         ("unittest.py", include_str!("../library/unittest.py")),
         ("random.py", include_str!("../library/random.py")),
-        NO_BISECT,
-        NO_HEAPQ,
+        bisect,
+        heapq,
     ];
     let main = write_files(name, &files);
     let theirs = python(&main);
@@ -103,15 +111,9 @@ fn the_tests_of_textwrap_pass() {
     );
 }
 
-/// The program in `source` runs as in CPython with the Python of `bisect`,
-/// whose C takes a `hi` of -1 as the length and has no frame.
-fn runs_as_the_python_of_bisect(name: &str, source: &str) -> Output {
-    same_as_cpython_files(name, &[("main.py", source), NO_BISECT])
-}
-
 #[test]
 fn bisect_searches_and_inserts_as_cpython() {
-    let theirs = runs_as_the_python_of_bisect(
+    let theirs = runs_as_the_python_of_cpython(
         "bisect_searches_and_inserts_as_cpython",
         indoc! {"
             import bisect
@@ -165,7 +167,7 @@ fn bisect_searches_and_inserts_as_cpython() {
 /// no sequence of `bisect`.
 #[test]
 fn bisect_goes_in_a_program_with_an_enum() {
-    let theirs = runs_as_the_python_of_bisect(
+    let theirs = runs_as_the_python_of_cpython(
         "bisect_goes_in_a_program_with_an_enum",
         indoc! {"
             from bisect import bisect_left
@@ -191,7 +193,7 @@ fn bisect_goes_in_a_program_with_an_enum() {
 /// `None`, which the checker refuses.
 #[test]
 fn bisect_of_a_class_without_a_length() {
-    let theirs = runs_as_the_python_of_bisect(
+    let theirs = runs_as_the_python_of_cpython(
         "bisect_of_a_class_without_a_length",
         indoc! {"
             from bisect import bisect_left
@@ -215,11 +217,11 @@ fn an_error_in_bisect_has_the_frames_of_the_file() {
         ("order", "bisect.insort(['a'], 3)"),
         ("index", "bisect.bisect([1], 3, hi=5)"),
     ] {
-        let theirs = runs_as_the_python_of_bisect(
+        let theirs = runs_as_the_python_of_cpython(
             &format!("an_error_in_bisect_has_the_frames_of_the_file_{name}"),
             &format!("import bisect\n\n{call}\n"),
         );
-        assert!(!theirs.status.success(), "CPython runs to the end");
+        assert_fails(&theirs);
     }
 }
 
@@ -371,18 +373,12 @@ fn an_error_in_graphlib_has_the_frames_of_the_file() {
             "},
         )],
     );
-    assert!(!theirs.status.success(), "CPython runs to the end");
-}
-
-/// The program in `source` runs as in CPython with the Python of `heapq`,
-/// whose C has other messages and no frame.
-fn runs_as_the_python_of_heapq(name: &str, source: &str) -> Output {
-    same_as_cpython_files(name, &[("main.py", source), NO_HEAPQ])
+    assert_fails(&theirs);
 }
 
 #[test]
 fn heapq_sorts_and_merges_as_cpython() {
-    let theirs = runs_as_the_python_of_heapq(
+    let theirs = runs_as_the_python_of_cpython(
         "heapq_sorts_and_merges_as_cpython",
         indoc! {r#"
             import heapq
@@ -475,7 +471,7 @@ fn heapq_sorts_and_merges_as_cpython() {
 
 #[test]
 fn heapq_orders_the_objects_of_a_program() {
-    let theirs = runs_as_the_python_of_heapq(
+    let theirs = runs_as_the_python_of_cpython(
         "heapq_orders_the_objects_of_a_program",
         indoc! {r#"
             import heapq
@@ -572,7 +568,7 @@ fn heapq_orders_the_objects_of_a_program() {
 /// `__gt__` alone.
 #[test]
 fn a_key_of_heapq_gives_a_value_with_gt_alone() {
-    let theirs = runs_as_the_python_of_heapq(
+    let theirs = runs_as_the_python_of_cpython(
         "a_key_of_heapq_gives_a_value_with_gt_alone",
         indoc! {"
             import heapq
@@ -599,7 +595,7 @@ fn a_key_of_heapq_gives_a_value_with_gt_alone() {
 /// stops the program there.
 #[test]
 fn heapq_goes_in_a_program_with_an_iterator_with_a_close() {
-    let theirs = runs_as_the_python_of_heapq(
+    let theirs = runs_as_the_python_of_cpython(
         "heapq_goes_in_a_program_with_an_iterator_with_a_close",
         indoc! {"
             import heapq
@@ -644,11 +640,11 @@ fn an_error_in_heapq_has_the_frames_of_the_file() {
         ("next", "list(heapq.merge([1, 2, 3], (1 // x for x in xs)))"),
         ("rest", "list(heapq.merge([1], (2 // x for x in xs)))"),
     ] {
-        let theirs = runs_as_the_python_of_heapq(
+        let theirs = runs_as_the_python_of_cpython(
             &format!("an_error_in_heapq_has_the_frames_of_the_file_{name}"),
             &format!("import heapq\n\nxs = [1, 0, 2]\nprint({call})\n"),
         );
-        assert!(!theirs.status.success(), "CPython runs to the end");
+        assert_fails(&theirs);
     }
 }
 

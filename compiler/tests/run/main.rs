@@ -603,6 +603,12 @@ fn assert_runs_to_the_end(theirs: &Output) {
     assert!(theirs.status.success(), "CPython: {stderr}");
 }
 
+/// Asserts that CPython ends a program, whose output is `theirs`, with an
+/// error.
+fn assert_fails(theirs: &Output) {
+    assert!(!theirs.status.success(), "CPython runs to the end");
+}
+
 /// [`same_as_cpython`] with CPython 3.14, as [`python_314_command`] says.
 fn same_as_cpython_314(name: &str, source: &str) {
     let (file, module) = written(name, source);
