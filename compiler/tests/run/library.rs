@@ -1,6 +1,8 @@
 //! The modules of the library that the compiler compiles from the Python of
 //! CPython.
 
+use std::process::Output;
+
 use indoc::indoc;
 
 use super::{
@@ -34,6 +36,7 @@ fn the_tests_of_cpython_pass(name: &str, source: &str) {
     let files = [
         ("main.py", source),
         ("unittest.py", include_str!("../library/unittest.py")),
+        ("random.py", include_str!("../library/random.py")),
     ];
     let main = write_files(name, &files);
     let theirs = python(&main);
@@ -43,6 +46,14 @@ fn the_tests_of_cpython_pass(name: &str, source: &str) {
     let module = compile_file_with(&main, &["missing-attribute-annotation"])
         .expect("the program to compile");
     assert_same(&run_module(name, &module), &theirs);
+}
+
+#[test]
+fn the_tests_of_bisect_pass() {
+    the_tests_of_cpython_pass(
+        "the_tests_of_bisect_pass",
+        include_str!("../library/test_bisect.py"),
+    );
 }
 
 #[test]
@@ -67,6 +78,101 @@ fn the_tests_of_textwrap_pass() {
         "the_tests_of_textwrap_pass",
         include_str!("../library/test_textwrap.py"),
     );
+}
+
+/// The program in `source` runs as in CPython with the Python of `bisect`,
+/// whose C takes a `hi` of -1 as the length and has no frame.
+fn runs_as_the_python_of_bisect(name: &str, source: &str) -> Output {
+    let no_c = ("_bisect.py", "raise ImportError('no C here')\n");
+    same_as_cpython_files(name, &[("main.py", source), no_c])
+}
+
+#[test]
+fn bisect_searches_and_inserts_as_cpython() {
+    let theirs = runs_as_the_python_of_bisect(
+        "bisect_searches_and_inserts_as_cpython",
+        indoc! {"
+            import bisect
+            from bisect import bisect_left, bisect_right, insort_left, insort_right
+
+
+            class GetOnly:
+                def __getitem__(self, i: int) -> int:
+                    return 10
+
+
+            print(bisect_left(GetOnly(), 7, 0, 100), bisect_right(GetOnly(), 7, hi=5))
+
+
+            class G:
+                def __init__(self, val: int) -> None:
+                    self.val = val
+
+                def __gt__(self, other: 'G') -> bool:
+                    return self.val > other.val
+
+
+            gs = [G(i) for i in range(100)]
+            print(bisect_left(gs, G(40)), bisect_right(gs, G(40)))
+            insort_left(gs, G(3))
+            print([g.val for g in gs][:6])
+            for f in (insort_left, insort_right):
+                f(gs, G(5))
+            print(len(gs))
+
+            data = [10, 20, 30, 40, 50]
+            print(bisect.bisect(a=data, x=25, lo=1, hi=3))
+            bisect.insort(a=data, x=25, lo=1, hi=3)
+            bisect.insort_left(a=data, x=25, lo=1, hi=3)
+            print(data, bisect.bisect == bisect.bisect_right)
+            print(bisect.bisect_left([1, 2, 3], 5, 0, -1))
+            target: list[int] = []
+            for x in [3, -2, 5, -9, 1]:
+                bisect.insort_left(target, x, key=abs)
+            print(target)
+            ds = [{'a': 1}, {'a': 3}]
+            bisect.insort_right(ds, {'a': 2}, key=lambda d: d['a'])
+            print(ds, bisect.bisect_left('abd', 'c'), bisect.bisect_left(range(0, 100, 7), 50), bisect.bisect((1, 2), 1.5))
+            print(bisect.bisect_left([(1, 'a'), (2, 'b')], (2, 'a')))
+        "},
+    );
+    assert_runs_to_the_end(&theirs);
+}
+
+/// `bisect` reads the length of a class that has none only when `hi` is
+/// `None`, which the checker refuses.
+#[test]
+fn bisect_of_a_class_without_a_length() {
+    let theirs = runs_as_the_python_of_bisect(
+        "bisect_of_a_class_without_a_length",
+        indoc! {"
+            from bisect import bisect_left
+
+
+            class GetOnly:
+                def __getitem__(self, i: int) -> int:
+                    return 10
+
+
+            print(bisect_left(GetOnly(), 11, hi=3))
+        "},
+    );
+    assert_runs_to_the_end(&theirs);
+}
+
+#[test]
+fn an_error_in_bisect_has_the_frames_of_the_file() {
+    for (name, call) in [
+        ("lo", "bisect.bisect_left([1, 2], 1, -1)"),
+        ("order", "bisect.insort(['a'], 3)"),
+        ("index", "bisect.bisect([1], 3, hi=5)"),
+    ] {
+        let theirs = runs_as_the_python_of_bisect(
+            &format!("an_error_in_bisect_has_the_frames_of_the_file_{name}"),
+            &format!("import bisect\n\n{call}\n"),
+        );
+        assert!(!theirs.status.success(), "CPython runs to the end");
+    }
 }
 
 #[test]

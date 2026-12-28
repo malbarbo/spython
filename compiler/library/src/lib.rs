@@ -26,6 +26,11 @@ pub const KNOWN: [&str; 6] = ["dataclasses", "enum", "math", "re", "sys", "typin
 
 const FILES: &[File] = &[
     File {
+        path: "bisect.py",
+        source: include_str!("../Lib/bisect.py"),
+        stub: include_str!("../stubs/bisect.pyi"),
+    },
+    File {
         path: "colorsys.py",
         source: include_str!("../Lib/colorsys.py"),
         stub: include_str!("../stubs/colorsys.pyi"),

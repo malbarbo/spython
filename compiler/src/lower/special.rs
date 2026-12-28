@@ -1024,6 +1024,12 @@ impl Lowering<'_, '_> {
     /// `len(operand)` of `call`, an object, which calls `__len__` of its
     /// class. A negative result raises `ValueError`.
     pub(super) fn special_len(&self, call: &ast::ExprCall, operand: Expr) -> Result<Expr, Error> {
+        // The checker takes such a `len` in a file of the library alone.
+        let class = operand.rep().class();
+        if class.is_some_and(|class| self.method(class, "__len__").is_none()) {
+            let object = self.uniform(operand);
+            return self.prelude_call(call, ("values", "no_len"), vec![object]);
+        }
         let len = self.call_special(call, "__len__", vec![operand], (&[0], &[]))?;
         self.prelude_call(call, ("int", "length"), vec![as_int(len)])
     }

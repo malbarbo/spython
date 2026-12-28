@@ -85,7 +85,7 @@ def chr_of_int_value(x: int) -> str:
 
 
 def no_len(x: object) -> int:
-    """The error of `len` as a value, called on a value without a length."""
+    """The error of `len` of a value without a length."""
     raise TypeError("object of type '" + type_name(x) + "' has no len()")
 
 

@@ -774,6 +774,7 @@ fn include_in_project<'a>(
 mod library_tests {
     use super::*;
     use indoc::indoc;
+    use ruff_db::source::source_text;
     use ruff_python_ast as ast;
     use ruff_python_ast::visitor::{Visitor, walk_expr, walk_parameter, walk_stmt};
     use ruff_text_size::{Ranged, TextRange};
@@ -802,11 +803,24 @@ mod library_tests {
             "missing-attribute-annotation",
             "missing-parameter-annotation",
         ];
-        diagnostics.retain(|diag| !allowed.iter().any(|lint| diag.id().is_lint_named(lint)));
+        diagnostics.retain(|diag| {
+            let is = |lint| diag.id().is_lint_named(lint);
+            let span = diag.primary_span().expect("a place in the library");
+            let source = source_text(&db, span.expect_ty_file());
+            let (before, rest) = source.split_at(span.range().expect("a range").start().into());
+            // A class and an `Any` of a stub, which the join names.
+            let of_stub = rest.starts_with(library::RESERVED_PREFIX)
+                && (is("dynamic-type") || is("invalid-class-name"));
+            // The compiler raises the `TypeError` of a value without
+            // `__len__`, which `bisect` leaves to `len`.
+            let len = before.ends_with("len(") && is("invalid-argument-type");
+            !(of_stub || len || allowed.into_iter().any(is))
+        });
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
     }
 
-    /// `text`, the one of a join, with `Any` in place of each type variable.
+    /// `text`, the one of a join, with `Any` in place of each type variable,
+    /// and `list` in place of `MutableSequence`: a program has no other one.
     fn without_type_variables(text: &str) -> String {
         #[derive(Default)]
         struct Variables {
@@ -846,6 +860,9 @@ mod library_tests {
             }
             fn visit_expr(&mut self, expr: &'a ast::Expr) {
                 match expr {
+                    ast::Expr::Name(name) if name.id == "__spython_MutableSequence" => {
+                        self.edits.push((name.range(), "list"));
+                    }
                     ast::Expr::Name(name) if self.names.iter().any(|known| name.id == *known) => {
                         self.edits.push((name.range(), "__spython_Any"));
                     }

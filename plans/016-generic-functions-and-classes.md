@@ -455,6 +455,22 @@ Wave C, the modules:
     of a list of tuples, as the `(bisect_right, [1], 0, 0)` of the test ("a
     list of this type"), and a method of a class as a value, as `keyfunc =
     str.casefold` ("a method of this type as a value").
+    Done: the file compiles as it is, with a stub of ours for the four
+    functions. The type of an item with an overloaded function has the
+    signatures of the overloads alone, so the fork finds the implementation
+    and gives its shape. A method that has overloads stays refused there. A
+    method of `str` that takes the text alone is a value, with one object for
+    each, and `str.strip` and the others with a default stay refused. `len` of
+    an object without `__len__` raises the `TypeError` of CPython. The
+    implementation of `insort` takes a `list`, and the test of the overloads
+    reads `MutableSequence` as `list`, since a program has no other one. The
+    tests leave out of the lints of the library the classes and the `Any` of a
+    stub, and the `len` above. They run CPython with a `_bisect.py` that raises
+    `ImportError`, so it takes the Python of `bisect`. The official test has a
+    `random.py` of ours beside it, `test_cmp_err` has a loop for each type of
+    result, since a call of a union of functions that give two types is
+    refused, and `insort` takes `CmpErr()` and not 10, which the checker
+    refuses in a `list[CmpErr]`.
 15. `graphlib`, with `test_graphlib.py`, after the iteration of the
     `AbstractSet` that `items()` of a `SupportsItems` gives.
 16. `heapq`, with `test_heapq.py`.

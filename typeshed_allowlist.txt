@@ -2,6 +2,7 @@
 # Only these stubs are included in the WASM binary.
 __future__
 _ast
+_bisect
 _collections_abc
 _decimal
 _operator
@@ -9,6 +10,7 @@ _sitebuiltins
 _typeshed
 abc
 annotationlib
+bisect
 builtins
 collections
 collections.abc
