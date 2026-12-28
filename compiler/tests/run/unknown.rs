@@ -9,12 +9,13 @@ use super::{
     stops_with_limit, write_files,
 };
 
-const LINTS: [&str; 6] = [
+const LINTS: [&str; 7] = [
     "dynamic-type",
     "invalid-argument-type",
     "is-comparison",
     "missing-parameter-annotation",
     "missing-return-annotation",
+    "not-subscriptable",
     "unsupported-operator",
 ];
 
@@ -309,6 +310,86 @@ fn an_order_of_none_raises_a_type_error() {
 
             for s in values:
                 print(equal(s, 'a'))
+        "},
+    );
+}
+
+/// The index and the bounds run before the test of the `None`, and the
+/// `__index__` of an object after it.
+#[test]
+fn a_subscript_of_none_raises_a_type_error() {
+    runs_as_cpython(
+        "a_subscript_of_none_raises_a_type_error",
+        indoc! {"
+            from typing import Callable
+
+
+            class Index:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __index__(self) -> int:
+                    print('index', self.n)
+                    return self.n
+
+
+            def say(n: int) -> int:
+                print('say', n)
+                return n
+
+
+            def get(s: str | None) -> str | None:
+                print('get')
+                return s
+
+
+            def show(f: Callable[[], object]) -> None:
+                try:
+                    print(repr(f()))
+                except (TypeError, ValueError, IndexError, ZeroDivisionError) as e:
+                    print(repr(e))
+
+
+            def zero() -> int:
+                return 0
+
+
+            def uses(s: str | None, i: int) -> None:
+                show(lambda: s[0])
+                show(lambda: s[-1])
+                show(lambda: s[i])
+                show(lambda: s[9])
+                show(lambda: s[True])
+                show(lambda: s[1:])
+                show(lambda: s[:i])
+                show(lambda: s[:])
+                show(lambda: s[None:2])
+                show(lambda: s[1:None])
+                show(lambda: s[::2])
+                show(lambda: s[None:None:-1])
+                show(lambda: s[:: zero()])
+                show(lambda: s[3:0:-1])
+                show(lambda: get(s)[say(1)])
+                show(lambda: get(s)[say(1) : say(3)])
+                show(lambda: get(s)[say(0) : say(3) : say(2)])
+                show(lambda: s[1 // zero()])
+                show(lambda: s[1 // zero() :])
+                show(lambda: s[Index(1)])
+                show(lambda: s[Index(1) : Index(3)])
+                show(lambda: s[Index(0) : Index(3) : Index(2)])
+                show(lambda: s[Index(0) :: say(0)])
+                show(lambda: s[1:][0])
+
+
+            uses('abcd', 2)
+            uses(None, 2)
+
+
+            def moved(s: str | None, i: int) -> str:
+                return s[i : (i := 3)]
+
+
+            print(moved('abcd', 1))
         "},
     );
 }

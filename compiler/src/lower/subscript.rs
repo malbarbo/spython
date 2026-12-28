@@ -206,6 +206,9 @@ impl<'a> Lowering<'a, '_> {
             }
             _ => {}
         }
+        if value.rep() == Rep::StrOrNone {
+            return self.optional_subscript(expr, sub, value);
+        }
         if value.rep() != Rep::Str {
             return Err(self.unsupported_type(&*sub.value, "a subscript of this type"));
         }
@@ -235,6 +238,27 @@ impl<'a> Lowering<'a, '_> {
             index: Box::new(index),
             site: self.site(sub.range()),
         })
+    }
+
+    /// [`Self::subscript`] of `value`, a `str` or `None`. The nodes of the
+    /// index run before the test of the `None`, and the `__index__` of an
+    /// object after it, as in CPython.
+    fn optional_subscript(
+        &self,
+        expr: &ast::Expr,
+        sub: &ast::ExprSubscript,
+        value: Expr,
+    ) -> Result<Expr, Error> {
+        let mut stmts = Vec::new();
+        let value = self.hold(&mut stmts, value);
+        // The lowering of a slice does not read a bound that is `None`.
+        let nodes = index_nodes(sub).into_iter();
+        let nodes = nodes.filter(|node| !node.is_none_literal_expr());
+        let held = self.hold_nodes(&mut stmts, nodes)?;
+        let text = Expr::Str("'NoneType' object is not subscriptable".to_owned());
+        let value = self.str_or_type_error(&mut stmts, value, text, self.site(sub.range()));
+        let value = self.substituting(expr, &held, || self.subscript(expr, sub, value))?;
+        Ok(Expr::block(stmts, value))
     }
 
     /// The `del` of `target`, an item of an object with `__delitem__` or a

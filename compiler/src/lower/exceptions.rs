@@ -935,6 +935,23 @@ impl<'a> Lowering<'a, '_> {
         self.raise_class(self.exception_class(class), arg, site)
     }
 
+    /// The value of `held`, a `str` or `None`, as a `str`. A `None` raises
+    /// `TypeError` with `text` at `site`, at the end of `stmts`.
+    pub(super) fn str_or_type_error(
+        &self,
+        stmts: &mut Vec<Stmt>,
+        held: (Place, Rep),
+        text: Expr,
+        site: Site,
+    ) -> Expr {
+        stmts.push(Stmt::If {
+            cond: Expr::IsNone(Box::new(read(held))),
+            then: vec![self.raise_builtin(Class::TypeError, Some(text), site)],
+            else_: Vec::new(),
+        });
+        self.as_rep(read(held), Rep::Str)
+    }
+
     /// The `raise` of an exception of `class`, a class of `exceptions.py`,
     /// with `arg` as the text of its argument or without an argument, at
     /// `site`.
