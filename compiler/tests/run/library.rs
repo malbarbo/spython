@@ -16,6 +16,11 @@ fn fails_as_cpython(name: &str, source: &str) {
     assert!(!theirs.status.success(), "CPython runs to the end");
 }
 
+/// The modules in C of CPython, which it reads from here, so it runs the
+/// Python of `bisect` and of `heapq`, the one that the compiler has.
+const NO_BISECT: (&str, &str) = ("_bisect.py", "raise ImportError('no C here')\n");
+const NO_HEAPQ: (&str, &str) = ("_heapq.py", NO_BISECT.1);
+
 /// The tests of CPython in `source`, a file of `tests/library`, pass in
 /// CPython and in the compiled program.
 fn the_tests_of_cpython_pass(name: &str, source: &str) {
@@ -37,6 +42,8 @@ fn the_tests_of_cpython_pass(name: &str, source: &str) {
         ("main.py", source),
         ("unittest.py", include_str!("../library/unittest.py")),
         ("random.py", include_str!("../library/random.py")),
+        NO_BISECT,
+        NO_HEAPQ,
     ];
     let main = write_files(name, &files);
     let theirs = python(&main);
@@ -73,6 +80,14 @@ fn the_tests_of_graphlib_pass() {
 }
 
 #[test]
+fn the_tests_of_heapq_pass() {
+    the_tests_of_cpython_pass(
+        "the_tests_of_heapq_pass",
+        include_str!("../library/test_heapq.py"),
+    );
+}
+
+#[test]
 fn the_tests_of_keyword_pass() {
     the_tests_of_cpython_pass(
         "the_tests_of_keyword_pass",
@@ -91,8 +106,7 @@ fn the_tests_of_textwrap_pass() {
 /// The program in `source` runs as in CPython with the Python of `bisect`,
 /// whose C takes a `hi` of -1 as the length and has no frame.
 fn runs_as_the_python_of_bisect(name: &str, source: &str) -> Output {
-    let no_c = ("_bisect.py", "raise ImportError('no C here')\n");
-    same_as_cpython_files(name, &[("main.py", source), no_c])
+    same_as_cpython_files(name, &[("main.py", source), NO_BISECT])
 }
 
 #[test]
@@ -300,6 +314,284 @@ fn an_error_in_graphlib_has_the_frames_of_the_file() {
         )],
     );
     assert!(!theirs.status.success(), "CPython runs to the end");
+}
+
+/// The program in `source` runs as in CPython with the Python of `heapq`,
+/// whose C has other messages and no frame.
+fn runs_as_the_python_of_heapq(name: &str, source: &str) -> Output {
+    same_as_cpython_files(name, &[("main.py", source), NO_HEAPQ])
+}
+
+#[test]
+fn heapq_sorts_and_merges_as_cpython() {
+    let theirs = runs_as_the_python_of_heapq(
+        "heapq_sorts_and_merges_as_cpython",
+        indoc! {r#"
+            import heapq
+            from heapq import merge, nlargest, nsmallest
+            from typing import Iterator
+
+
+            class G:
+                def __init__(self, val: int) -> None:
+                    self.val = val
+
+                def __gt__(self, other: 'G') -> bool:
+                    return self.val > other.val
+
+
+            class Count:
+                def __init__(self, n: int) -> None:
+                    self.i = 0
+                    self.n = n
+
+                def __iter__(self) -> 'Count':
+                    return self
+
+                def __next__(self) -> int:
+                    if self.i >= self.n:
+                        raise StopIteration
+                    self.i += 1
+                    return self.i
+
+
+            class Sized:
+                def __len__(self) -> int:
+                    print('len')
+                    return 3
+
+                def __iter__(self) -> Iterator[int]:
+                    return iter([3, 1, 2])
+
+
+            def gen(n: int) -> Iterator[int]:
+                for i in range(n):
+                    yield i * i
+
+
+            gs = [G(i) for i in [5, 2, 9]]
+            heapq.heapify(gs)
+            heapq.heappush(gs, G(1))
+            print([g.val for g in gs], heapq.heappop(gs).val)
+            print([g.val for g in nsmallest(2, gs)], [g.val for g in nlargest(2, gs)], [g.val for g in nsmallest(1, gs)])
+            print(list(merge(gen(4), Count(4), [2, 3], range(3), (7,))))
+            print(list(merge([1, 2.5], [1.5, True])))
+            print(list(merge(['dog', 'horse'], ['cat', 'fish', 'kangaroo'], key=len)))
+            print(list(merge('zca', 'yb', reverse=True)))
+            print(list(merge([5, 3, 1], [4, 2], reverse=True, key=lambda x: x * 2)))
+            print(list(merge([-1, 2, -3], [1, -2], key=abs)))
+            e: list[int] = []
+            print(list(merge(e, e)), list(merge(e)), list(merge([1])), list(merge(gen(3))), list(merge(Count(3))))
+            print(list(merge({3: 'a', 5: 'b'}, {4: 1}.keys(), {1})))
+            print(list(merge([(1, 'b'), (2, 'a')], [(1, 'a')])))
+            print(list(merge([[1], [2]], [[1, 0]])))
+            for n in [-1, 0, 1, 2, 3, 5]:
+                print(nsmallest(n, Sized()), nlargest(n, Sized()), nsmallest(n, gen(4)), nlargest(n, gen(4), key=lambda x: -x))
+                print(nsmallest(n, 'hello world'), nlargest(n, 'hello', key=ord), nsmallest(n, {2: 1, 1: 1}), nlargest(n, {4.5, 1}))
+            print(nsmallest(2, [{'a': 3}, {'a': 1}, {'a': 2}], key=lambda d: d['a']))
+            print(nsmallest(3, enumerate('cab'), key=lambda p: p[1]), nlargest(1, e), nsmallest(1, e, key=abs))
+            h: list[tuple[int, str]] = []
+            for i, w in enumerate(['z', 'y', 'x', 'w', 'a']):
+                heapq.heappush(h, (i % 3, w))
+            print(h, heapq.heapreplace(h, (9, 'q')), heapq.heappushpop(h, (0, 'k')), h)
+            while h:
+                print(heapq.heappop(h))
+
+            ms = merge([1, 2], [3])
+            print(next(ms))
+            hf = [3.5, 1]
+            heapq.heappush(hf, 2)
+            print(hf, heapq.__name__, heapq.__all__)
+            try:
+                heapq.heappop(e)
+            except IndexError as x:
+                print(x)
+            try:
+                heapq.heapreplace(e, 1)
+            except IndexError as x:
+                print(x)
+        "#},
+    );
+    assert_runs_to_the_end(&theirs);
+}
+
+#[test]
+fn heapq_orders_the_objects_of_a_program() {
+    let theirs = runs_as_the_python_of_heapq(
+        "heapq_orders_the_objects_of_a_program",
+        indoc! {r#"
+            import heapq
+            from dataclasses import dataclass, field
+            from enum import Enum, IntEnum, StrEnum
+            from typing import Callable, NamedTuple
+
+
+            class Color(Enum):
+                RED = 1
+
+
+            class Size(IntEnum):
+                SMALL = 1
+                LARGE = 3
+
+
+            class Name(StrEnum):
+                B = 'b'
+                A = 'a'
+
+
+            @dataclass(order=True)
+            class Task:
+                priority: int
+                name: str = field(compare=False)
+
+
+            class P(NamedTuple):
+                x: int
+                y: str
+
+
+            class Base:
+                def __init__(self, k: int) -> None:
+                    self.k = k
+
+                def __lt__(self, other: 'Base') -> bool:
+                    return self.k < other.k
+
+                def __repr__(self) -> str:
+                    return f'{type(self).__name__}({self.k})'
+
+
+            class Derived(Base):
+                def __lt__(self, other: Base) -> bool:
+                    print('lt')
+                    return self.k < other.k
+
+
+            tasks: list[Task] = []
+            for i, n in [(3, 'c'), (1, 'a'), (2, 'b'), (1, 'z')]:
+                heapq.heappush(tasks, Task(i, n))
+            while tasks:
+                print(heapq.heappop(tasks))
+            print(heapq.nsmallest(2, Size), heapq.nlargest(1, Name), heapq.nsmallest(1, [Color.RED], key=lambda c: c.value))
+            print(heapq.nlargest(2, [P(1, 'a'), P(2, 'c'), P(2, 'b')]), list(heapq.merge([P(1, 'a')], [P(0, 'b')])))
+            bs: list[Base] = [Base(4), Derived(2), Base(3), Derived(1)]
+            heapq.heapify(bs)
+            print(bs, heapq.heappushpop(bs, Derived(0)), heapq.heapreplace(bs, Base(9)))
+            print(list(heapq.merge([Base(1), Derived(5)], [Derived(2)], [Base(2)])))
+            print(heapq.nsmallest(2, bs, key=lambda b: -b.k), heapq.nsmallest(2, bs))
+
+
+            def dijkstra(graph: dict[str, list[tuple[str, float]]], start: str) -> dict[str, float]:
+                dist: dict[str, float] = {}
+                heap = [(0.0, start)]
+                while heap:
+                    d, u = heapq.heappop(heap)
+                    if u in dist:
+                        continue
+                    dist[u] = d
+                    for v, w in graph[u]:
+                        if v not in dist:
+                            heapq.heappush(heap, (d + w, v))
+                return dist
+
+
+            print(dijkstra({'a': [('b', 1.5), ('c', 4)], 'b': [('c', 2), ('d', 7)], 'c': [('d', 1)], 'd': []}, 'a'))
+            push: Callable[[list[int], int], None] = heapq.heappush
+            xs = [1]
+            push(xs, 0)
+            f = heapq.heappop
+            print(xs, f(xs), f is heapq.heappop, f == push)
+            print(max(heapq.merge([1, 2], [3])), sum(heapq.merge([1], [2])), sorted(heapq.merge([2], [1]), reverse=True))
+            for t in heapq.merge([(1, None), (3, None)], [(2, None)]):
+                print(t)
+        "#},
+    );
+    assert_runs_to_the_end(&theirs);
+}
+
+/// The `key` of the overloads of typeshed may give a value whose class has
+/// `__gt__` alone.
+#[test]
+fn a_key_of_heapq_gives_a_value_with_gt_alone() {
+    let theirs = runs_as_the_python_of_heapq(
+        "a_key_of_heapq_gives_a_value_with_gt_alone",
+        indoc! {"
+            import heapq
+
+
+            class G:
+                def __init__(self, val: int) -> None:
+                    self.val = val
+
+                def __gt__(self, other: 'G') -> bool:
+                    return self.val > other.val
+
+
+            xs = [5, 2, 9]
+            print(heapq.nsmallest(2, xs, key=lambda x: G(x)), heapq.nlargest(2, xs, key=lambda x: G(-x)))
+            print(heapq.nsmallest(9, xs, key=lambda x: G(x)), heapq.nlargest(1, xs, key=lambda x: G(x)))
+            print(list(heapq.merge([1, 4], [2, 3], key=lambda x: G(x))))
+        "},
+    );
+    assert_runs_to_the_end(&theirs);
+}
+
+/// `merge` has a `yield from` over any iterator, and only one with a `close`
+/// stops the program there.
+#[test]
+fn heapq_goes_in_a_program_with_an_iterator_with_a_close() {
+    let theirs = runs_as_the_python_of_heapq(
+        "heapq_goes_in_a_program_with_an_iterator_with_a_close",
+        indoc! {"
+            import heapq
+
+
+            class File:
+                def __init__(self) -> None:
+                    self.i = 0
+
+                def close(self) -> None:
+                    print('close')
+
+                def __iter__(self) -> 'File':
+                    return self
+
+                def __next__(self) -> int:
+                    self.i += 1
+                    if self.i > 3:
+                        raise StopIteration
+                    return self.i
+
+
+            h = [3, 1]
+            heapq.heapify(h)
+            print(h)
+            it = heapq.merge([1, 5], File())
+            for i in range(4):
+                print(next(it))
+        "},
+    );
+    assert_runs_to_the_end(&theirs);
+}
+
+#[test]
+fn an_error_in_heapq_has_the_frames_of_the_file() {
+    for (name, call) in [
+        ("empty", "heapq.heappop(xs[:0])"),
+        ("order", "heapq.nsmallest(2, [1, 'a', 2])"),
+        ("merge", "list(heapq.merge([1], ['a']))"),
+        ("key", "list(heapq.merge(xs, [1], key=lambda x: 1 // x))"),
+        ("generator", "heapq.nlargest(2, (1 // x for x in xs))"),
+        ("next", "list(heapq.merge([1, 2, 3], (1 // x for x in xs)))"),
+        ("rest", "list(heapq.merge([1], (2 // x for x in xs)))"),
+    ] {
+        let theirs = runs_as_the_python_of_heapq(
+            &format!("an_error_in_heapq_has_the_frames_of_the_file_{name}"),
+            &format!("import heapq\n\nxs = [1, 0, 2]\nprint({call})\n"),
+        );
+        assert!(!theirs.status.success(), "CPython runs to the end");
+    }
 }
 
 #[test]

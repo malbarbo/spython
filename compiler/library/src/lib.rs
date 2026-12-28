@@ -41,6 +41,11 @@ const FILES: &[File] = &[
         stub: include_str!("../stubs/graphlib.pyi"),
     },
     File {
+        path: "heapq.py",
+        source: include_str!("../Lib/heapq.py"),
+        stub: include_str!("../stubs/heapq.pyi"),
+    },
+    File {
         path: "keyword.py",
         source: include_str!("../Lib/keyword.py"),
         stub: "",

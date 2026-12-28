@@ -5,6 +5,7 @@ _ast
 _bisect
 _collections_abc
 _decimal
+_heapq
 _operator
 _sitebuiltins
 _typeshed
@@ -21,6 +22,7 @@ dataclasses
 enum
 functools
 graphlib
+heapq
 io
 keyword
 math

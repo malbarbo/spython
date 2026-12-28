@@ -814,7 +814,7 @@ mod library_tests {
             let of_stub = rest.starts_with(library::RESERVED_PREFIX)
                 && (is("dynamic-type") || is("invalid-class-name"));
             // The compiler raises the `TypeError` of a value without
-            // `__len__`, which `bisect` leaves to `len`.
+            // `__len__`, which `bisect` and `heapq` leave to `len`.
             let len = before.ends_with("len(") && is("invalid-argument-type");
             // ty gives an empty list or dict no type from the attribute that
             // it goes in.
@@ -823,13 +823,25 @@ mod library_tests {
                 && line.ends_with(" = ")
                 && (rest.starts_with("[]") || rest.starts_with("{}"))
                 && is("dynamic-type");
-            !(of_stub || len || empty || allowed.into_iter().any(is))
+            // Our stub gives `Any` to the items of some lists of `heapq`,
+            // and ty gives no type to `iter` as an argument.
+            let any = is("dynamic-type")
+                && (diag.headline_message().to_string().contains("Any]")
+                    || rest.starts_with("map(iter, "));
+            // The import of the version in C, which the join leaves out.
+            let no_c = line.trim_start().starts_with("from _") && is("dynamic-type");
+            // The sentinel is an `object()`, which is no other value.
+            let sentinel = rest.starts_with("result is sentinel ") && is("is-comparison");
+            let known = of_stub || len || empty || any || no_c || sentinel;
+            !(known || allowed.into_iter().any(is))
         });
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
     }
 
     /// `text`, the one of a join, with `Any` in place of each type variable,
     /// and `list` in place of `MutableSequence`: a program has no other one.
+    /// `Any` goes in place of `SupportsRichComparison` too: the `<` of a
+    /// value of our `LT` takes a class with `__gt__` alone, as in CPython.
     fn without_type_variables(text: &str) -> String {
         #[derive(Default)]
         struct Variables {
@@ -871,6 +883,11 @@ mod library_tests {
                 match expr {
                     ast::Expr::Name(name) if name.id == "__spython_MutableSequence" => {
                         self.edits.push((name.range(), "list"));
+                    }
+                    ast::Expr::Name(name)
+                        if name.id == "__spython_SupportsRichComparison" && name.ctx.is_load() =>
+                    {
+                        self.edits.push((name.range(), "__spython_Any"));
                     }
                     ast::Expr::Name(name) if self.names.iter().any(|known| name.id == *known) => {
                         self.edits.push((name.range(), "__spython_Any"));

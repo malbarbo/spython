@@ -32,7 +32,7 @@ against the tree on 2026-12-27, at the commit that edits this line.
   file in it (`is_lib_path` in `engine/src/spython_lib.rs`), and the compiler
   takes it.
 - **Wave C of the generics**
-  (`plans/016-generic-functions-and-classes.md`): step 16, `heapq`.
+  (`plans/016-generic-functions-and-classes.md`): the end of the wave.
   `operator` waits for the plan of the dynamic values (its decision 4).
 - **`self.xs = []` of an attribute with a type**: with `xs: list[int]` in the
   class, or `self.xs: list[int]` in `__init__`, the lint `dynamic-type` refuses

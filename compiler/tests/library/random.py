@@ -11,10 +11,16 @@ class State:
 state = State()
 
 
-def randrange(start: int, stop: int, step: int = 1) -> int:
+def randrange(start: int, stop: int | None = None, step: int = 1) -> int:
+    if stop is None:
+        start, stop = 0, start
     # The numbers of a linear congruential generator fit in an `int` of 31 bits.
     state.value = (state.value * 1103 + 12345) % 65536
     return start + step * (state.value // 16 % ((stop - start + step - 1) // step))
+
+
+def random() -> float:
+    return randrange(0, 4096) / 4096
 
 
 def choice(seq: str) -> str:

@@ -485,6 +485,25 @@ Wave C, the modules:
     satisfies, as `SupportsBool`, is refused at an operation on it and not at
     its declaration, which had refused `bisect` in a program with an `Enum`.
 16. `heapq`, with `test_heapq.py`.
+    Done: the file compiles as it is, with the four `try` and the
+    `__main__` of rule 6. `h`, the list of `merge`, is a `list[list[Any]]`
+    of our stub, and ty gives no type to `it` in `map(iter, iterables)`, so
+    the compiler takes four things of a value of unknown type: its
+    `__next__`, as the one of an `Iterator`, a call without arguments, its
+    `__self__`, and a `yield from` over it. A value that is no function or
+    no bound method stops the program with a limit and not with the
+    `TypeError` of CPython, since `heapq` never has one there. None of them
+    asks whether the file is one of the library: the lint `dynamic-type`
+    refuses such a value in a program. `len` of an `Iterable` or of an
+    `Iterator` is the function that `len` as a value calls. A `yield from`
+    over an iterator with a `close` was refused by the type of the
+    iterable, which would refuse `heapq` in any program with a class of
+    this kind, so over an unknown value it stops the program when it gets
+    there. The test of the overloads reads `SupportsRichComparison` as
+    `Any`, and a test of ours has a `key` that gives a value with `__gt__`
+    alone. 18 of the 26 official tests run, over the Python of CPython. A
+    class given as the `key`, as `key=G`, stops the program, as it does in
+    `bisect` and in a function of the program with a `Callable | None`.
 
 Each wave ends with `make check`, `make test`, `make coverage`, `/code-review
 medium` and `/simplify`. Wave A measures the size of the corpus of programs
@@ -540,9 +559,9 @@ file. Each test was read against the checker and the probes:
   arguments leave `test_push_pop`, `test_heapify`, `test_nbest`,
   `test_empty_merges` and `test_comparison_operator`. `test_heappushpop`
   annotates `h: list[float] = [10]`: ty refuses a `float` for a `list[int]`.
-  `test_cmp_err` keeps `heapify`, `heappop`, `nlargest` and `nsmallest`,
-  since `heappush(seq, 10)` of a `list[CmpErr]` is refused, and defines the
-  comparisons with `def`. The rest stays.
+  `test_cmp_err` defines the comparisons with `def`, and gives a `CmpErr()`
+  to `heappush` and `heapreplace`, since `heappush(seq, 10)` of a
+  `list[CmpErr]` is refused. The rest stays.
 
 ## Options
 
