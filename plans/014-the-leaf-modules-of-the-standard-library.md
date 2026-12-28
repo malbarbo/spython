@@ -399,17 +399,18 @@ check` and the size of the binary, before and after.
 
 ## Wave 2 in detail: `html` and `html.entities`
 
-Status of the section: reviewed, written on 2026-12-28 at 48e894f0. Two
-subagents reviewed it that day. One read and ran the fork, the join and the
-checker. It found that a program could write the mark as `Literal["a",
-"binds"]`, so the mark needs the name that only the join writes, and it gave the
-whole list of the diagnostics, the path of the test on Windows and the double
-name in `library::packages`. The other built a second prototype of the
-operations. It found that the test of `None` at the start of `binary` breaks
-`'%s' % s` and `obj + s` of a program, that the messages for `+` and for an order
-depend on both operands, and that two kinds of marked parameter make an invalid
-module. The main session ran the two programs, the `Literal` and the messages
-again.
+Status of the section: done on 2026-12-28, from f48ba085 to 08f9fc7c, after the
+ok of the user. "Notes of the work" has what the work changed. The section was
+written that day at 48e894f0, and two subagents reviewed it. One read and ran
+the fork, the join and the checker. It found that a program could write the
+mark as `Literal["a", "binds"]`, so the mark needs the name that only the join
+writes, and it gave the whole list of the diagnostics, the path of the test on
+Windows and the double name in `library::packages`. The other built a second
+prototype of the operations. It found that the test of `None` at the start of
+`binary` breaks `'%s' % s` and `obj + s` of a program, that the messages for
+`+` and for an order depend on both operands, and that two kinds of marked
+parameter make an invalid module. The main session ran the two programs, the
+`Literal` and the messages again.
 
 ### What was measured
 
@@ -769,3 +770,25 @@ On 2026-12-14:
 - An error of the compiler carries the text of its file when the file is
   ours, so `prelude_source` is private and the CLI opens only the files of
   the program.
+- `html` and `html.entities` are in, with no change and one stub of ours, for
+  the parameter of `_replace_charref`. The two tests of `test_html.py` pass,
+  without the line of the number over 31 bits.
+- Two rows of the wave reach a program. A chain as `'a' < 'b' < x`, where the
+  class of `x` has the method of the order, compiles, since each pair of a chain
+  with a special method goes to `richcompare`. A step of zero in a slice raises
+  its error before the `__index__` of a bound, an old difference from CPython
+  that the tests of the subscript found.
+- A parameter with the mark in a `def` inside a function also works for a
+  `float`. The refusal covers a `bool` anywhere, and there every other type that
+  is not an `int`, a `float` or a uniform value.
+- Wave 2 costs the run little: `spython check` of `print(1)` in the release build
+  has a median of 22.8 ms at f48ba085 and of 23.3 ms at 08f9fc7c, over 60 runs
+  each, in turns, and 23.4 ms with an import of `html`. The binary goes from
+  28991880 to 29095784 bytes. The module of a program that imports `html` has
+  about 412 KB, with the tables of the entities and `re`. The modules of the
+  corpus have 1463748 bytes, as before.
+- `/code-review medium` of wave 2 found nothing, and `/simplify` gave three
+  commits. The tests cover 96.04% of the lines. Two runs of `make coverage`
+  failed by the limit of 10 seconds of `PENDING.md`, with other programs on the
+  machine, so the number joins the second run with one of the tests that it
+  left out.

@@ -264,7 +264,8 @@ standard library meets it, or after plan 014.
   seconds of the clock, so a test may fail on a machine that is busy with
   something else: with a load of 77 to 93, one run of `make test-rs` gave "deno
   run [...] a_new_type_gives_back_its_argument.wasm [...] ran for more than
-  10s", and the test alone passes in 0.31 seconds.
+  10s", and the test alone passes in 0.31 seconds. `make coverage`, whose tests
+  are slower, failed so twice with a load of 60 to 130, in 1 and in 3 tests.
 
 ## The compiler, left for later
 
