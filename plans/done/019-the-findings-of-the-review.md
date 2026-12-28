@@ -1,6 +1,7 @@
 # Plan: the findings of the review that are not bugs
 
-Status: in progress, from ecf321f4. The user approved it on 2026-12-26. Three
+Status: done, on 2026-12-27, from ecf321f4 to 4dae04df. The user approved it on
+2026-12-26. Three
 subagents checked it on 2026-12-26 against de48aae0, one for each wave, each
 finding in the code of that day. The one of wave A ran the same tests twice and
 got the same 3944 modules, found that plan 018 had closed the bugs of R232,
@@ -277,6 +278,9 @@ In each step the renames come last.
     found 215 of 441 messages in no test. A message with a `{}` is compared by
     its fixed parts.
 
+Wave B landed on 2026-12-27, in b3b2913c, with the changes of `/code-review` and
+`/simplify`. The corpus went from 1466443 to 1469323 bytes.
+
 ### Wave C, the low findings of the rest
 
 15. The IR: R146, R152, R153, R225, R228.
@@ -375,6 +379,12 @@ also runs `make check-interpreter` and `make test-interpreter`, since it changes
 the engine. The plan is done when `plans/review-findings.md` has at most the
 three findings that wait for the user; without them the file is deleted.
 
+Wave C landed on 2026-12-27, in 4dae04df. `/code-review` found one bug, fixed: a
+search in a list did not see the items that an `__eq__` appends. `/simplify`
+gave 12 commits. The corpus went from 1469323 to 1464752 bytes. The runs of the
+end serve for waves B and C: all pass, after the test of a refusal in a doctest
+named its backend, and the tests cover 96.08% of the lines.
+
 ## Options
 
 ### How to cut the work
@@ -469,3 +479,17 @@ three findings that wait for the user; without them the file is deleted.
   Decided on 2026-12-27: 101, through the hook of the panics that the CLI
   already has. The release build aborts on a panic, so the hook of the CLI ends
   the program itself, with the same code in each build.
+
+## What landed
+
+The 22 steps, in the three waves above. Of the 179 findings, 176 are closed and
+R018, R155 and R196 went to "Refused" when their code was read again. R169 is
+closed as "Decisions of the user" says.
+
+The user settled two of the three findings out of scope on 2026-12-27: R022 is
+fixed, in the commit that takes it out of `plans/review-findings.md`, and R171
+is in plan 020. R172 waits for the user and keeps that file.
+
+While plan 020 was checked, a bug came up that is not of the review: `a == t`
+with `a: int` and `t: bool` gave `a` the type `bool`. The fork of ruff corrects
+it, and commit 3d3c069a takes it.

@@ -582,7 +582,7 @@ return { unread, failed, unchecked, merged: merged !== null, coverage, themesRea
 
 The review found 231 findings, 42 of them bugs, in `plans/review-findings.md`.
 Plan 018 closed the bugs. The user chose on 2026-12-26 one plan for all the
-others, in place of one for each front: `plans/019-the-findings-of-the-review.md`,
+others, in place of one for each front: `plans/done/019-the-findings-of-the-review.md`,
 with the findings of high and medium severity first and the low ones by the code
 that they touch. R022, R171 and R172 go against a recorded decision and wait for
 the user.

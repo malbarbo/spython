@@ -5,7 +5,8 @@ This is not a plan: it is the input for the plans of the fronts of the review
 bugs: 8 of high severity, 49 of medium and 174 of low. The lines are the ones of
 fcb5db85.
 
-`plans/done/018-the-bugs-of-the-review.md` closed the bugs.
+`plans/done/018-the-bugs-of-the-review.md` closed the bugs, and
+`plans/done/019-the-findings-of-the-review.md` the rest but the one below.
 
 Agents read all the code and others tried to refute each finding. One was
 refuted. 41 hold only in part: "Seen" then says what is there. "Seen" and
@@ -23,33 +24,11 @@ is the rest.
 
 Only the user reopens the decision.
 
-- **R171**, medium, `engine/src/checker.rs:1721`: `needless-bool` and
-  `true-false-comparison` give an advice that changes the program when the
-  value is not a `bool`.
-  Also: `engine/src/checker.rs:1520`, `engine/src/lints.rs:687`,
-  `engine/src/lints.rs:755`.
-  Decision: decision 2 of plan 014: the lints of level 5 stay as they are. It
-  is about which ones run, not about a wrong advice.
-  Seen: I ran them at level 5. `if xs: return True else: return False` with a
-  `list[int]` is refused with "Return the condition directly", and `return xs`
-  is then refused as invalid-explicit-return. `x == False` with `bool | None`
-  is refused with the advice `not value`, which changes the result for None. `x
-  == True` with an `object` and `n == True` with an `int` are refused too, and
-  `f(1, 2)` prints True in CPython, where the test is not redundant. Decision 2
-  of plan 014 keeps the lints of level 5 as they are, but it is about which
-  lints run and not about a wrong claim of a message. An ordinary valid program
-  is refused, and the advice changes what it does.
-  Proposal: Move the test of check_bool_ctx to a method is_bool(expr). In
-  check_needless_bool, report only when the condition is a `bool`. In
-  check_literal_comparisons, report TRUE_FALSE_COMPARISON only when the other
-  side of the pair is a `bool`. An expression without an inferred type is not
-  reported. Say in the docs of both lints that they need a `bool`. Tell the
-  user, since decision 2 of plan 014 touches it.
 - **R172**, low, `engine/src/checker.rs:893`: `float-exponent` refuses `0 ** x`
   in the wasmgc backend for an error that only RustPython has.
   Also: `engine/src/checker.rs:900`, `engine/src/checker.rs:858`,
   `engine/src/lints.rs:380`.
-  Decision: decision 2 of plan 014, as R171.
+  Decision: decision 2 of plan 014.
   Proposal: In the branch !can_be_negative, report only when the backend is
   RustPython, behind the cfg of the feature, and return with no error for
   WasmGc. Correct the doc of check_float_exponent and decision 11. Move the CLI

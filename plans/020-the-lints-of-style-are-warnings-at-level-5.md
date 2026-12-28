@@ -3,8 +3,8 @@
 Status: reviewed, on 2026-12-27, by a subagent, which ran more than 100 programs
 without the lints against CPython, and checked the table, the places that report
 or show a diagnostic, and the tests and docs that change. It found the two bugs
-below, the warning that shows twice, and decisions 2 and 3. The user took the three
-decisions, and has not approved the start.
+below, the warning that shows twice, and decisions 2 and 3. The user took the
+three decisions, and has not approved the start.
 
 ## Goal
 
@@ -19,7 +19,7 @@ The user decided it on 2026-12-27. It reopens decision 2 of plan 014, which kept
 the lints of level 5 for the code of a user. The library of CPython already has
 no lint of style.
 
-The work starts after plan 019, which changes the same files.
+Plan 019, which changed the same files, is done.
 
 ## The lints
 
@@ -159,7 +159,7 @@ its first parameter when the name is `self`.
 
 ## Decisions of the user
 
-1. R171 of `plans/review-findings.md`: `needless-bool` and
+1. R171 of the review: `needless-bool` and
    `true-false-comparison` give an advice that changes the program when the
    value is not a `bool`. Decided on 2026-12-27: at the levels 0 to 4 a value is
    compared only with one of its own type, so `n == True` with `n: int` stays an

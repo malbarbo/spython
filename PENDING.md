@@ -16,13 +16,12 @@ against the tree on 2026-12-27, at the commit that edits this line.
 - **The rest of slice 7** (`plans/009-slice-7-language.md`, "O
   que a fatia entrega"): items 40, 42, 45, 28 to 31, 55 and 56, and
   the `abc` and the `__future__` of item 41.
-- **The findings of the review** (`plans/019-the-findings-of-the-review.md`):
-  in progress. The wave below waits for its end. R022, R171 and R172 of
-  `plans/review-findings.md` go against a recorded decision and wait for the
-  user.
+- **R172 of the review** (`plans/review-findings.md`): `float-exponent` refuses
+  `0 ** x` with the wasmgc backend, for an error that only RustPython has. It
+  waits for the user, since it goes against decision 2 of plan 014.
 - **The lints of style as warnings at level 5**
   (`plans/020-the-lints-of-style-are-warnings-at-level-5.md`): reviewed,
-  for after plan 019.
+  and waits for the user to approve the start.
 - **A directory `_spython_lib/spython/` of the user**: the checker skips each
   file in it (`is_lib_path` in `engine/src/spython_lib.rs`), and the compiler
   takes it.
