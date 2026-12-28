@@ -244,6 +244,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 },
                 _ => return Err(unsupported(stmt, "this statement in an Enum")),
             };
+            // CPython raises `ValueError` when it makes the class.
+            if target.id.as_str() == "mro" {
+                return Err(unsupported(stmt, "a member of an Enum with the name mro"));
+            }
             let value = match &**value {
                 ast::Expr::Call(call)
                     if call.arguments.is_empty()
