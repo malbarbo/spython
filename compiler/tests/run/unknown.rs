@@ -9,12 +9,13 @@ use super::{
     stops_with_limit, write_files,
 };
 
-const LINTS: [&str; 5] = [
+const LINTS: [&str; 6] = [
     "dynamic-type",
     "invalid-argument-type",
     "is-comparison",
     "missing-parameter-annotation",
     "missing-return-annotation",
+    "unsupported-operator",
 ];
 
 /// Asserts that `source` runs to the end as in CPython.
@@ -223,6 +224,91 @@ fn len_of_an_iterable_is_of_the_value() {
             show(iter([1]))
             show(x for x in 'ab')
             show(map(abs, [1]))
+        "},
+    );
+}
+
+/// The checker refuses the order of a value that may be `None`, which the
+/// files of the library have.
+#[test]
+fn an_order_of_none_raises_a_type_error() {
+    runs_as_cpython(
+        "an_order_of_none_raises_a_type_error",
+        indoc! {"
+            from typing import Callable
+
+
+            def lt(s: str | None, t: str | None) -> bool:
+                return s < t
+
+
+            def le(s: str | None, t: str | None) -> bool:
+                return s <= t
+
+
+            def gt(s: str | None, t: str | None) -> bool:
+                return s > t
+
+
+            def ge(s: str | None, t: str | None) -> bool:
+                return s >= t
+
+
+            def left(s: str | None, t: str) -> bool:
+                return s < t
+
+
+            def right(s: str | None, t: str) -> bool:
+                return t < s
+
+
+            def literals(s: str | None, t: str) -> bool:
+                return t < None if s is None else None < t
+
+
+            def show(f: Callable[[], object]) -> None:
+                try:
+                    print(f())
+                except TypeError as e:
+                    print(e)
+
+
+            values: list[str | None] = ['a', 'b', None]
+            for s in values:
+                for t in values:
+                    for f in (lt, le, gt, ge):
+                        show(lambda: f(s, t))
+                show(lambda: left(s, 'b'))
+                show(lambda: right(s, 'b'))
+                show(lambda: literals(s, 'b'))
+
+
+            def say(s: str | None) -> str | None:
+                print('say', s)
+                return s
+
+
+            def chain(a: str, s: str | None, t: str) -> bool:
+                return a <= say(s) < say(t)
+
+
+            def last(a: str, b: str, s: str | None) -> bool:
+                return a < b < say(s)
+
+
+            for s in values:
+                show(lambda: chain('a', s, 'b'))
+                show(lambda: chain('b', s, 'c'))
+                show(lambda: last('a', 'b', s))
+                show(lambda: last('b', 'a', s))
+
+
+            def equal(s: str | None, t: str) -> bool:
+                return s == t < 'z'
+
+
+            for s in values:
+                print(equal(s, 'a'))
         "},
     );
 }

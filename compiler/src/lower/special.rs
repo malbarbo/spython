@@ -78,11 +78,13 @@ impl Lowering<'_, '_> {
     /// An object finds its method there. The checker proves the order of a
     /// uniform value of the program, but not of one of a type variable of
     /// the prelude, as the items of a `list[int | str]`, or of a protocol,
-    /// which `int` and `str` may both satisfy. `richcompare` raises the
+    /// which `int` and `str` may both satisfy, or of a value that may be
+    /// `None`, which the files of the library have. `richcompare` raises the
     /// `TypeError` for them.
     fn orders_in_prelude(&self, reps: [Rep; 2], shapes: [&Option<Shape>; 2]) -> bool {
         reps.iter().zip(shapes).any(|(rep, shape)| {
             rep.class().is_some()
+                || matches!(rep, Rep::StrOrNone | Rep::None)
                 || *rep == Rep::Uniform && (self.in_prelude() || self.is_protocol_shape(shape))
         })
     }
@@ -174,7 +176,11 @@ impl Lowering<'_, '_> {
     ) -> Result<Expr, Error> {
         let object = left.0.rep().class().is_some() || right.0.rep().class().is_some();
         let reps = [left.0.rep(), right.0.rep()];
-        if order_methods(op).is_some() && self.orders_in_prelude(reps, [&left.1, &right.1]) {
+        // Another pair of the chain has a `None` or an object here when the
+        // two are `str`s.
+        if order_methods(op).is_some()
+            && (reps == [Rep::Str; 2] || self.orders_in_prelude(reps, [&left.1, &right.1]))
+        {
             return self.special_order(c, op, left, right, site);
         }
         if self.calls_eq(

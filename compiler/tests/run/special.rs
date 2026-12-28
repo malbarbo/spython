@@ -191,6 +191,11 @@ fn the_order_operators_call_the_special_methods() {
                     print('gt', self.kg)
                     return self.kg > other
 
+            class Texto:
+                def __gt__(self, other: str) -> bool:
+                    print('gt', other)
+                    return other < 'm'
+
             def nota(n: int) -> Nota:
                 print('nota', n)
                 return Nota(n)
@@ -203,6 +208,7 @@ fn the_order_operators_call_the_special_methods() {
             print(Peso(3) > 2, 2 < Peso(3), 5 < Peso(3))
             p = Nota(5)
             print(a < p == p, b <= p < a)
+            print('a' < 'b' < Texto(), 'b' < 'a' < Texto(), 'a' < 'z' < Texto())
         "},
     );
 }
