@@ -604,6 +604,32 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 }
 
+/// Refuses `def`, with parameters of `params` and the variables of `scope`,
+/// when a parameter also holds a value of another type that its variable
+/// does not get from the argument. A mark in a stub of the library lets a
+/// parameter hold one. The variable is a uniform value then, and nothing
+/// converts the argument, which a `bool` needs. `inner` tells whether `def`
+/// is inside a function, where the argument of a call has the type of the
+/// value of the function, and only a number and a uniform value are uniform.
+pub(super) fn check_params(
+    def: &ast::StmtFunctionDef,
+    scope: &Scope,
+    params: &[Rep],
+    inner: bool,
+) -> Result<(), Error> {
+    let converts = |rep: Rep| match rep {
+        Rep::Bool => true,
+        Rep::Int | Rep::Float | Rep::Uniform => false,
+        _ => inner,
+    };
+    let vars = &scope.vars.vars.list;
+    if (vars.iter().zip(params)).any(|(var, param)| var.rep != *param && converts(*param)) {
+        let what = "a parameter that takes a value of another type";
+        return Err(unsupported(&*def.parameters, what));
+    }
+    Ok(())
+}
+
 /// The generic classes of `prelude` that another class of `prelude`
 /// extends, by file and name.
 pub(super) fn extended(prelude: &[Unit]) -> HashSet<(File, String)> {

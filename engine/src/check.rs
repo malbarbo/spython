@@ -714,6 +714,7 @@ pub fn type_errors_text(
 #[cfg(test)]
 mod reserved_name_tests {
     use super::*;
+    use indoc::formatdoc;
 
     fn ids(te: &TypeErrors) -> Vec<String> {
         te.diagnostics
@@ -735,6 +736,43 @@ mod reserved_name_tests {
             panic!("a reserved name passed the check");
         };
         assert_eq!(ids(&te), ["reserved-name"]);
+    }
+
+    /// The mark of the stubs of the library, which lets a parameter take a
+    /// value of another type, has a name that a program may not write.
+    #[test]
+    fn a_program_cannot_mark_a_parameter() {
+        for (import, annotation, lint) in [
+            ("Literal", "Literal['a', 'binds']", "invalid-assignment"),
+            ("Any", "dict[str, 'binds']", "invalid-assignment"),
+            ("Annotated", "Annotated[str, 'binds']", "invalid-assignment"),
+            (
+                "Annotated as __spython_Annotated",
+                "__spython_Annotated[str, 'binds']",
+                "reserved-name",
+            ),
+        ] {
+            let source = formatdoc! {"
+                from typing import {import}
+
+
+                class binds:
+                    pass
+
+
+                def f(x: {annotation}) -> None:
+                    x = 3
+                    print(x)
+            "};
+            let Err(te) = check_source(&source, Level::Full, Backend::WasmGc) else {
+                panic!("a program marked a parameter with {annotation}");
+            };
+            assert!(
+                ids(&te).iter().any(|id| id == lint),
+                "{annotation}: {:?}",
+                ids(&te)
+            );
+        }
     }
 }
 

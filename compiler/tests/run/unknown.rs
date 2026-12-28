@@ -5,17 +5,18 @@
 use indoc::{formatdoc, indoc};
 
 use super::{
-    Input, assert_runs_to_the_end, compile_file_with, python_command, run_module, same_as,
+    Input, assert_runs_to_the_end, compile_file_with, python_command, refused, run_module, same_as,
     stops_with_limit, write_files,
 };
 
-const LINTS: [&str; 7] = [
+const LINTS: [&str; 8] = [
     "dynamic-type",
     "invalid-argument-type",
     "is-comparison",
     "missing-parameter-annotation",
     "missing-return-annotation",
     "not-subscriptable",
+    "reserved-name",
     "unsupported-operator",
 ];
 
@@ -487,4 +488,119 @@ fn a_concatenation_of_none_raises_a_type_error() {
                     show(lambda: augmented(s, t))
         "},
     );
+}
+
+/// The mark of the stubs of the library for a parameter that the function
+/// assigns a value of another type.
+const MARK: &str = "from typing import Annotated as __spython_Annotated\n";
+
+#[test]
+fn a_marked_parameter_takes_a_value_of_another_type() {
+    let source = indoc! {"
+        import re
+        from typing import Iterator
+
+
+        class P:
+            pass
+
+
+        def escape(s: __spython_Annotated[re.Match[str], 'binds']) -> str:
+            s = s.group(1)
+            if s[0] == '#':
+                return f'number {s[1:]}'
+            return '&' + s
+
+
+        print(re.sub('<([^>]*)>', escape, 'a <b> <#12>'))
+        try:
+            re.sub('<(x)?>', escape, '<>')
+        except TypeError as e:
+            print(e)
+
+
+        def number(x: __spython_Annotated[int, 'binds'], y: int) -> object:
+            print(x + 1)
+            if y:
+                x = 'a'
+            return x
+
+
+        def real(x: __spython_Annotated[float, 'binds'] = 1.5) -> object:
+            print(x / 2)
+            x = P()
+            return type(x).__name__
+
+
+        def text(x: __spython_Annotated[str, 'binds'], y: int) -> object:
+            print(x + 'b')
+            while y > 0:
+                x = y
+                y -= 1
+            return x
+
+
+        def objects(x: __spython_Annotated[P, 'binds']) -> Iterator[object]:
+            yield type(x).__name__
+            x = [1, 2]
+            yield x
+            x = len(x)
+            yield x
+
+
+        print(number(1, 0), number(y=1, x=2), real(), real(3), text('a', 0), text('a', 2))
+        print(list(objects(P())))
+
+
+        def outer() -> None:
+            def inner(x: __spython_Annotated[int, 'binds'], y: int) -> object:
+                print(x + 1)
+                if y:
+                    x = 'a'
+                return x
+
+            print(inner(1, 0), inner(1, 1))
+
+
+        outer()
+    "};
+    runs_as_cpython(
+        "a_marked_parameter_takes_a_value_of_another_type",
+        &format!("{MARK}{source}"),
+    );
+}
+
+/// The argument needs a conversion that the call does not have.
+#[test]
+fn a_marked_parameter_that_needs_a_conversion_is_unsupported() {
+    let what = |name: &str, source: &str| {
+        let main = write_files(name, &[("main.py", &format!("{MARK}{source}"))]);
+        refused(compile_file_with(&main, &LINTS)).what
+    };
+    let refusal = "a parameter that takes a value of another type";
+    let source = indoc! {"
+        def f(x: __spython_Annotated[bool, 'binds']) -> object:
+            x = 'a'
+            return x
+
+        print(f(True))
+    "};
+    assert_eq!(what("a_marked_bool", source), refusal);
+    for (name, ty, value) in [
+        ("a_marked_bool_of_an_inner_def", "bool", "True"),
+        ("a_marked_str_of_an_inner_def", "str", "'b'"),
+        ("a_marked_list_of_an_inner_def", "list[int]", "[1]"),
+    ] {
+        let source = formatdoc! {"
+            def g() -> None:
+                def f(x: __spython_Annotated[{ty}, 'binds']) -> object:
+                    x = 5
+                    return x
+
+                print(f({value}))
+
+            g()
+        "};
+        assert_eq!(what(name, &source), refusal, "{ty}");
+    }
 }

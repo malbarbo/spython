@@ -18,7 +18,7 @@ use super::class::{Method, MethodKind};
 use super::name_error::free_variable;
 use super::params::{ParamKind, check_value_params, params_of};
 use super::resolve::Named;
-use super::scope::{Locals, Scope, ScopeCapture};
+use super::scope::{Locals, Scope, ScopeCapture, check_params};
 use super::shapes::{Builtin, DefId, Param as CheckerParam, Shape, expr_shape, function_info};
 use super::special_form::is_special;
 use super::{Loaded, Lowering, ValueGetter, unsupported};
@@ -155,6 +155,7 @@ impl<'a> Lowering<'a, '_> {
         let (scope, bindings) = self.def_scope(def, false, (&params, None), ret, captures);
         let (scope, body) = self.in_scope(scope, || self.def_body(def, &bindings, ret, None));
         let body = body?;
+        check_params(def, &scope, &params, true)?;
         let code = match scope.yields {
             Some(yields) => {
                 let captures = scope.captures.clone();

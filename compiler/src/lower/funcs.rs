@@ -11,7 +11,7 @@ use super::doctest::DoctestScope;
 use super::flow::{Bindings, always_returns};
 use super::modules::Known;
 use super::params::{Fill, Sig, params_of};
-use super::scope::{Locals, Scope};
+use super::scope::{Locals, Scope, check_params};
 use super::shapes::{DefId, Shape, expr_shape, function_info};
 use super::{Lowering, unsupported};
 use crate::ir::{
@@ -105,6 +105,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .scope
             .take()
             .expect("the scope of the function");
+        check_params(def, &scope, &sig.params, false)?;
         let frame = !self.in_prelude() || scope.frame.is_some();
         let (vars, body) = match scope.yields {
             Some(yields) => {
