@@ -301,20 +301,21 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn builtin_func_in(&self, shape: &Shape) -> Option<BuiltinFunc> {
         match shape {
             Shape::Function(def) if is_builtins(self.model().db(), def.file) => {
-                BuiltinFunc::named(&def.name).or_else(|| self.str_method(def))
+                match self.class_around(def).as_deref() {
+                    None => BuiltinFunc::named(&def.name),
+                    Some("str") => self.str_method(&def.name),
+                    Some(_) => None,
+                }
             }
             _ => None,
         }
     }
 
-    /// The method `def` of the builtins when it is one of `str` that takes
-    /// the text alone, and `None` for another one.
-    fn str_method(&self, def: &DefId) -> Option<BuiltinFunc> {
-        let name = (names::STR_ATTRIBUTES.iter()).find(|name| **name == def.name)?;
+    /// The method `name` of `str` when it takes the text alone, and `None`
+    /// for another one.
+    fn str_method(&self, name: &str) -> Option<BuiltinFunc> {
+        let name = (names::STR_ATTRIBUTES.iter()).find(|known| **known == name)?;
         let module = builtin_module("str", name)?;
-        if self.class_around(def)? != "str" {
-            return None;
-        }
         let unit = self.prelude_unit(module).expect("a module of the prelude");
         let func = (self.prelude_plain_func(unit, name))
             .unwrap_or_else(|error| panic!("the method {name} of str: {error:?}"))?;
