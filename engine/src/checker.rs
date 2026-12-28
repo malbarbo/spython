@@ -582,6 +582,19 @@ impl Checker<'_> {
         }
     }
 
+    /// F841: report local variables that are assigned but never read.
+    fn check_unused_variables(&mut self, scope: &Scope) {
+        for (name, range) in scope.unread() {
+            if !name.starts_with('_') {
+                self.push(
+                    &UNUSED_VARIABLE,
+                    range,
+                    format!("Local variable `{name}` is assigned but never used"),
+                );
+            }
+        }
+    }
+
     /// Returns `true` if the type of `expr` is `bool`, `false` otherwise.
     fn is_bool(&self, expr: &Expr) -> bool {
         let db = self.model.db();
@@ -1853,6 +1866,14 @@ impl<'a> Visitor<'a> for Checker<'_> {
 
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         match stmt {
+            // CPython runs the examples of a doctest as the code of a module.
+            Stmt::FunctionDef(func)
+                if crate::doctests::is_synthetic_fn_name(func.name.as_str()) =>
+            {
+                let outside = std::mem::replace(&mut self.in_doctest, true);
+                self.visit_block(Block::Module, &func.body);
+                self.in_doctest = outside;
+            }
             Stmt::FunctionDef(func) => {
                 if func.is_async {
                     self.require(
@@ -1870,30 +1891,19 @@ impl<'a> Visitor<'a> for Checker<'_> {
                         self.visit_expr(default);
                     }
                 }
-                let synthetic = crate::doctests::is_synthetic_fn_name(func.name.as_str());
-                if !synthetic {
-                    self.check_function_name(func);
-                }
+                self.check_function_name(func);
                 let scope = Scope::of(&func.body);
-                if self.level.is_teaching() && !synthetic {
-                    check_unused_variables(&scope, self.level, self.file, &mut self.diagnostics);
+                if self.level.is_teaching() {
+                    self.check_unused_variables(&scope);
                 }
                 let return_type = (func.returns.as_ref())
                     .filter(|_| self.level.is_teaching())
                     .and_then(|returns| expr_shape(self.model, &**returns));
-                let outside = self.in_doctest;
-                self.in_doctest |= synthetic;
-                // CPython runs the examples of a doctest as the code of a
-                // module.
-                let block = match synthetic {
-                    true => Block::Module,
-                    false => Block::Function {
-                        return_type,
-                        outer_names: scope.outer_names().map(Name::new).collect(),
-                    },
+                let block = Block::Function {
+                    return_type,
+                    outer_names: scope.outer_names().map(Name::new).collect(),
                 };
                 self.visit_block(block, &func.body);
-                self.in_doctest = outside;
                 for d in &func.decorator_list {
                     self.visit_decorator(d);
                 }
@@ -2535,26 +2545,6 @@ fn single_return_bool(body: &[Stmt]) -> Option<bool> {
         return None;
     };
     Some(lit.value)
-}
-
-/// F841: report local variables that are assigned but never read.
-fn check_unused_variables(
-    scope: &Scope,
-    level: Level,
-    file: File,
-    diagnostics: &mut Vec<Diagnostic>,
-) {
-    for (name, range) in scope.unread() {
-        if !name.starts_with('_') {
-            diagnostics.push(make_lint_diagnostic(
-                &UNUSED_VARIABLE,
-                level,
-                file,
-                range,
-                format!("Local variable `{name}` is assigned but never used"),
-            ));
-        }
-    }
 }
 
 /// The note for an error of ty about a power of two `int`s. The type of
