@@ -742,18 +742,16 @@ mod reserved_name_tests {
     /// value of another type, has a name that a program may not write.
     #[test]
     fn a_program_cannot_mark_a_parameter() {
+        let mark = "from typing import Annotated as __spython_Annotated";
         for (import, annotation, lint) in [
-            ("Literal", "Literal['a', 'binds']", "invalid-assignment"),
-            ("Any", "dict[str, 'binds']", "invalid-assignment"),
-            ("Annotated", "Annotated[str, 'binds']", "invalid-assignment"),
-            (
-                "Annotated as __spython_Annotated",
-                "__spython_Annotated[str, 'binds']",
-                "reserved-name",
-            ),
+            ("", "Literal['a', 'binds']", "invalid-assignment"),
+            ("", "dict[str, 'binds']", "invalid-assignment"),
+            ("", "Annotated[str, 'binds']", "invalid-assignment"),
+            (mark, "__spython_Annotated[str, 'binds']", "reserved-name"),
         ] {
             let source = formatdoc! {"
-                from typing import {import}
+                from typing import Annotated, Literal
+                {import}
 
 
                 class binds:

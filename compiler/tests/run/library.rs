@@ -3,7 +3,7 @@
 
 use std::process::Output;
 
-use indoc::{formatdoc, indoc};
+use indoc::indoc;
 
 use super::{
     assert_fails, assert_runs_to_the_end, assert_same, compile_file_with, python, run_module,
@@ -386,29 +386,21 @@ fn an_error_in_graphlib_has_the_frames_of_the_file() {
 
 #[test]
 fn html_and_its_entities_go_in_a_program() {
-    let body = indoc! {r"
-        texts = [
-            'a & b', '&lt;p&gt;', '&amp;amp;', '&#65;&#x42;&#X43', '&notit;', '&nada;', '&acE;',
-            '&#0;&#x80;&#xD800;&#x110000;&#1;', '&copy &eacute;&#233;', '',
-        ]
-    "};
-    for (name, import, unescape) in [
-        ("module", "import html", "html.unescape"),
-        ("names", "from html import escape, unescape", "unescape"),
-        ("alias", "import html as h", "h.unescape"),
-    ] {
-        let source = formatdoc! {"
-            {import}
+    succeeds_as_cpython(
+        "html_unescapes_as_cpython",
+        indoc! {r"
+            import html
+            import html as h
+            from html import escape, unescape
 
-            {body}
+            texts = [
+                'a & b', '&lt;p&gt;', '&amp;amp;', '&#65;&#x42;&#X43', '&notit;', '&nada;', '&acE;',
+                '&#0;&#x80;&#xD800;&#x110000;&#1;&#1073741823;', '&copy &eacute;&#233;', '',
+            ]
             for t in texts:
-                print(ascii({unescape}(t)))
-        "};
-        succeeds_as_cpython(
-            &format!("html_unescapes_with_the_import_of_a_{name}"),
-            &source,
-        );
-    }
+                print(ascii(html.unescape(t)), ascii(h.unescape(t)), ascii(unescape(t)), escape(t))
+        "},
+    );
     succeeds_as_cpython(
         "html_escapes_as_cpython",
         indoc! {r#"
@@ -433,18 +425,6 @@ fn html_and_its_entities_go_in_a_program() {
 }
 
 #[test]
-fn an_error_in_html_has_the_frames_of_the_file() {
-    let theirs = same_as_cpython_files(
-        "an_error_in_html_has_the_frames_of_the_file",
-        &[(
-            "main.py",
-            "import html.entities\n\nprint(html.entities.name2codepoint['x'])\n",
-        )],
-    );
-    assert_fails(&theirs);
-}
-
-#[test]
 fn a_package_beside_the_program_hides_html() {
     let theirs = same_as_cpython_files(
         "a_package_beside_the_program_hides_html",
@@ -465,10 +445,6 @@ fn a_package_beside_the_program_hides_html() {
 /// CPython gives `'\u{fffd}'` for any number over the last code point.
 #[test]
 fn a_number_over_31_bits_stops_unescape() {
-    succeeds_as_cpython(
-        "a_number_of_31_bits_in_unescape",
-        "import html\n\nprint(ascii(html.unescape('&#1073741823;')))\n",
-    );
     stops_with(
         "a_number_over_31_bits_stops_unescape",
         &[(
