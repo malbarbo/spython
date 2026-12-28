@@ -399,7 +399,17 @@ check` and the size of the binary, before and after.
 
 ## Wave 2 in detail: `html` and `html.entities`
 
-Status of the section: draft, written on 2026-12-28 at 48e894f0.
+Status of the section: reviewed, written on 2026-12-28 at 48e894f0. Two
+subagents reviewed it that day. One read and ran the fork, the join and the
+checker. It found that a program could write the mark as `Literal["a",
+"binds"]`, so the mark needs the name that only the join writes, and it gave the
+whole list of the diagnostics, the path of the test on Windows and the double
+name in `library::packages`. The other built a second prototype of the
+operations. It found that the test of `None` at the start of `binary` breaks
+`'%s' % s` and `obj + s` of a program, that the messages for `+` and for an order
+depend on both operands, and that two kinds of marked parameter make an invalid
+module. The main session ran the two programs, the `Literal` and the messages
+again.
 
 ### What was measured
 
@@ -422,16 +432,21 @@ What needs no work, seen in the prototype:
   beside the program hides the one of the library.
 - `codepoint2name = {}` and `entitydefs = {}` of the module, which ty gives the
   types of the assignments below them, and the `del name, codepoint` at the end:
-  `html.name` is an error in the program, as in CPython.
+  `html.entities.name` is an error in the program, as in CPython.
 - `s in d` and `d[s]` with a `None`, which give `False` and `KeyError: None`.
-- The compiler, for a parameter that takes a value of another type. Defaults,
-  keywords, a call before the `def`, a function as a value, a recursion, an
-  assignment in one branch, a generator and an override gave the output of
-  CPython.
+- The compiler, for the parameter of `_replace_charref`, which is an object in a
+  function of a module. An `int`, a `float`, a `str` or an object, with
+  defaults, keywords, a call before the `def`, a function as a value, a
+  recursion, an assignment in one branch, a generator and an override, gave the
+  output of CPython too. Two cases do not work, as "A parameter with two types
+  in the compiler" says.
 
 One wrong answer came up. `None < 'z'`, with a `None` in a `str | None`, gives a
-`bool`, where CPython raises `TypeError`. The checker refuses it in a program, so
-only a file of the library could reach it, and none does today.
+`bool`, where CPython raises `TypeError`. The checker refuses it in a program,
+so only a file of the library could reach it, and none does today. The other
+uses of such a value that a program may have gave the output of CPython: `==`,
+`in`, a key, an f-string, `%`, `print`, `str`, `repr`, an item of a list that
+`<` or `sorted` compares, and a field of a dataclass with `order=True`.
 
 ### The parameter that only binds
 
@@ -439,93 +454,184 @@ A stub of ours marks the parameter:
 
     def _replace_charref(s: Annotated[Match[str], "binds"]) -> str: ...
 
+The join copies it as `__spython_Annotated[__spython_Match[str], "binds"]`,
+with the two imports, which the compiler skips.
+
 In the fork, `ParameterDefinitionNodeKind::category` gives `Binding`, and not
-`DeclarationAndBinding`, for an annotation `Annotated[T, ..., "binds"]`, and
-`infer_parameter_definition` binds the parameter to `T` without a declaration.
-A caller still sees `T`. ty has the type of each later assignment, as for a
-name without an annotation. `s = s.group(1)` then gives `str | None`.
+`DeclarationAndBinding`, for this annotation, and `infer_parameter_definition`
+binds the parameter to `T` without a declaration. A caller still sees `T`. ty
+has the type of each later assignment, as for a name without an annotation.
+`s = s.group(1)` then gives `str | None`.
+
+`category` runs while ty builds the index, before any type, so it reads the
+syntax: a subscript of the name `__spython_Annotated` whose last item is the
+string `"binds"`. The name is part of the test. The prototype looked only at
+the last item, and took `Literal["a", "binds"]` and `dict[str, "binds"]` of a
+program for the mark: an assignment of another type passed the check and ran.
+`*args` and `**kwargs` keep their declaration, since no file needs the mark
+there.
 
 The mark goes only on a parameter that takes another type. With it, an empty
 display loses its context: `m = {}`, for a `dict[str, int] | None`, is a
 `dict[Unknown, Unknown]`. No parameter of the files that are in needs both.
 
-A program cannot write the mark, since the compiler refuses an import of
-`Annotated`. The checker of a program says nothing of it, so a test shows that
-the refusal stands.
+A program cannot write the mark, since the checker refuses each name that
+starts with `__spython_` (`reserved-name`), in an import and after a dot too. An
+`Annotated[str, "binds"]` of a program is a declaration, as any other. A test of
+`engine` has the four annotations: with `Literal`, `dict` and `Annotated`, the
+assignment of another type is an error, and with `__spython_Annotated` the name
+is.
 
 ### An operation on a `str | None`
 
-`Expr::NotNone` raises `AttributeError` today. It gets the class of the
-exception, and one function of the lowering gives the `str` of a value of
-`Rep::StrOrNone`, or the `TypeError` of CPython at the site of the operation:
+The compiler tests the value of `Rep::StrOrNone` at each operation, and raises
+the `TypeError` of CPython at the site of the operation. A and B stand for the
+types of the two operands, `NoneType` or `str`:
 
-| Operation | Message for `None` |
+| Operation | Message for a `None` |
 | --- | --- |
 | `s[i]`, `s[a:b]`, `s[a:b:c]` | `'NoneType' object is not subscriptable` |
 | `len(s)` | `object of type 'NoneType' has no len()` |
-| `'&' + s`, `x += s` | `can only concatenate str (not "NoneType") to str` |
-| `s + '&'` | `unsupported operand type(s) for +: 'NoneType' and 'str'` |
-| `s += '&'` | `unsupported operand type(s) for +=: 'NoneType' and 'str'` |
-| `s < t` and the other three | `'<' not supported between instances of 'NoneType' and 'str'` |
+| `s + t`, with the `None` on the right alone, and `s += t` | `can only concatenate str (not "NoneType") to str` |
+| `s + t`, with a `None` on the left | `unsupported operand type(s) for +: 'NoneType' and 'B'` |
+| `s += t`, with a `None` on the left | `unsupported operand type(s) for +=: 'NoneType' and 'B'` |
+| `s < t`, with a `None` on any side, and `<=`, `>` and `>=` | `'<' not supported between instances of 'A' and 'B'` |
 
-CPython runs the index, the bounds and the other operand before the error, so
-the test of `None` comes after them. The value is held first when they may have
-an effect.
+The message of two operands depends on both values when the program runs, so
+`Expr::NotNone`, whose text is fixed, does not fit, and it stays as it is. The
+prelude has the messages: `unsupported` and `cannot_concatenate` of
+`operators.py` for `+`, and `richcompare` for an order, which
+`orders_in_prelude` picks for a `Rep::StrOrNone` or a `Rep::None` too.
+`raise_builtin` raises the error. In a chain, as `'a' <= s < t`, each pair goes
+to `richcompare`, also a pair of two `str`s. A chain with a `==` beside the
+order of a `None` is refused, and `s == t < 'z'`, which a program may have,
+stays as it is.
+
+CPython runs the index, the bounds and the other operand before the error, and
+so the test of `None` comes after them: `s[1 // 0]` raises `ZeroDivisionError`.
+The value and the operands are held first (`hold`, and `hold_nodes` with
+`substituting` for the parts of a subscript, without a bound that is the literal
+`None`). The `__index__` of an index or of a bound, and the test of a step of
+zero, come after the test of `None`: CPython does not call `__index__` for a
+`None`.
+
+The tests go in the arm of `+` for a `str`, and in the last case of `subscript`
+and of `len`, where the compiler refuses the type today. They do not go at the
+start of `binary`, where the prototype had them. A program reaches `binary` with
+a `None` that is right, as `'%s' % s`, or `obj + s` with an `__add__` that takes
+a `str | None`, and the prototype raised an error for both. A test has the two.
 
 The rule does not ask whether the file is of the library. The checker refuses
-these operations in a program, before the compiler reads it.
+these operations in a program, before the compiler reads it. A type that a call
+makes old, as the one of a field after a test, is not a `Rep::StrOrNone`: the
+value is narrowed first, and stops with the limit that it has today.
+
+A second prototype, on 2026-12-28, had this design, and gave the output of
+CPython for each row, with a `None` on each side and on both, and with the
+effects above. With it and the mark of the first prototype, the two files as
+they are passed the two tests of `test_html.py`.
 
 Every other operation on a value that may be `None` stays refused, as `s * 2`,
 `x in s`, `for c in s`, `int(s)`, `int | None` in arithmetic, or an item of a
 `list | None`. No file of this wave has one. `html.parser`, `string` and `json`
 bring theirs.
 
+### A parameter with two types in the compiler
+
+The variable of the parameter holds the join of the two types, and the
+signature keeps the type of the parameter. `emit` gives the parameter of the
+wasm function the type of the variable, and nothing converts the argument. This
+works when a value of the first is one of the second in wasm. Two cases make an
+invalid module, a panic of spython:
+
+- a `bool`, which is an `i32`, in any function;
+- any parameter whose type changes its `Rep`, as a `str` or a `Match`, in a
+  `def` inside a function, whose wasm type comes from the type of its value. An
+  `int` works there, since its parameter is a uniform value.
+
+No file of this wave has one, so the compiler refuses the two with "a parameter
+that takes a value of another type". A `def` inside a function that captures
+such a parameter reads the join of the types, and an operator on it is refused,
+as today.
+
 ### What the checker says of the files
 
 The errors of ty stay in the test `the_checker_finds_nothing_in_the_library`,
-as entries with the file, the lint and the line: the operations above, the
-`dynamic-type` of their results, which are `str | Unknown`, and the two
-`possibly-unresolved-reference` of the `del`. An entry that nothing uses fails
-the test. The compiler takes the type of a result from the value and not from
-ty.
+as entries with the file, the lint and the line. A run of the test with the two
+files gave 19 diagnostics, and no other lint:
+
+| Lint | Lines |
+| --- | --- |
+| `not-subscriptable` | the six lines with `s[...]`, one of them with two |
+| `invalid-argument-type` | the line with `len(s)` |
+| `unsupported-operator` | `return '&' + s` |
+| `dynamic-type` | the same six lines, for `str \| Unknown`, and `return '&' + s`, for `Unknown` |
+| `possibly-unresolved-reference` | `del name, codepoint`, twice |
+
+An entry covers all the diagnostics of its lint in its line, so they are 16
+entries. An entry that nothing uses fails the test. The compiler takes the type
+of a result from the value and not from ty.
+
+The test compares the end of a path as a string with `/`, but a path of ty has
+`\` on Windows, where the CI of `main` runs the tests of `engine`. It takes
+`SystemPath::ends_with`, which compares by component. The entries of `bisect.py`
+need this too.
+
+`library::packages` gives `html` once for each file, so the message of
+`unavailable-module` has it twice. It has to give each name once.
 
 ### A number over 31 bits
 
 `html.unescape('&#1000000000000000000;')` gives `'\ufffd'` in CPython. The
 compiled program stops in the `int(...)` of `_replace_charref`, with the message
-that the result does not fit in an `int`. This is the limit of "Out of scope",
+that the result does not fit in an `int`, as for each number from 1073741824
+on, which CPython gives as `'\ufffd'`. This is the limit of "Out of scope",
 which `json.loads('12345678901')` has too. It is a stop and not a wrong
 result, so `html` comes in with it. The line of `test_html.py` that needs it is
-out, and a test of ours expects the stop.
+out, since its literal does not compile either, and a test of ours has the
+number in the text and expects the stop.
 
 ### Steps
 
-1. The order of a `str | None` raises `TypeError`. A commit of its own, with
-   `Expr::NotNone` taking the class of the exception in the refactor before it.
-2. The subscript, `len` and `+` of a `str | None`. The tests have a `None` and
-   a `str` for each row of the table, and an index with an effect.
+1. The order of a `str | None` raises `TypeError`, by `richcompare`. The tests
+   are in `compiler/tests/run/unknown.rs`, with the lint of ty let through: a
+   `None` on each side and on both, the four orders, and a chain that stops
+   before the `None`.
+2. The subscript, `len` and `+` of a `str | None`, in a commit for each. The
+   tests have a `None` and a `str` for each row of the table, an index, a bound
+   and an operand with an effect or an error, an `__index__`, a step of zero,
+   and the two operations of a program that take a `None`.
 3. In the fork, the mark `"binds"`, with an mdtest: the type after the
-   assignment, the type that a caller sees, and a parameter without the mark.
+   assignment, the type that a caller sees, a parameter without the mark, and
+   `Annotated[T, "binds"]` and `Literal["a", "binds"]`, which are no mark.
    The push to `spython-0.6` needs the ok of the user. Then
-   `cargo update -p ty_python_semantic` here.
+   `cargo update -p ty_python_semantic` here, and the refusal of the two
+   parameters of "A parameter with two types in the compiler". Its tests write
+   the mark with `Annotated` imported as `__spython_Annotated`, in an import of
+   its own, and let the lint `reserved-name` through.
 4. `html` and `html.entities`: the two files, `stubs/html/__init__.pyi`, the
    allowlist, the entries of the checker, and `test_html.py` in
-   `compiler/tests/library/`. Tests of ours: each form of the import, a program
-   with an `html/` beside it, the stop of the large number, and the refusal of
-   `html.parser`, which CPython has and we do not. `README.md` and `docs/`, when
-   they list the modules.
+   `compiler/tests/library/`. Before them, in commits of their own, the paths of
+   the test of the checker and the names of `library::packages`. The message in
+   `cli/tests/cli.rs` that lists the modules gets `html`. Tests of ours: each
+   form of the import, a program with an `html/` beside it, the stop of the
+   large number, and the refusal of `html.parser`, which CPython has and we do
+   not. `README.md` and `docs/`, when they list the modules.
 5. The end of the wave, as "Steps" says, with the time of `spython check` for
    `print(1)` and for `import html`, the size of the binary, and the size of the
    module of `import html`. `html/entities.py` has 75 KB, and the join reads it
-   at each run, also for `print(1)`. When the time of `print(1)` grows by more
-   than 10%, the item of `PENDING.md` on the join comes next.
+   at each run, also for `print(1)`. The times are the medians of 60 runs of the
+   release build, as in wave 1, at the first commit of the wave and at the last,
+   on the same machine. In a debug build, `print(1)` went from about 30 to about
+   32 ms with the prototype. When the time of `print(1)` grows by more than 10%,
+   about 2 ms, the item of `PENDING.md` on the join comes next.
 
 ### Options
 
 How ty learns of the parameter:
 
-- (a) A mark in the annotation, which only our stub writes. Chosen: the fork
-  changes in two functions, and no other file changes its types.
+- (a) A mark in the annotation, under a name that only the join writes. Chosen:
+  the fork changes in two functions, and no other file changes its types.
 - (b) A setting with the directory of the library, as the first plan said. It
   goes through the index of ty, reaches every parameter of the library, and
   each `m = {}` of one loses its type.
