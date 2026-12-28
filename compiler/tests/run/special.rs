@@ -1487,6 +1487,46 @@ fn an_object_with_index_is_an_int_argument() {
     );
 }
 
+/// A step of zero raises its error before the `__index__` of a bound.
+#[test]
+fn a_step_of_zero_comes_before_the_index_of_a_bound() {
+    same_as_cpython(
+        "a_step_of_zero_comes_before_the_index_of_a_bound",
+        indoc! {"
+            class I:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __index__(self) -> int:
+                    print('index', self.n)
+                    return self.n
+
+            def step(n: int) -> int:
+                print('step', n)
+                return n
+
+            xs = [1, 2, 3, 4]
+            try:
+                print('abcd'[I(0) :: step(0)])
+            except ValueError as e:
+                print(e)
+            try:
+                print(xs[I(0) : I(2) : step(0)])
+            except ValueError as e:
+                print(e)
+            try:
+                del xs[: I(2) : I(0)]
+            except ValueError as e:
+                print(e)
+            try:
+                xs[I(1) :: step(0)] = [1]
+            except ValueError as e:
+                print(e)
+            print(range(9)[I(1) :: I(0)])
+        "},
+    );
+}
+
 /// A literal and a class run no code, so a call or a subscript with an
 /// object of a class with `__index__` or `__float__` reads them where it
 /// needs them, as the classes of `isinstance` and the `None` of a slice.

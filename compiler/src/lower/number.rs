@@ -123,7 +123,7 @@ impl Lowering<'_, '_> {
 
     /// The site of the conversion of `operand` by `__index__` or
     /// `__float__`, which is the call or the subscript that holds it.
-    fn conversion_site(&self, operand: &impl Ranged) -> Site {
+    pub(super) fn conversion_site(&self, operand: &impl Ranged) -> Site {
         let range = self
             .context
             .converting

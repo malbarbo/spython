@@ -8,7 +8,8 @@ use super::shapes::{ClassId as CheckerClass, expr_shape};
 use super::structural::{Kind, Method, Structure};
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{Expr, Place, Rep, Stmt};
+use crate::cpython::Class;
+use crate::ir::{CmpOp, Expr, Place, Rep, Stmt};
 
 impl<'a> Lowering<'a, '_> {
     /// The call of `method`, a method of the class of `protocol` that takes
@@ -112,8 +113,8 @@ impl<'a> Lowering<'a, '_> {
                 .map(|part| part.map_or(Ok(Expr::None), |part| self.int_operand(part)))
                 .collect();
         }
-        // `PySlice_Unpack` takes the `int` of the step before the ones of
-        // the bounds. The parts run in order, and the code before the
+        // `PySlice_Unpack` takes the `int` of the step, and tests it, before
+        // the ones of the bounds. The parts run in order, and the code before the
         // first bound gives each its `int`.
         let mut stmts = Vec::new();
         let mut held = Vec::new();
@@ -127,7 +128,17 @@ impl<'a> Lowering<'a, '_> {
         for i in [2, 0, 1] {
             if let Some((part, held)) = held.get(i).copied().flatten() {
                 let int = self.int_value(read(held), part)?;
-                *ints.get_mut(i).expect("a part") = read(self.hold(&mut stmts, int));
+                let int = self.hold(&mut stmts, int);
+                *ints.get_mut(i).expect("a part") = read(int);
+                if i == 2 {
+                    let text = Expr::Str("slice step cannot be zero".to_owned());
+                    let site = self.conversion_site(part);
+                    stmts.push(Stmt::If {
+                        cond: Expr::compare(read(int), CmpOp::Eq, Expr::Int(0)),
+                        then: vec![self.raise_builtin(Class::ValueError, Some(text), site)],
+                        else_: Vec::new(),
+                    });
+                }
             }
         }
         let first = ints.first_mut().expect("a lower bound");
