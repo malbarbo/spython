@@ -1598,7 +1598,7 @@ fn a_doctest_assigns_a_variable_of_any_name() {
 const VALUES: &str = indoc! {"
     from dataclasses import dataclass
     from enum import Enum, IntEnum
-    from typing import Callable, Protocol, Sequence
+    from typing import Callable, NamedTuple, Protocol, Sequence
 
 
     class Cor(Enum):
@@ -1632,6 +1632,15 @@ const VALUES: &str = indoc! {"
         x: int
 
 
+    @dataclass
+    class Conta:
+        saldo: float
+        dono: str | None
+
+
+    Ponto = NamedTuple('Ponto', [('x', int), ('y', int)])
+
+
     def f[T](
         n: int,
         x: float,
@@ -1663,6 +1672,8 @@ const VALUES: &str = indoc! {"
         fixo: frozenset[int],
         idades: dict[str, int],
         g: Callable[[int], int],
+        classe: type,
+        conta: Conta,
     ) -> None:
         print(EXPR)
 "};
@@ -1689,9 +1700,48 @@ fn level4_compares_two_values_of_one_type() {
         "'a' in idades, 'a' in idades.keys(), 1 in idades.values(), ('a', 1) in idades.items()",
         "1 in misto, 'a' in misto, talvez in ints, n in [None, 1], filha in bases, base in filhas",
         "s in ('a', 'b'), cor in (Cor.AZUL,), n in ()",
+        "classe == int, classe != Cor, type(n) == classe, Ponto(1, 2) == (1, 2)",
+        "idades.keys() == {'a'}, {'a'} <= idades.keys(), idades.keys() == idades.keys()",
+        "idades.items() == {('a', 1)}, idades.keys() == frozenset({'a'})",
+        "2 ** n == 4, 2 ** n == 0.5, 2 ** n - 1 < n, -(2 ** n) == -4, 2 ** n in ints",
         "b'a' == bytes(2), list(range(3)) == ints, None in [talvez], ints != o",
     ] {
         passes(4, &VALUES.replace("EXPR", expr));
+    }
+}
+
+/// ty gives to a variable the type of the last value that it gets, and a
+/// comparison takes the declared type too.
+#[test]
+fn level4_compares_a_variable_by_its_declared_type() {
+    for (statements, expr) in [
+        ("y: float = 0", "y > 0.0"),
+        ("y: float = ints[0]", "y > 1.5"),
+        ("y: float = 0; y += 1", "y > 1.5"),
+        ("y: int | None = None", "y == 1"),
+        ("y: bytes | None = None", "y == b'a'"),
+        ("y: float = 0", "y in floats"),
+        ("x = 1", "x == 1.5"),
+        ("talvez = None", "talvez == 1"),
+        ("conta.saldo = 0", "conta.saldo > 0.5"),
+        ("conta.dono = None", "conta.dono == 'a'"),
+        ("floats[0] = 1", "floats[0] == 1.5"),
+        (
+            "notas: dict[str, float] = {}; notas['a'] = 1",
+            "notas['a'] == 1.5",
+        ),
+    ] {
+        let source = VALUES.replace("print(EXPR)", &format!("{statements}; print({expr})"));
+        passes(4, &source);
+    }
+    for (statements, expr) in [
+        ("y: float = 0", "y == 'a'"),
+        ("talvez = None", "talvez == 'a'"),
+        ("conta.dono = None", "conta.dono == 1"),
+        ("y = 0", "y == 1.5"),
+    ] {
+        let source = VALUES.replace("print(EXPR)", &format!("{statements}; print({expr})"));
+        has_only(4, "comparison-of-two-types", true, &source);
     }
 }
 
@@ -1733,6 +1783,11 @@ fn level4_refuses_a_comparison_of_two_types() {
         ("b == nome", "bool", "str | None"),
         ("s == b'a'", "str", "bytes"),
         ("idades == ints", "dict[str, int]", "list[int]"),
+        ("idades.keys() == {1}", "dict_keys[str, int]", "set[int]"),
+        ("idades.keys() == ['a']", "dict_keys[str, int]", "list[str]"),
+        ("classe == n", "type", "int"),
+        ("x ** 2 == 4", "float", "int"),
+        ("2 ** n / 2 == 4", "float", "int"),
     ] {
         let op = ["==", "!=", "<=", "<"]
             .into_iter()

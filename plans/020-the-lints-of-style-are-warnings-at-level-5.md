@@ -130,6 +130,13 @@ its first parameter when the name is `self`.
       a class of `typing` and `object` compare with any value.
     - `in` looks at the items of the builtins, and any other container takes
       every value.
+    - A variable, an attribute or an item compares by the type that ty gives
+      where it is read, which the last assignment narrows, and by the declared
+      type. A power of two `int`s compares as an `int` and as a `float`.
+    - ty reads `int | float` as `float`, so a parameter with that annotation
+      does not compare with an `int`. The guide says so.
+    - A `dict_keys` or a `dict_items` compares with a set of the same items, and
+      a class that a call makes, whose bases are not known, with any instance.
     - `needless-bool` and `true-false-comparison` report only a `bool`, and
       `needless-bool` with another type leaves the program to
       `non-boolean-condition` at the levels that have it.
