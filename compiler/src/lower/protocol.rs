@@ -70,6 +70,10 @@ impl<'a> Protocol<'a, '_> {
     }
 }
 
+/// The method that an operation calls on an object of a class, or what the
+/// lowering refuses in it.
+type Taken<'a> = Result<Method<'a>, &'static str>;
+
 impl<'a, 'db> Lowering<'a, 'db> {
     /// Returns `true` if `def` names `Protocol` of `typing` among its
     /// bases, `false` otherwise.
@@ -266,7 +270,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             move |this, mut operands| {
                 let object = operands.swap_remove(0);
                 let method = (object.rep().class())
-                    .and_then(|class| methods.iter().find(|(c, _)| *c == class));
+                    .and_then(|class| methods.iter().find(|(c, _)| *c == class))
+                    .map(|&(_, method)| method.map_err(|what| unsupported(&owned, what)))
+                    .transpose()?;
                 let nodes = owned.arguments.args.iter().collect();
                 this.in_arm(
                     &owned,
@@ -274,7 +280,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     (nodes, &held),
                     object,
                     |object| match method {
-                        Some(&(_, method)) => this.call_positional(&owned, object, method),
+                        Some(method) => this.call_positional(&owned, object, method),
                         None => this.method_call_lowered(object, &owned, &attr),
                     },
                 )
@@ -283,13 +289,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The method `name` of each class of the program whose objects may be
-    /// values of `protocol`, for `node`, which calls or reads the method.
+    /// values of `protocol`, for `node`, which calls or reads the method. In
+    /// the library, a class whose method the operation does not take has
+    /// what the lowering refuses, for its arm.
     fn protocol_methods(
         &self,
         node: &impl Ranged,
         protocol: &CheckerClass,
         name: &str,
-    ) -> Result<Vec<(ClassId, Method<'a>)>, Error> {
+    ) -> Result<Vec<(ClassId, Taken<'a>)>, Error> {
         (self.satisfying(protocol).iter())
             .map(|&class| {
                 let what = match self.method(class, name) {
@@ -299,9 +307,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     Some(method) if method.kind != MethodKind::Instance => {
                         "a method of a Protocol that a class has as a decorated method"
                     }
-                    Some(method) => return Ok((class, method)),
+                    Some(method) => return Ok((class, Ok(method))),
                 };
-                Err(unsupported(node, what))
+                match self.in_library() {
+                    true => Ok((class, Err(what))),
+                    false => Err(unsupported(node, what)),
+                }
             })
             .collect()
     }
@@ -821,12 +832,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (refusal, given): (&'static str, Option<usize>),
         arm: impl Fn(&Self, Vec<Expr>) -> Result<Expr, Error> + 'a,
     ) -> Result<Expr, Error> {
-        self.check_class_objects(protocol)?;
+        // The library does not choose the classes of the program, so one that
+        // the operation does not take stops the program at a value of it.
+        let library = self.in_library();
+        if !library {
+            self.check_class_objects(protocol)?;
+        }
         let classes = self.satisfying(protocol);
-        if classes
-            .iter()
-            .any(|&class| self.is_int_enum(class) || self.is_str_enum(class))
-        {
+        let is_primitive = |class| self.is_int_enum(class) || self.is_str_enum(class);
+        if !library && classes.iter().any(|&class| is_primitive(class)) {
             return Err(unsupported(
                 node,
                 "an operation on a Protocol that an IntEnum or a StrEnum satisfies",
@@ -881,7 +895,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             move |this, (copies, funcs)| {
                 let arms = (&*classes, builtins.as_slice(), copies, funcs);
                 this.protocol_body(
-                    (range, &what, refusal, generic),
+                    (range, &what, refusal, generic, library),
                     (&reps, at, ret),
                     arms,
                     &arm,
@@ -892,10 +906,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The code of the function of [`Self::protocol_op`], with an arm for
     /// each class of the program of `classes`, for each builtin type of
-    /// `builtins` and for each copy of `copies`.
+    /// `builtins` and for each copy of `copies`. In the
+    /// `library`, a class of the program whose arm does not lower stops the
+    /// program.
     fn protocol_body(
         &self,
-        (node, what, refusal, generic): (TextRange, &str, &str, bool),
+        (node, what, refusal, generic, library): (TextRange, &str, &str, bool, bool),
         (reps, at, ret): (&[Rep], usize, Rep),
         (classes, builtins, copies, funcs): (&[ClassId], &[Builtin], Vec<ClassId>, Vec<FuncTypeId>),
         arm: &impl Fn(&Self, Vec<Expr>) -> Result<Expr, Error>,
@@ -968,7 +984,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let arms = (classes.iter().map(|&class| (class, true)))
             .chain(copies.into_iter().map(|class| (class, false)));
-        let switch = try_switch(value, arms, |program, object| give(object, program))?;
+        let switch = try_switch(value, arms, |program, object| match give(object, program) {
+            Err(_) if program && library => Ok(Vec::new()),
+            then => then,
+        })?;
         body.push(switch);
         // An overload may give the parameter a value that is not of the
         // protocol, as a `float` of `Self`, which the checker does not see

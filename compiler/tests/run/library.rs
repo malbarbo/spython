@@ -7,7 +7,7 @@ use indoc::indoc;
 
 use super::{
     assert_runs_to_the_end, assert_same, compile_file_with, python, run_module,
-    same_as_cpython_files, succeeds_as_cpython, write_files,
+    same_as_cpython_files, stops_with, succeeds_as_cpython, write_files,
 };
 
 /// Asserts that the compiled `source` ends with the error of CPython.
@@ -298,6 +298,64 @@ fn graphlib_sorts_as_cpython() {
                 print(e)
         "},
     );
+}
+
+/// Classes with an `items` that the compiler does not call through a
+/// Protocol, as the one of the graph of `graphlib`.
+const ITEMS: &str = indoc! {"
+    from dataclasses import dataclass
+    from enum import StrEnum
+    from graphlib import TopologicalSorter
+    from typing import Callable
+
+    type Pairs = set[tuple[str, tuple[str, ...]]]
+
+
+    class Shop:
+        @classmethod
+        def items(cls) -> Pairs:
+            return {('a', ('b',))}
+
+
+    @dataclass
+    class Holder:
+        items: Callable[[], Pairs]
+
+
+    class Word(StrEnum):
+        A = 'a'
+
+        def items(self) -> Pairs:
+            return {('a', ('b',))}
+
+
+"};
+
+#[test]
+fn graphlib_goes_in_a_program_with_another_items() {
+    succeeds_as_cpython(
+        "graphlib_goes_in_a_program_with_another_items",
+        &format!("{ITEMS}print(list(TopologicalSorter({{1: [2]}}).static_order()))\n"),
+    );
+}
+
+#[test]
+fn a_graph_with_another_items_stops_graphlib() {
+    for (name, graph, class) in [
+        ("classmethod", "Shop()", "Shop"),
+        ("class", "Shop", "type"),
+        ("field", "Holder(lambda: {('a', ('b',))})", "Holder"),
+        ("str_enum", "Word.A", "Word"),
+    ] {
+        stops_with(
+            &format!("a_graph_with_another_items_stops_graphlib_{name}"),
+            &[("main.py", &format!("{ITEMS}TopologicalSorter({graph})\n"))],
+            "",
+            &format!(
+                "the wasmgc backend does not support the method items on a value of the type {class}"
+            ),
+        );
+    }
 }
 
 #[test]

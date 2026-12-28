@@ -786,6 +786,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.context.unit.get().model
     }
 
+    /// Returns `true` if the lowering is in a file of the library of CPython,
+    /// `false` otherwise.
+    fn in_library(&self) -> bool {
+        self.context.unit.get().library.is_some()
+    }
+
     /// The refusal of `what` at `node`, a text that says "this type", with
     /// the type of `node` after it.
     fn unsupported_type(&self, node: &(impl HasType + Ranged), what: &str) -> Error {

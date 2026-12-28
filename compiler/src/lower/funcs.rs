@@ -191,7 +191,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Some(none) => Stmt::Return(Some(none)),
                 // typeshed says that the function gives a value, as the
                 // comment at the end of `hsv_to_rgb` does.
-                None if self.context.unit.get().library.is_some() => {
+                None if self.in_library() => {
                     let text = format!("{} of the library ended without a return", def.name);
                     self.limit(&text, self.site(def.name.range()))
                 }
