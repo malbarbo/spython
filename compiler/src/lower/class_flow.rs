@@ -7,7 +7,8 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextSize};
 
 use super::flow::{
-    constant_truth, is_pattern, live_body, live_clauses, pattern_elts, target_names,
+    Clause, clauses, constant_truth, is_pattern, live_body, live_clauses, pattern_elts,
+    target_names,
 };
 
 /// The names of the class that may have a value at some point of the body,
@@ -114,7 +115,8 @@ impl<'a> Flow<'a> {
             held = at_each_turn(stmt, held);
             self.at.insert(stmt.start(), held.clone());
             let ends = constant_truth(&w.test) != Some(true);
-            return self.looped(&w.body, &w.orelse, held.clone(), ends.then_some(held));
+            let body = live_body(&w.test, true, &w.body);
+            return self.looped(body, &w.orelse, held.clone(), ends.then_some(held));
         }
         self.at.insert(stmt.start(), held.clone());
         match stmt {
@@ -126,12 +128,13 @@ impl<'a> Flow<'a> {
             }
             ast::Stmt::Continue(_) => None,
             ast::Stmt::If(i) => {
-                let mut after = self.body(&i.body, held.clone());
-                for clause in &i.elif_else_clauses {
-                    after = join(after, self.body(&clause.body, held.clone()));
+                let clauses = clauses(i);
+                let mut after = None;
+                for clause in clauses.iter().filter(|clause| clause.runs) {
+                    after = join(after, self.body(clause.body, held.clone()));
                 }
-                let else_ = (i.elif_else_clauses.last()).is_some_and(|last| last.test.is_none());
-                join(after, (!else_).then_some(held))
+                let goes_past = !clauses.iter().any(Clause::is_last);
+                join(after, goes_past.then_some(held))
             }
             ast::Stmt::For(f) => {
                 let held = at_each_turn(stmt, held);

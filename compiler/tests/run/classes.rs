@@ -1552,6 +1552,36 @@ fn the_body_of_a_class_knows_which_names_have_a_value() {
             print(C.x)
         "},
     );
+    same_as_cpython(
+        "the_body_of_a_class_knows_which_names_have_a_value_7",
+        indoc! {"
+            class C:
+                if 1:
+                    a = 1
+                    b = a + 1
+                c: int = a + b
+                if 0:
+                    c = 5
+                elif True:
+                    d = c
+                else:
+                    e = 3
+                f: int = d
+                while 0:
+                    g = 1
+                if c > 1:
+                    h = 1
+                else:
+                    h = 2
+                i: int = h
+                while 1:
+                    j = 4
+                    if j:
+                        break
+                k: int = j
+            print(C.a, C.b, C.c, C.d, C.f, C.i, C.k)
+        "},
+    );
 }
 
 #[test]
