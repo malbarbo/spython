@@ -367,9 +367,29 @@ fn the_wasmgc_backend_runs_an_import_of_re() {
     let (_, err, success) = run_spython_native(&["--backend=wasmgc", "other.py"], dir.path());
     assert!(!success);
     assert!(
-        err.contains("Module `os` is not available; a program can import `bisect`, `colorsys`, `dataclasses`, `enum`, `graphlib`, `heapq`, `keyword`, `math`, `re`, `sys`, `textwrap`, `typing`, `spython`"),
+        err.contains("Module `os` is not available; a program can import `bisect`, `colorsys`, `dataclasses`, `enum`, `graphlib`, `heapq`, `html`, `keyword`, `math`, `re`, `sys`, `textwrap`, `typing`, `spython`"),
         "{err}"
     );
+}
+
+/// CPython has `html.parser`, and the library does not have it yet.
+#[test]
+fn a_module_that_a_package_of_the_library_lacks_is_refused() {
+    for (source, text) in [
+        (
+            "import html.parser\n\nprint(html.parser)\n",
+            "Cannot resolve imported module `html.parser`",
+        ),
+        (
+            "from html import parser\n\nprint(parser)\n",
+            "Module `html` has no member `parser`",
+        ),
+    ] {
+        let dir = new_dir_with("html_parser", &[("main.py", source)]);
+        let (_, err, success) = run_spython_native(&["--backend=wasmgc", "main.py"], dir.path());
+        assert!(!success);
+        assert!(err.contains(text), "{err}");
+    }
 }
 
 #[test]

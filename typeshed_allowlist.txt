@@ -23,6 +23,8 @@ enum
 functools
 graphlib
 heapq
+html
+html.entities
 io
 keyword
 math

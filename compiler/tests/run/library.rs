@@ -3,7 +3,7 @@
 
 use std::process::Output;
 
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
 
 use super::{
     assert_fails, assert_runs_to_the_end, assert_same, compile_file_with, python, run_module,
@@ -92,6 +92,14 @@ fn the_tests_of_heapq_pass() {
     the_tests_of_cpython_pass(
         "the_tests_of_heapq_pass",
         include_str!("../library/test_heapq.py"),
+    );
+}
+
+#[test]
+fn the_tests_of_html_pass() {
+    the_tests_of_cpython_pass(
+        "the_tests_of_html_pass",
+        include_str!("../library/test_html.py"),
     );
 }
 
@@ -374,6 +382,102 @@ fn an_error_in_graphlib_has_the_frames_of_the_file() {
         )],
     );
     assert_fails(&theirs);
+}
+
+#[test]
+fn html_and_its_entities_go_in_a_program() {
+    let body = indoc! {r"
+        texts = [
+            'a & b', '&lt;p&gt;', '&amp;amp;', '&#65;&#x42;&#X43', '&notit;', '&nada;', '&acE;',
+            '&#0;&#x80;&#xD800;&#x110000;&#1;', '&copy &eacute;&#233;', '',
+        ]
+    "};
+    for (name, import, unescape) in [
+        ("module", "import html", "html.unescape"),
+        ("names", "from html import escape, unescape", "unescape"),
+        ("alias", "import html as h", "h.unescape"),
+    ] {
+        let source = formatdoc! {"
+            {import}
+
+            {body}
+            for t in texts:
+                print(ascii({unescape}(t)))
+        "};
+        succeeds_as_cpython(
+            &format!("html_unescapes_with_the_import_of_a_{name}"),
+            &source,
+        );
+    }
+    succeeds_as_cpython(
+        "html_escapes_as_cpython",
+        indoc! {r#"
+            import html
+            import html.entities
+            from html import entities
+            from html.entities import codepoint2name, name2codepoint
+
+            print(html.escape('<a href="x">\'&\'</a>'), html.escape(quote=False, s='"<'))
+            print(html.__name__, html.entities.__name__, entities.__name__)
+            print(name2codepoint['eacute'], codepoint2name[233], len(entities.html5))
+            print(ascii(entities.entitydefs['eacute']), ascii(html.entities.html5['acE;']))
+            print(len(name2codepoint), len(codepoint2name), len(entities.entitydefs))
+            print(sum(name2codepoint.values()), ascii(''.join(entities.entitydefs.values())))
+        "#},
+    );
+    // `html` imports the submodule.
+    succeeds_as_cpython(
+        "html_has_its_entities",
+        "import html\n\nprint(html.entities.name2codepoint['lt'])\n",
+    );
+}
+
+#[test]
+fn an_error_in_html_has_the_frames_of_the_file() {
+    let theirs = same_as_cpython_files(
+        "an_error_in_html_has_the_frames_of_the_file",
+        &[(
+            "main.py",
+            "import html.entities\n\nprint(html.entities.name2codepoint['x'])\n",
+        )],
+    );
+    assert_fails(&theirs);
+}
+
+#[test]
+fn a_package_beside_the_program_hides_html() {
+    let theirs = same_as_cpython_files(
+        "a_package_beside_the_program_hides_html",
+        &[
+            (
+                "main.py",
+                "import html\n\nprint(html.escape('<'), html.__name__)\n",
+            ),
+            (
+                "html/__init__.py",
+                "def escape(s: str) -> str:\n    return 'mine ' + s\n",
+            ),
+        ],
+    );
+    assert_runs_to_the_end(&theirs);
+}
+
+/// CPython gives `'\u{fffd}'` for any number over the last code point.
+#[test]
+fn a_number_over_31_bits_stops_unescape() {
+    succeeds_as_cpython(
+        "a_number_of_31_bits_in_unescape",
+        "import html\n\nprint(ascii(html.unescape('&#1073741823;')))\n",
+    );
+    stops_with(
+        "a_number_over_31_bits_stops_unescape",
+        &[(
+            "main.py",
+            "import html\n\nprint(html.unescape('&#1073741824;'))\n",
+        )],
+        "",
+        "the result of int does not fit in an int, which goes from -1073741824 to 1073741823",
+    );
 }
 
 #[test]

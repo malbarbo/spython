@@ -846,7 +846,7 @@ mod library_tests {
         ];
         // Every other place with a diagnostic, with its line.
         let len = "invalid-argument-type";
-        let places = BTreeSet::from([
+        let mut places = BTreeSet::from([
             // The compiler raises the `TypeError` of a value without
             // `__len__`, which the library leaves to `len`.
             ("bisect.py", len, "hi = len(a)"),
@@ -887,6 +887,33 @@ mod library_tests {
                 "heapq.py",
                 "is-comparison",
                 "return [] if result is sentinel else [result]",
+            ),
+        ]);
+        // `s` is a `str` or the `None` of a group without a match, for which
+        // the compiler raises the `TypeError` of CPython.
+        let html = "html/__init__.py";
+        for line in [
+            "if s[0] == '#':",
+            "if s[1] in 'xX':",
+            "num = int(s[2:].rstrip(';'), 16)",
+            "num = int(s[1:].rstrip(';'))",
+            "if s[:x] in _html5:",
+            "return _html5[s[:x]] + s[x:]",
+        ] {
+            places.extend([
+                (html, "not-subscriptable", line),
+                (html, "dynamic-type", line),
+            ]);
+        }
+        places.extend([
+            (html, len, "for x in range(len(s)-1, 1, -1):"),
+            (html, "unsupported-operator", "return '&' + s"),
+            (html, "dynamic-type", "return '&' + s"),
+            // The loop above it binds the two names.
+            (
+                "html/entities.py",
+                "possibly-unresolved-reference",
+                "del name, codepoint",
             ),
         ]);
         let mut found = BTreeSet::new();
