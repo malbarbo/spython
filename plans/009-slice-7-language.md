@@ -1277,6 +1277,8 @@ de views, se compara e se ordena como um `set`, e o programa para na
 comparação de uma view de chaves com uma view de pares do mesmo
 tamanho, porque o prelude não desfaz um par de um valor de qualquer
 tipo.
+(Mudou em 27/dez/2026: o prelude já desfaz esse par, e a comparação dá o
+resultado do CPython.)
 
 ### O item 24
 

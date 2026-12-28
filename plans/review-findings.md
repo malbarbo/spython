@@ -23,30 +23,6 @@ is the rest.
 
 Only the user reopens the decision.
 
-- **R022**, medium, `compiler/prelude/__spython_prelude__/dict.py:898`:
-  `set_like_contains` stops at a view of the pairs that
-  `DictItems.contains_object` already answers.
-  Also: `compiler/prelude/__spython_prelude__/dict.py:837`,
-  `compiler/prelude/__spython_prelude__/dict.py:780`,
-  `compiler/prelude/__spython_prelude__/dict.py:882`,
-  `compiler/prelude/__spython_prelude__/dict.py:926` and 1 more.
-  Decision: plan 009, item 25: the prelude could not take apart a pair of a
-  value of any type. `DictItems.contains_object` now does.
-  Seen: Ran `d.items() >= s`, `s <= d.items()`, `d.keys() <= e.items()` and
-  `{(1, 2): 0}.keys() == {1: 2}.items()`: spython stops in all four and CPython
-  prints True. The message speaks of a view of the keys that the first two do
-  not have. The reason in the comment, in plan 009 (item 25, 'o prelude não
-  desfaz um par de um valor de qualquer tipo') and in the test no longer holds,
-  since `DictItems.contains_object` in the same file takes the tuple apart, and
-  `(1, 2) in xs` of an Iterable of the items prints True.
-  Proposal: In `set_like_contains`, add `if isinstance(other, DictItems):
-  return other.contains_object(x)`, remove the comment, and end with an error
-  for a value that `set_like_len` does not take, so no wrong value passes in
-  silence. `DictItems.within` may keep its branch, which saves the tuple. Turn
-  the test of tests/run/dict.rs into `same_as_cpython` and add the four
-  comparisons above.
-  Joined: R015, The reason why a view of keys cannot compare with a view of
-  pairs no longer holds, and the program still stops there.
 - **R171**, medium, `engine/src/checker.rs:1721`: `needless-bool` and
   `true-false-comparison` give an advice that changes the program when the
   value is not a `bool`.

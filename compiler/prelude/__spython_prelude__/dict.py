@@ -24,7 +24,6 @@ from __spython_prelude__.intrinsics import (
     in_repr,
     member_repr,
     same,
-    stop_unsupported,
     type_name,
     unset,
 )
@@ -696,6 +695,10 @@ class DictSetView[K, V, T](DictView[K, V]):
     def __contains__(self, x: T) -> bool:
         raise NotImplementedError
 
+    def contains_object(self, x: object) -> bool:
+        """`x in self`, for an `x` of any type."""
+        raise NotImplementedError
+
     def issuperset_iter(self, it: Iter[T]) -> bool:
         """Returns `True` if the view has each item that `it` gives, `False` otherwise, as
         `all_contained_in` finds it."""
@@ -766,8 +769,8 @@ class DictKeys[K, V](DictSetView[K, V, K]):
     def __contains__(self, x: K) -> bool:
         return x in self.d
 
-    def contains_object(self, key: object) -> bool:
-        return self.d.contains_object(key)
+    def contains_object(self, x: object) -> bool:
+        return self.d.contains_object(x)
 
     def type_name(self) -> str:
         return "dict_keys"
@@ -913,13 +916,9 @@ def set_like_contains(other: object, x: object) -> bool:
         return other.find_object(x, hash_of(x)) >= 0
     if isinstance(other, FrozenSet):
         return other.body().find_object(x, hash_of(x)) >= 0
-    if isinstance(other, DictKeys):
+    if isinstance(other, DictSetView):
         return other.contains_object(x)
-    # A pair of a view of the pairs is a `tuple` of two items, which the prelude cannot take apart
-    # in a value of any type.
-    stop_unsupported(
-        "a comparison of a view of the keys and a view of the pairs of a dict"
-    )
+    raise NotImplementedError
 
 
 def holds_all(view: object, other: object) -> bool:

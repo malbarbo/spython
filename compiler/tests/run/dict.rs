@@ -2,10 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{
-    run, same_as_cpython, stops_at_the_named_tuple_limit, stops_with_limit, succeeds_as_cpython,
-    unsupported,
-};
+use super::{same_as_cpython, stops_at_the_named_tuple_limit, succeeds_as_cpython, unsupported};
 
 #[test]
 fn a_function_with_a_dict_and_a_set_runs() {
@@ -1913,26 +1910,49 @@ fn a_view_of_a_dict_in_a_list_compares_as_a_set() {
     );
 }
 
-/// The prelude cannot look for a key in a view of the pairs, so the
-/// program stops at the comparison of a view of the keys with a view of
-/// the pairs of the same size.
+/// A view of the pairs of a `dict` compares as a `set` with a `set`, a
+/// `frozenset` and a view of the keys of another `dict`, on either side.
 #[test]
-fn a_view_of_the_keys_and_a_view_of_the_pairs_in_a_list_stop_the_program() {
-    let name = "a_view_of_the_keys_and_a_view_of_the_pairs_in_a_list_stop_the_program";
-    let output = run(
-        name,
+fn a_view_of_the_pairs_compares_as_a_set() {
+    same_as_cpython(
+        "a_view_of_the_pairs_compares_as_a_set",
         indoc! {"
-            d = {1: 2}
-            e: dict[tuple[int, int], int] = {(1, 2): 0}
-            print([d.items()] == [e.keys()])
-            print([e.keys()] == [d.items()])
+            class K:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and self.n == other.n
+
+
+            d = {'a': 1, 'b': 2}
+            s = {('a', 1)}
+            fs = frozenset({('a', 1), ('b', 2)})
+            print(d.items() >= s, s <= d.items(), d.items() > s, d.items() == fs, d.items() <= fs)
+            print(d.items() >= {('a', 2)}, d.items() >= {('c', 1)}, {('a', 2)} < d.items())
+            p: dict[tuple[str, int], int] = {('a', 1): 0}
+            print(p.keys() <= d.items(), d.items() >= p.keys(), p.keys() == d.items(), p.keys() == {'a': 1}.items())
+            print({'a': 1}.items() <= p.keys(), {'a': 1}.items() == p.keys())
+            e = {1: 2}
+            print({(1, 2): 0}.keys() == e.items(), {1: 0}.keys() <= e.items(), e.items() == {1: 0}.keys())
+            t: dict[tuple[int, int, int], int] = {(1, 2, 3): 0}
+            print(t.keys() <= e.items(), e.items() >= t.keys(), e.items() >= {(1, 2, 3)})
+            u = {1: [1], 2: [2]}
+            print({(1, 2)} <= u.items(), {(1, (1,))} <= u.items())
+            k = {K(1): K(2)}
+            q = {(K(1), K(2))}
+            print('test')
+            print(q <= k.items())
+            print(k.items() >= q)
+            none: set[tuple[str, int]] = set()
+            print(none <= d.items(), d.items() >= frozenset(none))
+            print([{1: 2}.items()] == [{(1, 2): 0}.keys()], [{(1, 2): 0}.keys()] == [{1: 2}.items()])
         "},
-    );
-    stops_with_limit(
-        &output,
-        "True\n",
-        "",
-        "the wasmgc backend does not support a comparison of a view of the keys and a view of the pairs of a dict",
     );
 }
 
