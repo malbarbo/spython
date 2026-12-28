@@ -393,3 +393,28 @@ fn a_subscript_of_none_raises_a_type_error() {
         "},
     );
 }
+
+#[test]
+fn len_of_none_raises_a_type_error() {
+    runs_as_cpython(
+        "len_of_none_raises_a_type_error",
+        indoc! {"
+            def get(s: str | None) -> str | None:
+                print('get')
+                return s
+
+
+            def show(s: str | None) -> None:
+                try:
+                    print(len(s))
+                    print(len(get(s)) + 1)
+                except TypeError as e:
+                    print(repr(e))
+
+
+            show('')
+            show('ação')
+            show(None)
+        "},
+    );
+}

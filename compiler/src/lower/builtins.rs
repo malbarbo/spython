@@ -342,13 +342,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let len = (Rep::Int, None);
             return Ok(self.structural_method((arg, structure), Method::Len, call, len, site));
         }
-        if operand.rep() != Rep::Str {
-            return Err(self.unsupported_type(arg, "len of this type"));
-        }
-        Ok(Expr::Len {
+        let site = self.site(call.range());
+        let mut stmts = Vec::new();
+        let operand = match operand.rep() {
+            Rep::Str => operand,
+            Rep::StrOrNone => {
+                let operand = self.hold(&mut stmts, operand);
+                let text = Expr::Str("object of type 'NoneType' has no len()".to_owned());
+                self.str_or_type_error(&mut stmts, operand, text, site)
+            }
+            _ => return Err(self.unsupported_type(arg, "len of this type")),
+        };
+        let len = Expr::Len {
             operand: Box::new(operand),
-            site: self.site(call.range()),
-        })
+            site,
+        };
+        Ok(Expr::block(stmts, len))
     }
 
     /// `abs` of one number, where a `bool` counts as an `int`, or of an
