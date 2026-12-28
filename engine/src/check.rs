@@ -908,7 +908,9 @@ mod library_tests {
                 return false;
             }
             let place = (places.iter()).find(|(path, lint, text)| {
-                file.path(&db).as_str().ends_with(&format!("/{path}")) && is(lint) && line == *text
+                (file.path(&db).as_system_path()).is_some_and(|file| file.ends_with(path))
+                    && is(lint)
+                    && line == *text
             });
             found.extend(place);
             place.is_none()
