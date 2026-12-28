@@ -116,6 +116,7 @@ pub(super) fn loop_item_shape(kind: Kind, mut args: Vec<Shape>) -> Option<Shape>
 }
 
 /// The structural type of a value, with its types.
+#[derive(Clone)]
 pub(super) struct Structure {
     pub(super) kind: Kind,
     args: Vec<TypeArg>,
@@ -245,9 +246,9 @@ impl Lowering<'_, '_> {
     /// value of unknown type, which only the library has, is one of values
     /// of unknown type.
     pub(super) fn iterable_structure(&self, node: &ast::Expr) -> Option<Structure> {
-        match self.is_unknown(node) {
-            true => Some(Structure::iterator(TypeArg { rep: Rep::Uniform })),
-            false => self.structure(node),
+        match expr_shape(self.model(), node)? {
+            Shape::Any => Some(Structure::iterator(TypeArg { rep: Rep::Uniform })),
+            shape => self.structure_of(shape),
         }
     }
 

@@ -10,10 +10,9 @@ use super::around::Around;
 use super::build::{param, read, switch, widen};
 use super::exceptions::except_reads;
 use super::prelude_class::PreludeClass;
-use super::reps::TypeArg;
 use super::scope::{Scope, Vars};
 use super::shapes::{Builtin, Shape, expr_shape, function_info};
-use super::structural::{Method, Structure};
+use super::structural::Method;
 use super::{Held, Lowering, Yields, unsupported};
 use crate::Error;
 use crate::ir::{
@@ -245,21 +244,22 @@ impl Lowering<'_, '_> {
     /// a program that has an iterator with a `close` may never give it to the
     /// library, so the program stops when the iterator is one.
     fn unknown_iter(&self, iterable: &ast::Expr, value: Expr, site: Site) -> Expr {
-        let method = |method, value, ret| {
-            let structure = Structure::iterator(TypeArg { rep: Rep::Uniform });
-            let node = (iterable, structure);
-            self.structural_method(node, method, (value, Vec::new()), (ret, None), site)
-        };
+        let structure = (self.iterable_structure(iterable)).expect("an iterable of unknown values");
+        let node = (iterable, structure);
+        let operands = (self.uniform(value), Vec::new());
+        let ret = (Rep::Uniform, None);
+        let it = self.structural_method(node.clone(), Method::IterValue, operands, ret, site);
         let mut stmts = Vec::new();
-        let value = self.uniform(value);
-        let it = self.hold(&mut stmts, method(Method::IterValue, value, Rep::Uniform));
+        let it = self.hold(&mut stmts, it);
         let closing = (self.all_classes())
             .filter(|&class| self.closes(class))
             .map(|class| (class, ()));
         let limit = |(), _| vec![self.limit_unsupported(CLOSES, site)];
         stmts.push(switch(|| read(it), closing, limit));
-        let iter = Rep::Object(self.prelude_class(PreludeClass::Iter));
-        Expr::block(stmts, method(Method::AsIter, read(it), iter))
+        Expr::block(
+            stmts,
+            self.structural_iter(node, read(it), Method::AsIter, site),
+        )
     }
 
     /// The code that `lower` gives for a statement with the value of `node`,

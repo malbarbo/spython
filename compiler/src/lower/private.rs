@@ -3,14 +3,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use library::RESERVED_PREFIX;
 use ruff_python_ast as ast;
 use ruff_python_ast::visitor::source_order::{self, SourceOrderVisitor};
 use ruff_text_size::{Ranged, TextRange};
 
-use super::shapes::{Shape, expr_shape};
-
 use super::class::Kind;
+use super::flow::is_added_name;
+use super::shapes::{Shape, expr_shape};
 use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::ClassId;
@@ -30,7 +29,7 @@ pub(super) fn check_names(suite: &[ast::Stmt]) -> Result<(), Error> {
 /// of the library, which only the types have.
 fn is_private(name: &str) -> bool {
     let bound = name.split('.').next().unwrap_or(name);
-    bound.starts_with("__") && !bound.ends_with("__") && !bound.starts_with(RESERVED_PREFIX)
+    bound.starts_with("__") && !bound.ends_with("__") && !is_added_name(bound)
 }
 
 /// `name` as CPython reads it in the code of the class `class`.
