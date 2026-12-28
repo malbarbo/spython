@@ -10,13 +10,19 @@ use super::around::Around;
 use super::build::{param, read, switch, widen};
 use super::exceptions::except_reads;
 use super::prelude_class::PreludeClass;
+use super::reps::TypeArg;
 use super::scope::{Scope, Vars};
 use super::shapes::{Builtin, Shape, expr_shape, function_info};
+use super::structural::{Method, Structure};
 use super::{Held, Lowering, Yields, unsupported};
 use crate::Error;
 use crate::ir::{
     Captured, ClassId, Expr, Func, FuncId, GeneratorClass, Place, Rep, Role, Site, Stmt, Var,
 };
+
+/// What the lowering refuses, since the compiled program never calls the
+/// `close`.
+const CLOSES: &str = "a yield from over an iterator with a close";
 
 impl Lowering<'_, '_> {
     /// The reps of `def` when it has a `yield`, and `None` otherwise.
@@ -205,31 +211,17 @@ impl Lowering<'_, '_> {
         {
             return Ok((vec![Stmt::Expr(value)], None));
         }
-        let what = "a yield from over an iterator with a close";
-        let value = if self.is_unknown(iterable) {
-            // The library goes over one, and a program that has an iterator
-            // with a `close` may never give it to the library.
-            let closing = (self.all_classes())
-                .filter(|&class| self.may_close(Rep::Object(class)))
-                .map(|class| (class, ()));
-            let mut stmts = Vec::new();
-            let held = self.hold(&mut stmts, value);
-            stmts.push(switch(
-                || read(held),
-                closing,
-                |(), _| vec![self.limit_unsupported(what, site)],
-            ));
-            Expr::block(stmts, read(held))
-        } else if self.may_close(value.rep()) {
-            return Err(unsupported(node, what));
-        } else {
-            value
-        };
         let iter = Rep::Object(self.prelude_class(PreludeClass::Iter));
-        let reps = self.union_reps(&value, iterable);
-        let it = self.each_iter((iterable, value), reps, iter, &|value| {
-            self.iter_from(iterable, value, site)
-        })?;
+        let it = if self.is_unknown(iterable) {
+            self.unknown_iter(iterable, value, site)
+        } else if self.may_close(&value) {
+            return Err(unsupported(node, CLOSES));
+        } else {
+            let reps = self.union_reps(&value, iterable);
+            self.each_iter((iterable, value), reps, iter, &|value| {
+                self.iter_from(iterable, value, site)
+            })?
+        };
         let body = |it, item| {
             let item = (self.rep_of(self.iterated_shape(iterable)))
                 .and_then(|rep| self.coerce_or_narrow(item, rep, site))
@@ -246,6 +238,28 @@ impl Lowering<'_, '_> {
         };
         let (stmts, it) = self.next_loop(it, site, body, || Ok(Vec::new()))?;
         Ok((stmts, Some(it)))
+    }
+
+    /// The iterator of a `yield from` over `value`, the value of `iterable`,
+    /// whose type the checker does not know. The library goes over one, and
+    /// a program that has an iterator with a `close` may never give it to the
+    /// library, so the program stops when the iterator is one.
+    fn unknown_iter(&self, iterable: &ast::Expr, value: Expr, site: Site) -> Expr {
+        let method = |method, value, ret| {
+            let structure = Structure::iterator(TypeArg { rep: Rep::Uniform });
+            let node = (iterable, structure);
+            self.structural_method(node, method, (value, Vec::new()), (ret, None), site)
+        };
+        let mut stmts = Vec::new();
+        let value = self.uniform(value);
+        let it = self.hold(&mut stmts, method(Method::IterValue, value, Rep::Uniform));
+        let closing = (self.all_classes())
+            .filter(|&class| self.closes(class))
+            .map(|class| (class, ()));
+        let limit = |(), _| vec![self.limit_unsupported(CLOSES, site)];
+        stmts.push(switch(|| read(it), closing, limit));
+        let iter = Rep::Object(self.prelude_class(PreludeClass::Iter));
+        Expr::block(stmts, method(Method::AsIter, read(it), iter))
     }
 
     /// The code that `lower` gives for a statement with the value of `node`,
@@ -296,26 +310,31 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// Returns `true` if the iterator over a value of `iterator`, the rep of
-    /// an iterable, may be an object of the program with an attribute
-    /// `close`, `false` otherwise. CPython calls it when the program drops a
-    /// generator that is stopped at a `yield from` over the iterator.
-    fn may_close(&self, mut iterator: Rep) -> bool {
+    /// Returns `true` if the iterator over `value` may be an object of the
+    /// program with an attribute `close`, `false` otherwise. CPython calls
+    /// it when the program drops a generator that is stopped at a `yield
+    /// from` over the iterator.
+    fn may_close(&self, value: &Expr) -> bool {
+        let mut iterator = value.rep();
         if let Rep::Object(class) = iterator
             && let Some(iter) = self.program_method(class, "__iter__")
         {
             iterator = self.funcs.borrow().get(iter.func()).ret;
         }
-        let classes = self.classes.borrow();
         let found = match iterator {
-            Rep::Object(class) => classes.descendants(class),
+            Rep::Object(class) => self.classes.borrow().descendants(class),
             Rep::Uniform | Rep::ObjectOrNone(_) => self.all_classes().collect(),
             _ => Vec::new(),
         };
-        (found.into_iter()).any(|class| {
-            classes.find_method(class, "__next__").is_some()
-                && classes.may_have_attribute(class, "close")
-        })
+        (found.into_iter()).any(|class| self.closes(class))
+    }
+
+    /// Returns `true` if the objects of `class` are iterators that may have
+    /// an attribute `close`, `false` otherwise.
+    fn closes(&self, class: ClassId) -> bool {
+        let classes = self.classes.borrow();
+        classes.find_method(class, "__next__").is_some()
+            && classes.may_have_attribute(class, "close")
     }
 
     /// CPython raises a `GeneratorExit` at the `yield` of a generator that

@@ -126,6 +126,51 @@ const CLOSED: &str = indoc! {"
 
 "};
 
+/// The class of the iterator that `__iter__` gives tells, and not the type
+/// that its `def` says.
+#[test]
+fn a_yield_from_looks_for_a_close_in_the_iterator() {
+    runs_as_cpython(
+        "a_yield_from_looks_for_a_close_in_the_iterator",
+        &formatdoc! {"
+            {CLOSED}
+            class Open:
+                def __init__(self) -> None:
+                    self.i = 0
+
+                def __iter__(self) -> Iterator[int]:
+                    print('iter')
+                    return self
+
+                def __next__(self) -> int:
+                    self.i += 1
+                    if self.i > 3:
+                        raise StopIteration
+                    return self.i
+
+
+            print(list(f(Open())))
+        "},
+    );
+    let name = "an_iterator_with_a_close_from_another_one";
+    let source = formatdoc! {"
+        {CLOSED}
+        class Other:
+            def __iter__(self) -> Iterator[int]:
+                return Closed()
+
+            def __next__(self) -> int:
+                return 1
+
+
+        print(next(f(Other())))
+    "};
+    let main = write_files(name, &[("main.py", &source)]);
+    let module = compile_file_with(&main, &LINTS).expect("the program to compile");
+    let limit = "the wasmgc backend does not support a yield from over an iterator with a close";
+    stops_with_limit(&run_module(name, &module), "", "", limit);
+}
+
 /// The library goes over an unknown value, so a class of the program with a
 /// `close` does not refuse the library.
 #[test]
