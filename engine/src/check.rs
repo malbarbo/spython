@@ -39,7 +39,7 @@ pub(crate) use repl::{ReplProject, infer_expression_type, type_check_repl_input}
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{check_file, import_dir};
+pub use native::{check_and_show, check_file, import_dir};
 
 /// The directory of [`USER_FILE`], which no search path includes. The code
 /// in the REPL and on the page is not a module at run time, so no import

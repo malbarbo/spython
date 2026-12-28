@@ -1333,6 +1333,97 @@ fn check_reports_a_type_error() {
     assert_snapshot!(err);
 }
 
+/// The first line of each diagnostic of `text`, without its message, and the
+/// place of each one.
+fn heads(text: &str) -> Vec<&str> {
+    text.lines()
+        .filter_map(|line| {
+            if let Some(place) = line.trim_start().strip_prefix("--> ") {
+                return Some(place);
+            }
+            let (head, _) = line.split_once(']')?;
+            (head.starts_with("warning[") || head.starts_with("error[")).then_some(head)
+        })
+        .collect()
+}
+
+#[test]
+fn a_lint_of_style_does_not_stop_a_program_of_level5() {
+    let source = indoc! {r#"
+        def Dobro(x: int) -> int:
+            """
+            >>> Dobro(2)
+            4
+            """
+            return x * 2
+
+
+        print(Dobro(4))
+    "#};
+    let dir = new_dir_with("style", &[("main.py", source)]);
+    let warning = ["warning[invalid-function-name", "main.py:1:5"];
+    for (command, stdout) in [("check", ""), ("run", "8\n"), ("test", "8\n")] {
+        let (out, err, success) = run_spython_native(&[command, "main.py"], dir.path());
+        assert!(success, "{command}: {out}{err}");
+        assert!(out.starts_with(stdout), "{command}: {out}");
+        assert_eq!(heads(&err), warning, "{command}: {err}");
+        let error = ["error[invalid-function-name", "main.py:1:5"];
+        let (out, err, success) =
+            run_spython_native(&[command, "--level", "4", "main.py"], dir.path());
+        assert!(!success, "{command}: {out}{err}");
+        assert_eq!(out, "", "{command}");
+        assert_eq!(heads(&err), error, "{command}: {err}");
+    }
+}
+
+/// `test` checks a module with each file that imports it.
+#[test]
+fn test_shows_a_warning_of_a_shared_module_once() {
+    let helper = indoc! {r#"
+        def Um() -> int:
+            """
+            >>> Um() if not 2 in [1] else 0
+            1
+            """
+            return 1
+    "#};
+    let user = indoc! {"
+        import helper
+
+        print(helper.Um())
+    "};
+    let wrong = indoc! {"
+        import helper
+
+        x: str = helper.Um()
+    "};
+    let dir = new_dir_with(
+        "shared",
+        &[
+            ("helper.py", helper),
+            ("a.py", user),
+            ("b.py", user),
+            ("wrong.py", wrong),
+        ],
+    );
+    let warnings = [
+        "warning[invalid-function-name",
+        "helper.py:1:5",
+        "warning[not-in-test",
+        "helper.py:3:17",
+    ];
+    let files = ["test", "a.py", "b.py", "helper.py", "a.py"];
+    let (out, err, success) = run_spython_native(&files, dir.path());
+    assert!(success, "{out}{err}");
+    assert_eq!(heads(&err), warnings, "{err}");
+
+    let (out, err, success) = run_spython_native(&["test", "a.py", "wrong.py"], dir.path());
+    assert!(!success, "{out}{err}");
+    let mut expected = warnings.to_vec();
+    expected.extend(["error[invalid-assignment", "wrong.py:3:10"]);
+    assert_eq!(heads(&err), expected, "{err}");
+}
+
 #[test]
 fn check_does_not_run_the_file() {
     // `run` prints what the file prints; `check` prints nothing at all.

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 
 use compiler::NOT_SUPPORTED;
-use engine::check::{check_file, import_dir};
+use engine::check::{check_and_show, check_file, import_dir};
 use engine::doctests::DoctestPlaces;
 use engine::{Backend, Level, SpythonError, color_stderr, read_file};
 
@@ -43,14 +43,7 @@ pub fn run(file: &Path, level: Level, args: &[OsString]) -> Result<(), SpythonEr
 /// the report has the examples that pass too.
 pub fn test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), SpythonError> {
     // No file runs before the checker accepts every file.
-    let checked = files
-        .iter()
-        .map(|file| {
-            let checked = check_file(file, level, Backend::WasmGc)?;
-            checked.show(color_stderr());
-            Ok(checked)
-        })
-        .collect::<Result<Vec<_>, SpythonError>>()?;
+    let checked = check_and_show(files, level, Backend::WasmGc)?;
     let mut passed = true;
     for (file, checked) in files.iter().zip(checked) {
         let name = file.to_string_lossy();

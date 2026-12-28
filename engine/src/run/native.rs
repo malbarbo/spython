@@ -47,9 +47,7 @@ pub fn run_test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), Sp
     // A file that is not there is an error, the way it is for `run`. Silently
     // reporting no failures for a name the student mistyped is worse than
     // saying the name is wrong.
-    for file in files {
-        check::check_file(file, level, Backend::RustPython)?.show(color_stderr());
-    }
+    check::check_and_show(files, level, Backend::RustPython)?;
 
     let mut argv = vec![TEST_NAME.to_owned()];
     if verbose {
