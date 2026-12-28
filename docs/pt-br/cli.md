@@ -87,6 +87,13 @@ Todas elas são liberadas no nível 4.
 A partir do nível 4, os números seguem o Python. Um `bool` numa conta vale
 `0` ou `1`, como em `total += x > 0`, e um `int` vai onde vai um `float`.
 
+Nos níveis 0 a 4, um valor só é comparado com outro do mesmo tipo, com `==`,
+`!=`, `<`, `<=`, `>` e `>=`. `bool`, `int` e `float` são três tipos, então
+`x > 0` com `x: float` é erro, e o jeito de escrever é `x > 0.0`. Um valor do
+tipo `int | None` pode ser comparado com um `int`, e uma instância de uma
+classe, com uma de uma classe base dela. O `in` só procura um valor do tipo dos
+itens, então `"1" in [1, 2]` é erro.
+
 Em todos os níveis, um expoente `float` precisa de uma base que nunca é
 negativa, porque o Python dá um número complexo para `(-8) ** 0.5`. Então
 `a ** 0.5` com `a: float` é erro, e o jeito de escrever é `math.sqrt(a)`.

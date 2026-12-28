@@ -93,7 +93,8 @@ Up to level 3, spython also refuses a few things that are legal Python but
 usually a mistake for a beginner. A condition has to be a `bool`, a `bool`
 cannot take part in arithmetic, comparisons cannot be chained, an expression
 whose value is thrown away is an error, and a parameter cannot have a default
-value. Level 4 lifts all of these.
+value. Level 4 lifts all of these. Up to level 4, a value is compared only with
+one of its own type.
 
 ### Standard library
 

@@ -82,6 +82,13 @@ mistakes, all lifted at level 4:
 From level 4 on, numbers follow Python. A `bool` in arithmetic counts as
 `0` or `1`, as in `total += x > 0`, and an `int` goes where a `float` goes.
 
+At levels 0 to 4, a value is compared only with one of its own type, by `==`,
+`!=`, `<`, `<=`, `>` and `>=`. A `bool`, an `int` and a `float` are of three
+types, so `x > 0` with `x: float` is an error, and `x > 0.0` is the way to
+write it. A value of type `int | None` compares with an `int`, and an instance
+of a class compares with one of a base of the class. `in` looks only for a
+value with the type of the items, so `"1" in [1, 2]` is an error.
+
 At every level, a `float` exponent needs a base that is never negative,
 because Python gives a complex number for `(-8) ** 0.5`. So `a ** 0.5` with
 `a: float` is an error, and `math.sqrt(a)` is the way to write it.

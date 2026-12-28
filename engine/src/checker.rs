@@ -34,19 +34,20 @@ use ty_python_semantic::{
 };
 
 use crate::lints::{
-    BARE_EXPRESSION, BOOL_AS_NUMBER, BOOL_IN_ARITHMETIC, CHAINED_COMPARISON, DYNAMIC_TYPE,
-    F_STRING_MISSING_PLACEHOLDERS, FLOAT_EXPONENT, FORBIDDEN_AUG_ASSIGN, FORBIDDEN_CLASS,
-    FORBIDDEN_CLASS_METHOD, FORBIDDEN_COLLECTION_LITERAL, FORBIDDEN_COMPREHENSION,
-    FORBIDDEN_CONSTRUCT, FORBIDDEN_DEFAULT_ARG, FORBIDDEN_LAMBDA, FORBIDDEN_LOOP, FORBIDDEN_MATCH,
-    FORBIDDEN_SELECTION, IGNORE_COMMENT, INT_AS_FLOAT, INVALID_ARGUMENT_NAME, INVALID_CLASS_NAME,
-    INVALID_FIRST_ARGUMENT_NAME_FOR_METHOD, INVALID_FUNCTION_NAME, IS_COMPARISON,
-    MISSING_ATTRIBUTE_ANNOTATION, MISSING_PARAMETER_ANNOTATION, MISSING_RETURN_ANNOTATION,
-    MISSING_TYPE_PARAMETER, NEEDLESS_BOOL, NON_BOOLEAN_CONDITION,
-    NON_LOWERCASE_VARIABLE_IN_FUNCTION, NON_UPPERCASE_ENUM_MEMBER, NONE_COMPARISON, NOT_IN_TEST,
-    NOT_IS_TEST, REDEFINED_FUNCTION_OR_CLASS, RESERVED_NAME, SHADOWED_MODULE,
-    TRUE_FALSE_COMPARISON, UNAVAILABLE_MODULE, UNCHECKED_CODE, UNNECESSARY_PASS,
+    BARE_EXPRESSION, BOOL_AS_NUMBER, BOOL_IN_ARITHMETIC, CHAINED_COMPARISON,
+    COMPARISON_OF_TWO_TYPES, DYNAMIC_TYPE, F_STRING_MISSING_PLACEHOLDERS, FLOAT_EXPONENT,
+    FORBIDDEN_AUG_ASSIGN, FORBIDDEN_CLASS, FORBIDDEN_CLASS_METHOD, FORBIDDEN_COLLECTION_LITERAL,
+    FORBIDDEN_COMPREHENSION, FORBIDDEN_CONSTRUCT, FORBIDDEN_DEFAULT_ARG, FORBIDDEN_LAMBDA,
+    FORBIDDEN_LOOP, FORBIDDEN_MATCH, FORBIDDEN_SELECTION, IGNORE_COMMENT, INT_AS_FLOAT,
+    INVALID_ARGUMENT_NAME, INVALID_CLASS_NAME, INVALID_FIRST_ARGUMENT_NAME_FOR_METHOD,
+    INVALID_FUNCTION_NAME, IS_COMPARISON, MISSING_ATTRIBUTE_ANNOTATION,
+    MISSING_PARAMETER_ANNOTATION, MISSING_RETURN_ANNOTATION, MISSING_TYPE_PARAMETER, NEEDLESS_BOOL,
+    NON_BOOLEAN_CONDITION, NON_LOWERCASE_VARIABLE_IN_FUNCTION, NON_UPPERCASE_ENUM_MEMBER,
+    NONE_COMPARISON, NOT_IN_TEST, NOT_IS_TEST, REDEFINED_FUNCTION_OR_CLASS, RESERVED_NAME,
+    SHADOWED_MODULE, TRUE_FALSE_COMPARISON, UNAVAILABLE_MODULE, UNCHECKED_CODE, UNNECESSARY_PASS,
     UNSUPPORTED_SYS_MEMBER, UNUSED_VARIABLE, severity,
 };
+use crate::same_type::{can_have_item, have_one_type};
 use crate::scope::{Scope, for_each_target};
 
 /// The modules of the standard library that a program of `backend` can
@@ -1522,8 +1523,9 @@ impl Checker<'_> {
     }
 
     /// E711 / E712: flag `== None`, `!= None`, `== True`, `== False`, etc.
-    /// At level 5, a value that is no `bool` compares with `True` or `False`,
-    /// since the value alone gives another test.
+    /// A value that is no `bool` compares with `True` or `False` at level 5,
+    /// since the value alone gives another test, and the levels below have
+    /// [`Self::check_types_of_comparisons`].
     /// A chained comparison like `a == None == b` would visit the middle
     /// `None` from both pairs, so we dedupe by source position.
     fn check_literal_comparisons(&mut self, cmp: &ruff_python_ast::ExprCompare) {
@@ -1546,9 +1548,7 @@ impl Checker<'_> {
                             },
                         );
                         emitted.push(start);
-                    } else if matches!(side, Expr::BooleanLiteral(_))
-                        && (self.level < Level::Full || self.is_bool(other))
-                    {
+                    } else if matches!(side, Expr::BooleanLiteral(_)) && self.is_bool(other) {
                         self.push(
                             &TRUE_FALSE_COMPARISON,
                             side.range(),
@@ -1562,6 +1562,59 @@ impl Checker<'_> {
             }
             prev = right;
         }
+    }
+
+    /// Reject each operator of `cmp` between values of two types, and each
+    /// `in` with items of another type, at levels 0–4. A `None` that the
+    /// program writes is left to [`Self::check_literal_comparisons`].
+    fn check_types_of_comparisons(&mut self, cmp: &ruff_python_ast::ExprCompare) {
+        if self.level == Level::Full {
+            return;
+        }
+        let mut left = cmp.first_operand();
+        for (op, right) in cmp.ops.iter().zip(cmp.comparators()) {
+            let is_fine = match op {
+                CmpOp::Is | CmpOp::IsNot => true,
+                CmpOp::In | CmpOp::NotIn => can_have_item(self.model, left, right),
+                CmpOp::Eq | CmpOp::NotEq | CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE => {
+                    left.is_none_literal_expr()
+                        || right.is_none_literal_expr()
+                        || have_one_type(self.model, left, right)
+                }
+            };
+            if !is_fine {
+                self.report_two_types(*op, left, right);
+            }
+            left = right;
+        }
+    }
+
+    /// Report `left op right`, whose sides are of two types.
+    fn report_two_types(&mut self, op: CmpOp, left: &Expr, right: &Expr) {
+        let db = self.model.db();
+        let env = self.model.program_environment();
+        let name = |expr: &Expr| {
+            expr.inferred_type(self.model)
+                .map(|ty| ty.promote(db, &env).display(db, &env).to_string())
+        };
+        let (Some(left_type), Some(right_type)) = (name(left), name(right)) else {
+            return;
+        };
+        let message = match op {
+            CmpOp::In | CmpOp::NotIn => format!(
+                "`{op}` looks for a value of type `{left_type}` in a `{right_type}`, which has \
+                 no item of that type"
+            ),
+            _ => format!(
+                "`{op}` compares a value of type `{left_type}` with one of type `{right_type}`; \
+                 compare two values of the same type"
+            ),
+        };
+        self.push(
+            &COMPARISON_OF_TWO_TYPES,
+            TextRange::new(left.start(), right.end()),
+            message,
+        );
     }
 
     /// Check every `is` and `is not` of `cmp`.
@@ -2224,7 +2277,10 @@ impl Checker<'_> {
                     "Chained comparison is not allowed; split with `and` / `or`".to_owned(),
                 );
             }
-            Expr::Compare(cmp) => self.check_literal_comparisons(cmp),
+            Expr::Compare(cmp) => {
+                self.check_literal_comparisons(cmp);
+                self.check_types_of_comparisons(cmp);
+            }
             Expr::UnaryOp(u) if u.op == UnaryOp::Not => self.check_not_test(u),
             Expr::FString(fs) => self.check_f_string_placeholders(fs),
             Expr::Yield(y) => self.require(Level::Full, &FORBIDDEN_CONSTRUCT, y.range(), "`yield`"),
@@ -2275,7 +2331,7 @@ impl Checker<'_> {
 
 /// A class of number, from the narrowest to the widest.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum NumberClass {
+pub(crate) enum NumberClass {
     Bool,
     Int,
     Float,
@@ -2314,7 +2370,7 @@ fn dict_shapes(members: &[Shape]) -> Option<(&Shape, &Shape)> {
 
 /// The number of one member of a shape, and `None` when the member is not
 /// a number.
-fn number_of_member(shape: &Shape) -> Option<NumberClass> {
+pub(crate) fn number_of_member(shape: &Shape) -> Option<NumberClass> {
     match shape {
         Shape::Bool | Shape::BoolLit(_) => Some(NumberClass::Bool),
         Shape::Int | Shape::IntLit(_) => Some(NumberClass::Int),
@@ -2324,7 +2380,7 @@ fn number_of_member(shape: &Shape) -> Option<NumberClass> {
 }
 
 /// The members of `shape`, which are `shape` itself when it is not a union.
-fn shape_members(shape: &Shape) -> &[Shape] {
+pub(crate) fn shape_members(shape: &Shape) -> &[Shape] {
     match shape {
         Shape::Union(members) => members,
         _ => std::slice::from_ref(shape),
@@ -2401,7 +2457,10 @@ fn is_arithmetic_op(op: Operator) -> bool {
 }
 
 /// The members of `ty` when it is a union, and `ty` alone otherwise.
-fn union_members<'a, 'db>(db: &'db dyn ty_python_semantic::Db, ty: &'a Type<'db>) -> &'a [Type<'db>]
+pub(crate) fn union_members<'a, 'db>(
+    db: &'db dyn ty_python_semantic::Db,
+    ty: &'a Type<'db>,
+) -> &'a [Type<'db>]
 where
     'db: 'a,
 {

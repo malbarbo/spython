@@ -1349,7 +1349,7 @@ fn has_only(level: u8, lint: &str, is_error: bool, source: &str) {
     let of_level = Level::from_u8(level).expect("a level");
     let text = match check_source(source, of_level, Backend::DEFAULT) {
         Ok(checked) => {
-            assert!(!is_error, "level {level} takes {lint}");
+            assert!(!is_error, "level {level} takes {lint}: {source}");
             type_errors_text(&checked.db, &checked.warnings, false)
         }
         Err(errors) => {
@@ -1566,6 +1566,194 @@ fn a_doctest_assigns_a_variable_of_any_name() {
             level < 5,
             &source,
         );
+    }
+}
+
+/// The declarations that the comparisons of the next two tests use.
+const VALUES: &str = indoc! {"
+    from dataclasses import dataclass
+    from enum import Enum, IntEnum
+    from typing import Callable, Protocol, Sequence
+
+
+    class Cor(Enum):
+        AZUL = 1
+
+
+    class Lado(IntEnum):
+        UM = 1
+
+
+    class Dia(IntEnum):
+        SEG = 1
+
+
+    @dataclass
+    class Base:
+        x: int
+
+
+    @dataclass
+    class Filha(Base):
+        y: int
+
+
+    @dataclass
+    class Outra:
+        x: int
+
+
+    class Tem(Protocol):
+        x: int
+
+
+    def f[T](
+        n: int,
+        x: float,
+        b: bool,
+        s: str,
+        o: object,
+        t: T,
+        u: T,
+        cor: Cor,
+        lado: Lado,
+        dia: Dia,
+        base: Base,
+        filha: Filha,
+        outra: Outra,
+        tem: Tem,
+        talvez: int | None,
+        nome: str | None,
+        um: int | str,
+        ints: list[int],
+        floats: list[float],
+        strs: list[str],
+        bases: list[Base],
+        filhas: list[Filha],
+        seq: Sequence[int],
+        par: tuple[int, int],
+        misto: tuple[int, str],
+        varios: tuple[int, ...],
+        conj: set[int],
+        fixo: frozenset[int],
+        idades: dict[str, int],
+        g: Callable[[int], int],
+    ) -> None:
+        print(EXPR)
+"};
+
+#[test]
+fn level4_compares_two_values_of_one_type() {
+    for expr in [
+        "n == 1, n < -1, 0 <= n, n == len(s)",
+        "x == 0.0, x < 1.5, x >= n * 1.0, x == n / 2",
+        "b == (n > 1), b != b",
+        "s == 'a', 'a' < s, s[0] == 'b', 'a' in s",
+        "o == n, s == o, o != ints",
+        "t == u, t != t",
+        "cor == Cor.AZUL, cor != cor, lado == Lado.UM, lado == n, 1 < lado",
+        "base == base, base == filha, filha == base, base == tem, outra == tem",
+        "talvez == 1, talvez == talvez, talvez == nome, um == 1, um == 'a', um == talvez",
+        "ints == ints, ints == [1, 2], ints[1:] == [n], strs == s.split()",
+        "bases == filhas, seq == ints, seq == varios",
+        "par == (1, 2), par == varios, varios == (1, 2, 3), misto == (1, 'a')",
+        "misto < (2, 'b'), (n, s) == misto, () == varios",
+        "conj == {1}, conj <= conj, fixo == fixo, idades == {'a': 1}",
+        "g == g, type(n) == int, g == len",
+        "n in ints, 1 in par, n not in conj, n in fixo, n in range(3), n in (1, 2)",
+        "'a' in idades, 'a' in idades.keys(), 1 in idades.values(), ('a', 1) in idades.items()",
+        "1 in misto, 'a' in misto, talvez in ints, n in [None, 1], filha in bases, base in filhas",
+        "s in ('a', 'b'), cor in (Cor.AZUL,), n in ()",
+        "b'a' == bytes(2), list(range(3)) == ints, None in [talvez], ints != o",
+    ] {
+        passes(4, &VALUES.replace("EXPR", expr));
+    }
+}
+
+#[test]
+fn level4_refuses_a_comparison_of_two_types() {
+    for (expr, left, right) in [
+        ("n == 'a'", "int", "str"),
+        ("s != 1", "str", "int"),
+        ("x == 0", "float", "int"),
+        ("n < 1.5", "int", "float"),
+        ("0 <= x", "int", "float"),
+        ("n == True", "int", "bool"),
+        ("x != False", "float", "bool"),
+        ("b < n", "bool", "int"),
+        ("n / 2 == 1", "float", "int"),
+        ("cor == 1", "Cor", "int"),
+        ("lado == dia", "Lado", "Dia"),
+        ("lado == 1.0", "Lado", "float"),
+        ("base == outra", "Base", "Outra"),
+        ("base == n", "Base", "int"),
+        ("talvez == 'a'", "int | None", "str"),
+        ("talvez == 1.0", "int | None", "float"),
+        ("um == 1.5", "int | str", "float"),
+        ("ints == par", "list[int]", "tuple[int, int]"),
+        ("ints == varios", "list[int]", "tuple[int, ...]"),
+        ("ints == strs", "list[int]", "list[str]"),
+        ("ints == floats", "list[int]", "list[float]"),
+        ("ints == n", "list[int]", "int"),
+        ("ints == conj", "list[int]", "set[int]"),
+        ("par == misto", "tuple[int, int]", "tuple[int, str]"),
+        (
+            "par == (1, 2, 3)",
+            "tuple[int, int]",
+            "tuple[int, int, int]",
+        ),
+        ("par < (1.0, 2.0)", "tuple[int, int]", "tuple[float, float]"),
+        ("conj == fixo", "set[int]", "frozenset[int]"),
+        ("s == ints", "str", "list[int]"),
+        ("b == nome", "bool", "str | None"),
+        ("s == b'a'", "str", "bytes"),
+        ("idades == ints", "dict[str, int]", "list[int]"),
+    ] {
+        let op = ["==", "!=", "<=", "<"]
+            .into_iter()
+            .find(|op| expr.contains(op))
+            .expect("an operator");
+        let source = VALUES.replace("EXPR", expr);
+        has_only(4, "comparison-of-two-types", true, &source);
+        let message = format!(
+            "`{op}` compares a value of type `{left}` with one of type `{right}`; \
+             compare two values of the same type"
+        );
+        let text = errors(4, &source);
+        assert!(text.contains(&message), "{expr}: {text}");
+        passes(5, &source);
+    }
+}
+
+#[test]
+fn level4_refuses_an_in_with_items_of_another_type() {
+    for (expr, value, container) in [
+        ("'a' in ints", "str", "list[int]"),
+        ("1 in floats", "int", "list[float]"),
+        ("n not in strs", "int", "list[str]"),
+        ("x in (1, 2)", "float", "tuple[int, int]"),
+        ("s in range(3)", "str", "range"),
+        ("n in idades", "int", "dict[str, int]"),
+        ("b in conj", "bool", "set[int]"),
+        ("s in fixo", "str", "frozenset[int]"),
+        ("cor in ints", "Cor", "list[int]"),
+        ("x in misto", "float", "tuple[int, str]"),
+        ("talvez in strs", "int | None", "list[str]"),
+    ] {
+        let op = if expr.contains(" not in ") {
+            "not in"
+        } else {
+            "in"
+        };
+        let source = VALUES.replace("EXPR", expr);
+        has_only(4, "comparison-of-two-types", true, &source);
+        let message = format!(
+            "`{op}` looks for a value of type `{value}` in a `{container}`, which has no item \
+             of that type"
+        );
+        let text = errors(4, &source);
+        assert!(text.contains(&message), "{expr}: {text}");
+        passes(5, &source);
     }
 }
 

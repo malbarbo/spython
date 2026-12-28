@@ -475,6 +475,37 @@ declare_lint! {
 
 declare_lint! {
     /// ## What it does
+    /// Rejects `==`, `!=`, `<`, `<=`, `>` and `>=` between values of two types,
+    /// and `in` and `not in` between a value and items of another type, at
+    /// levels 0–4. A `bool`, an `int` and a `float` are of three types. A side
+    /// with a union needs one type of the other side, and an instance of a
+    /// class compares with one of a base of the class.
+    ///
+    /// ## Why is this bad?
+    /// `==` of values of two types is `False` for most types, so the program
+    /// has a test that never holds. A number is equal to one of another type,
+    /// and the program hides that it mixes them.
+    ///
+    /// ## Example
+    /// ```python
+    /// def is_answer(s: str) -> bool:
+    ///     return s == 42   # error: str and int
+    /// ```
+    ///
+    /// Use instead:
+    /// ```python
+    /// def is_answer(s: str) -> bool:
+    ///     return int(s) == 42
+    /// ```
+    pub(crate) static COMPARISON_OF_TWO_TYPES = {
+        summary: "comparison of values of two types",
+        status: LintStatus::stable("0.0.0"),
+        default_level: Level::Error,
+    }
+}
+
+declare_lint! {
+    /// ## What it does
     /// Rejects chained comparisons like `a < b < c` or `a == b != c` at
     /// teaching levels 0–3.
     ///
@@ -729,7 +760,7 @@ declare_lint! {
 declare_lint! {
     /// ## What it does
     /// Rejects equality comparisons against `True` or `False` (e.g.
-    /// `x == True`). At level 5 the other side has to be a `bool`.
+    /// `x == True`), when the other side is a `bool`.
     ///
     /// An error at levels 0–4 and a warning at level 5.
     ///
