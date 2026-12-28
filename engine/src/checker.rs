@@ -1833,9 +1833,14 @@ impl<'a> Visitor<'a> for Checker<'_> {
                     .and_then(|returns| expr_shape(self.model, &**returns));
                 let outside = self.in_doctest;
                 self.in_doctest |= synthetic;
-                let block = Block::Function {
-                    return_type,
-                    outer_names: scope.outer_names().map(Name::new).collect(),
+                // CPython runs the examples of a doctest as the code of a
+                // module.
+                let block = match synthetic {
+                    true => Block::Module,
+                    false => Block::Function {
+                        return_type,
+                        outer_names: scope.outer_names().map(Name::new).collect(),
+                    },
                 };
                 self.visit_block(block, &func.body);
                 self.in_doctest = outside;

@@ -2,7 +2,7 @@
 
 use engine::check::{check_source, type_errors_text};
 use engine::{Backend, Level};
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
 
 /// The errors of `source` at `level`, each with its id, its message and its
 /// place in `user.py`.
@@ -1530,6 +1530,43 @@ fn a_lint_of_style_in_a_doctest_is_a_warning_only_at_level5() {
     "#};
     has_only(4, "not-in-test", true, source);
     has_only(5, "not-in-test", false, source);
+}
+
+/// The examples of a doctest are code of a module, and a function that one of
+/// them defines is still a function.
+#[test]
+fn a_doctest_assigns_a_variable_of_any_name() {
+    let examples = |statement: &str| {
+        formatdoc! {r#"
+            def f(x: int) -> int:
+                """
+                {statement}
+                """
+                return x
+        "#}
+    };
+    for level in [4, 5] {
+        for statement in [
+            ">>> Y = 1",
+            ">>> for Y in [1]: f(Y)\n    1",
+            ">>> (A, B) = (1, 2)",
+        ] {
+            let level = Level::from_u8(level).expect("a level");
+            let source = examples(statement);
+            let Ok(checked) = check_source(&source, level, Backend::DEFAULT) else {
+                panic!("the check refuses {source}");
+            };
+            let text = type_errors_text(&checked.db, &checked.warnings, false);
+            assert_eq!(text, "", "{source}");
+        }
+        let source = examples(">>> def g() -> int:\n    ...     Y = 1\n    ...     return Y");
+        has_only(
+            level,
+            "non-lowercase-variable-in-function",
+            level < 5,
+            &source,
+        );
+    }
 }
 
 /// The other lints that level 5 has are still errors.

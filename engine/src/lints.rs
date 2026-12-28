@@ -643,7 +643,8 @@ declare_lint! {
     /// ## What it does
     /// Checks that variables assigned inside a function (including loop
     /// targets) use `snake_case`. Module-level `UPPER_CASE` constants are
-    /// allowed and not flagged.
+    /// allowed and not flagged, and so are the variables that the examples of
+    /// a doctest assign.
     ///
     /// An error at levels 0–4 and a warning at level 5.
     ///
