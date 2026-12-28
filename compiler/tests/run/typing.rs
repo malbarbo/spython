@@ -512,6 +512,132 @@ fn an_overload_of_none_gives_none() {
     );
 }
 
+/// An item of a list, of a tuple and of a `dict` holds an overloaded
+/// function, whose call gives the type of the overload.
+#[test]
+fn an_overloaded_function_in_a_container() {
+    same_as_cpython(
+        "an_overloaded_function_in_a_container",
+        indoc! {"
+            from typing import overload
+
+            ms = [str.lower, str.upper]
+            for m in ms:
+                print(m('aB'), m is str.upper)
+
+
+            @overload
+            def f(x: int) -> int: ...
+            @overload
+            def f(x: str, n: int = 2) -> str: ...
+            def f(x: int | str, n: int = 2) -> int | str:
+                if isinstance(x, int):
+                    return x + n
+                return x * n
+
+
+            @overload
+            def g(x: int) -> int: ...
+            @overload
+            def g(x: str, n: int = 2) -> str: ...
+            def g(x: int | str, n: int = 3) -> int | str:
+                if isinstance(x, int):
+                    return x * n
+                return x + str(n)
+
+
+            fs = [f, g]
+            for h in fs:
+                a = h(1)
+                b = h('a')
+                print(a + 1, b + '!', h('b', 5), h is f, h == g)
+            d = {'f': f, 'g': g}
+            print(d['g'](7) + 1, d['f']('x', 3) + 'y')
+            t = (f, 1)
+            print(t[0](4) + t[1])
+            one = [f]
+            one.append(g)
+            print(one[1]('z'), f in one, one.index(g))
+            ps = [(f, 1, 'a'), (g, 2, 'b')]
+            for q, i, s in ps:
+                print(q(i), q(s))
+
+
+            def pick(n: int) -> None:
+                @overload
+                def k(x: int) -> int: ...
+                @overload
+                def k(x: str) -> str: ...
+                def k(x: int | str) -> int | str:
+                    return x if isinstance(x, str) else x + n
+                ks = [k]
+                print(ks[0](1) + 1, ks[0]('a'))
+
+
+            pick(3)
+        "},
+    );
+}
+
+#[test]
+fn an_overloaded_function_in_a_list_that_gives_another_type_stops() {
+    let name = "an_overloaded_function_in_a_list_that_gives_another_type_stops";
+    let output = run(
+        name,
+        indoc! {"
+            from typing import overload
+
+
+            @overload
+            def f(x: int) -> int: ...
+            @overload
+            def f(x: str) -> str: ...
+            def f(x: int | str) -> int | str:
+                return 1
+
+
+            fs = [f]
+            print(fs[0](1))
+            s = fs[0]('a')
+        "},
+    );
+    stops_with_limit(
+        &output,
+        "1\n",
+        &format!(
+            "Traceback (most recent call last):\n  \
+             File \"{}\", line 14, in <module>\n    \
+             s = fs[0]('a')\n",
+            path(name, "py").display()
+        ),
+        "the result of the call is not of the type of its overload",
+    );
+}
+
+/// The type of the value of a method keeps the overloads alone.
+#[test]
+fn an_overloaded_method_in_a_list_is_unsupported() {
+    let source = indoc! {"
+        from typing import overload
+
+
+        class C:
+            @overload
+            def m(self, x: int) -> int: ...
+            @overload
+            def m(self, x: str) -> str: ...
+            def m(self, x: int | str) -> int | str:
+                return x
+
+
+        ms = [C().m]
+    "};
+    assert_eq!(
+        unsupported(source),
+        "a list of this type: list[Overload[(x: int) -> int, (x: str) -> str]]"
+    );
+}
+
 #[test]
 fn a_result_of_another_type_than_its_overload_stops_the_program() {
     let name = "a_result_of_another_type_than_its_overload_stops_the_program";
