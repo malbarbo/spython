@@ -255,6 +255,7 @@ impl<'a> Visitor<'a> for Join<'_> {
             stmt => {
                 self.skip_import(stmt);
                 self.skip_main(stmt);
+                self.skip_generic_alias(stmt);
                 return walk_stmt(self, stmt);
             }
         };
@@ -315,6 +316,30 @@ impl Join<'_> {
             && main.value.to_str() == "__main__"
         {
             self.insertions.push((test.start(), "0 and ".to_owned()));
+        }
+    }
+
+    /// Keep `stmt` from running when it is what lets `C[int]` run for a
+    /// generic class of the file, the import of `GenericAlias` or the
+    /// `__class_getitem__` that calls it. The class of the text has its type
+    /// parameters, and the arguments of `C[int]` come from the source.
+    fn skip_generic_alias(&mut self, stmt: &ast::Stmt) {
+        let is_alias = match stmt {
+            ast::Stmt::ImportFrom(from) => {
+                from.level == 0
+                    && from.module.as_deref() == Some("types")
+                    && matches!(&*from.names, [alias]
+                        if alias.name.as_str() == "GenericAlias" && alias.asname.is_none())
+            }
+            ast::Stmt::Assign(assign) => {
+                matches!(&*assign.targets, [ast::Expr::Name(target)]
+                    if target.id == "__class_getitem__")
+                    && slice(self.source, assign.value.range()) == "classmethod(GenericAlias)"
+            }
+            _ => false,
+        };
+        if is_alias {
+            self.insertions.push((stmt.start(), "if 0: ".to_owned()));
         }
     }
 
@@ -1186,6 +1211,25 @@ mod tests {
                     a = 1
                 if 0 and __name__ == '__main__':
                     a = 2
+            "}
+        );
+    }
+
+    #[test]
+    fn what_makes_an_alias_of_a_generic_class_does_not_run() {
+        let source = indoc! {"
+            from types import GenericAlias
+            class C:
+                __class_getitem__ = classmethod(GenericAlias)
+                other = classmethod(GenericAlias)
+        "};
+        assert_eq!(
+            text(source, ""),
+            indoc! {"
+                if 0: from types import GenericAlias
+                class C:
+                    if 0: __class_getitem__ = classmethod(GenericAlias)
+                    other = classmethod(GenericAlias)
             "}
         );
     }

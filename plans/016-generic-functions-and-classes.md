@@ -473,6 +473,17 @@ Wave C, the modules:
     refuses in a `list[CmpErr]`.
 15. `graphlib`, with `test_graphlib.py`, after the iteration of the
     `AbstractSet` that `items()` of a `SupportsItems` gives.
+    Done: the file compiles as it is. The `AbstractSet` needs no iteration of
+    its own: our stub has a Protocol whose `items()` gives an `Iterable`, which
+    is all that the file reads, and a program sees the overloads of typeshed.
+    The join puts `if 0: ` before the import of `GenericAlias` and before the
+    `__class_getitem__`, in place of a rule of the compiler for the library,
+    and the body of a class now leaves out the names of code that never runs.
+    `TopologicalSorter.__class_getitem__` as a value is refused by the checker.
+    The official test runs with 13 of its 15 tests, and a test of ours has the
+    graphs of `test_cycle`. A Protocol that the class object of an `Enum`
+    satisfies, as `SupportsBool`, is refused at an operation on it and not at
+    its declaration, which had refused `bisect` in a program with an `Enum`.
 16. `heapq`, with `test_heapq.py`.
 
 Each wave ends with `make check`, `make test`, `make coverage`, `/code-review

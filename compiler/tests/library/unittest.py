@@ -3,14 +3,16 @@
 The `unittest` of CPython finds the tests by their names at run time, which a compiled program
 cannot do, so each test file ends with a call for each of its tests."""
 
+import re
 from typing import Callable
 
 
 class Raises:
-    """The context that `assertRaises` gives."""
+    """The context that `assertRaises` and `assertRaisesRegex` give."""
 
-    def __init__(self, expected: type[Exception]) -> None:
+    def __init__(self, expected: type[Exception], regex: str) -> None:
         self.expected = expected
+        self.regex = regex
 
     def __enter__(self) -> None:
         pass
@@ -23,7 +25,11 @@ class Raises:
     ) -> bool:
         if error is None:
             raise AssertionError(f"{self.expected.__name__} not raised")
-        return isinstance(error, self.expected)
+        if not isinstance(error, self.expected):
+            return False
+        if re.search(self.regex, str(error)) is None:
+            raise AssertionError(f'"{self.regex}" does not match "{error}"')
+        return True
 
 
 class TestCase:
@@ -60,4 +66,7 @@ class TestCase:
             raise AssertionError(f"{member!r} not found in {container!r}")
 
     def assertRaises(self, expected: type[Exception]) -> Raises:
-        return Raises(expected)
+        return Raises(expected, "")
+
+    def assertRaisesRegex(self, expected: type[Exception], regex: str) -> Raises:
+        return Raises(expected, regex)

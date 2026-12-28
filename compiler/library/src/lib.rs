@@ -36,6 +36,11 @@ const FILES: &[File] = &[
         stub: include_str!("../stubs/colorsys.pyi"),
     },
     File {
+        path: "graphlib.py",
+        source: include_str!("../Lib/graphlib.py"),
+        stub: include_str!("../stubs/graphlib.pyi"),
+    },
+    File {
         path: "keyword.py",
         source: include_str!("../Lib/keyword.py"),
         stub: "",

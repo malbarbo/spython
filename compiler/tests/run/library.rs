@@ -65,6 +65,14 @@ fn the_tests_of_colorsys_pass() {
 }
 
 #[test]
+fn the_tests_of_graphlib_pass() {
+    the_tests_of_cpython_pass(
+        "the_tests_of_graphlib_pass",
+        include_str!("../library/test_graphlib.py"),
+    );
+}
+
+#[test]
 fn the_tests_of_keyword_pass() {
     the_tests_of_cpython_pass(
         "the_tests_of_keyword_pass",
@@ -225,6 +233,73 @@ fn colorsys_converts_as_cpython() {
             print(hsv_to_rgb(float('nan'), 0.0, 1.0))
         "},
     );
+}
+
+#[test]
+fn graphlib_sorts_as_cpython() {
+    succeeds_as_cpython(
+        "graphlib_sorts_as_cpython",
+        indoc! {"
+            import graphlib
+            from graphlib import CycleError, TopologicalSorter
+
+
+            class Pairs:
+                def items(self) -> set[tuple[str, tuple[str, ...]]]:
+                    return {('a', ('b', 'c'))}
+
+
+            print(list(TopologicalSorter(Pairs()).static_order()))
+            empty: dict[int, list[int]] = {}
+            print(list(TopologicalSorter(empty).static_order()))
+            print(list(TopologicalSorter({'x': 'abc', 'c': 'a'}).static_order()))
+            print(list(TopologicalSorter[int]({1: (x for x in [5, 6])}).static_order()))
+            graphs = [
+                {1: {1}},
+                {1: {2}, 2: {1}},
+                {1: {2}, 2: {3}, 3: {1}},
+                {1: {2}, 2: {3}, 3: {1}, 5: {4}, 4: {6}},
+                {1: {2}, 2: {1}, 3: {4}, 4: {5}, 6: {7}, 7: {6}},
+                {1: {2}, 2: {3}, 3: {2, 4}, 4: {5}},
+            ]
+            for graph in graphs:
+                ts = TopologicalSorter(graph)
+                try:
+                    ts.prepare()
+                except CycleError as e:
+                    print(repr(e), e, isinstance(e, ValueError))
+                print(ts.get_ready(), bool(ts))
+            sorter: graphlib.TopologicalSorter[int] = graphlib.TopologicalSorter()
+            sorter.add(1, 2)
+            sorter.prepare()
+            print(sorter.get_ready())
+            sorter.done(2)
+            try:
+                sorter.done(2)
+            except ValueError as e:
+                print(e)
+            try:
+                sorter.add(4)
+            except ValueError as e:
+                print(e)
+        "},
+    );
+}
+
+#[test]
+fn an_error_in_graphlib_has_the_frames_of_the_file() {
+    let theirs = same_as_cpython_files(
+        "an_error_in_graphlib_has_the_frames_of_the_file",
+        &[(
+            "main.py",
+            indoc! {"
+                from graphlib import TopologicalSorter
+
+                print(list(TopologicalSorter({1: [2], 2: [1]}).static_order()))
+            "},
+        )],
+    );
+    assert!(!theirs.status.success(), "CPython runs to the end");
 }
 
 #[test]

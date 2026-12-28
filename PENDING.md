@@ -32,9 +32,14 @@ against the tree on 2026-12-27, at the commit that edits this line.
   file in it (`is_lib_path` in `engine/src/spython_lib.rs`), and the compiler
   takes it.
 - **Wave C of the generics**
-  (`plans/016-generic-functions-and-classes.md`): from step 15 on,
-  `graphlib` and `heapq`.
+  (`plans/016-generic-functions-and-classes.md`): step 16, `heapq`.
   `operator` waits for the plan of the dynamic values (its decision 4).
+- **`self.xs = []` of an attribute with a type**: with `xs: list[int]` in the
+  class, or `self.xs: list[int]` in `__init__`, the lint `dynamic-type` refuses
+  a later `self.xs = []` or `a.xs = {}`, in a program too. ty infers the value
+  without the type of the attribute, in `explicit_member_type_context` of
+  `attribute_assignment.rs` in the fork, so the literal is a `list[Unknown]`.
+  The fix goes in the fork.
 - **A sentinel of `object()` in a program**: the lint `is-comparison`
   refuses `x is sentinel`, since a value of the type `object` may be an
   `int`. The compiler takes it, and stops the program for two values that

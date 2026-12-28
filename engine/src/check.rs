@@ -800,8 +800,10 @@ mod library_tests {
             "unavailable-module",
             // The rules for the code that a person writes. ty infers what
             // has no annotation, and `dynamic-type` finds what it does not.
+            "f-string-missing-placeholders",
             "missing-attribute-annotation",
             "missing-parameter-annotation",
+            "unnecessary-pass",
         ];
         diagnostics.retain(|diag| {
             let is = |lint| diag.id().is_lint_named(lint);
@@ -814,7 +816,14 @@ mod library_tests {
             // The compiler raises the `TypeError` of a value without
             // `__len__`, which `bisect` leaves to `len`.
             let len = before.ends_with("len(") && is("invalid-argument-type");
-            !(of_stub || len || allowed.into_iter().any(is))
+            // ty gives an empty list or dict no type from the attribute that
+            // it goes in.
+            let line = before.rsplit('\n').next().unwrap_or_default();
+            let empty = line.trim_start().starts_with("self.")
+                && line.ends_with(" = ")
+                && (rest.starts_with("[]") || rest.starts_with("{}"))
+                && is("dynamic-type");
+            !(of_stub || len || empty || allowed.into_iter().any(is))
         });
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
     }
