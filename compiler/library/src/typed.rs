@@ -106,7 +106,6 @@ pub fn typed(
         classes: classes.map(|def| def.name.to_string()).collect(),
         path: Vec::new(),
         params: Vec::new(),
-        imports: BTreeSet::new(),
         added: HashMap::new(),
         definitions: String::new(),
         insertions: Vec::new(),
@@ -117,7 +116,13 @@ pub fn typed(
         return Err(error);
     }
     let mut insertions = join.insertions;
-    let mut header: String = join.imports.into_iter().collect();
+    let imports: BTreeSet<String> = (join.added.iter())
+        .filter_map(|(name, origin)| match origin {
+            Origin::Import(import) => Some(format!("{import}{name}\n")),
+            Origin::Stub(_) => None,
+        })
+        .collect();
+    let mut header: String = imports.into_iter().collect();
     header += &join.definitions;
     if !header.is_empty() {
         // Before what goes in the same place, which reads its names.
@@ -228,7 +233,6 @@ struct Join<'a> {
     path: Vec<String>,
     /// The type parameters of each class and function of `path`.
     params: Vec<Vec<Param>>,
-    imports: BTreeSet<String>,
     /// What each name that the join adds stands for.
     added: HashMap<String, Origin>,
     /// The Protocols and the aliases of the stubs, each one after the ones
@@ -298,10 +302,13 @@ impl Join<'_> {
             && (from.module.as_deref())
                 .is_some_and(|module| module.starts_with('_') && !module.starts_with("__"))
         {
-            let indent = indent_of(self.source, from.start());
-            let text = format!("if 0:\n{indent}    ");
-            self.insertions.push((from.start(), text));
+            self.skip(from);
         }
+    }
+
+    /// Keep `stmt`, a statement of one line, from running.
+    fn skip(&mut self, stmt: &impl Ranged) {
+        self.insertions.push((stmt.start(), "if 0: ".to_owned()));
     }
 
     /// Keep `stmt` from running when it is the `if __name__ ==
@@ -339,7 +346,7 @@ impl Join<'_> {
             _ => false,
         };
         if is_alias {
-            self.insertions.push((stmt.start(), "if 0: ".to_owned()));
+            self.skip(stmt);
         }
     }
 
@@ -397,13 +404,13 @@ impl Join<'_> {
                 .map(|other| other.as_parameter())
                 .find(|other| other.name.as_str() == parameter.name.as_str());
             if let Some(annotation) = other.and_then(|other| other.annotation()) {
-                let ty = self.copy(stub, annotation.range(), &[annotation])?;
+                let ty = self.ty(stub, annotation)?;
                 self.insertions
                     .push((parameter.name.end(), format!(": {ty}")));
             }
         }
         if let Some(returns) = signature.returns.as_deref() {
-            let ty = self.copy(stub, returns.range(), &[returns])?;
+            let ty = self.ty(stub, returns)?;
             self.insertions
                 .push((parameters.end(), format!(" -> {ty}")));
         }
@@ -453,7 +460,7 @@ impl Join<'_> {
             let Some(end) = first.end else {
                 return Err(Error::Local(format!("{}.{}", self.path.join("."), name.id)));
             };
-            let ty = self.copy(stub, local.annotation.range(), &[&*local.annotation])?;
+            let ty = self.ty(stub, &local.annotation)?;
             self.insertions.push((end, format!(": {ty}")));
         }
         Ok(())
@@ -489,7 +496,7 @@ impl Join<'_> {
             if !assigned.names.contains(attribute) {
                 continue;
             }
-            let ty = self.copy(stub, ty.range(), &[ty])?;
+            let ty = self.ty(stub, ty)?;
             let insertion = if is_docstring_stmt(first) {
                 (first.end(), format!("\n{indent}{attribute}: {ty}"))
             } else {
@@ -532,6 +539,11 @@ impl Join<'_> {
         Ok(text)
     }
 
+    /// The text of `ty`, a type of `stub`, as [`Self::copy`] gives it.
+    fn ty(&mut self, stub: &Rc<Stub>, ty: &ast::Expr) -> Result<String, Error> {
+        self.copy(stub, ty.range(), &[ty])
+    }
+
     /// `id`, a name in a type of `stub`, as the file reads it. A type
     /// variable becomes a type parameter of the last class or function of
     /// the path, when none around it has it.
@@ -568,7 +580,7 @@ impl Join<'_> {
                 Some(Name::Class(def)) => return self.protocol(stub, def),
                 Some(Name::Alias(ty)) => {
                     return self.define(stub, name, |join, name| {
-                        let ty = join.copy(stub, ty.range(), &[ty])?;
+                        let ty = join.ty(stub, ty)?;
                         let params = params_text(join.last_params());
                         Ok(format!("type {name}{params} = {ty}\n"))
                     });
@@ -584,8 +596,7 @@ impl Join<'_> {
             Some(name) => format!("from {module} import {name} as "),
             None => format!("import {module} as "),
         };
-        let (name, _) = self.reserve(id, Origin::Import(import.clone()))?;
-        self.imports.insert(format!("{import}{name}\n"));
+        let (name, _) = self.reserve(id, Origin::Import(import))?;
         Ok(name)
     }
 
@@ -612,10 +623,10 @@ impl Join<'_> {
         }
         let mut bound = String::new();
         if let Some(ty) = &variable.bound {
-            bound = format!(": {}", self.copy(stub, ty.range(), &[ty])?);
+            bound = format!(": {}", self.ty(stub, ty)?);
         } else if !variable.constraints.is_empty() {
             let types = (variable.constraints.iter())
-                .map(|ty| self.copy(stub, ty.range(), &[ty]))
+                .map(|ty| self.ty(stub, ty))
                 .collect::<Result<Vec<_>, _>>()?;
             bound = format!(": ({})", types.join(", "));
         }
@@ -680,7 +691,7 @@ impl Join<'_> {
                     bases.push(self.import("typing", Some("Protocol"), "Protocol")?);
                 }
                 Some("Generic") => {}
-                _ => bases.push(self.copy(stub, base.range(), &[base])?),
+                _ => bases.push(self.ty(stub, base)?),
             }
         }
         let mut body = String::new();
@@ -1199,8 +1210,7 @@ mod tests {
             text(source, ""),
             indoc! {"
                 try:
-                    if 0:
-                        from _fast import *
+                    if 0: from _fast import *
                 except ImportError:
                     pass
                 try:
