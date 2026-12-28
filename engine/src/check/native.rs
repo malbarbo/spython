@@ -78,29 +78,27 @@ pub fn check_file(file: &Path, level: Level, backend: Backend) -> Result<Checked
     Checked::new(db, main_file, found).map_err(SpythonError::TypeErrors)
 }
 
-/// Checks each of `files` as [`check_file`] does, up to the first one with an
-/// error, and shows the warnings. A module that two of the files import is
-/// checked with each one, and a warning in it shows once.
+/// Checks each of `files` as [`check_file`] does, when the iterator gets to it,
+/// and shows the warnings. A module that two of the files import is checked
+/// with each one, and a warning in it shows once.
 pub fn check_and_show(
     files: &[PathBuf],
     level: Level,
     backend: Backend,
-) -> Result<Vec<Checked>, SpythonError> {
+) -> impl Iterator<Item = Result<Checked, SpythonError>> {
     let mut shown = HashSet::new();
-    (files.iter())
-        .map(|file| match check_file(file, level, backend) {
-            Ok(mut checked) => {
-                drop_shown_warnings(&checked.db, &mut checked.warnings, &mut shown);
-                checked.show(color_stderr());
-                Ok(checked)
-            }
-            Err(SpythonError::TypeErrors(mut errors)) => {
-                drop_shown_warnings(&errors.db, &mut errors.diagnostics, &mut shown);
-                Err(SpythonError::TypeErrors(errors))
-            }
-            Err(error) => Err(error),
-        })
-        .collect()
+    (files.iter()).map(move |file| match check_file(file, level, backend) {
+        Ok(mut checked) => {
+            drop_shown_warnings(&checked.db, &mut checked.warnings, &mut shown);
+            checked.show(color_stderr());
+            Ok(checked)
+        }
+        Err(SpythonError::TypeErrors(mut errors)) => {
+            drop_shown_warnings(&errors.db, &mut errors.diagnostics, &mut shown);
+            Err(SpythonError::TypeErrors(errors))
+        }
+        Err(error) => Err(error),
+    })
 }
 
 /// What tells a warning from another one in the files of two databases: its

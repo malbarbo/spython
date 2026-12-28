@@ -43,7 +43,7 @@ pub fn run(file: &Path, level: Level, args: &[OsString]) -> Result<(), SpythonEr
 /// the report has the examples that pass too.
 pub fn test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), SpythonError> {
     // No file runs before the checker accepts every file.
-    let checked = check_and_show(files, level, Backend::WasmGc)?;
+    let checked = check_and_show(files, level, Backend::WasmGc).collect::<Result<Vec<_>, _>>()?;
     let mut passed = true;
     for (file, checked) in files.iter().zip(checked) {
         let name = file.to_string_lossy();
