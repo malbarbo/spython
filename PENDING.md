@@ -13,12 +13,13 @@ against the tree on 2026-12-27, at the commit that edits this line.
   tests. To turn them back on, make the feature a default one, remove the
   `if: false` of the job `wasm` of CI, and put the targets back in `make
   test` and `make check`.
+- **Remove RustPython**: the user said on 2026-12-27 that it is the aim, and
+  that the backends may have no difference. A rule of the checker follows
+  CPython alone. `available_modules` and `hides_the_file_beside` in
+  `engine/src/checker.rs` still look at the backend. No plan yet.
 - **The rest of slice 7** (`plans/009-slice-7-language.md`, "O
   que a fatia entrega"): items 40, 42, 45, 28 to 31, 55 and 56, and
   the `abc` and the `__future__` of item 41.
-- **R172 of the review** (`plans/review-findings.md`): `float-exponent` refuses
-  `0 ** x` with the wasmgc backend, for an error that only RustPython has. It
-  waits for the user, since it goes against decision 2 of plan 014.
 - **The lints of style as warnings at level 5**
   (`plans/020-the-lints-of-style-are-warnings-at-level-5.md`): reviewed,
   and waits for the user to approve the start.

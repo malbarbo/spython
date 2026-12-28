@@ -401,8 +401,8 @@ declare_lint! {
     /// ## What it does
     /// Rejects `**`, `**=` and `pow` with a `float` exponent and an `int` or
     /// `float` base that can be negative, at every level. A base that is a
-    /// positive literal and an exponent that is a whole `float` literal, such
-    /// as `16.0 ** 0.5` and `x ** 2.0`, are fine.
+    /// `bool` or a literal that is not negative, and an exponent that is a
+    /// whole `float` literal, such as `16.0 ** 0.5` and `x ** 2.0`, are fine.
     ///
     /// ## Why is this bad?
     /// Python gives a `complex` for `(-8) ** 0.5`, where the student expects

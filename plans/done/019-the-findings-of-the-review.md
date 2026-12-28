@@ -486,9 +486,9 @@ The 22 steps, in the three waves above. Of the 179 findings, 176 are closed and
 R018, R155 and R196 went to "Refused" when their code was read again. R169 is
 closed as "Decisions of the user" says.
 
-The user settled two of the three findings out of scope on 2026-12-27: R022 is
-fixed, in the commit that takes it out of `plans/review-findings.md`, and R171
-is in plan 020. R172 waits for the user and keeps that file.
+The user settled the three findings out of scope on 2026-12-27: R022 is
+fixed, in commit 271a5b48, R171 is in plan 020, and R172 is fixed for both
+backends, so `plans/review-findings.md` is deleted.
 
 While plan 020 was checked, a bug came up that is not of the review: `a == t`
 with `a: int` and `t: bool` gave `a` the type `bool`. The fork of ruff corrects

@@ -716,9 +716,6 @@ fn level5_rejects_a_float_exponent_with_a_base_that_can_be_negative() {
             print(pow(exp=0.5, base=x))
             print(p(x, 0.5))
             print(pow(*xs))
-            print(0 ** x)
-            print(0.0 ** x)
-            print(x ** -0.0)
             print(n ** x)
             print(math.e ** x)
             print((-8) ** (1 / 3))
@@ -726,7 +723,7 @@ fn level5_rejects_a_float_exponent_with_a_base_that_can_be_negative() {
             x **= y
     "},
     );
-    for line in 5..=18 {
+    for line in 5..=15 {
         assert!(
             err.contains(&format!("user.py:{line}:")),
             "line {line}, stderr: {err}"
@@ -734,37 +731,11 @@ fn level5_rejects_a_float_exponent_with_a_base_that_can_be_negative() {
     }
     assert_eq!(
         err.matches("error[float-exponent]").count(),
-        14,
+        11,
         "stderr: {err}"
     );
     assert!(err.contains("`math.exp(x)`"), "stderr: {err}");
     assert!(err.contains("without `*` or `**`"), "stderr: {err}");
-}
-
-#[test]
-fn level5_rejects_a_float_exponent_of_a_zero_base_for_the_exponent_minus_zero() {
-    let err = errors(
-        5,
-        indoc! {"
-        def f(x: float, b: bool) -> None:
-            print(0 ** x)
-            print(0.0 ** x)
-            print(b ** x)
-            print(pow(False, x))
-            print((-0.0) ** x)
-    "},
-    );
-    assert_eq!(
-        err.matches("of `-0.0` with the base `0` raises `ZeroDivisionError`")
-            .count(),
-        4,
-        "stderr: {err}"
-    );
-    assert_eq!(
-        err.matches("when the base is negative").count(),
-        1,
-        "stderr: {err}"
-    );
 }
 
 #[test]

@@ -266,6 +266,34 @@ fn zero_to_a_negative_power_raises_zero_division_error() {
     );
 }
 
+/// A base that is never negative takes any `float` exponent, and any base
+/// takes the exponent `-0.0`.
+#[test]
+fn a_base_that_is_not_negative_takes_a_float_exponent() {
+    same_as_cpython(
+        "a_base_that_is_not_negative_takes_a_float_exponent",
+        indoc! {"
+            def show(x: float, b: bool) -> None:
+                print(b ** x, pow(True, x), 1e999 ** x, 0 ** x, 0.0 ** x)
+                print(pow(False, x), (-0.0) ** x, x ** -0.0)
+
+
+            for x in [0.0, -0.0, 0.5, 2.5, 1e999]:
+                show(x, False)
+                show(x, True)
+            print((-3.0) ** -0.0)
+            for x in [-1.0, -0.5]:
+                try:
+                    print(0 ** x)
+                except ZeroDivisionError as e:
+                    print(e)
+            b = False
+            y: float = -1.5
+            print(b ** y)
+        "},
+    );
+}
+
 /// A program without a `float` leaves out `f64_repr` and its data, which
 /// are the only active segments.
 #[test]

@@ -888,10 +888,8 @@ impl Checker<'_> {
     /// that can be negative, at every level.
     ///
     /// Python gives a `complex` for `(-8) ** 0.5`, and ty types the power
-    /// as `float`. A positive base and an exponent that is a whole `float`
-    /// literal give a `float`. The base `0` and the exponent `-0.0` stay out
-    /// because the interpreter raises `ZeroDivisionError` where Python does
-    /// not.
+    /// as `float`. A base that is never negative, such as `0` or a `bool`, and
+    /// an exponent that is a whole `float` literal give a `float`.
     fn check_float_exponent(&mut self, range: TextRange, base: &Expr, exponent: &Expr) {
         let (Some(base_ty), Some(exponent_ty)) = (
             base.inferred_type(self.model),
@@ -915,28 +913,13 @@ impl Checker<'_> {
         let is_real = |ty: &Type| ty.as_int_literal().is_some() || reals.contains(ty);
         if !base_members.iter().all(is_real)
             || !exponent_members.contains(&float_ty)
-            || base_members
-                .iter()
-                .all(|ty| ty.as_int_literal().is_some_and(|n| n > 0))
-            || float_literal(base).is_some_and(|x| x.is_finite() && x > 0.0)
-            || is_whole_float_literal(exponent)
-        {
-            return;
-        }
-        let can_be_negative = !float_literal(base)
-            .is_some_and(|x| x == 0.0 && x.is_sign_positive())
-            && !base_members.iter().all(|ty| {
+            || base_members.iter().all(|ty| {
                 ty.as_int_literal().is_some_and(|n| n >= 0)
                     || ty.is_assignable_to(db, &env, bool_ty)
-            });
-        if !can_be_negative {
-            self.push(
-                &FLOAT_EXPONENT,
-                range,
-                "A `float` exponent of `-0.0` with the base `0` raises `ZeroDivisionError`; \
-                 use `math.pow`"
-                    .to_owned(),
-            );
+            })
+            || float_literal(base).is_some_and(|x| x >= 0.0)
+            || is_whole_float_literal(exponent)
+        {
             return;
         }
         let advice = if float_literal(exponent) == Some(0.5) {
@@ -2436,11 +2419,10 @@ fn float_literal(expr: &Expr) -> Option<f64> {
     }
 }
 
-/// Returns `true` if `expr` is a `float` literal with a whole finite value
-/// other than `-0.0`, `false` otherwise.
+/// Returns `true` if `expr` is a `float` literal with a whole finite value,
+/// `false` otherwise.
 fn is_whole_float_literal(expr: &Expr) -> bool {
-    float_literal(expr)
-        .is_some_and(|x| x.is_finite() && x.fract() == 0.0 && !(x == 0.0 && x.is_sign_negative()))
+    float_literal(expr).is_some_and(|x| x.is_finite() && x.fract() == 0.0)
 }
 
 /// Returns `true` if `expr` is `math.e`, `false` otherwise.
