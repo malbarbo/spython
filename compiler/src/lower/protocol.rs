@@ -70,10 +70,6 @@ impl<'a> Protocol<'a, '_> {
     }
 }
 
-/// The method that an operation calls on an object of a class, or what the
-/// lowering refuses in it.
-type Taken<'a> = Result<Method<'a>, &'static str>;
-
 impl<'a, 'db> Lowering<'a, 'db> {
     /// Returns `true` if `def` names `Protocol` of `typing` among its
     /// bases, `false` otherwise.
@@ -256,7 +252,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "a call of a special method of a Protocol",
             ));
         }
-        let methods = self.protocol_methods(call, protocol, name)?;
         let ret = self.result_rep(call)?;
         let nodes: Vec<&ast::Expr> = call.arguments.args.iter().collect();
         let (args, held) = self.protocol_operands(vec![receiver], &nodes)?;
@@ -269,9 +264,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             (refusal, None),
             move |this, mut operands| {
                 let object = operands.swap_remove(0);
+                // Only a class of the program has the method as a `def`.
                 let method = (object.rep().class())
-                    .and_then(|class| methods.iter().find(|(c, _)| *c == class))
-                    .map(|&(_, method)| method.map_err(|what| unsupported(&owned, what)))
+                    .filter(|&class| this.classes.borrow().get(class).program_source().is_some())
+                    .map(|class| this.protocol_def(&owned, class, &attr.attr))
                     .transpose()?;
                 let nodes = owned.arguments.args.iter().collect();
                 this.in_arm(
@@ -288,33 +284,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
         )
     }
 
-    /// The method `name` of each class of the program whose objects may be
-    /// values of `protocol`, for `node`, which calls or reads the method. In
-    /// the library, a class whose method the operation does not take has
-    /// what the lowering refuses, for its arm.
-    fn protocol_methods(
+    /// The method `name` of `class`, whose objects may be values of a
+    /// protocol, for `node`, which calls or reads the method.
+    fn protocol_def(
         &self,
         node: &impl Ranged,
-        protocol: &CheckerClass,
+        class: ClassId,
         name: &str,
-    ) -> Result<Vec<(ClassId, Taken<'a>)>, Error> {
-        (self.satisfying(protocol).iter())
-            .map(|&class| {
-                let what = match self.method(class, name) {
-                    // A field or a method that the compiler writes, as
-                    // `_asdict` of a `NamedTuple`, may satisfy the protocol.
-                    None => "a method of a Protocol that a class has without a def",
-                    Some(method) if method.kind != MethodKind::Instance => {
-                        "a method of a Protocol that a class has as a decorated method"
-                    }
-                    Some(method) => return Ok((class, Ok(method))),
-                };
-                match self.in_library() {
-                    true => Ok((class, Err(what))),
-                    false => Err(unsupported(node, what)),
-                }
-            })
-            .collect()
+    ) -> Result<Method<'a>, Error> {
+        match self.method(class, name) {
+            // A field or a method that the compiler writes, as `_asdict` of
+            // a `NamedTuple`, may satisfy the protocol.
+            None => Err(unsupported(
+                node,
+                "a method of a Protocol that a class has without a def",
+            )),
+            Some(method) if method.kind != MethodKind::Instance => Err(unsupported(
+                node,
+                "a method of a Protocol that a class has as a decorated method",
+            )),
+            Some(method) => Ok(method),
+        }
     }
 
     /// The value of `attr`, a read of a method of a value of `protocol`. It
@@ -326,7 +316,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         let ret = (self.rep_of(expr_shape(self.model(), attr)))
             .ok_or_else(|| unsupported(attr, "a method of this kind as a value"))?;
-        self.protocol_methods(attr, protocol, &attr.attr)?;
         let object = self.uniform(self.expr(&attr.value)?);
         let what = format!("the method {}", attr.attr);
         self.protocol_unary(
@@ -334,11 +323,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             (protocol, &what),
             (object, ret),
             |this, attr, object| {
-                let class = object.rep().class();
-                let method = class.and_then(|class| Some((class, this.method(class, &attr.attr)?)));
-                let (class, method) = method.ok_or_else(|| {
+                let class = object.rep().class().ok_or_else(|| {
                     this.unsupported_type_of(attr, "a method of this type as a value", &*attr.value)
                 })?;
+                let method = this.protocol_def(attr, class, &attr.attr)?;
                 this.bound_method(attr, object, class, method)
             },
         )
@@ -783,14 +771,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The operation that `arm` gives for `args`, the lowered operands,
     /// where the operand at `at` is a value of a protocol, as a value of
     /// `ret`. `operation` is the protocol with the name of the operation in
-    /// the text of a limit. The operands run once, before the test of the type of the
-    /// value. The operation is a late function with an arm for each class
-    /// of the program, each copy of the prelude and each builtin type whose
-    /// values may be values of the protocol, since a copy that the lowering
-    /// makes later may be one. `arm` takes the operands with the value of
+    /// the text of a limit. The operands run once, before the test of the
+    /// type of the value. The operation is a late function with an arm for
+    /// each class of the program, each copy of the prelude and each builtin
+    /// type whose values may be values of the protocol, since a copy that
+    /// the lowering makes later may be one. `arm` takes the operands with the value of
     /// the arm at `at`, and an operand of `None` as `None`. An arm of a
     /// class of the program that does not lower refuses the program at
-    /// `node`, and an arm of another type stops the program with a `Limit`.
+    /// `node`. In the library, and for another type, such an arm stops the
+    /// program with a `Limit`.
     pub(super) fn protocol_op(
         &self,
         node: &impl Ranged,
@@ -835,12 +824,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // The library does not choose the classes of the program, so one that
         // the operation does not take stops the program at a value of it.
         let library = self.in_library();
-        if !library {
-            self.check_class_objects(protocol)?;
-        }
         let classes = self.satisfying(protocol);
         let is_primitive = |class| self.is_int_enum(class) || self.is_str_enum(class);
         if !library && classes.iter().any(|&class| is_primitive(class)) {
+            self.check_class_objects(protocol)?;
             return Err(unsupported(
                 node,
                 "an operation on a Protocol that an IntEnum or a StrEnum satisfies",
@@ -887,7 +874,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let site = self.site(node.range());
         let range = node.range();
         let what = what.to_owned();
-        self.late_call(
+        let result = self.late_call(
             node,
             (args, ret, site),
             found,
@@ -895,23 +882,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
             move |this, (copies, funcs)| {
                 let arms = (&*classes, builtins.as_slice(), copies, funcs);
                 this.protocol_body(
-                    (range, &what, refusal, generic, library),
+                    (range, &what, refusal, generic),
                     (&reps, at, ret),
                     arms,
                     &arm,
                 )
             },
-        )
+        )?;
+        // The refusal of an arm says more, so it comes first.
+        if !library {
+            self.check_class_objects(protocol)?;
+        }
+        Ok(result)
     }
 
     /// The code of the function of [`Self::protocol_op`], with an arm for
     /// each class of the program of `classes`, for each builtin type of
-    /// `builtins` and for each copy of `copies`. In the
-    /// `library`, a class of the program whose arm does not lower stops the
-    /// program.
+    /// `builtins` and for each copy of `copies`.
     fn protocol_body(
         &self,
-        (node, what, refusal, generic, library): (TextRange, &str, &str, bool, bool),
+        (node, what, refusal, generic): (TextRange, &str, &str, bool),
         (reps, at, ret): (&[Rep], usize, Rep),
         (classes, builtins, copies, funcs): (&[ClassId], &[Builtin], Vec<ClassId>, Vec<FuncTypeId>),
         arm: &impl Fn(&Self, Vec<Expr>) -> Result<Expr, Error>,
@@ -985,7 +975,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let arms = (classes.iter().map(|&class| (class, true)))
             .chain(copies.into_iter().map(|class| (class, false)));
         let switch = try_switch(value, arms, |program, object| match give(object, program) {
-            Err(_) if program && library => Ok(Vec::new()),
+            // The library may never get a value of the class.
+            Err(_) if program && self.in_library() => Ok(Vec::new()),
             then => then,
         })?;
         body.push(switch);
