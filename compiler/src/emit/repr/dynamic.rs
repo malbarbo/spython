@@ -198,11 +198,8 @@ impl Reprs {
         for (bound, field) in &self.bound {
             f.ins().local_get(value).ref_test(bound.heap_type());
             f.if_(BlockType::Empty);
-            f.ins()
-                .local_get(value)
-                .ref_cast(bound.heap_type(), false)
-                .struct_get(*bound, *field)
-                .return_();
+            get_field(&mut f, value, *bound, *field);
+            f.ins().return_();
             f.end();
         }
         f.ins().unreachable();
@@ -229,11 +226,8 @@ impl Reprs {
         for (adapter, field) in &self.adapters {
             f.ins().local_get(value).ref_test(adapter.heap_type());
             f.if_(BlockType::Empty);
-            f.ins()
-                .local_get(value)
-                .ref_cast(adapter.heap_type(), false)
-                .struct_get(*adapter, *field)
-                .local_set(value);
+            get_field(&mut f, value, *adapter, *field);
+            f.ins().local_set(value);
             f.br(unwrap);
             f.end();
         }
@@ -263,10 +257,7 @@ impl Reprs {
                 f.ins().local_get(value).ref_test(bound.heap_type());
                 f.if_(BlockType::Empty);
                 for (field, local) in [(first, object), (first + 1, name)] {
-                    f.ins()
-                        .local_get(value)
-                        .ref_cast(bound.heap_type(), false)
-                        .struct_get(bound, field);
+                    get_field(&mut f, value, bound, field);
                     if local == name {
                         self.int.as_i32(&mut f);
                     }
@@ -602,6 +593,15 @@ impl Reprs {
             .map(ClassId::new)
             .collect()
     }
+}
+
+/// Pushes the field `field` of `value`, a uniform value that is a struct of
+/// the type `ty`.
+pub(super) fn get_field(f: &mut FuncState, value: LocalIdx, ty: TypeIdx, field: u32) {
+    f.ins()
+        .local_get(value)
+        .ref_cast(ty.heap_type(), false)
+        .struct_get(ty, field);
 }
 
 /// Defines the function that tells whether a uniform value has one of

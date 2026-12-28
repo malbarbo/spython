@@ -26,7 +26,7 @@ use crate::ir::{
     Literal, MEMBER_VALUE, MathFunc, MathFunc2, Raising, Rep, SiteFrame, UserClass, ValueKind,
 };
 use array::ArrayRepr;
-use dynamic::add_is_one_of;
+use dynamic::{add_is_one_of, get_field};
 use float::FloatRepr;
 use int::{IntRepr, compare_i32};
 use object::FieldPlace;
@@ -1554,17 +1554,11 @@ impl Reprs {
         for (bound, first) in self.bound.clone() {
             f.ins().local_get(value).ref_test(bound.heap_type());
             f.if_(BlockType::Empty);
-            let field = |f: &mut FuncState, field| {
-                f.ins()
-                    .local_get(value)
-                    .ref_cast(bound.heap_type(), false)
-                    .struct_get(bound, field);
-            };
-            field(f, first);
+            get_field(f, value, bound, first);
             self.identity(m, f, Rep::Uniform);
             self.int.as_i32(f);
             f.ins().i64_extend_i32_s().i64_const(31).i64_mul();
-            field(f, first + 1);
+            get_field(f, value, bound, first + 1);
             self.int.as_i32(f);
             f.ins().i64_extend_i32_s().i64_add().return_();
             f.end();
