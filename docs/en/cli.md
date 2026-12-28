@@ -141,6 +141,35 @@ $ spython run --level 5 double.py
 ```
 
 
+## Style
+
+Spython also checks the style of the code. At levels 0 to 4, a problem of
+style is an error. At level 5 it is a warning: the message appears and the
+program runs.
+
+- The name of a function, of a parameter and of a variable in a function is
+  in lower case, the name of a class is as in `BankAccount`, and the name of a
+  member of an `Enum` is in upper case.
+- The first parameter of a method is `self`, and the one of a `@classmethod`
+  is `cls`.
+- `x == None` is written `x is None`, and `b == True`, with a `bool`, is
+  written `b`.
+- `not x in xs` is written `x not in xs`, and `not x is None` is written
+  `x is not None`.
+- An `if` that only returns `True` or `False` is written as a `return` of the
+  condition.
+- An f-string has at least one place in braces, and a `pass` is alone in its
+  block.
+
+For example, with the name `Double`:
+
+```sh
+$ spython run double.py
+warning[invalid-function-name]: Function name `Double` should be lowercase
+10
+```
+
+
 # Interactive mode (REPL)
 
 To enter interactive mode:
@@ -324,7 +353,7 @@ To check the types of a file without running it:
 spython check file.py
 ```
 
-If there are no errors, no output is produced. Otherwise, the errors are displayed.
+If there are no errors or warnings, no output is produced. Otherwise, they are displayed. The command fails only when there is an error.
 
 
 # Formatting

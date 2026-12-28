@@ -140,6 +140,34 @@ $ spython run --level 5 dobro.py
 ```
 
 
+## Estilo
+
+O spython também verifica o estilo do código. Nos níveis 0 a 4, um problema de
+estilo é um erro. No nível 5 é um aviso: a mensagem aparece e o programa
+executa.
+
+- O nome de uma função, de um parâmetro e de uma variável dentro de uma função
+  fica em minúsculas, o nome de uma classe fica como em `ContaBancaria`, e o
+  nome de um membro de `Enum` fica em maiúsculas.
+- O primeiro parâmetro de um método é `self`, e o de um `@classmethod` é `cls`.
+- `x == None` se escreve `x is None`, e `b == True`, com um `bool`, se escreve
+  `b`.
+- `not x in xs` se escreve `x not in xs`, e `not x is None` se escreve
+  `x is not None`.
+- Um `if` que só devolve `True` ou `False` se escreve como o `return` da
+  condição.
+- Uma f-string tem pelo menos um lugar entre chaves, e um `pass` fica sozinho
+  no seu bloco.
+
+Por exemplo, com o nome `Dobro`:
+
+```sh
+$ spython run dobro.py
+warning[invalid-function-name]: Function name `Dobro` should be lowercase
+10
+```
+
+
 # Modo interativo (REPL)
 
 Para entrar no modo interativo:
@@ -323,7 +351,7 @@ Para verificar os tipos de um arquivo sem executá-lo:
 spython check arquivo.py
 ```
 
-Se não houver erros, nada é impresso. Caso contrário, os erros são mostrados.
+Se não houver erros nem avisos, nada é impresso. Caso contrário, eles são mostrados. O comando só falha quando há um erro.
 
 
 # Formatação

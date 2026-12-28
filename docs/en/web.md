@@ -98,6 +98,24 @@ same object depends on the implementation, so `n is 0` is an error and
 error, and the way to write it is `b`. At level 5, `is` takes a `bool` on one
 side, as in `x is True` with `x: bool | None`.
 
+Spython also checks the style of the code. At levels 0 to 4, a problem of
+style is an error. At level 5 it is a warning: the message appears and the
+program runs.
+
+- The name of a function, of a parameter and of a variable in a function is
+  in lower case, the name of a class is as in `BankAccount`, and the name of a
+  member of an `Enum` is in upper case.
+- The first parameter of a method is `self`, and the one of a `@classmethod`
+  is `cls`.
+- `x == None` is written `x is None`, and `b == True`, with a `bool`, is
+  written `b`.
+- `not x in xs` is written `x not in xs`, and `not x is None` is written
+  `x is not None`.
+- An `if` that only returns `True` or `False` is written as a `return` of the
+  condition.
+- An f-string has at least one place in braces, and a `pass` is alone in its
+  block.
+
 
 # REPL commands
 

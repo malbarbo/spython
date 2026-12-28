@@ -98,6 +98,23 @@ erro, e o jeito de escrever é `n == 0`. Nos níveis 0 a 4, `b is True` também
 é erro, e o jeito de escrever é `b`. No nível 5, o `is` aceita um `bool` de um
 dos lados, como em `x is True` com `x: bool | None`.
 
+O spython também verifica o estilo do código. Nos níveis 0 a 4, um problema de
+estilo é um erro. No nível 5 é um aviso: a mensagem aparece e o programa
+executa.
+
+- O nome de uma função, de um parâmetro e de uma variável dentro de uma função
+  fica em minúsculas, o nome de uma classe fica como em `ContaBancaria`, e o
+  nome de um membro de `Enum` fica em maiúsculas.
+- O primeiro parâmetro de um método é `self`, e o de um `@classmethod` é `cls`.
+- `x == None` se escreve `x is None`, e `b == True`, com um `bool`, se escreve
+  `b`.
+- `not x in xs` se escreve `x not in xs`, e `not x is None` se escreve
+  `x is not None`.
+- Um `if` que só devolve `True` ou `False` se escreve como o `return` da
+  condição.
+- Uma f-string tem pelo menos um lugar entre chaves, e um `pass` fica sozinho
+  no seu bloco.
+
 
 # Comandos do REPL
 
