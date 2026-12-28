@@ -778,6 +778,7 @@ mod library_tests {
     use ruff_python_ast as ast;
     use ruff_python_ast::visitor::{Visitor, walk_expr, walk_parameter, walk_stmt};
     use ruff_text_size::{Ranged, TextRange};
+    use std::collections::BTreeSet;
 
     #[test]
     fn the_checker_finds_nothing_in_the_library() {
@@ -805,37 +806,77 @@ mod library_tests {
             "missing-parameter-annotation",
             "unnecessary-pass",
         ];
+        // Every other place with a diagnostic, with its line.
+        let len = "invalid-argument-type";
+        let places = BTreeSet::from([
+            // The compiler raises the `TypeError` of a value without
+            // `__len__`, which the library leaves to `len`.
+            ("bisect.py", len, "hi = len(a)"),
+            ("heapq.py", len, "size = len(iterable)"),
+            // ty gives an empty list or dict no type from the attribute that
+            // it goes in.
+            ("graphlib.py", "dynamic-type", "self.successors = []"),
+            ("graphlib.py", "dynamic-type", "self._node2info = {}"),
+            // Our stub gives `Any` to the items of some lists of `heapq`, and
+            // ty gives no type to `iter` as an argument.
+            (
+                "heapq.py",
+                "dynamic-type",
+                "h: list[list[__spython_Any]] = []",
+            ),
+            (
+                "heapq.py",
+                "dynamic-type",
+                "for order, it in enumerate(map(iter, iterables)):",
+            ),
+            (
+                "heapq.py",
+                "dynamic-type",
+                "return [] if result is sentinel else [result]",
+            ),
+            (
+                "heapq.py",
+                "dynamic-type",
+                "return [elem for (elem, order) in result]",
+            ),
+            (
+                "heapq.py",
+                "dynamic-type",
+                "return [elem for (k, order, elem) in result]",
+            ),
+            // The sentinel is an `object()`, which is no other value.
+            (
+                "heapq.py",
+                "is-comparison",
+                "return [] if result is sentinel else [result]",
+            ),
+        ]);
+        let mut found = BTreeSet::new();
         diagnostics.retain(|diag| {
             let is = |lint| diag.id().is_lint_named(lint);
             let span = diag.primary_span().expect("a place in the library");
-            let source = source_text(&db, span.expect_ty_file());
+            let file = span.expect_ty_file();
+            let source = source_text(&db, file);
             let (before, rest) = source.split_at(span.range().expect("a range").start().into());
             // A class and an `Any` of a stub, which the join names.
             let of_stub = rest.starts_with(library::RESERVED_PREFIX)
                 && (is("dynamic-type") || is("invalid-class-name"));
-            // The compiler raises the `TypeError` of a value without
-            // `__len__`, which `bisect` and `heapq` leave to `len`.
-            let len = before.ends_with("len(") && is("invalid-argument-type");
-            // ty gives an empty list or dict no type from the attribute that
-            // it goes in.
-            let line = before.rsplit('\n').next().unwrap_or_default();
-            let empty = line.trim_start().starts_with("self.")
-                && line.ends_with(" = ")
-                && (rest.starts_with("[]") || rest.starts_with("{}"))
-                && is("dynamic-type");
-            // Our stub gives `Any` to the items of some lists of `heapq`,
-            // and ty gives no type to `iter` as an argument.
-            let any = is("dynamic-type")
-                && (diag.headline_message().to_string().contains("Any]")
-                    || rest.starts_with("map(iter, "));
+            let start = before.rfind('\n').map_or(0, |at| at + 1);
+            let line = source[start..].lines().next().unwrap_or_default().trim();
             // The import of the version in C, which the join leaves out.
-            let no_c = line.trim_start().starts_with("from _") && is("dynamic-type");
-            // The sentinel is an `object()`, which is no other value.
-            let sentinel = rest.starts_with("result is sentinel ") && is("is-comparison");
-            let known = of_stub || len || empty || any || no_c || sentinel;
-            !(known || allowed.into_iter().any(is))
+            let no_c =
+                line.trim_start_matches("if 0: ").starts_with("from _") && is("dynamic-type");
+            if of_stub || no_c || allowed.into_iter().any(is) {
+                return false;
+            }
+            let place = (places.iter()).find(|(path, lint, text)| {
+                file.path(&db).as_str().ends_with(&format!("/{path}")) && is(lint) && line == *text
+            });
+            found.extend(place);
+            place.is_none()
         });
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(found, places, "a place without a diagnostic");
     }
 
     /// `text`, the one of a join, with `Any` in place of each type variable,
