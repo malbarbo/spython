@@ -125,21 +125,11 @@ impl<'a> Bindings<'a> {
                     self.assign(&a.target);
                 }
                 ast::Stmt::If(i) => {
-                    let mut runs = true;
-                    let first = std::iter::once((Some(&*i.test), &i.body));
-                    let others = i.elif_else_clauses.iter();
-                    let others = others.map(|clause| (clause.test.as_ref(), &clause.body));
-                    for (test, body) in first.chain(others) {
-                        // A clause after a test that is always true never
-                        // runs, not even its test.
-                        self.add_when(runs, |bindings| {
-                            test.into_iter().for_each(|test| bindings.visit(test));
+                    for clause in clauses(i) {
+                        self.add_when(clause.tested, |bindings| {
+                            (clause.test.into_iter()).for_each(|test| bindings.visit(test));
                         });
-                        let truth = test.map_or(Some(true), constant_truth);
-                        self.add_when(runs && truth != Some(false), |bindings| {
-                            bindings.add(body);
-                        });
-                        runs &= truth != Some(true);
+                        self.add_when(clause.runs, |bindings| bindings.add(clause.body));
                     }
                 }
                 ast::Stmt::While(w) => {
@@ -329,11 +319,10 @@ pub(super) fn always_returns(
         ast::Stmt::Expr(e) => never(&e.value),
         ast::Stmt::Assert(a) => constant_truth(&a.test) == Some(false),
         ast::Stmt::If(i) => {
-            let truth = |test: Option<&ast::Expr>| test.map_or(Some(true), constant_truth);
-            live_clauses(i).any(|(test, _)| truth(test) == Some(true))
-                && live_clauses(i).all(|(test, body)| {
-                    truth(test) == Some(false) || always_returns(body, never, suppresses)
-                })
+            let clauses = clauses(i);
+            clauses.iter().any(Clause::is_last)
+                && (clauses.iter())
+                    .all(|clause| !clause.runs || always_returns(clause.body, never, suppresses))
         }
         // The `else` runs when the loop ends without a `break`.
         ast::Stmt::For(f) => !breaks(&f.body) && always_returns(&f.orelse, never, suppresses),
@@ -393,22 +382,57 @@ pub(super) fn live_body<'a>(
     }
 }
 
+/// A clause of an `if`.
+pub(super) struct Clause<'a> {
+    /// The test, which an `else` does not have.
+    test: Option<&'a ast::Expr>,
+    pub body: &'a [ast::Stmt],
+    /// `false` when the test never runs, after one that is always true.
+    tested: bool,
+    /// `false` when the body never runs.
+    pub runs: bool,
+    /// `true` when the body runs each time that the test does.
+    always: bool,
+}
+
+impl Clause<'_> {
+    /// Returns `true` if the `if` never goes past the clause, `false`
+    /// otherwise.
+    pub fn is_last(&self) -> bool {
+        self.tested && self.always
+    }
+}
+
+/// Each clause of `stmt`.
+pub(super) fn clauses(stmt: &ast::StmtIf) -> Vec<Clause<'_>> {
+    let mut clauses = vec![(Some(&*stmt.test), &*stmt.body)];
+    let others = stmt.elif_else_clauses.iter();
+    clauses.extend(others.map(|clause| (clause.test.as_ref(), &*clause.body)));
+    let mut tested = true;
+    (clauses.into_iter())
+        .map(|(test, body)| {
+            let truth = test.map_or(Some(true), constant_truth);
+            let clause = Clause {
+                test,
+                body,
+                tested,
+                runs: tested && truth != Some(false),
+                always: truth == Some(true),
+            };
+            tested &= !clause.always;
+            clause
+        })
+        .collect()
+}
+
 /// Each clause of `stmt` whose test may run, with its test, which an `else`
 /// does not have, and the statements of it that may run.
 pub(super) fn live_clauses(
     stmt: &ast::StmtIf,
 ) -> impl DoubleEndedIterator<Item = (Option<&ast::Expr>, &[ast::Stmt])> {
-    let mut clauses = vec![(Some(&*stmt.test), &*stmt.body)];
-    let others = stmt.elif_else_clauses.iter();
-    clauses.extend(others.map(|clause| (clause.test.as_ref(), &*clause.body)));
-    let is_true = |test: Option<&ast::Expr>| test.and_then(constant_truth) == Some(true);
-    if let Some(last) = clauses.iter().position(|(test, _)| is_true(*test)) {
-        clauses.truncate(last + 1);
-    }
-    clauses.into_iter().map(|(test, body)| match test {
-        Some(value) => (test, live_body(value, true, body)),
-        None => (test, body),
-    })
+    (clauses(stmt).into_iter())
+        .filter(|clause| clause.tested)
+        .map(|clause| (clause.test, if clause.runs { clause.body } else { &[] }))
 }
 
 /// The operands of `b` that may run: the ones up to the first that always
