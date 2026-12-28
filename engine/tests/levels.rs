@@ -29,6 +29,16 @@ fn passes(level: u8, source: &str) {
     }
 }
 
+/// Asserts that the check of `level` has nothing to say about `source`.
+fn passes_without_warnings(level: u8, source: &str) {
+    let level = Level::from_u8(level).expect("a level");
+    let text = match check_source(source, level, Backend::DEFAULT) {
+        Ok(checked) => type_errors_text(&checked.db, &checked.warnings, false),
+        Err(errors) => type_errors_text(&errors.db, &errors.diagnostics, false),
+    };
+    assert_eq!(text, "", "{source}");
+}
+
 // --- Level restriction tests ---
 
 #[test]
@@ -1369,8 +1379,8 @@ fn level0_allows_pass_as_only_body_stmt() {
 }
 
 /// Asserts that the only problem of `source` at `level` is `lint`, an error
-/// when `is_error` and a warning otherwise.
-fn has_only(level: u8, lint: &str, is_error: bool, source: &str) {
+/// when `is_error` and a warning otherwise, and gives its text.
+fn has_only(level: u8, lint: &str, is_error: bool, source: &str) -> String {
     let of_level = Level::from_u8(level).expect("a level");
     let text = match check_source(source, of_level, Backend::DEFAULT) {
         Ok(checked) => {
@@ -1394,6 +1404,7 @@ fn has_only(level: u8, lint: &str, is_error: bool, source: &str) {
         head.starts_with(&format!("{severity}[{lint}]")),
         "level {level}: {text}"
     );
+    text
 }
 
 /// A lint of style is an error up to level 4, and a warning at level 5, where
@@ -1534,11 +1545,7 @@ fn level5_compares_and_tests_a_value_that_is_no_bool() {
                     return True
         "},
     ] {
-        let Ok(checked) = check_source(source, Level::Full, Backend::DEFAULT) else {
-            panic!("the check refuses {source}");
-        };
-        let text = type_errors_text(&checked.db, &checked.warnings, false);
-        assert_eq!(text, "", "{source}");
+        passes_without_warnings(5, source);
     }
 }
 
@@ -1576,13 +1583,7 @@ fn a_doctest_assigns_a_variable_of_any_name() {
             ">>> for Y in [1]: f(Y)\n    1",
             ">>> (A, B) = (1, 2)",
         ] {
-            let level = Level::from_u8(level).expect("a level");
-            let source = examples(statement);
-            let Ok(checked) = check_source(&source, level, Backend::DEFAULT) else {
-                panic!("the check refuses {source}");
-            };
-            let text = type_errors_text(&checked.db, &checked.warnings, false);
-            assert_eq!(text, "", "{source}");
+            passes_without_warnings(level, &examples(statement));
         }
         let source = examples(">>> def g() -> int:\n    ...     Y = 1\n    ...     return Y");
         has_only(
@@ -1746,6 +1747,25 @@ fn level4_compares_a_variable_by_its_declared_type() {
     }
 }
 
+/// A protocol is one under any name.
+#[test]
+fn level4_compares_with_a_protocol_of_another_name() {
+    passes(
+        4,
+        indoc! {"
+        from typing import Protocol as P
+
+
+        class Tem(P):
+            x: int
+
+
+        def f(tem: Tem, n: int) -> None:
+            print(tem == n)
+    "},
+    );
+}
+
 #[test]
 fn level4_refuses_a_comparison_of_two_types() {
     for (expr, left, right) in [
@@ -1795,12 +1815,11 @@ fn level4_refuses_a_comparison_of_two_types() {
             .find(|op| expr.contains(op))
             .expect("an operator");
         let source = VALUES.replace("EXPR", expr);
-        has_only(4, "comparison-of-two-types", true, &source);
         let message = format!(
             "`{op}` compares a value of type `{left}` with one of type `{right}`; \
              compare two values of the same type"
         );
-        let text = errors(4, &source);
+        let text = has_only(4, "comparison-of-two-types", true, &source);
         assert!(text.contains(&message), "{expr}: {text}");
         passes(5, &source);
     }
@@ -1827,12 +1846,11 @@ fn level4_refuses_an_in_with_items_of_another_type() {
             "in"
         };
         let source = VALUES.replace("EXPR", expr);
-        has_only(4, "comparison-of-two-types", true, &source);
         let message = format!(
             "`{op}` looks for a value of type `{value}` in a `{container}`, which has no item \
              of that type"
         );
-        let text = errors(4, &source);
+        let text = has_only(4, "comparison-of-two-types", true, &source);
         assert!(text.contains(&message), "{expr}: {text}");
         passes(5, &source);
     }

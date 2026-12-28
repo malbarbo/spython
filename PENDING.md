@@ -23,6 +23,11 @@ against the tree on 2026-12-27, at the commit that edits this line.
 - **The lints of style as warnings at level 5**
   (`plans/020-the-lints-of-style-are-warnings-at-level-5.md`): in
   progress.
+- **What `engine/src/same_type.rs` asks of the fork of ruff**: three queries in
+  `types/lowering.rs` would replace most of the file. One gives the MRO of a
+  `ClassId` and whether it is a protocol. `slot_shape` could take a name and an
+  item that are read, not only the target of an assignment. A literal of
+  `bytes` could have the shape of an instance, not `Shape::Other`.
 - **The warnings of an input of the REPL**: `type_check_repl_input` drops them
   when the input has no error, so the lints of style say nothing there at
   level 5. It waits while the interpreter is off.
