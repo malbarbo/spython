@@ -617,6 +617,31 @@ fn level3_rejects_a_bool_where_a_number_goes() {
     );
 }
 
+/// ty gives `float` to a power of two ints and to an operation of one, and
+/// each is an `int` when the exponent is not negative.
+#[test]
+fn level3_takes_an_int_beside_an_operation_of_a_power_of_ints() {
+    passes(
+        3,
+        indoc! {"
+        def f(n: int) -> None:
+            print(2 ** n * 3, (2 ** n - 1) * 3, 1 + -(2 ** n), (1 + 2 ** n) // 2 + n)
+    "},
+    );
+    let err = errors(
+        3,
+        indoc! {"
+        def f(n: int, x: float) -> None:
+            print(2 ** n / 2.0 + 1, (2 ** n - x) * 3)
+    "},
+    );
+    assert_eq!(
+        err.matches("error[int-as-float]").count(),
+        2,
+        "stderr: {err}"
+    );
+}
+
 #[test]
 fn level0_rejects_a_power_of_ints_where_the_annotation_says_int() {
     let err = errors(

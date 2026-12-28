@@ -710,10 +710,7 @@ impl Checker<'_> {
         // ty gives a power of two `int`s the type `int | float`, which it
         // shows as `float`, and the power is an `int` when the exponent is
         // not negative.
-        if let Expr::BinOp(power) = float
-            && power.op == Operator::Pow
-            && are_ints(self.model, [&*power.left, &*power.right])
-        {
+        if is_power_of_ints(self.model, float) {
             return;
         }
         self.push(
@@ -2628,6 +2625,24 @@ fn are_ints<'e>(model: &SemanticModel, operands: impl IntoIterator<Item = &'e Ex
             .inferred_type(model)
             .is_some_and(|ty| ty.is_assignable_to(db, &env, int_ty))
     })
+}
+
+/// Returns `true` if `expr` is a power of two ints, or an operation of such a
+/// power that gives an `int` when the power is one, `false` otherwise.
+pub(crate) fn is_power_of_ints(model: &SemanticModel, expr: &Expr) -> bool {
+    match expr {
+        Expr::BinOp(e) if e.op == Operator::Pow && are_ints(model, [&*e.left, &*e.right]) => true,
+        Expr::BinOp(e) if e.op != Operator::Div => {
+            let [left, right] = [&*e.left, &*e.right].map(|side| is_power_of_ints(model, side));
+            (left || right)
+                && (left || are_ints(model, [&*e.left]))
+                && (right || are_ints(model, [&*e.right]))
+        }
+        Expr::UnaryOp(e) => {
+            matches!(e.op, UnaryOp::USub | UnaryOp::UAdd) && is_power_of_ints(model, &e.operand)
+        }
+        _ => false,
+    }
 }
 
 /// The ranges in `body` of the powers whose type is `int | float`, and of
