@@ -1704,6 +1704,7 @@ fn level4_compares_two_values_of_one_type() {
         "idades.keys() == {'a'}, {'a'} <= idades.keys(), idades.keys() == idades.keys()",
         "idades.items() == {('a', 1)}, idades.keys() == frozenset({'a'})",
         "2 ** n == 4, 2 ** n == 0.5, 2 ** n - 1 < n, -(2 ** n) == -4, 2 ** n in ints",
+        "pow(2, n) == 4, (2 ** n if b else 1) == 4, (n if b else pow(2, n) + 1) == 4",
         "b'a' == bytes(2), list(range(3)) == ints, None in [talvez], ints != o",
     ] {
         passes(4, &VALUES.replace("EXPR", expr));

@@ -597,11 +597,7 @@ impl Checker<'_> {
 
     /// Returns `true` if the type of `expr` is `bool`, `false` otherwise.
     fn is_bool(&self, expr: &Expr) -> bool {
-        let db = self.model.db();
-        let env = self.model.program_environment();
-        let bool_ty = KnownClass::Bool.to_instance(db, &env);
-        expr.inferred_type(self.model)
-            .is_some_and(|ty| ty.is_assignable_to(db, &env, bool_ty))
+        is_instance_of(self.model, expr, KnownClass::Bool)
     }
 
     /// Check that `expr` (used in a boolean context) has type `bool`.
@@ -621,21 +617,17 @@ impl Checker<'_> {
         {
             return;
         }
+        if self.is_bool(expr) {
+            return;
+        }
         let Some(ty) = expr.inferred_type(self.model) else {
             return;
         };
-        let env = self.model.program_environment();
-        let bool_ty = KnownClass::Bool.to_instance(self.model.db(), &env);
-        if !ty.is_assignable_to(self.model.db(), &env, bool_ty) {
-            self.push(
-                &NON_BOOLEAN_CONDITION,
-                expr.range(),
-                format!(
-                    "Condition has type `{}`, expected `bool`",
-                    ty.display(self.model.db(), &env)
-                ),
-            );
-        }
+        self.push(
+            &NON_BOOLEAN_CONDITION,
+            expr.range(),
+            format!("Condition has type `{}`, expected `bool`", self.display(ty)),
+        );
     }
 
     /// Returns `true` if `expr` names a type, so that a subscript of it takes
@@ -1605,7 +1597,7 @@ impl Checker<'_> {
         let env = self.model.program_environment();
         let name = |expr: &Expr| {
             expr.inferred_type(self.model)
-                .map(|ty| ty.promote(db, &env).display(db, &env).to_string())
+                .map(|ty| self.display(ty.promote(db, &env)))
         };
         let (Some(left_type), Some(right_type)) = (name(left), name(right)) else {
             return;
@@ -2607,27 +2599,55 @@ pub(crate) fn explain_errors(db: &dyn Db, diagnostics: &mut [Diagnostic]) {
 /// Returns `true` if every expression of `operands` is an `int`, `false`
 /// otherwise. A power of two ints is a `float` only for a negative exponent.
 fn are_ints<'e>(model: &SemanticModel, operands: impl IntoIterator<Item = &'e Expr>) -> bool {
+    (operands.into_iter()).all(|operand| is_instance_of(model, operand, KnownClass::Int))
+}
+
+/// Returns `true` if every value of the type of `expr` is an instance of
+/// `class`, `false` otherwise.
+fn is_instance_of(model: &SemanticModel, expr: &Expr, class: KnownClass) -> bool {
     let db = model.db();
     let env = model.program_environment();
-    let int_ty = KnownClass::Int.to_instance(db, &env);
-    operands.into_iter().all(|operand| {
-        operand
-            .inferred_type(model)
-            .is_some_and(|ty| ty.is_assignable_to(db, &env, int_ty))
-    })
+    expr.inferred_type(model)
+        .is_some_and(|ty| ty.is_assignable_to(db, &env, class.to_instance(db, &env)))
+}
+
+/// Returns `true` if `expr` is `a ** b` or `pow(a, b)` of two ints, `false`
+/// otherwise.
+fn is_int_power_itself(model: &SemanticModel, expr: &Expr) -> bool {
+    match expr {
+        Expr::BinOp(e) => e.op == Operator::Pow && are_ints(model, [&*e.left, &*e.right]),
+        Expr::Call(call) => {
+            let arguments = &call.arguments;
+            match (
+                arguments.find_argument_value("base", 0),
+                arguments.find_argument_value("exp", 1),
+            ) {
+                (Some(base), Some(exp)) => {
+                    is_builtin(model, call, KnownFunction::Pow)
+                        && arguments.find_argument_value("mod", 2).is_none()
+                        && are_ints(model, [base, exp])
+                }
+                _ => false,
+            }
+        }
+        _ => false,
+    }
 }
 
 /// Returns `true` if `expr` is a power of two ints, or an operation of such a
 /// power that gives an `int` when the power is one, `false` otherwise.
 pub(crate) fn is_power_of_ints(model: &SemanticModel, expr: &Expr) -> bool {
+    // One of the two is a power, and the other a power or an `int`.
+    let has_power = |left: &Expr, right: &Expr| {
+        let [is_left, is_right] = [left, right].map(|side| is_power_of_ints(model, side));
+        (is_left || is_right)
+            && (is_left || is_instance_of(model, left, KnownClass::Int))
+            && (is_right || is_instance_of(model, right, KnownClass::Int))
+    };
     match expr {
-        Expr::BinOp(e) if e.op == Operator::Pow && are_ints(model, [&*e.left, &*e.right]) => true,
-        Expr::BinOp(e) if e.op != Operator::Div => {
-            let [left, right] = [&*e.left, &*e.right].map(|side| is_power_of_ints(model, side));
-            (left || right)
-                && (left || are_ints(model, [&*e.left]))
-                && (right || are_ints(model, [&*e.right]))
-        }
+        _ if is_int_power_itself(model, expr) => true,
+        Expr::BinOp(e) if e.op != Operator::Div => has_power(&e.left, &e.right),
+        Expr::If(e) => has_power(&e.body, &e.orelse),
         Expr::UnaryOp(e) => {
             matches!(e.op, UnaryOp::USub | UnaryOp::UAdd) && is_power_of_ints(model, &e.operand)
         }
@@ -2670,27 +2690,9 @@ fn int_or_float_powers(model: &SemanticModel, body: &[Stmt]) -> Vec<TextRange> {
         }
 
         fn visit_expr(&mut self, expr: &'a Expr) {
-            let is_power = match expr {
-                Expr::BinOp(e) => {
-                    e.op == Operator::Pow && are_ints(self.model, [&*e.left, &*e.right])
-                }
-                Expr::Call(call) => {
-                    let arguments = &call.arguments;
-                    match (
-                        arguments.find_argument_value("base", 0),
-                        arguments.find_argument_value("exp", 1),
-                    ) {
-                        (Some(base), Some(exp)) => {
-                            is_builtin(self.model, call, KnownFunction::Pow)
-                                && arguments.find_argument_value("mod", 2).is_none()
-                                && are_ints(self.model, [base, exp])
-                        }
-                        _ => false,
-                    }
-                }
-                _ => false,
-            };
-            if is_power && self.is_int_or_float(expr.inferred_type(self.model)) {
+            if is_int_power_itself(self.model, expr)
+                && self.is_int_or_float(expr.inferred_type(self.model))
+            {
                 self.ranges.push(expr.range());
             }
             walk_expr(self, expr);
