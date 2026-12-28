@@ -103,9 +103,13 @@ pub fn module(path: &str) -> Option<&'static Module> {
 }
 
 /// The names of the modules of the library outside any package, and of its
-/// packages.
+/// packages, each once.
 pub fn packages() -> impl Iterator<Item = &'static str> {
-    (FILES.iter()).map(|file| package_of(file.path))
+    // The files are in order, so the ones of a package are together.
+    let mut last = "";
+    (FILES.iter())
+        .map(|file| package_of(file.path))
+        .filter(move |name| std::mem::replace(&mut last, name) != *name)
 }
 
 /// The name of the module in the file `path`, or of the first package that
@@ -123,6 +127,11 @@ mod tests {
     fn each_file_has_the_types_of_its_stubs() {
         assert_eq!(modules().len(), FILES.len());
         assert!(modules().is_sorted_by_key(|module| module.path));
+    }
+
+    #[test]
+    fn a_package_has_its_name_once() {
+        assert!(packages().is_sorted_by(|a, b| a < b));
     }
 
     #[test]
