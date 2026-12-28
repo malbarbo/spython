@@ -20,9 +20,6 @@ against the tree on 2026-12-27, at the commit that edits this line.
 - **The rest of slice 7** (`plans/009-slice-7-language.md`, "O
   que a fatia entrega"): items 40, 42, 45, 28 to 31, 55 and 56, and
   the `abc` and the `__future__` of item 41.
-- **The lints of style as warnings at level 5**
-  (`plans/020-the-lints-of-style-are-warnings-at-level-5.md`): in
-  progress.
 - **What `engine/src/same_type.rs` asks of the fork of ruff**: three queries in
   `types/lowering.rs` would replace most of the file. One gives the MRO of a
   `ClassId` and whether it is a protocol. `slot_shape` could take a name and an

@@ -1,11 +1,11 @@
 # 020: The lints of style are warnings at level 5
 
-Status: in progress, from f62e522b. Reviewed on 2026-12-27 by a subagent, which
-ran more than 100 programs without the lints against CPython, and checked the
-table, the places that report or show a diagnostic, and the tests and docs that
-change. It found the two bugs below, the warning that shows twice, and decisions
-2 and 3. The user took the three decisions, and approved the start on
-2026-12-27.
+Status: done on 2026-12-28, from f62e522b to a56410af. Reviewed on 2026-12-27 by
+a subagent, which ran more than 100 programs without the lints against CPython,
+and checked the table, the places that report or show a diagnostic, and the
+tests and docs that change. It found the two bugs below, the warning that shows
+twice, and decisions 2 and 3. The user took the three decisions, and approved
+the start on 2026-12-27.
 
 ## Goal
 
@@ -54,7 +54,8 @@ with CPython 3.13.5. The checker skips every file under a directory
 `_spython_lib/spython/` (`is_lib_path` in `engine/src/spython_lib.rs`), and the
 compiler still takes it, so no build was needed.
 
-Two programs that the lints refuse today give a wrong result:
+Two programs that the lints refused gave a wrong result, and both bugs are
+fixed (step 1):
 
 - `a == True` with `a: int`. ty narrows `a` to `Literal[True]`, and the compiler
   then reads the `int` as a `bool`: `if a == True: print(a, a + 1)` prints
@@ -84,7 +85,7 @@ its first parameter when the name is `self`.
 ## Steps
 
 1. Correct the two bugs, each in a commit of its own that starts with a failing
-   test. The one of `a == t` needs no lint off, so it does not wait for this
+   test. The one of `a == t` needs no lint off, so it did not wait for this
    plan: the correction is in the fork of ruff, on 2026-12-27. A test of `mro`
    needs `compile_file_with` of `compiler/tests/run/main.rs`, which lets lints
    through, until step 2. `mro` is refused with a message.
@@ -194,3 +195,26 @@ its first parameter when the name is `self`.
    (`type_check_repl_input`), so at level 5 these lints would say nothing there.
    Suggestion: leave it so while the interpreter is off, with a line in
    `PENDING.md`.
+
+## What landed
+
+The six steps. The lints of style are warnings at level 5 and errors at the
+levels 0 to 4, `spython test` shows each one once, and the guide lists them in
+both languages. `comparison-of-two-types` runs at the levels 0 to 4, and the
+variables of a doctest take any name.
+
+`/code-review medium` found five comparisons that the new lint refused and that
+are right, and all are fixed: a variable whose last value narrows its type, a
+value of `type` with a class, the keys of a `dict` with a set, a power of two
+ints, and a named tuple that a call makes. An `int | float` stays, as step 5
+says. `/simplify` gave four commits.
+
+The corpus has 80 programs before and after. `aprovados.py` left it, and
+`nova_posicao.py`, whose doctests assign variables in upper case, came in. The
+other 79 give the same bytes. In all it went from 1464752 to 1465300 bytes, both
+measured in a directory of the same length, since a module has the path of its
+source. `make check`, `make test`, `make coverage` (95.99% of the lines) and
+`make test-interpreter` passed.
+
+Left in `PENDING.md`: the warnings that the REPL drops, and the queries of the
+fork of ruff that would make `same_type.rs` shorter.
