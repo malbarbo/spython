@@ -21,8 +21,8 @@ against the tree on 2026-12-27, at the commit that edits this line.
   que a fatia entrega"): items 40, 42, 45, 28 to 31, 55 and 56, and
   the `abc` and the `__future__` of item 41.
 - **The lints of style as warnings at level 5**
-  (`plans/020-the-lints-of-style-are-warnings-at-level-5.md`): reviewed,
-  and waits for the user to approve the start.
+  (`plans/020-the-lints-of-style-are-warnings-at-level-5.md`): in
+  progress.
 - **A directory `_spython_lib/spython/` of the user**: the checker skips each
   file in it (`is_lib_path` in `engine/src/spython_lib.rs`), and the compiler
   takes it.

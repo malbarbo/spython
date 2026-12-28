@@ -1,10 +1,11 @@
 # 020: The lints of style are warnings at level 5
 
-Status: reviewed, on 2026-12-27, by a subagent, which ran more than 100 programs
-without the lints against CPython, and checked the table, the places that report
-or show a diagnostic, and the tests and docs that change. It found the two bugs
-below, the warning that shows twice, and decisions 2 and 3. The user took the
-three decisions, and has not approved the start.
+Status: in progress, from f62e522b. Reviewed on 2026-12-27 by a subagent, which
+ran more than 100 programs without the lints against CPython, and checked the
+table, the places that report or show a diagnostic, and the tests and docs that
+change. It found the two bugs below, the warning that shows twice, and decisions
+2 and 3. The user took the three decisions, and approved the start on
+2026-12-27.
 
 ## Goal
 
