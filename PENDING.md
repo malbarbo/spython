@@ -23,6 +23,9 @@ against the tree on 2026-12-27, at the commit that edits this line.
 - **The lints of style as warnings at level 5**
   (`plans/020-the-lints-of-style-are-warnings-at-level-5.md`): in
   progress.
+- **The warnings of an input of the REPL**: `type_check_repl_input` drops them
+  when the input has no error, so the lints of style say nothing there at
+  level 5. It waits while the interpreter is off.
 - **A directory `_spython_lib/spython/` of the user**: the checker skips each
   file in it (`is_lib_path` in `engine/src/spython_lib.rs`), and the compiler
   takes it.

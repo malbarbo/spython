@@ -120,6 +120,16 @@ its first parameter when the name is `self`.
     - Before the lint lands, a run over `cli/tests/inputs` and the corpus at
       their levels counts the programs that it refuses, and the count goes to
       the user.
+      It ran on 2026-12-27 on 129 files at level 4, and refuses one,
+      `aprovados.py` of the corpus, for `aluno.media >= 6` with a `float`. The
+      user took it on 2026-12-28.
+    - The lint compares the items of a list, a set, a tuple, a dict and a
+      generic class too, so a `list[int]` and a `list[float]` are of two types,
+      and so are two tuples of different lengths.
+    - A `None` that the program writes is left to `none-comparison`. A protocol,
+      a class of `typing` and `object` compare with any value.
+    - `in` looks at the items of the builtins, and any other container takes
+      every value.
     - `needless-bool` and `true-false-comparison` report only a `bool`, and
       `needless-bool` with another type leaves the program to
       `non-boolean-condition` at the levels that have it.
