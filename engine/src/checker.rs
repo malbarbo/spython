@@ -581,6 +581,15 @@ impl Checker<'_> {
         }
     }
 
+    /// Returns `true` if the type of `expr` is `bool`, `false` otherwise.
+    fn is_bool(&self, expr: &Expr) -> bool {
+        let db = self.model.db();
+        let env = self.model.program_environment();
+        let bool_ty = KnownClass::Bool.to_instance(db, &env);
+        expr.inferred_type(self.model)
+            .is_some_and(|ty| ty.is_assignable_to(db, &env, bool_ty))
+    }
+
     /// Check that `expr` (used in a boolean context) has type `bool`.
     ///
     /// Skips `and`/`or`/`not`. Their operands are checked individually as
@@ -1513,6 +1522,8 @@ impl Checker<'_> {
     }
 
     /// E711 / E712: flag `== None`, `!= None`, `== True`, `== False`, etc.
+    /// At level 5, a value that is no `bool` compares with `True` or `False`,
+    /// since the value alone gives another test.
     /// A chained comparison like `a == None == b` would visit the middle
     /// `None` from both pairs, so we dedupe by source position.
     fn check_literal_comparisons(&mut self, cmp: &ruff_python_ast::ExprCompare) {
@@ -1520,7 +1531,7 @@ impl Checker<'_> {
         let mut prev = cmp.first_operand();
         for (op, right) in cmp.ops.iter().zip(cmp.comparators()) {
             if matches!(op, CmpOp::Eq | CmpOp::NotEq) {
-                for side in [prev, right] {
+                for (side, other) in [(prev, right), (right, prev)] {
                     let start = side.range().start();
                     if emitted.contains(&start) {
                         continue;
@@ -1535,7 +1546,9 @@ impl Checker<'_> {
                             },
                         );
                         emitted.push(start);
-                    } else if matches!(side, Expr::BooleanLiteral(_)) {
+                    } else if matches!(side, Expr::BooleanLiteral(_))
+                        && (self.level < Level::Full || self.is_bool(other))
+                    {
                         self.push(
                             &TRUE_FALSE_COMPARISON,
                             side.range(),
@@ -1735,7 +1748,8 @@ impl Checker<'_> {
     }
 
     /// SIM103: `if cond: return True else: return False` (or the inverse) is
-    /// just `return cond` or `return not cond`.
+    /// just `return cond` or `return not cond`, when `cond` is a `bool`.
+    /// Another value, such as an `int`, is not the `bool` of its test.
     fn check_needless_bool(&mut self, if_stmt: &ruff_python_ast::StmtIf) {
         let [else_clause] = if_stmt.elif_else_clauses.as_slice() else {
             return;
@@ -1748,7 +1762,7 @@ impl Checker<'_> {
         let (Some(a), Some(b)) = (if_value, else_value) else {
             return;
         };
-        if a == b {
+        if a == b || !self.is_bool(&if_stmt.test) {
             return;
         }
         self.push(
@@ -3078,7 +3092,7 @@ mod tests {
     #[test]
     fn parameter_defaults_are_visited() {
         let diags = check(
-            "def f(x: str = f\"a\", *, y: bool = (1 == True)) -> str:\n    return x\n",
+            "def f(x: str = f\"a\", *, y: bool = ((1 == 2) == True)) -> str:\n    return x\n",
             Level::Full,
         );
         assert_eq!(

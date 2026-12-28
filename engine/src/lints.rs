@@ -728,7 +728,7 @@ declare_lint! {
 declare_lint! {
     /// ## What it does
     /// Rejects equality comparisons against `True` or `False` (e.g.
-    /// `x == True`).
+    /// `x == True`). At level 5 the other side has to be a `bool`.
     ///
     /// An error at levels 0–4 and a warning at level 5.
     ///
@@ -805,7 +805,8 @@ declare_lint! {
 declare_lint! {
     /// ## What it does
     /// Detects an `if` whose only purpose is to return `True` or `False`,
-    /// like `if cond: return True else: return False`.
+    /// like `if cond: return True else: return False`, where `cond` is a
+    /// `bool`.
     ///
     /// An error at levels 0–4 and a warning at level 5.
     ///

@@ -1481,6 +1481,42 @@ fn a_lint_of_style_is_a_warning_only_at_level5() {
     }
 }
 
+/// The `bool` of a test is another value than an `int` or a `None`, so the
+/// two lints have no advice for the program.
+#[test]
+fn level5_compares_and_tests_a_value_that_is_no_bool() {
+    for source in [
+        indoc! {"
+            def f(n: int) -> bool:
+                return n == True or False != n
+        "},
+        indoc! {"
+            def f(b: bool | None) -> bool:
+                return b == False
+        "},
+        indoc! {"
+            def f(n: int) -> bool:
+                if n:
+                    return True
+                else:
+                    return False
+        "},
+        indoc! {"
+            def f(b: bool, xs: list[int]) -> bool:
+                if b and xs:
+                    return False
+                else:
+                    return True
+        "},
+    ] {
+        let Ok(checked) = check_source(source, Level::Full, Backend::DEFAULT) else {
+            panic!("the check refuses {source}");
+        };
+        let text = type_errors_text(&checked.db, &checked.warnings, false);
+        assert_eq!(text, "", "{source}");
+    }
+}
+
 /// A doctest has the severities of the level too.
 #[test]
 fn a_lint_of_style_in_a_doctest_is_a_warning_only_at_level5() {
