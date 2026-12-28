@@ -195,3 +195,17 @@ pub(super) fn read((place, rep): (Place, Rep)) -> Expr {
 pub(super) fn read_held(held: Held) -> Expr {
     held.map_or(Expr::None, read)
 }
+
+/// `value`, what `narrow` gives, with `text` as the limit at `site` when the
+/// value has another type.
+pub(super) fn or_limit(value: Expr, text: String, site: Site) -> Expr {
+    match value {
+        Expr::Narrow { value, rep } => Expr::Expect {
+            value,
+            rep,
+            text,
+            site,
+        },
+        value => value,
+    }
+}

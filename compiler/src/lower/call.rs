@@ -7,7 +7,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::SemanticModel;
 
 use super::binding::unpacks;
-use super::build::{generated_call, param, read};
+use super::build::{generated_call, or_limit, param, read};
 use super::call_args::{CallArgs, RestItems};
 use super::class::MethodKind;
 use super::params::{Fill, Sig, bound_param, bound_params_of, params_of};
@@ -347,15 +347,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Rep::Uniform if self.is_unknown(&call.func) && call.arguments.is_empty() => {
                 let id = self.next_type();
                 let site = self.site(call.func.range());
-                let callee = match self.narrow(callee, Rep::Func(id), site) {
-                    Expr::Narrow { value, rep } => Expr::Expect {
-                        value,
-                        rep,
-                        text: format!("{NOT_SUPPORTED}a call of a value that is not a function"),
-                        site,
-                    },
-                    callee => callee,
-                };
+                let text = format!("{NOT_SUPPORTED}a call of a value that is not a function");
+                let callee = or_limit(self.narrow(callee, Rep::Func(id), site), text, site);
                 self.call_function_value(call, callee, id)
             }
             _ => Err(self.unsupported_type(&*call.func, "a call of a value of this type")),

@@ -4,7 +4,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
-use super::build::read;
+use super::build::{or_limit, read};
 use super::class_value::TYPE_FIELDS;
 use super::flow::{constant_truth, live_operands};
 use super::set::SetUse;
@@ -619,15 +619,7 @@ impl<'a> Lowering<'a, '_> {
         {
             return Ok(self.expect_numbers(value, numbers, text, site));
         }
-        Ok(match self.narrowed(node, value)? {
-            Expr::Narrow { value, rep } => Expr::Expect {
-                value,
-                rep,
-                text,
-                site,
-            },
-            value => value,
-        })
+        Ok(or_limit(self.narrowed(node, value)?, text, site))
     }
 
     /// `shape` with `int` in place of each `IntEnum` and `str` in place of
