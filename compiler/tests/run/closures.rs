@@ -1458,9 +1458,14 @@ fn a_method_of_str_is_the_function_of_map() {
 fn a_method_of_str_as_a_value_in_these_forms_is_unsupported() {
     for (body, what, at) in [
         (
-            "f = str.lower",
+            "f = str.strip",
             "a method of this type as a value: <class 'str'>",
-            "str.lower",
+            "str.strip",
+        ),
+        (
+            "f = float.hex",
+            "a method of this type as a value: <class 'float'>",
+            "float.hex",
         ),
         (
             "print(list(map(str.strip, ws)))",

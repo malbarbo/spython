@@ -1,6 +1,6 @@
-//! A function of the builtins as a value, as `len` in `f = len`. Each one
-//! is the value of one function, which takes a value of any type, so the
-//! program sees one object, as it does in CPython.
+//! A function of the builtins as a value, as `len` in `f = len`, and a method
+//! of `str` read on the class, as `str.lower`. Each one is the value of one
+//! function, so the program sees one object, as it does in CPython.
 
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
@@ -11,9 +11,10 @@ use super::build::{
 use super::class::enum_members::VALUE;
 use super::class_test::PRIMITIVES;
 use super::prelude::builtin_module;
-use super::shapes::{Shape, expr_shape, is_builtins};
+use super::shapes::{DefId, Shape, expr_shape, is_builtins};
 use super::special::as_int;
-use super::{Error, Lowering, unsupported};
+use super::{Error, Loaded, Lowering, unsupported};
+use crate::cpython::names;
 use crate::ir::{Captured, ClassId, Expr, FuncId, FuncTypeId, Rep, Site, Stmt, ValueKind};
 
 /// A function of the builtins that the compiler takes as a value.
@@ -24,6 +25,9 @@ pub(super) enum BuiltinFunc {
     Len,
     Ord,
     Repr,
+    /// The method of `str` with this name, which takes the text alone and
+    /// is this function of the prelude.
+    StrMethod(&'static str, FuncId),
 }
 
 impl BuiltinFunc {
@@ -38,28 +42,26 @@ impl BuiltinFunc {
         })
     }
 
-    fn name(self) -> &'static str {
-        match self {
+    /// What `repr` gives for the function.
+    pub(super) fn repr(self) -> String {
+        let name = match self {
             BuiltinFunc::Abs => "abs",
             BuiltinFunc::Iter => "iter",
             BuiltinFunc::Len => "len",
             BuiltinFunc::Ord => "ord",
             BuiltinFunc::Repr => "repr",
-        }
+            BuiltinFunc::StrMethod(name, _) => {
+                return format!("<method '{name}' of 'str' objects>");
+            }
+        };
+        format!("<built-in function {name}>")
     }
 
-    /// What `repr` gives for the function.
-    pub(super) fn repr(self) -> String {
-        format!("<built-in function {}>", self.name())
-    }
-
-    /// The rep of the parameter and the rep of the result.
-    fn reps(self) -> (Rep, Rep) {
+    /// The name of the class of the function.
+    fn class_name(self) -> &'static str {
         match self {
-            BuiltinFunc::Abs | BuiltinFunc::Iter => (Rep::Uniform, Rep::Uniform),
-            BuiltinFunc::Len => (Rep::Uniform, Rep::Int),
-            BuiltinFunc::Ord => (Rep::Str, Rep::Int),
-            BuiltinFunc::Repr => (Rep::Uniform, Rep::Str),
+            BuiltinFunc::StrMethod(..) => "method_descriptor",
+            _ => "builtin_function_or_method",
         }
     }
 }
@@ -67,8 +69,19 @@ impl BuiltinFunc {
 impl<'a> Lowering<'a, '_> {
     /// The type of the value of `builtin`.
     pub(super) fn builtin_func_type(&self, builtin: BuiltinFunc) -> FuncTypeId {
-        let (param, ret) = builtin.reps();
+        let (param, ret) = self.builtin_func_reps(builtin);
         self.func_type(vec![param], ret)
+    }
+
+    /// The rep of the parameter of `builtin` and the rep of its result.
+    fn builtin_func_reps(&self, builtin: BuiltinFunc) -> (Rep, Rep) {
+        match builtin {
+            BuiltinFunc::Abs | BuiltinFunc::Iter => (Rep::Uniform, Rep::Uniform),
+            BuiltinFunc::Len => (Rep::Uniform, Rep::Int),
+            BuiltinFunc::Ord => (Rep::Str, Rep::Int),
+            BuiltinFunc::Repr => (Rep::Uniform, Rep::Str),
+            BuiltinFunc::StrMethod(_, func) => (Rep::Str, self.funcs.borrow().get(func).ret),
+        }
     }
 
     /// The value of `builtin`, which `node` reads.
@@ -102,9 +115,10 @@ impl<'a> Lowering<'a, '_> {
             BuiltinFunc::Iter => return Ok(self.iter_func(node)),
             BuiltinFunc::Abs => return Ok(self.class_func(builtin, Self::abs_body)),
             BuiltinFunc::Len => return Ok(self.class_func(builtin, Self::len_body)),
+            BuiltinFunc::StrMethod(_, func) => return Ok(func),
         };
         let unit = (self.prelude_unit("values")).expect("a module of the prelude");
-        let (rep, _) = builtin.reps();
+        let (rep, _) = self.builtin_func_reps(builtin);
         let (func, _) = self
             .prelude_for(node, unit, name, &[rep], &[param(0, rep)])?
             .expect("a function of the prelude");
@@ -118,7 +132,7 @@ impl<'a> Lowering<'a, '_> {
         builtin: BuiltinFunc,
         body: fn(&Self, Vec<ClassId>) -> Result<Vec<Stmt>, Error>,
     ) -> FuncId {
-        let (rep, ret) = builtin.reps();
+        let (rep, ret) = self.builtin_func_reps(builtin);
         let func = self.reserve(vec![rep], ret);
         self.define_later(func, false, Self::made_classes, body);
         func
@@ -219,10 +233,10 @@ impl<'a> Lowering<'a, '_> {
                             give("type"),
                         ));
                     }
-                    for (_, func) in known {
+                    for (builtin, func) in known {
                         body.push(when_is(
                             this.uniform(this.value_of(func)),
-                            give("builtin_function_or_method"),
+                            give(builtin.class_name()),
                         ));
                     }
                     body.push(Stmt::Return(Some(Expr::IfElse {
@@ -272,10 +286,37 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn builtin_func_in(&self, shape: &Shape) -> Option<BuiltinFunc> {
         match shape {
             Shape::Function(def) if is_builtins(self.model().db(), def.file) => {
-                BuiltinFunc::named(&def.name)
+                BuiltinFunc::named(&def.name).or_else(|| self.str_method(def))
             }
             _ => None,
         }
+    }
+
+    /// The method `def` of the builtins when it is one of `str` that takes
+    /// the text alone, and `None` for another one.
+    fn str_method(&self, def: &DefId) -> Option<BuiltinFunc> {
+        let name = (names::STR_ATTRIBUTES.iter()).find(|name| **name == def.name)?;
+        let module = builtin_module("str", name)?;
+        if self.class_around(def)? != "str" {
+            return None;
+        }
+        let unit = self.prelude_unit(module).expect("a module of the prelude");
+        let func = (self.prelude_plain_func(unit, name))
+            .unwrap_or_else(|error| panic!("the method {name} of str: {error:?}"))?;
+        (self.funcs.borrow().get(func).params == [Rep::Str])
+            .then_some(BuiltinFunc::StrMethod(name, func))
+    }
+
+    /// The name of the class of the module of `def` that has `def` as a
+    /// method, and `None` for a function of the module.
+    pub(super) fn class_around(&self, def: &DefId) -> Option<String> {
+        let stub = Loaded::new(self.model().db(), def.file);
+        stub.module.suite().iter().find_map(|stmt| match stmt {
+            ast::Stmt::ClassDef(class) if class.range().contains_range(def.range) => {
+                Some(class.name.to_string())
+            }
+            _ => None,
+        })
     }
 
     /// Returns `true` if the program reads the class `str` as a value,

@@ -849,9 +849,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The name of the function or the class of the builtins that `func`
-    /// reads. `None` when `func` reads neither. A method through its type,
-    /// as `float.hex`, is a function of the builtins for the checker, and
-    /// `func` has to be a name. The checker gives `exit` and `quit` the
+    /// reads. `None` when `func` reads neither, as a name with the method
+    /// `str.lower`. The checker gives `exit` and `quit` the
     /// type `_sitebuiltins.Quitter`, and the prelude defines both as
     /// functions.
     pub(super) fn builtin_name(&self, func: &ast::Expr) -> Option<String> {
@@ -863,7 +862,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn builtin_name_of(&self, name: &ast::ExprName) -> Option<String> {
         let db = self.model().db();
         match expr_shape(self.model(), name)? {
-            Shape::Function(def) => is_builtins(db, def.file).then_some(def.name),
+            Shape::Function(def) => {
+                (is_builtins(db, def.file) && self.class_around(&def).is_none()).then_some(def.name)
+            }
             Shape::Class(class) => is_builtins(db, class.file).then_some(class.name),
             Shape::Instance(class, _)
                 if class.name == "Quitter" && is_site_builtins(db, class.file) =>

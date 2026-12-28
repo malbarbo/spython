@@ -130,8 +130,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         });
         let Some((class, member)) = member else {
             if self.is_builtin_class(class)
-                && let Some(Shape::Function(_)) = expr_shape(self.model(), attr)
+                && let Some(shape @ Shape::Function(_)) = expr_shape(self.model(), attr)
             {
+                if let Some(builtin) = self.builtin_func_in(&shape) {
+                    let method = self.builtin_func_value(attr, builtin)?;
+                    return Ok(Expr::after(self.expr(value)?, method));
+                }
                 return Err(self.unsupported_type_of(
                     attr,
                     "a method of this type as a value",

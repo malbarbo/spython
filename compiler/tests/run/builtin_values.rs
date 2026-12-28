@@ -434,6 +434,64 @@ fn str_as_a_function_calls_the_str_of_the_object() {
     );
 }
 
+/// A method of `str` read on the class is one object, with the `repr` and
+/// the class of CPython.
+#[test]
+fn a_method_of_str_is_one_object() {
+    same_as_cpython(
+        "a_method_of_str_is_one_object",
+        indoc! {"
+            from typing import Callable
+
+            f = str.lower
+            print(f('ABC'), f, f is str.lower, f == str.upper, type(f), str(f))
+            keyfunc = abs
+            arr = sorted([2, -4, 6], key=keyfunc)
+            print(arr, list(map(keyfunc, arr)))
+            keyfunc = str.casefold
+            s = sorted('aBcDeE', key=keyfunc)
+            print(s, list(map(keyfunc, s)), max(s, key=keyfunc), list(filter(str.isupper, s)))
+
+
+            def app(g: Callable[[str], str], x: str) -> str:
+                print(g is str.upper, g is str.lower)
+                return g(x)
+
+
+            def show(x: object) -> None:
+                print(x, type(x), type(x) is type(len))
+
+
+            print(app(str.upper, 'straße'), app(str.casefold, 'straße'))
+            ps: dict[str, Callable[[str], bool]] = {'d': str.isdigit, 'a': str.isalpha}
+            for k, p in ps.items():
+                print(k, p('12'), p('ab'), p is str.isdigit)
+            show(str.isdigit)
+            show(keyfunc)
+            gs: list[Callable[[str], str]] = [str.upper, str.lower]
+            for g in gs:
+                print(g('aB'))
+
+
+            def main() -> None:
+                h = str.swapcase if len(arr) > 5 else str.title
+                print(h('a b'))
+
+
+            class C:
+                conv: Callable[[str], str]
+
+                def __init__(self) -> None:
+                    self.conv = str.swapcase
+
+
+            print(C().conv('aB'))
+            d: dict[object, int] = {str.lower: 1, len: 2}
+            print(d[str.lower], str.upper in d, isinstance(str.lower, str))
+        "},
+    );
+}
+
 /// `map`, `min` and `sorted` take the function for any type when the items
 /// have no single one.
 #[test]
