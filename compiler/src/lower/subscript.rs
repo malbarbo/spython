@@ -8,8 +8,7 @@ use super::shapes::{ClassId as CheckerClass, expr_shape};
 use super::structural::{Kind, Method, Structure};
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::cpython::Class;
-use crate::ir::{CmpOp, Expr, Place, Rep, Stmt};
+use crate::ir::{Expr, Place, Rep, Stmt};
 
 impl<'a> Lowering<'a, '_> {
     /// The call of `method`, a method of the class of `protocol` that takes
@@ -114,8 +113,8 @@ impl<'a> Lowering<'a, '_> {
                 .collect();
         }
         // `PySlice_Unpack` takes the `int` of the step, and tests it, before
-        // the ones of the bounds. The parts run in order, and the code before the
-        // first bound gives each its `int`.
+        // the ones of the bounds. The parts run in order, and the code
+        // before the first bound gives each its `int`.
         let mut stmts = Vec::new();
         let mut held = Vec::new();
         for part in &parts {
@@ -127,18 +126,12 @@ impl<'a> Lowering<'a, '_> {
         let mut ints: Vec<Expr> = parts.iter().map(|_| Expr::None).collect();
         for i in [2, 0, 1] {
             if let Some((part, held)) = held.get(i).copied().flatten() {
-                let int = self.int_value(read(held), part)?;
-                let int = self.hold(&mut stmts, int);
-                *ints.get_mut(i).expect("a part") = read(int);
+                let mut int = self.int_value(read(held), part)?;
                 if i == 2 {
-                    let text = Expr::Str("slice step cannot be zero".to_owned());
                     let site = self.conversion_site(part);
-                    stmts.push(Stmt::If {
-                        cond: Expr::compare(read(int), CmpOp::Eq, Expr::Int(0)),
-                        then: vec![self.raise_builtin(Class::ValueError, Some(text), site)],
-                        else_: Vec::new(),
-                    });
+                    int = self.prelude_call_at(part, ("slices", "step_of"), vec![int], site)?;
                 }
+                *ints.get_mut(i).expect("a part") = read(self.hold(&mut stmts, int));
             }
         }
         let first = ints.first_mut().expect("a lower bound");
@@ -251,9 +244,8 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         let mut stmts = Vec::new();
         let value = self.hold(&mut stmts, value);
-        // The lowering of a slice does not read a bound that is `None`.
         let nodes = index_nodes(sub).into_iter();
-        let nodes = nodes.filter(|node| !node.is_none_literal_expr());
+        let nodes = nodes.filter(|node| !self.is_fixed(node));
         let held = self.hold_nodes(&mut stmts, nodes)?;
         let text = Expr::Str("'NoneType' object is not subscriptable".to_owned());
         let value = self.str_or_type_error(&mut stmts, value, text, self.site(sub.range()));

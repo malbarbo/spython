@@ -605,12 +605,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
 }
 
 /// Refuses `def`, with parameters of `params` and the variables of `scope`,
-/// when a parameter also holds a value of another type that its variable
-/// does not get from the argument. A mark in a stub of the library lets a
-/// parameter hold one. The variable is a uniform value then, and nothing
-/// converts the argument, which a `bool` needs. `inner` tells whether `def`
-/// is inside a function, where the argument of a call has the type of the
-/// value of the function, and only a number and a uniform value are uniform.
+/// when a parameter that a stub marks also takes a value of another type,
+/// and its argument needs a conversion to the rep of the variable, which no
+/// call does. `inner` tells whether `def` is inside a function.
 pub(super) fn check_params(
     def: &ast::StmtFunctionDef,
     scope: &Scope,
@@ -619,7 +616,9 @@ pub(super) fn check_params(
 ) -> Result<(), Error> {
     let converts = |rep: Rep| match rep {
         Rep::Bool => true,
+        // Its value in wasm is one of a uniform value.
         Rep::Int | Rep::Float | Rep::Uniform => false,
+        // A call of a value of a function gives the exact type.
         _ => inner,
     };
     let vars = &scope.vars.vars.list;

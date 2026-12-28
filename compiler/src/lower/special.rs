@@ -176,8 +176,8 @@ impl Lowering<'_, '_> {
     ) -> Result<Expr, Error> {
         let object = left.0.rep().class().is_some() || right.0.rep().class().is_some();
         let reps = [left.0.rep(), right.0.rep()];
-        // Another pair of the chain has a `None` or an object here when the
-        // two are `str`s.
+        // A chain gets here when any of its pairs has a `None` or an
+        // object, so this pair may be two `str`s.
         if order_methods(op).is_some()
             && (reps == [Rep::Str; 2] || self.orders_in_prelude(reps, [&left.1, &right.1]))
         {

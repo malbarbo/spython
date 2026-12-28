@@ -222,7 +222,7 @@ impl Lowering<'_, '_> {
     /// of them, `false` otherwise. A lowering may read such a node without
     /// the lowering of the node, as the class of `isinstance` or the `None`
     /// of a slice, so it never goes into a hidden variable.
-    fn is_fixed(&self, node: &ast::Expr) -> bool {
+    pub(super) fn is_fixed(&self, node: &ast::Expr) -> bool {
         if folds_to_constant(node) {
             return true;
         }
