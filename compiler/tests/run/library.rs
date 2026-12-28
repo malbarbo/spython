@@ -139,6 +139,32 @@ fn bisect_searches_and_inserts_as_cpython() {
     assert_runs_to_the_end(&theirs);
 }
 
+/// The class of an `Enum` has a `__getitem__`, which takes a name, so it is
+/// no sequence of `bisect`.
+#[test]
+fn bisect_goes_in_a_program_with_an_enum() {
+    let theirs = runs_as_the_python_of_bisect(
+        "bisect_goes_in_a_program_with_an_enum",
+        indoc! {"
+            from bisect import bisect_left
+            from enum import Enum, IntEnum
+
+
+            class Color(Enum):
+                RED = 1
+
+
+            class Size(IntEnum):
+                SMALL = 1
+                LARGE = 3
+
+
+            print(bisect_left([1, 2, 3], 3), Color['RED'], Size['LARGE'])
+        "},
+    );
+    assert_runs_to_the_end(&theirs);
+}
+
 /// `bisect` reads the length of a class that has none only when `hi` is
 /// `None`, which the checker refuses.
 #[test]

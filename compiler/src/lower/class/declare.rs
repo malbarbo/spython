@@ -61,7 +61,6 @@ impl<'a> Lowering<'a, '_> {
         // A decorator other than `dataclass` may make the class something
         // else, which the checker does not describe.
         let options = self.dataclass_decorator(def)?;
-        self.check_class_object(def)?;
         let info = class_info(self.model(), def).ok_or_else(|| unsupported(def, "this class"))?;
         let mut base = self.program_base(def, &info, options)?;
         let mut declared = if self.is_named_tuple(def) {

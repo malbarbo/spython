@@ -240,11 +240,11 @@ fn a_protocol_of_these_forms_is_unsupported() {
                 @dataclass
                 class A:
                     f: Callable[[], int]
+                def g(p: P) -> int:
+                    return p.f()
             "},
-            "a Protocol that a class object satisfies",
-            indoc! {"
-                class P(Protocol):
-                    def f(self) -> int: ..."},
+            "a method of a Protocol that a class has without a def",
+            "p.f()",
         ),
     ] {
         let source = format!("from typing import Protocol\n{body}");
@@ -2065,6 +2065,34 @@ fn a_reversed_of_a_protocol_of_these_forms_is_unsupported() {
                 class Reversible(Protocol):
                     def __reversed__(self) -> Iterator[str]: ..."}
         )
+    );
+}
+
+/// The class of an `Enum` has the methods of a protocol that no operation
+/// of the program reads.
+#[test]
+fn a_protocol_without_an_operation_takes_a_class_object() {
+    same_as_cpython(
+        "a_protocol_without_an_operation_takes_a_class_object",
+        indoc! {"
+            from enum import Enum
+            from typing import Protocol
+
+
+            class Sized(Protocol):
+                def __len__(self) -> int: ...
+
+
+            class Color(Enum):
+                RED = 1
+
+
+            def same(p: Sized) -> Sized:
+                return p
+
+
+            print(same(Color), same('abc'), Color)
+        "},
     );
 }
 

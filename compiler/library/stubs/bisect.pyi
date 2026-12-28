@@ -1,4 +1,3 @@
-from _typeshed import SupportsGetItem
 from collections.abc import Callable
 from typing import Any, Protocol, TypeVar
 
@@ -8,9 +7,15 @@ class LT(Protocol):
     def __lt__(self, other: Any, /) -> bool: ...
 
 _T = TypeVar("_T", bound=LT)
+_T_co = TypeVar("_T_co", covariant=True)
+
+# The key of `SupportsGetItem` of typeshed may have any type, so the class of
+# an `Enum`, whose keys are names, would be a value of it.
+class Items(Protocol[_T_co]):
+    def __getitem__(self, i: int, /) -> _T_co: ...
 
 def bisect_left(
-    a: SupportsGetItem[int, _T],
+    a: Items[_T],
     x: LT,
     lo: int = 0,
     hi: int | None = None,
@@ -18,7 +23,7 @@ def bisect_left(
     key: Callable[[_T], LT] | None = None,
 ) -> int: ...
 def bisect_right(
-    a: SupportsGetItem[int, _T],
+    a: Items[_T],
     x: LT,
     lo: int = 0,
     hi: int | None = None,

@@ -47,6 +47,9 @@ pub(super) struct Protocol<'a, 'db> {
     generic: bool,
     /// What [`Lowering::satisfying`] gives, once a call needs it.
     satisfying: OnceCell<Rc<[ClassId]>>,
+    /// Whether the class object of a class of the program satisfies the
+    /// protocol, once an operation needs it.
+    has_class_object: OnceCell<bool>,
     /// The builtin types without a class of their own whose values may be
     /// values of the protocol, with `bool` first, since a test of an `int`
     /// finds a `bool` too.
@@ -159,6 +162,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             generic: def.type_params.is_some()
                 || def.bases().iter().any(ast::Expr::is_subscript_expr),
             satisfying: OnceCell::new(),
+            has_class_object: OnceCell::new(),
             builtins,
             names,
             kinds,
@@ -219,24 +223,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 None => unsupported(def, message),
             },
         )
-    }
-
-    /// Refuses `def`, a class of the program, when its class object
-    /// satisfies a protocol of the program. A call through the protocol
-    /// switches on the classes of the objects, which leave out a class
-    /// object. The protocols of every module come before the classes.
-    pub(super) fn check_class_object(&self, def: &ast::StmtClassDef) -> Result<(), Error> {
-        let protocols = self.protocols.borrow();
-        let class = (self.model(), def);
-        if let Some(protocol) =
-            (protocols.iter()).find(|p| class_object_satisfies(class, (p.unit.model, p.def)))
-        {
-            return Err(
-                unsupported(protocol.def, "a Protocol that a class object satisfies")
-                    .in_file(protocol.unit.path),
-            );
-        }
-        Ok(())
     }
 
     /// `call`, the call of the method `attr` on `receiver`, a value of
@@ -835,6 +821,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (refusal, given): (&'static str, Option<usize>),
         arm: impl Fn(&Self, Vec<Expr>) -> Result<Expr, Error> + 'a,
     ) -> Result<Expr, Error> {
+        self.check_class_objects(protocol)?;
         let classes = self.satisfying(protocol);
         if classes
             .iter()
@@ -1051,6 +1038,31 @@ impl<'a, 'db> Lowering<'a, 'db> {
         f((protocols.iter())
             .find(|p| p.class == *class)
             .expect("a protocol of the program"))
+    }
+
+    /// Refuses an operation on a value of `protocol` when the class object
+    /// of a class of the program satisfies it, as the one of an `Enum` does
+    /// for `__len__`. The operation switches on the classes of the objects,
+    /// which leave out a class object.
+    fn check_class_objects(&self, protocol: &CheckerClass) -> Result<(), Error> {
+        self.with_protocol(protocol, |protocol| {
+            let has_class_object = protocol.has_class_object.get_or_init(|| {
+                let classes = self.classes.borrow();
+                self.all_classes().any(|class| {
+                    classes.get(class).program_source().is_some_and(|source| {
+                        class_object_satisfies(
+                            (source.unit.model, source.def),
+                            (protocol.unit.model, protocol.def),
+                        )
+                    })
+                })
+            });
+            if *has_class_object {
+                let what = "a Protocol that a class object satisfies";
+                return Err(unsupported(protocol.def, what).in_file(protocol.unit.path));
+            }
+            Ok(())
+        })
     }
 
     /// The classes of the program whose objects may be values of
