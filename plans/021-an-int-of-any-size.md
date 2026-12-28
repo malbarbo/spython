@@ -1,11 +1,12 @@
 # Plan: an int of any size
 
-Status: reviewed on 2026-12-28 by two subagents. The user has not approved it.
+Status: in progress, from 6238e02a. The user approved it on 2026-12-28.
 
-One read the representation and the steps against the compiler. It found that
-`Narrow` gives 0 for a large `int` in silence, that `+True` and the arm of an
-`int | str` need a `Rep::Integer`, which the draft refused, and that `sum`,
-`prod` and four other functions of the prelude would go on with a wrong result.
+Two subagents reviewed it on 2026-12-28. One read the representation and the
+steps against the compiler. It found that `Narrow` gives 0 for a large `int` in
+silence, that `+True` and the arm of an `int | str` need a `Rep::Integer`, which
+the draft refused, and that `sum`, `prod` and four other functions of the
+prelude would go on with a wrong result.
 
 The other ran about 400 expressions in CPython 3.13.5 and each algorithm on an
 `int` that fails outside 31 bits. It corrected the table of the conversions,
