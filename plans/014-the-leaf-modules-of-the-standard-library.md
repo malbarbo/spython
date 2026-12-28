@@ -397,6 +397,150 @@ At the end of each wave: `make check`, `make test`, `make coverage`,
 `/code-review medium` and `/simplify`. Wave 1 measures the time of `spython
 check` and the size of the binary, before and after.
 
+## Wave 2 in detail: `html` and `html.entities`
+
+Status of the section: draft, written on 2026-12-28 at 48e894f0.
+
+### What was measured
+
+A prototype on 2026-12-28 had the two files of CPython as they are, with one
+stub of ours, and was undone after it. `html.escape`, `html.unescape` and the
+four tables of `html.entities` gave the output of CPython, and so did the two
+tests of `Lib/test/test_html.py`, without the line of the large number below,
+in a run with the parameter `s` split by hand. The prototype had three parts:
+
+| Where | What stops without it |
+| --- | --- |
+| `s = s.group(1)` in `_replace_charref`, where `s` is a `Match` | "a variable with values of two types", since ty keeps the declared type `Match` after the assignment |
+| `s[0]`, `s[1]`, `s[2:]`, `s[:x]`, `len(s)` and `'&' + s`, where `s` is a `str \| None` | "a subscript of this type", "len of this type" and "this operator" |
+| the stubs `html` and `html.entities` in `typeshed_allowlist.txt` | a panic in `library::modules` |
+
+What needs no work, seen in the prototype:
+
+- A package: `import html`, `import html.entities`, `from html import entities`,
+  `html.entities` after `import html` alone, and `__name__`. A directory `html/`
+  beside the program hides the one of the library.
+- `codepoint2name = {}` and `entitydefs = {}` of the module, which ty gives the
+  types of the assignments below them, and the `del name, codepoint` at the end:
+  `html.name` is an error in the program, as in CPython.
+- `s in d` and `d[s]` with a `None`, which give `False` and `KeyError: None`.
+- The compiler, for a parameter that takes a value of another type. Defaults,
+  keywords, a call before the `def`, a function as a value, a recursion, an
+  assignment in one branch, a generator and an override gave the output of
+  CPython.
+
+One wrong answer came up. `None < 'z'`, with a `None` in a `str | None`, gives a
+`bool`, where CPython raises `TypeError`. The checker refuses it in a program, so
+only a file of the library could reach it, and none does today.
+
+### The parameter that only binds
+
+A stub of ours marks the parameter:
+
+    def _replace_charref(s: Annotated[Match[str], "binds"]) -> str: ...
+
+In the fork, `ParameterDefinitionNodeKind::category` gives `Binding`, and not
+`DeclarationAndBinding`, for an annotation `Annotated[T, ..., "binds"]`, and
+`infer_parameter_definition` binds the parameter to `T` without a declaration.
+A caller still sees `T`. ty has the type of each later assignment, as for a
+name without an annotation. `s = s.group(1)` then gives `str | None`.
+
+The mark goes only on a parameter that takes another type. With it, an empty
+display loses its context: `m = {}`, for a `dict[str, int] | None`, is a
+`dict[Unknown, Unknown]`. No parameter of the files that are in needs both.
+
+A program cannot write the mark, since the compiler refuses an import of
+`Annotated`. The checker of a program says nothing of it, so a test shows that
+the refusal stands.
+
+### An operation on a `str | None`
+
+`Expr::NotNone` raises `AttributeError` today. It gets the class of the
+exception, and one function of the lowering gives the `str` of a value of
+`Rep::StrOrNone`, or the `TypeError` of CPython at the site of the operation:
+
+| Operation | Message for `None` |
+| --- | --- |
+| `s[i]`, `s[a:b]`, `s[a:b:c]` | `'NoneType' object is not subscriptable` |
+| `len(s)` | `object of type 'NoneType' has no len()` |
+| `'&' + s`, `x += s` | `can only concatenate str (not "NoneType") to str` |
+| `s + '&'` | `unsupported operand type(s) for +: 'NoneType' and 'str'` |
+| `s += '&'` | `unsupported operand type(s) for +=: 'NoneType' and 'str'` |
+| `s < t` and the other three | `'<' not supported between instances of 'NoneType' and 'str'` |
+
+CPython runs the index, the bounds and the other operand before the error, so
+the test of `None` comes after them. The value is held first when they may have
+an effect.
+
+The rule does not ask whether the file is of the library. The checker refuses
+these operations in a program, before the compiler reads it.
+
+Every other operation on a value that may be `None` stays refused, as `s * 2`,
+`x in s`, `for c in s`, `int(s)`, `int | None` in arithmetic, or an item of a
+`list | None`. No file of this wave has one. `html.parser`, `string` and `json`
+bring theirs.
+
+### What the checker says of the files
+
+The errors of ty stay in the test `the_checker_finds_nothing_in_the_library`,
+as entries with the file, the lint and the line: the operations above, the
+`dynamic-type` of their results, which are `str | Unknown`, and the two
+`possibly-unresolved-reference` of the `del`. An entry that nothing uses fails
+the test. The compiler takes the type of a result from the value and not from
+ty.
+
+### A number over 31 bits
+
+`html.unescape('&#1000000000000000000;')` gives `'\ufffd'` in CPython. The
+compiled program stops in the `int(...)` of `_replace_charref`, with the message
+that the result does not fit in an `int`. This is the limit of "Out of scope",
+which `json.loads('12345678901')` has too. It is a stop and not a wrong
+result, so `html` comes in with it. The line of `test_html.py` that needs it is
+out, and a test of ours expects the stop.
+
+### Steps
+
+1. The order of a `str | None` raises `TypeError`. A commit of its own, with
+   `Expr::NotNone` taking the class of the exception in the refactor before it.
+2. The subscript, `len` and `+` of a `str | None`. The tests have a `None` and
+   a `str` for each row of the table, and an index with an effect.
+3. In the fork, the mark `"binds"`, with an mdtest: the type after the
+   assignment, the type that a caller sees, and a parameter without the mark.
+   The push to `spython-0.6` needs the ok of the user. Then
+   `cargo update -p ty_python_semantic` here.
+4. `html` and `html.entities`: the two files, `stubs/html/__init__.pyi`, the
+   allowlist, the entries of the checker, and `test_html.py` in
+   `compiler/tests/library/`. Tests of ours: each form of the import, a program
+   with an `html/` beside it, the stop of the large number, and the refusal of
+   `html.parser`, which CPython has and we do not. `README.md` and `docs/`, when
+   they list the modules.
+5. The end of the wave, as "Steps" says, with the time of `spython check` for
+   `print(1)` and for `import html`, the size of the binary, and the size of the
+   module of `import html`. `html/entities.py` has 75 KB, and the join reads it
+   at each run, also for `print(1)`. When the time of `print(1)` grows by more
+   than 10%, the item of `PENDING.md` on the join comes next.
+
+### Options
+
+How ty learns of the parameter:
+
+- (a) A mark in the annotation, which only our stub writes. Chosen: the fork
+  changes in two functions, and no other file changes its types.
+- (b) A setting with the directory of the library, as the first plan said. It
+  goes through the index of ty, reaches every parameter of the library, and
+  each `m = {}` of one loses its type.
+- (c) Another name for the parameter in the file. The join only inserts text,
+  and the file stays as it is.
+
+Where the `None` goes:
+
+- (a) A test at each operation, in the compiler. Chosen: the error is the one of
+  CPython, at its place.
+- (b) `Match.group` that gives `str` in the library alone. A `None` would then go
+  on as a `str`, and the types would say something false.
+- (c) A type for the variable in our stub, `s: str`. The error would come from
+  the assignment, where CPython has none.
+
 ## Options
 
 ### Where the types of a file of CPython come from
