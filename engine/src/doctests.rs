@@ -33,7 +33,7 @@ use ruff_python_parser::{
 };
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
-use crate::checker::make_lint_diagnostic;
+use crate::checker::{Level, make_lint_diagnostic};
 
 /// The source came in as one `String`, so it fits in the `u32` a `TextSize` holds.
 fn text_size(offset: usize) -> TextSize {
@@ -869,8 +869,8 @@ fn is_py_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
-/// The diagnostic of `problem`, found in `file`.
-pub fn problem_diagnostic(file: File, problem: &DoctestProblem) -> Diagnostic {
+/// The diagnostic of `problem`, found in `file` with a check of `level`.
+pub fn problem_diagnostic(file: File, level: Level, problem: &DoctestProblem) -> Diagnostic {
     let (lint, msg) = match problem.kind {
         DoctestProblemKind::NeverRuns => (
             &DOCTEST_NEVER_RUNS,
@@ -915,7 +915,7 @@ pub fn problem_diagnostic(file: File, problem: &DoctestProblem) -> Diagnostic {
             ),
         },
     };
-    make_lint_diagnostic(lint, file, problem.range, msg.to_string())
+    make_lint_diagnostic(lint, level, file, problem.range, msg.to_string())
 }
 
 /// Indent (in bytes) prepended to each snippet body line by

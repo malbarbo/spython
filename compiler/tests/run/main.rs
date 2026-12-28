@@ -75,6 +75,7 @@ mod set;
 mod special;
 mod stop_iteration;
 mod str;
+mod style;
 mod sys_module;
 mod system_exit;
 mod try_except;

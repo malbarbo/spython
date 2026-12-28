@@ -66,8 +66,8 @@ pub struct Checked {
     pub db: ProjectDatabase,
     /// The file of the program in `db`.
     pub file: File,
-    /// The warnings, which do not stop the program.
-    diagnostics: Vec<Diagnostic>,
+    /// What the check found, which does not stop the program.
+    pub warnings: Vec<Diagnostic>,
     /// The doctests of the file, when it has an example.
     doctests: Option<DoctestProgram>,
 }
@@ -90,7 +90,7 @@ impl Checked {
         Ok(Checked {
             db,
             file,
-            diagnostics,
+            warnings: diagnostics,
             doctests,
         })
     }
@@ -109,7 +109,7 @@ impl Checked {
 
     /// Print the warnings, and nothing when there is none.
     pub fn show(&self, use_color: bool) {
-        print_type_errors(&self.db, &self.diagnostics, use_color);
+        print_type_errors(&self.db, &self.warnings, use_color);
     }
 }
 
@@ -327,7 +327,7 @@ fn run_checks(
     repl_input: Option<TextSize>,
     backend: Backend,
 ) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
-    let deep = deep_expressions(db, &user_files(db));
+    let deep = deep_expressions(db, &user_files(db), level);
     if !deep.is_empty() {
         return Err(deep);
     }
@@ -429,7 +429,7 @@ pub fn check_file_doctests(
     let extraction = doctests::extract_doctests(module.syntax(), source_str);
 
     let mut diagnostics: Vec<Diagnostic> = (extraction.problems.iter())
-        .map(|problem| doctests::problem_diagnostic(file, problem))
+        .map(|problem| doctests::problem_diagnostic(file, level, problem))
         .collect();
 
     if extraction.snippets.is_empty() {

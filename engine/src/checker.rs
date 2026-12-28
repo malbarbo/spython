@@ -45,7 +45,7 @@ use crate::lints::{
     NON_LOWERCASE_VARIABLE_IN_FUNCTION, NON_UPPERCASE_ENUM_MEMBER, NONE_COMPARISON, NOT_IN_TEST,
     NOT_IS_TEST, REDEFINED_FUNCTION_OR_CLASS, RESERVED_NAME, SHADOWED_MODULE,
     TRUE_FALSE_COMPARISON, UNAVAILABLE_MODULE, UNCHECKED_CODE, UNNECESSARY_PASS,
-    UNSUPPORTED_SYS_MEMBER, UNUSED_VARIABLE,
+    UNSUPPORTED_SYS_MEMBER, UNUSED_VARIABLE, severity,
 };
 use crate::scope::{Scope, for_each_target};
 
@@ -209,8 +209,8 @@ pub enum Level {
     Repetition = 3,
     /// Adds: full classes with methods, dict/set literals, comprehensions, lambda.
     Classes = 4,
-    /// Every construct. The annotations and the lints of style that every
-    /// level has stay.
+    /// Every construct. The annotations stay, and the lints of style that
+    /// every level has are warnings.
     Full = 5,
 }
 
@@ -454,8 +454,9 @@ struct Checker<'a> {
 
 impl Checker<'_> {
     fn push(&mut self, lint: &LintMetadata, range: TextRange, message: String) {
-        self.diagnostics
-            .push(make_lint_diagnostic(lint, self.file, range, message));
+        self.diagnostics.push(make_lint_diagnostic(
+            lint, self.level, self.file, range, message,
+        ));
     }
 
     /// Returns `true` if `offset` is in an earlier input of the REPL, `false`
@@ -1811,7 +1812,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 }
                 let scope = Scope::of(&func.body);
                 if self.level.is_teaching() && !synthetic {
-                    check_unused_variables(&scope, self.file, &mut self.diagnostics);
+                    check_unused_variables(&scope, self.level, self.file, &mut self.diagnostics);
                 }
                 let return_type = (func.returns.as_ref())
                     .filter(|_| self.level.is_teaching())
@@ -2462,11 +2463,17 @@ fn single_return_bool(body: &[Stmt]) -> Option<bool> {
 }
 
 /// F841: report local variables that are assigned but never read.
-fn check_unused_variables(scope: &Scope, file: File, diagnostics: &mut Vec<Diagnostic>) {
+fn check_unused_variables(
+    scope: &Scope,
+    level: Level,
+    file: File,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
     for (name, range) in scope.unread() {
         if !name.starts_with('_') {
             diagnostics.push(make_lint_diagnostic(
                 &UNUSED_VARIABLE,
+                level,
                 file,
                 range,
                 format!("Local variable `{name}` is assigned but never used"),
@@ -2638,9 +2645,11 @@ pub(crate) fn drop_dynamic_types_beside_errors(diagnostics: &mut Vec<Diagnostic>
     }
 }
 
-/// Create a lint diagnostic that matches ty's format.
+/// Create a diagnostic of `lint` for a program of `level`, in the format of
+/// ty.
 pub(crate) fn make_lint_diagnostic(
     lint: &LintMetadata,
+    level: Level,
     file: File,
     range: ruff_text_size::TextRange,
     message: String,
@@ -2648,7 +2657,7 @@ pub(crate) fn make_lint_diagnostic(
     let lint_name = lint.name();
     let diag_id = DiagnosticId::Lint(lint_name);
 
-    let mut diag = Diagnostic::new(diag_id, Severity::Error, message);
+    let mut diag = Diagnostic::new(diag_id, severity(lint, level), message);
     diag.annotate(Annotation::primary(Span::from(file).with_range(range)));
     diag
 }

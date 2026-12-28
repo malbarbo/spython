@@ -40,13 +40,8 @@ fn the_tests_of_cpython_pass(name: &str, source: &str) {
     let stdout = String::from_utf8_lossy(&theirs.stdout);
     assert_runs_to_the_end(&theirs);
     assert_eq!(stdout.lines().collect::<Vec<_>>(), tests);
-    // The names of the files are the ones of CPython.
-    let lints = [
-        "invalid-class-name",
-        "invalid-function-name",
-        "missing-attribute-annotation",
-    ];
-    let module = compile_file_with(&main, &lints).expect("the program to compile");
+    let module = compile_file_with(&main, &["missing-attribute-annotation"])
+        .expect("the program to compile");
     assert_same(&run_module(name, &module), &theirs);
 }
 

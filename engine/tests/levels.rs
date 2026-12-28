@@ -1343,21 +1343,208 @@ fn level0_allows_pass_as_only_body_stmt() {
     );
 }
 
-#[test]
-fn level5_still_flags_invalid_names() {
-    // Naming conventions apply at every level — they're a style rule, not a
-    // language-complexity gate.
-    let err = errors(
-        5,
-        indoc! {"
-        def MyFunction(x: int) -> int:
-            return x
-    "},
-    );
+/// Asserts that the only problem of `source` at `level` is `lint`, an error
+/// when `is_error` and a warning otherwise.
+fn has_only(level: u8, lint: &str, is_error: bool, source: &str) {
+    let of_level = Level::from_u8(level).expect("a level");
+    let text = match check_source(source, of_level, Backend::DEFAULT) {
+        Ok(checked) => {
+            assert!(!is_error, "level {level} takes {lint}");
+            type_errors_text(&checked.db, &checked.warnings, false)
+        }
+        Err(errors) => {
+            let text = type_errors_text(&errors.db, &errors.diagnostics, false);
+            assert!(is_error, "level {level}: {text}");
+            text
+        }
+    };
+    let severity = if is_error { "error" } else { "warning" };
+    let heads: Vec<&str> = (text.lines())
+        .filter(|line| line.starts_with("error[") || line.starts_with("warning["))
+        .collect();
+    let [head] = &heads[..] else {
+        panic!("level {level}, {lint}: {text}");
+    };
     assert!(
-        err.contains("invalid-function-name"),
-        "expected invalid-function-name in stderr: {err}"
+        head.starts_with(&format!("{severity}[{lint}]")),
+        "level {level}: {text}"
     );
+}
+
+/// A lint of style is an error up to level 4, and a warning at level 5, where
+/// the program runs.
+#[test]
+fn a_lint_of_style_is_a_warning_only_at_level5() {
+    for (lint, source) in [
+        (
+            "invalid-function-name",
+            indoc! {"
+                def Dobro(x: int) -> int:
+                    return x * 2
+            "},
+        ),
+        (
+            "invalid-class-name",
+            indoc! {"
+                class ponto:
+                    x: int = 0
+            "},
+        ),
+        (
+            "invalid-argument-name",
+            indoc! {"
+                def dobro(X: int) -> int:
+                    return X * 2
+            "},
+        ),
+        (
+            "non-lowercase-variable-in-function",
+            indoc! {"
+                def dobro(x: int) -> int:
+                    Y = x * 2
+                    return Y
+            "},
+        ),
+        (
+            "non-uppercase-enum-member",
+            indoc! {"
+                from enum import Enum
+
+
+                class Cor(Enum):
+                    azul = 1
+            "},
+        ),
+        (
+            "invalid-first-argument-name-for-method",
+            indoc! {"
+                class Ponto:
+                    def f(this) -> int:
+                        return 1
+            "},
+        ),
+        (
+            "none-comparison",
+            indoc! {"
+                def f(x: int | None) -> bool:
+                    return x == None
+            "},
+        ),
+        (
+            "true-false-comparison",
+            indoc! {"
+                def f(b: bool) -> bool:
+                    return b == True
+            "},
+        ),
+        (
+            "not-in-test",
+            indoc! {"
+                def f(x: str) -> bool:
+                    return not 'a' in x
+            "},
+        ),
+        (
+            "not-is-test",
+            indoc! {"
+                def f(x: int | None) -> bool:
+                    return not x is None
+            "},
+        ),
+        (
+            "needless-bool",
+            indoc! {"
+                def f(x: int) -> bool:
+                    if x > 0:
+                        return True
+                    else:
+                        return False
+            "},
+        ),
+        (
+            "f-string-missing-placeholders",
+            indoc! {"
+                print(f'a')
+            "},
+        ),
+        (
+            "unnecessary-pass",
+            indoc! {"
+                def f() -> None:
+                    print(1)
+                    pass
+            "},
+        ),
+    ] {
+        has_only(4, lint, true, source);
+        has_only(5, lint, false, source);
+    }
+}
+
+/// A doctest has the severities of the level too.
+#[test]
+fn a_lint_of_style_in_a_doctest_is_a_warning_only_at_level5() {
+    let source = indoc! {r#"
+        def f(x: int) -> int:
+            """
+            >>> f(1) if not 1 in [1] else 0
+            0
+            """
+            return x
+    "#};
+    has_only(4, "not-in-test", true, source);
+    has_only(5, "not-in-test", false, source);
+}
+
+/// The other lints that level 5 has are still errors.
+#[test]
+fn level5_has_the_errors_that_are_not_of_style() {
+    for (lint, source) in [
+        (
+            "missing-return-annotation",
+            indoc! {"
+                def f(x: int):
+                    print(x)
+            "},
+        ),
+        (
+            "is-comparison",
+            indoc! {"
+                def f(x: int) -> bool:
+                    return x is 1000
+            "},
+        ),
+        (
+            "float-exponent",
+            indoc! {"
+                def f(x: float) -> float:
+                    return x ** 0.5
+            "},
+        ),
+        (
+            "ignore-comment",
+            indoc! {"
+                x: int = 'a'  # type: ignore
+            "},
+        ),
+        (
+            "reserved-name",
+            indoc! {"
+                __spython_x: int = 1
+            "},
+        ),
+        (
+            "doctest-directive",
+            indoc! {r#"
+                """
+                >>> 1  # doctest: +SKIP
+                1
+                """
+            "#},
+        ),
+    ] {
+        has_only(5, lint, true, source);
+    }
 }
 
 #[test]

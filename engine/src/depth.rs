@@ -10,7 +10,7 @@ use ruff_python_ast::{Expr, Stmt};
 use ruff_text_size::{Ranged, TextRange};
 use ty_project::Db;
 
-use crate::checker::make_lint_diagnostic;
+use crate::checker::{Level, make_lint_diagnostic};
 use crate::lints::DEEP_EXPRESSION;
 
 /// The most expressions one inside the other, a little over what CPython
@@ -21,8 +21,9 @@ const MAX_DEPTH: usize = 10_000;
 /// in a debug build too.
 pub const STACK_SIZE: usize = 256 << 20;
 
-/// An error for each expression of `files` over [`MAX_DEPTH`].
-pub(crate) fn deep_expressions(db: &dyn Db, files: &[File]) -> Vec<Diagnostic> {
+/// An error for each expression of `files`, checked at `level`, over
+/// [`MAX_DEPTH`].
+pub(crate) fn deep_expressions(db: &dyn Db, files: &[File], level: Level) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     for &file in files {
         let parsed = parsed_module(db, db.program_file(file).python_file(db));
@@ -31,7 +32,7 @@ pub(crate) fn deep_expressions(db: &dyn Db, files: &[File]) -> Vec<Diagnostic> {
                 .into_iter()
                 .map(|range| {
                     let message = format!("This expression has more than {MAX_DEPTH} levels");
-                    make_lint_diagnostic(&DEEP_EXPRESSION, file, range, message)
+                    make_lint_diagnostic(&DEEP_EXPRESSION, level, file, range, message)
                 }),
         );
     }

@@ -3,8 +3,7 @@
 use indoc::{formatdoc, indoc};
 
 use super::{
-    compile_file_with, refused, run, same_as_cpython, same_as_cpython_314, stops_with_limit,
-    succeeds_as_cpython, unsupported, write_files,
+    run, same_as_cpython, same_as_cpython_314, stops_with_limit, succeeds_as_cpython, unsupported,
 };
 
 #[test]
@@ -1542,7 +1541,6 @@ fn a_flag_with_a_negative_member_is_unsupported() {
 /// 'mro'.
 #[test]
 fn an_enum_with_a_member_named_mro_is_unsupported() {
-    let name = "an_enum_with_a_member_named_mro_is_unsupported";
     for (base, value) in [
         ("Enum", "1"),
         ("IntEnum", "1"),
@@ -1551,18 +1549,16 @@ fn an_enum_with_a_member_named_mro_is_unsupported() {
         ("IntFlag", "1"),
         ("Enum", "auto()"),
     ] {
-        let source = formatdoc! {"
-            from enum import {base}, auto
-
-            class C({base}):
-                mro = {value}
-
-            print(len(C))
-        "};
-        let main = write_files(name, &[("main.py", &source)]);
-        let error = refused(compile_file_with(&main, &["non-uppercase-enum-member"]));
         assert_eq!(
-            error.what, "a member of an Enum with the name mro",
+            unsupported(&formatdoc! {"
+                from enum import {base}, auto
+
+                class C({base}):
+                    mro = {value}
+
+                print(len(C))
+            "}),
+            "a member of an Enum with the name mro",
             "{base}"
         );
     }

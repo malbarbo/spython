@@ -2,9 +2,23 @@
 //!
 //! This module defines lint rules specific to spython's educational focus:
 //! annotation requirements and construct restriction levels.
+//!
+//! The default level of a lint is the one that it has at level 5 of the
+//! language, `Warn` for a lint of style. Each lint is an error at the other
+//! levels, as [`severity`] says.
 
+use ruff_db::diagnostic::Severity;
 use ty_python_semantic::declare_lint;
-use ty_python_semantic::lint::{Level, LintStatus};
+use ty_python_semantic::lint::{Level, LintMetadata, LintStatus};
+
+/// How serious a problem of `lint` is at `level`. A program with an error
+/// does not run, and one with only warnings does.
+pub(crate) fn severity(lint: &LintMetadata, level: crate::Level) -> Severity {
+    match (level, lint.default_level()) {
+        (crate::Level::Full, Level::Warn) => Severity::Warning,
+        _ => Severity::Error,
+    }
+}
 
 declare_lint! {
     /// ## What it does
@@ -538,6 +552,8 @@ declare_lint! {
     /// Checks that function names follow the `snake_case` naming convention
     /// (lowercase letters, digits, and underscores).
     ///
+    /// An error at levels 0–4 and a warning at level 5.
+    ///
     /// ## Why is this bad?
     /// PEP 8 recommends `snake_case` for function names. Mixing styles makes
     /// student code harder to read and inconsistent with most Python libraries.
@@ -559,13 +575,15 @@ declare_lint! {
     pub(crate) static INVALID_FUNCTION_NAME = {
         summary: "function name should be lowercase",
         status: LintStatus::stable("0.0.0"),
-        default_level: Level::Error,
+        default_level: Level::Warn,
     }
 }
 
 declare_lint! {
     /// ## What it does
     /// Checks that class names follow the `CapWords` (CamelCase) convention.
+    ///
+    /// An error at levels 0–4 and a warning at level 5.
     ///
     /// ## Why is this bad?
     /// PEP 8 recommends `CapWords` for class names. The check accepts an
@@ -587,7 +605,7 @@ declare_lint! {
     pub(crate) static INVALID_CLASS_NAME = {
         summary: "class name should use CapWords convention",
         status: LintStatus::stable("0.0.0"),
-        default_level: Level::Error,
+        default_level: Level::Warn,
     }
 }
 
@@ -595,6 +613,8 @@ declare_lint! {
     /// ## What it does
     /// Checks that function and method parameters use `snake_case` (no
     /// uppercase letters).
+    ///
+    /// An error at levels 0–4 and a warning at level 5.
     ///
     /// ## Why is this bad?
     /// PEP 8 recommends lowercase parameter names, matching variable and
@@ -615,7 +635,7 @@ declare_lint! {
     pub(crate) static INVALID_ARGUMENT_NAME = {
         summary: "argument name should be lowercase",
         status: LintStatus::stable("0.0.0"),
-        default_level: Level::Error,
+        default_level: Level::Warn,
     }
 }
 
@@ -624,6 +644,8 @@ declare_lint! {
     /// Checks that variables assigned inside a function (including loop
     /// targets) use `snake_case`. Module-level `UPPER_CASE` constants are
     /// allowed and not flagged.
+    ///
+    /// An error at levels 0–4 and a warning at level 5.
     ///
     /// ## Why is this bad?
     /// PEP 8 recommends lowercase names for local variables. Uppercase or
@@ -646,7 +668,7 @@ declare_lint! {
     pub(crate) static NON_LOWERCASE_VARIABLE_IN_FUNCTION = {
         summary: "variable in function should be lowercase",
         status: LintStatus::stable("0.0.0"),
-        default_level: Level::Error,
+        default_level: Level::Warn,
     }
 }
 
@@ -654,6 +676,8 @@ declare_lint! {
     /// ## What it does
     /// Checks that members of an `Enum` (or `IntEnum`, `StrEnum`, `Flag`,
     /// `IntFlag`) subclass use `UPPER_CASE` names.
+    ///
+    /// An error at levels 0–4 and a warning at level 5.
     ///
     /// ## Why is this bad?
     /// PEP 8 treats enum members as class-level constants and recommends
@@ -680,13 +704,15 @@ declare_lint! {
     pub(crate) static NON_UPPERCASE_ENUM_MEMBER = {
         summary: "enum member should be uppercase",
         status: LintStatus::stable("0.0.0"),
-        default_level: Level::Error,
+        default_level: Level::Warn,
     }
 }
 
 declare_lint! {
     /// ## What it does
     /// Rejects equality comparisons against `None` (`x == None`, `x != None`).
+    ///
+    /// An error at levels 0–4 and a warning at level 5.
     ///
     /// ## Why is this bad?
     /// PEP 8 says comparisons to singletons like `None` should always use
@@ -695,7 +721,7 @@ declare_lint! {
     pub(crate) static NONE_COMPARISON = {
         summary: "comparison to `None` should use `is` / `is not`",
         status: LintStatus::stable("0.0.0"),
-        default_level: Level::Error,
+        default_level: Level::Warn,
     }
 }
 
@@ -704,19 +730,23 @@ declare_lint! {
     /// Rejects equality comparisons against `True` or `False` (e.g.
     /// `x == True`).
     ///
+    /// An error at levels 0–4 and a warning at level 5.
+    ///
     /// ## Why is this bad?
     /// Comparing a boolean to `True` is redundant. Write `x` instead of
     /// `x == True`, and `not x` instead of `x == False`.
     pub(crate) static TRUE_FALSE_COMPARISON = {
         summary: "comparison to `True` / `False` is redundant",
         status: LintStatus::stable("0.0.0"),
-        default_level: Level::Error,
+        default_level: Level::Warn,
     }
 }
 
 declare_lint! {
     /// ## What it does
     /// Rejects `not <a> in <b>`; suggests `<a> not in <b>`.
+    ///
+    /// An error at levels 0–4 and a warning at level 5.
     ///
     /// ## Why is this bad?
     /// The `not in` operator reads more naturally and is what PEP 8
@@ -725,7 +755,7 @@ declare_lint! {
     pub(crate) static NOT_IN_TEST = {
         summary: "test for membership should use `not in`",
         status: LintStatus::stable("0.0.0"),
-        default_level: Level::Error,
+        default_level: Level::Warn,
     }
 }
 
@@ -733,13 +763,15 @@ declare_lint! {
     /// ## What it does
     /// Rejects `not <a> is <b>`; suggests `<a> is not <b>`.
     ///
+    /// An error at levels 0–4 and a warning at level 5.
+    ///
     /// ## Why is this bad?
     /// `is not` reads more naturally than `not ... is ...` and is the form
     /// PEP 8 recommends.
     pub(crate) static NOT_IS_TEST = {
         summary: "test for object identity should use `is not`",
         status: LintStatus::stable("0.0.0"),
-        default_level: Level::Error,
+        default_level: Level::Warn,
     }
 }
 
@@ -748,6 +780,8 @@ declare_lint! {
     /// Checks that the first parameter of an instance method is named
     /// `self`, and the one of a `@classmethod` `cls`. A `@staticmethod` is
     /// skipped.
+    ///
+    /// An error at levels 0–4 and a warning at level 5.
     ///
     /// ## Why is this bad?
     /// PEP 8 says: "Always use `self` for the first argument to instance
@@ -764,7 +798,7 @@ declare_lint! {
     pub(crate) static INVALID_FIRST_ARGUMENT_NAME_FOR_METHOD = {
         summary: "first argument of an instance method should be `self`",
         status: LintStatus::stable("0.0.0"),
-        default_level: Level::Error,
+        default_level: Level::Warn,
     }
 }
 
@@ -772,6 +806,8 @@ declare_lint! {
     /// ## What it does
     /// Detects an `if` whose only purpose is to return `True` or `False`,
     /// like `if cond: return True else: return False`.
+    ///
+    /// An error at levels 0–4 and a warning at level 5.
     ///
     /// ## Why is this bad?
     /// `return cond` (or `return not cond`) says the same thing in one
@@ -795,7 +831,7 @@ declare_lint! {
     pub(crate) static NEEDLESS_BOOL = {
         summary: "return the condition directly instead of `if cond: return True else: return False`",
         status: LintStatus::stable("0.0.0"),
-        default_level: Level::Error,
+        default_level: Level::Warn,
     }
 }
 
@@ -803,6 +839,8 @@ declare_lint! {
     /// ## What it does
     /// Detects f-strings that have no placeholder expressions
     /// (e.g. `f"hello"`).
+    ///
+    /// An error at levels 0–4 and a warning at level 5.
     ///
     /// ## Why is this bad?
     /// An f-string without placeholders is just a regular string, and the
@@ -812,7 +850,7 @@ declare_lint! {
     pub(crate) static F_STRING_MISSING_PLACEHOLDERS = {
         summary: "f-string has no placeholders; use a regular string",
         status: LintStatus::stable("0.0.0"),
-        default_level: Level::Error,
+        default_level: Level::Warn,
     }
 }
 
@@ -845,6 +883,8 @@ declare_lint! {
     /// statements (e.g. a docstring followed by `pass`). `pass` is a
     /// placeholder for an empty body and is unnecessary in that case.
     ///
+    /// An error at levels 0–4 and a warning at level 5.
+    ///
     /// ## Example
     /// ```python
     /// def f() -> None:
@@ -854,7 +894,7 @@ declare_lint! {
     pub(crate) static UNNECESSARY_PASS = {
         summary: "unnecessary `pass` statement",
         status: LintStatus::stable("0.0.0"),
-        default_level: Level::Error,
+        default_level: Level::Warn,
     }
 }
 
