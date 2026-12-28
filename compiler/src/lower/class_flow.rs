@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, HashMap};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextSize};
 
-use super::flow::{constant_truth, is_pattern, pattern_elts, target_names};
+use super::flow::{
+    constant_truth, is_pattern, live_body, live_clauses, pattern_elts, target_names,
+};
 
 /// The names of the class that may have a value at some point of the body,
 /// each with `true` when it has one on every path to the point. A name
@@ -73,11 +75,12 @@ pub(super) fn changed_names(stmt: &ast::Stmt) -> Vec<&ast::ExprName> {
         ast::Stmt::Assign(a) => a.targets.iter().flat_map(names).collect(),
         ast::Stmt::AugAssign(a) => names(&a.target),
         ast::Stmt::Delete(d) => d.targets.iter().flat_map(names).collect(),
-        ast::Stmt::If(i) => (i.body.iter())
-            .chain(i.elif_else_clauses.iter().flat_map(|clause| &clause.body))
+        ast::Stmt::If(i) => live_clauses(i)
+            .flat_map(|(_, body)| body)
             .flat_map(changed_names)
             .collect(),
-        ast::Stmt::While(w) => (w.body.iter().chain(&w.orelse))
+        ast::Stmt::While(w) => (live_body(&w.test, true, &w.body).iter())
+            .chain(live_body(&w.test, false, &w.orelse))
             .flat_map(changed_names)
             .collect(),
         ast::Stmt::For(f) => (names(&f.target).into_iter())

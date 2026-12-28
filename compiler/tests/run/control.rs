@@ -650,6 +650,33 @@ fn the_code_of_a_test_that_is_always_false_binds_no_name() {
     );
 }
 
+/// The code of the body of a class that never runs gives it no name.
+#[test]
+fn the_code_of_a_class_that_never_runs_binds_no_name() {
+    same_as_cpython(
+        "the_code_of_a_class_that_never_runs_binds_no_name",
+        indoc! {"
+            class C:
+                x: int = 1
+                if 0:
+                    __slots__ = 'x'
+                    y = 'a'
+                else:
+                    y = 2
+                while 0:
+                    __slots__ = 'x'
+                    x = 3
+                if True:
+                    z = 4
+                else:
+                    __slots__ = 'x'
+
+
+            print(C.x, C.y, C.z)
+        "},
+    );
+}
+
 /// `True` and `False` are one object each.
 #[test]
 fn is_with_a_bool_compares_the_object() {
