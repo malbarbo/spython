@@ -18,9 +18,9 @@ use super::shapes::{
     CallTarget, ClassId as CheckerClass, Shape, call_target, expr_shape, function_info, slot_shape,
 };
 use super::{Lowering, unsupported};
-use crate::Error;
 use crate::cpython::ALIAS_CALL_FRAME;
 use crate::ir::{Binding, ClassId, CmpOp, Expr, FuncId, FuncTypeId, Place, Rep, Site, Stmt, VarId};
+use crate::{Error, NOT_SUPPORTED};
 
 impl<'a, 'db> Lowering<'a, 'db> {
     /// `call`, a call of anything but a builtin or a name of a module of the
@@ -343,6 +343,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         match callee.rep() {
             Rep::Func(id) => self.call_function_value(call, callee, id),
+            // A value of unknown type, which only the library has.
+            Rep::Uniform if self.is_unknown(&call.func) && call.arguments.is_empty() => {
+                let id = self.next_type();
+                let site = self.site(call.func.range());
+                let callee = match self.narrow(callee, Rep::Func(id), site) {
+                    Expr::Narrow { value, rep } => Expr::Expect {
+                        value,
+                        rep,
+                        text: format!("{NOT_SUPPORTED}a call of a value that is not a function"),
+                        site,
+                    },
+                    callee => callee,
+                };
+                self.call_function_value(call, callee, id)
+            }
             _ => Err(self.unsupported_type(&*call.func, "a call of a value of this type")),
         }
     }

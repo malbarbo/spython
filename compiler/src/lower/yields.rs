@@ -7,7 +7,7 @@ use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_text_size::Ranged;
 
 use super::around::Around;
-use super::build::{param, read, widen};
+use super::build::{param, read, switch, widen};
 use super::exceptions::except_reads;
 use super::prelude_class::PreludeClass;
 use super::scope::{Scope, Vars};
@@ -205,10 +205,26 @@ impl Lowering<'_, '_> {
         {
             return Ok((vec![Stmt::Expr(value)], None));
         }
-        if self.may_close(&value) {
-            let what = "a yield from over an iterator with a close";
+        let what = "a yield from over an iterator with a close";
+        let value = if self.is_unknown(iterable) {
+            // The library goes over one, and a program that has an iterator
+            // with a `close` may never give it to the library.
+            let closing = (self.all_classes())
+                .filter(|&class| self.may_close(Rep::Object(class)))
+                .map(|class| (class, ()));
+            let mut stmts = Vec::new();
+            let held = self.hold(&mut stmts, value);
+            stmts.push(switch(
+                || read(held),
+                closing,
+                |(), _| vec![self.limit_unsupported(what, site)],
+            ));
+            Expr::block(stmts, read(held))
+        } else if self.may_close(value.rep()) {
             return Err(unsupported(node, what));
-        }
+        } else {
+            value
+        };
         let iter = Rep::Object(self.prelude_class(PreludeClass::Iter));
         let reps = self.union_reps(&value, iterable);
         let it = self.each_iter((iterable, value), reps, iter, &|value| {
@@ -280,12 +296,11 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// Returns `true` if the iterator over `value` may be an object of the
-    /// program with an attribute `close`, `false` otherwise. CPython calls
-    /// it when the program drops a generator that is stopped at a `yield
-    /// from` over the iterator.
-    fn may_close(&self, value: &Expr) -> bool {
-        let mut iterator = value.rep();
+    /// Returns `true` if the iterator over a value of `iterator`, the rep of
+    /// an iterable, may be an object of the program with an attribute
+    /// `close`, `false` otherwise. CPython calls it when the program drops a
+    /// generator that is stopped at a `yield from` over the iterator.
+    fn may_close(&self, mut iterator: Rep) -> bool {
         if let Rep::Object(class) = iterator
             && let Some(iter) = self.program_method(class, "__iter__")
         {

@@ -754,6 +754,9 @@ pub(crate) enum Expr {
     /// Whether a value of a function is a [`ValueKind::BuiltinMethod`], as
     /// a `bool`.
     IsBuiltinMethod(Box<Expr>),
+    /// The object of a uniform value that is a bound method, as a uniform
+    /// value.
+    BoundObject(Box<Expr>),
     /// A uniform value, or the function that it calls when it is an
     /// adapter, as a uniform value.
     Unwrap(Box<Expr>),
@@ -2130,7 +2133,10 @@ impl Expr {
             | Expr::InRepr(_)
             | Expr::IsOwnStr(_) => Rep::Bool,
             Expr::None => Rep::None,
-            Expr::NotImplemented | Expr::Unwrap(_) | Expr::SeenTuple { .. } => Rep::Uniform,
+            Expr::NotImplemented
+            | Expr::BoundObject(_)
+            | Expr::Unwrap(_)
+            | Expr::SeenTuple { .. } => Rep::Uniform,
             Expr::Load { rep, .. }
             | Expr::Call { rep, .. }
             | Expr::CallValue { rep, .. }
@@ -2400,6 +2406,7 @@ impl Expr {
             | Expr::IsNone(value)
             | Expr::IsBound(value)
             | Expr::IsBuiltinMethod(value)
+            | Expr::BoundObject(value)
             | Expr::Unwrap(value)
             | Expr::SeenTuple { value, .. }
             | Expr::BoolAsInt(value)

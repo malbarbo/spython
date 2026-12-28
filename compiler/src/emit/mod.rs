@@ -1815,6 +1815,10 @@ impl<'a> Emitter<'a> {
                 self.expr(f, value);
                 self.reprs.is_builtin_method(&mut self.m, f);
             }
+            Expr::BoundObject(value) => {
+                self.expr(f, value);
+                self.reprs.bound_object(&mut self.m, f);
+            }
             Expr::Unwrap(value) => {
                 self.expr(f, value);
                 self.reprs.unwrap(&mut self.m, f);

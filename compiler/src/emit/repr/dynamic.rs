@@ -182,6 +182,33 @@ impl Reprs {
         f.ins().call(func);
     }
 
+    /// Pops a bound method, or an adapter that calls one, and pushes its
+    /// object, as a uniform value.
+    pub fn bound_object(&mut self, m: &mut ModuleState, f: &mut FuncState) {
+        self.unwrap(m, f);
+        let func = self.helper(m, Helper::BoundObject);
+        f.ins().call(func);
+    }
+
+    /// Defines the function that gives the object of a bound method.
+    pub(super) fn add_bound_object(&self, m: &mut ModuleState) -> FuncIdx {
+        let ty = m.func_type(&[UNIFORM], &[UNIFORM]);
+        let mut f = FuncState::new(1);
+        let value = f.param(0);
+        for (bound, field) in &self.bound {
+            f.ins().local_get(value).ref_test(bound.heap_type());
+            f.if_(BlockType::Empty);
+            f.ins()
+                .local_get(value)
+                .ref_cast(bound.heap_type(), false)
+                .struct_get(*bound, *field)
+                .return_();
+            f.end();
+        }
+        f.ins().unreachable();
+        m.add_func(ty, f.finish())
+    }
+
     /// Pops a uniform value and pushes the function that it calls when it
     /// is an adapter, or the value itself otherwise.
     pub fn unwrap(&mut self, m: &mut ModuleState, f: &mut FuncState) {

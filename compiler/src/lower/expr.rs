@@ -4,6 +4,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
+use super::build::read;
 use super::class_value::TYPE_FIELDS;
 use super::flow::{constant_truth, live_operands};
 use super::set::SetUse;
@@ -12,7 +13,7 @@ use super::structural::{Kind, Method};
 use super::subscript::index_nodes;
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{ClassId, Expr, INT_MAX, INT_MIN, LogicOp, Rep, Site};
+use crate::ir::{ClassId, Expr, INT_MAX, INT_MIN, LogicOp, Rep, Site, Stmt};
 
 impl<'a> Lowering<'a, '_> {
     /// The truth of `expr` as a `bool`, where only the truth matters, as
@@ -299,7 +300,7 @@ impl<'a> Lowering<'a, '_> {
                         }
                         Some(Rep::Uniform)
                             if attr.attr.as_str() == "__next__"
-                                && let Some(structure) = self.structure(value)
+                                && let Some(structure) = self.iterable_structure(value)
                                 && structure.kind == Kind::Iterator =>
                         {
                             let object = self.uniform(self.expr(value)?);
@@ -310,6 +311,11 @@ impl<'a> Lowering<'a, '_> {
                                 (Rep::Func(self.next_type()), None),
                                 Site::Never,
                             ))
+                        }
+                        Some(Rep::Uniform)
+                            if attr.attr.as_str() == "__self__" && self.is_unknown(value) =>
+                        {
+                            self.bound_object(value)
                         }
                         rep if self.reads_bound_method(expr) => {
                             let what = match rep {
@@ -545,6 +551,20 @@ impl<'a> Lowering<'a, '_> {
     /// checker binds to the object, `false` otherwise.
     fn reads_bound_method(&self, expr: &ast::Expr) -> bool {
         matches!(expr_shape(self.model(), expr), Some(Shape::BoundMethod(..)))
+    }
+
+    /// The object of the value of `value`, an expression of unknown type,
+    /// which has to be a bound method.
+    fn bound_object(&self, value: &ast::Expr) -> Result<Expr, Error> {
+        let mut stmts = Vec::new();
+        let held = self.hold(&mut stmts, self.expr(value)?);
+        let what = "`__self__` of a value that is not a bound method";
+        stmts.push(Stmt::If {
+            cond: Expr::Not(Box::new(Expr::IsBound(Box::new(read(held))))),
+            then: vec![self.limit_unsupported(what, self.site(value.range()))],
+            else_: Vec::new(),
+        });
+        Ok(Expr::block(stmts, Expr::BoundObject(Box::new(read(held)))))
     }
 
     /// `expr`, the read of the field `attr` of `object`, a uniform value

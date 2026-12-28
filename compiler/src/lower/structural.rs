@@ -241,6 +241,22 @@ impl Lowering<'_, '_> {
         self.structure_of(expr_shape(self.model(), node)?)
     }
 
+    /// The structural type of `node` for a use that takes an iterator. A
+    /// value of unknown type, which only the library has, is one of values
+    /// of unknown type.
+    pub(super) fn iterable_structure(&self, node: &ast::Expr) -> Option<Structure> {
+        match self.is_unknown(node) {
+            true => Some(Structure::iterator(TypeArg { rep: Rep::Uniform })),
+            false => self.structure(node),
+        }
+    }
+
+    /// Returns `true` if the checker does not know the type of `node`,
+    /// `false` otherwise.
+    pub(super) fn is_unknown(&self, node: &ast::Expr) -> bool {
+        expr_shape(self.model(), node) == Some(Shape::Any)
+    }
+
     /// The structural type of a value of `shape`, and `None` for another
     /// type.
     pub(super) fn structure_of(&self, shape: Shape) -> Option<Structure> {

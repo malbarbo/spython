@@ -174,7 +174,7 @@ impl<'a> Lowering<'a, '_> {
             return self.flag_iter(class, (value, node), site);
         }
         if value.rep() == Rep::Uniform
-            && let Some(structure) = self.structure(node)
+            && let Some(structure) = self.iterable_structure(node)
         {
             return Ok(self.structural_iter(
                 (node, structure),

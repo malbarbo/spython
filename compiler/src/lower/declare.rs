@@ -445,6 +445,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .map(|shape| self.item_shape(self.fields_shape(shape)))
                 .collect::<Option<_>>()
                 .map(Shape::Union),
+            Shape::Any => Some(Shape::Any),
             _ => None,
         }
     }

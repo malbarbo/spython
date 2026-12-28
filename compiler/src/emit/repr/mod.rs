@@ -67,6 +67,9 @@ enum Helper {
     IsBound,
     /// The same for a [`ValueKind::BuiltinMethod`] alone.
     IsBuiltinMethod,
+    /// `(func (param (ref null eq)) (result (ref null eq)))`, which gives
+    /// the object of a bound method.
+    BoundObject,
     /// `(func (param (ref null eq) (ref null eq)) (result i32))`, which
     /// tells whether two functions are equal, as [`Reprs::add_func_eq`]
     /// says.
@@ -457,6 +460,7 @@ impl Reprs {
             Helper::IsBuiltinMethod => {
                 add_is_one_of(m, self.builtin_methods.iter().map(|(ty, _)| *ty))
             }
+            Helper::BoundObject => self.add_bound_object(m),
             Helper::FuncEq => {
                 let unwrap = self.helper(m, Helper::Unwrap);
                 self.add_func_eq(m, unwrap)
