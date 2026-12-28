@@ -60,6 +60,7 @@ fn available_modules(backend: Backend) -> Vec<&'static str> {
             let mut names = library::KNOWN.to_vec();
             names.extend(library::packages());
             names.sort_unstable();
+            names.dedup();
             names
         }
     }
