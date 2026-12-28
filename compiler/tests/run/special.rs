@@ -1487,6 +1487,28 @@ fn an_object_with_index_is_an_int_argument() {
     );
 }
 
+/// A `None` is a right operand of the `%` of a `str`, and of an operator
+/// whose method takes it.
+#[test]
+fn an_operator_that_takes_none_gets_it() {
+    same_as_cpython(
+        "an_operator_that_takes_none_gets_it",
+        indoc! {"
+            class Texto:
+                def __add__(self, other: str | None) -> str:
+                    return f'add {other}'
+
+                def __radd__(self, other: str | None) -> str:
+                    return f'radd {other}'
+
+            valores: list[str | None] = ['a', None]
+            for s in valores:
+                print('%s!' % s, '%s %r' % (s, s))
+                print(Texto() + s, s + Texto())
+        "},
+    );
+}
+
 /// A step of zero raises its error before the `__index__` of a bound.
 #[test]
 fn a_step_of_zero_comes_before_the_index_of_a_bound() {

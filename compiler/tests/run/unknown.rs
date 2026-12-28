@@ -418,3 +418,73 @@ fn len_of_none_raises_a_type_error() {
         "},
     );
 }
+
+/// Both operands run before the test of the `None`, and the message has
+/// the types of the two.
+#[test]
+fn a_concatenation_of_none_raises_a_type_error() {
+    runs_as_cpython(
+        "a_concatenation_of_none_raises_a_type_error",
+        indoc! {"
+            from typing import Callable
+
+
+            def say(s: str | None) -> str | None:
+                print('say', s)
+                return s
+
+
+            def fail() -> str:
+                raise ValueError('fail')
+
+
+            def left(s: str | None, t: str) -> str:
+                return s + t
+
+
+            def right(s: str, t: str | None) -> str:
+                return s + t
+
+
+            def both(s: str | None, t: str | None) -> str:
+                return say(s) + say(t)
+
+
+            def first_fails(s: str | None) -> str:
+                return s + fail()
+
+
+            def three(s: str | None) -> str:
+                return '&' + s + ';'
+
+
+            def augmented_right(s: str, t: str | None) -> str:
+                s += say(t)
+                return s
+
+
+            def augmented(s: str | None, t: str | None) -> object:
+                s += say(t)
+                return s
+
+
+            def show(f: Callable[[], object]) -> None:
+                try:
+                    print(repr(f()))
+                except (TypeError, ValueError) as e:
+                    print(repr(e))
+
+
+            values: list[str | None] = ['a', None]
+            for s in values:
+                show(lambda: left(s, 'b'))
+                show(lambda: right('b', s))
+                show(lambda: first_fails(s))
+                show(lambda: three(s))
+                show(lambda: augmented_right('b', s))
+                for t in values:
+                    show(lambda: both(s, t))
+                    show(lambda: augmented(s, t))
+        "},
+    );
+}

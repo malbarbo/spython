@@ -14,7 +14,7 @@ use super::special::order_methods;
 use super::structural::{Kind, Method};
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{ArithOp, BitOp, CmpOp, DivOp, Expr, FloatOp, LogicOp, Rep, Site, Stmt};
+use crate::ir::{ArithOp, BitOp, CmpOp, DivOp, Expr, FloatOp, LogicOp, Place, Rep, Site, Stmt};
 
 /// An operator, which a function of the prelude takes as a parameter of the
 /// type `Op`. Each copy of the function has one operator, and the
@@ -588,6 +588,40 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 
+    /// `left + right` of `node`, or `left += right` when `augmented` holds,
+    /// of two values that are each a `str` or `None`. A `None` raises the
+    /// `TypeError` of CPython after both operands run.
+    fn optional_concat(
+        &self,
+        node: &impl Ranged,
+        augmented: bool,
+        left: Expr,
+        right: Expr,
+    ) -> Result<Expr, Error> {
+        let site = self.site(node.range());
+        let mut stmts = Vec::new();
+        let held = [left, right].map(|value| self.hold(&mut stmts, value));
+        let mut as_str = |value: (Place, Rep), function, symbol: Option<Expr>| {
+            if value.1 == Rep::Str {
+                return Ok(read(value));
+            }
+            let operands = held.map(|operand| self.uniform(read(operand)));
+            let args = symbol.into_iter().chain(operands).collect();
+            let text = self.prelude_call_at(node, ("operators", function), args, site)?;
+            Ok(self.str_or_type_error(&mut stmts, value, text, site))
+        };
+        let [left, right] = held;
+        let symbol = Expr::Str(operator_symbol(ast::Operator::Add, augmented));
+        let left = as_str(left, "unsupported", Some(symbol))?;
+        let right = as_str(right, "cannot_concatenate", None)?;
+        let value = Expr::Concat {
+            left: Box::new(left),
+            right: Box::new(right),
+            site,
+        };
+        Ok(Expr::block(stmts, value))
+    }
+
     /// Returns `true` if a value of `rep` is a `str`, a list or a tuple,
     /// which `*` repeats, `false` otherwise.
     fn is_sequence(&self, rep: Rep) -> bool {
@@ -686,6 +720,9 @@ impl<'a> Lowering<'a, '_> {
                     right: Box::new(right),
                     site: self.site(node.range()),
                 });
+            }
+            (ast::Operator::Add, Rep::Str | Rep::StrOrNone, Rep::Str | Rep::StrOrNone) => {
+                return self.optional_concat(node, augmented, left, right);
             }
             (ast::Operator::Mult, Rep::Str, _) => {
                 return Ok(Expr::Repeat {
