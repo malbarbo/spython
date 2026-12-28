@@ -6,7 +6,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{
-    param, quiet_call, return_body, try_switch, unwrap_first, when, when_is, widen,
+    generated_call, param, quiet_call, return_body, try_switch, unwrap_first, when, when_is, widen,
 };
 use super::class::enum_members::VALUE;
 use super::class_test::PRIMITIVES;
@@ -90,21 +90,36 @@ impl<'a> Lowering<'a, '_> {
         node: &impl Ranged,
         builtin: BuiltinFunc,
     ) -> Result<Expr, Error> {
+        let func = self.known_builtin_func(node, builtin)?;
+        if self.builtin_func_repr.get().is_none() {
+            self.declare_builtin_func_repr();
+        }
+        Ok(self.value_of(func))
+    }
+
+    /// `len` of `value`, a uniform value of any type, at `node`, with the
+    /// `TypeError` of CPython for one without a length.
+    pub(super) fn len_of_any(&self, node: &impl Ranged, value: Expr) -> Result<Expr, Error> {
+        let func = self.known_builtin_func(node, BuiltinFunc::Len)?;
+        let site = self.site(node.range());
+        Ok(generated_call(func, vec![value], Rep::Int, site))
+    }
+
+    /// [`Self::builtin_func`], which is one for each builtin.
+    fn known_builtin_func(
+        &self,
+        node: &impl Ranged,
+        builtin: BuiltinFunc,
+    ) -> Result<FuncId, Error> {
         let known = (self.builtin_funcs.borrow().iter())
             .find(|(known, _)| *known == builtin)
             .map(|(_, func)| *func);
-        let func = match known {
-            Some(func) => func,
-            None => {
-                let func = self.builtin_func(node, builtin)?;
-                self.builtin_funcs.borrow_mut().push((builtin, func));
-                if self.builtin_func_repr.get().is_none() {
-                    self.declare_builtin_func_repr();
-                }
-                func
-            }
-        };
-        Ok(self.value_of(func))
+        if let Some(func) = known {
+            return Ok(func);
+        }
+        let func = self.builtin_func(node, builtin)?;
+        self.builtin_funcs.borrow_mut().push((builtin, func));
+        Ok(func)
     }
 
     /// The function that the value of `builtin` calls.

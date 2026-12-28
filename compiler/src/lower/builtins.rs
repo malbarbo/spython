@@ -333,8 +333,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         if operand.rep() == Rep::Uniform
             && let Some(structure) = self.structure(arg)
-            && structure.kind.has_len()
         {
+            if !structure.kind.has_len() {
+                return self.len_of_any(call, operand);
+            }
             let site = self.site(call.range());
             let call = (operand, Vec::new());
             let len = (Rep::Int, None);

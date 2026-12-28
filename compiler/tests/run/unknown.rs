@@ -9,8 +9,9 @@ use super::{
     stops_with_limit, write_files,
 };
 
-const LINTS: [&str; 4] = [
+const LINTS: [&str; 5] = [
     "dynamic-type",
+    "invalid-argument-type",
     "is-comparison",
     "missing-parameter-annotation",
     "missing-return-annotation",
@@ -139,4 +140,42 @@ fn an_iterator_with_a_close_stops_a_yield_from_when_it_gets_there() {
     let module = compile_file_with(&main, &LINTS).expect("the program to compile");
     let limit = "the wasmgc backend does not support a yield from over an iterator with a close";
     stops_with_limit(&run_module(name, &module), "1\n", "", limit);
+}
+
+#[test]
+fn len_of_an_iterable_is_of_the_value() {
+    runs_as_cpython(
+        "len_of_an_iterable_is_of_the_value",
+        indoc! {"
+            from typing import Iterable, Iterator
+
+
+            class Sized:
+                def __len__(self) -> int:
+                    return 7
+
+                def __iter__(self) -> Iterator[int]:
+                    return iter([1])
+
+
+            class Negative(Sized):
+                def __len__(self) -> int:
+                    return -1
+
+
+            def show(xs: Iterable[object]) -> None:
+                try:
+                    print(len(xs))
+                except (TypeError, ValueError) as e:
+                    print(repr(e))
+
+
+            for xs in ([1, 2], 'abc', (1,), range(9), {1: 2}, {5}, Sized()):
+                show(xs)
+            show(Negative())
+            show(iter([1]))
+            show(x for x in 'ab')
+            show(map(abs, [1]))
+        "},
+    );
 }
