@@ -1,8 +1,8 @@
 # Plan: generic functions and classes
 
-Status: in progress, from 8f539f18. The user approved it on 2026-12-14. Two
-subagents checked it on that day, with the prototype and over 100 probes of
-their own, against CPython 3.13.5.
+Status: done on 2026-12-28, from 8f539f18 to 787eb594. The user approved it on
+2026-12-14. Two subagents checked it on that day, with the prototype and over
+100 probes of their own, against CPython 3.13.5.
 
 One read the generics of a program against the compiler and the fork. It
 found that an override with the types of a generic base is refused, that a
@@ -645,3 +645,37 @@ On 2026-12-14:
    result to match is the one of CPython with its C.
 4. `operator` waits for the plan of the dynamic values, which changes
    decision 5 of plan 014.
+
+## What landed
+
+The 16 steps, in three waves. A program and the library may have functions and
+classes with type variables, and `bisect`, `graphlib` and `heapq` run from the
+files of CPython, byte for byte, with the types of their stubs. Of the official
+tests, 18 of the 26 of `heapq` run, and steps 14 and 15 say which ones of
+`bisect` and `graphlib` do.
+
+The `/code-review` of wave C had two findings, both a program refused or
+stopped for a class that it never gives to the library:
+
+- A class whose `items` is a `classmethod` or a field refused `graphlib`. In
+  the library, a class that an operation on a Protocol does not take now stops
+  the program when a value of it gets there (35d3a279).
+- A class with a `close` stopped a `heapq.merge` over another iterator. The
+  test now looks at the iterator that `__iter__` gives (52157ce2).
+
+The `/simplify` landed in ten commits, up to 787eb594. One of them takes more
+programs: a read in the body of a class of a name that an `if 1:` assigns.
+
+At the end, `make coverage` gave 96.12% of the lines, and the 80 programs of
+the corpus take 1463748 bytes. `spython check` was measured over 60 runs, in a
+debug build without debug information, on a machine with other work:
+
+| | 8f539f18 | 787eb594 |
+|---|---|---|
+| `check` of `print(1)`, median | 26.5 ms | 29.3 ms |
+| `check` of a call of `heapq.nsmallest`, median | | 34.8 ms |
+| Size of the binary | 83077112 bytes | 86817912 bytes |
+
+Left out, in `PENDING.md`: `operator`, which waits for the plan of the dynamic
+values, the join of the whole library at each run, and the functions of a
+module that nothing calls.

@@ -31,9 +31,18 @@ against the tree on 2026-12-27, at the commit that edits this line.
 - **A directory `_spython_lib/spython/` of the user**: the checker skips each
   file in it (`is_lib_path` in `engine/src/spython_lib.rs`), and the compiler
   takes it.
-- **Wave C of the generics**
-  (`plans/016-generic-functions-and-classes.md`): the end of the wave.
-  `operator` waits for the plan of the dynamic values (its decision 4).
+- **`operator`**: it waits for the plan of the dynamic values, not written
+  yet (decision 4 of `plans/done/016-generic-functions-and-classes.md`).
+- **The join of the library at each run**: `spython_lib::modules` in
+  `engine/src/spython_lib.rs` asks for the text of every module, so a run
+  joins the whole library with its stubs, for `print(1)` too. It took 4.4 to
+  6.9 ms in a debug build with 6 modules, and grows with each one. A
+  `build.rs` of `compiler/library` could make the texts once, with the parser
+  of ruff as a build dependency (the /simplify of wave C of plan 016).
+- **The functions of a module that nothing calls**: the compiler emits all the
+  functions of each module that a program imports. `import heapq; print(1)`
+  gives 99.5 KB, of which 45.4 KB can be reached. A pass over `ir::Program`
+  before `emit::emit` would drop the rest (the same /simplify).
 - **`self.xs = []` of an attribute with a type**: with `xs: list[int]` in the
   class, or `self.xs: list[int]` in `__init__`, the lint `dynamic-type` refuses
   a later `self.xs = []` or `a.xs = {}`, in a program too. ty infers the value
