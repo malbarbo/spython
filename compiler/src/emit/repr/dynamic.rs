@@ -216,7 +216,7 @@ impl Reprs {
 
     /// Pushes the value of the member of `class`, the base of each
     /// `IntEnum`, in `value`.
-    fn member_value(&self, f: &mut FuncState, value: LocalIdx, class: ClassId) {
+    pub(super) fn member_value(&self, f: &mut FuncState, value: LocalIdx, class: ClassId) {
         f.ins().local_get(value);
         dispatch::cast_class(f, &self.layout, class);
         self.field(f, class, MEMBER_VALUE, Rep::Integer);

@@ -24,7 +24,7 @@ use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_
 use crate::ir::{
     ArithOp, ArrayId, ArrayType, BitOp, Capture as CaptureOf, Case, ClassId, CmpOp, CodePointSet,
     DivOp, FieldId, FloatFunc2, FloatOp, FuncId, FuncType, FuncTypeId, Identity, IntegerOp,
-    Literal, MEMBER_VALUE, MathFunc, MathFunc2, Raising, Rep, SiteFrame, UserClass, ValueKind,
+    Literal, MathFunc, MathFunc2, Raising, Rep, SiteFrame, UserClass, ValueKind,
 };
 use array::ArrayRepr;
 use dynamic::{add_is_one_of, get_field};
@@ -830,9 +830,7 @@ impl Reprs {
                     f.ins().local_get(value);
                     self.is_int_member(f, class);
                     f.if_(BlockType::Result(self.int_type()));
-                    f.ins().local_get(value);
-                    dispatch::cast_class(f, &self.layout, class);
-                    self.field(f, class, MEMBER_VALUE, Rep::Integer);
+                    self.member_value(f, value, class);
                     self.narrow(m, f, Rep::Integer, Rep::Int);
                     f.else_();
                     f.ins().local_get(value);

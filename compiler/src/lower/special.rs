@@ -1189,8 +1189,7 @@ impl Lowering<'_, '_> {
         let object = param(0, Rep::Object(owner));
         let truth = match method {
             Some((_, func)) => {
-                let ret = self.funcs.borrow().get(func).ret;
-                let len = self.uniform(generated_call(func, vec![object], ret, Site::Caller));
+                let len = self.uniform(self.call_own(func, object, Vec::new(), Site::Caller));
                 self.prelude_call_exact_at(("int", "length_truth"), vec![len], Site::Caller)?
             }
             // A member of an `IntEnum` or of a `Flag` has the truth of its

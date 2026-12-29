@@ -361,9 +361,8 @@ impl Lowering<'_, '_> {
         let field = |field| self.own_field(owner, field);
         let hash = match source {
             Source::Method(func) => {
-                let ret = self.funcs.borrow().get(func).ret;
                 let object = param(0, Rep::Object(owner));
-                match generated_call(func, vec![object], ret, Site::Caller) {
+                match self.call_own(func, object, Vec::new(), Site::Caller) {
                     // A method of the prelude.
                     int if int.rep() == Rep::Int => Expr::Hash(Box::new(int)),
                     int => self.prelude_call_exact_at(

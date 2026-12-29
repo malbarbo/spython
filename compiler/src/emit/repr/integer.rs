@@ -1,16 +1,11 @@
 //! The operators on two `int`s of the program, which may have any size.
 
-use wasm_encoder::{AbstractHeapType, BlockType, HeapType, ValType};
+use wasm_encoder::{BlockType, ValType};
 
-use super::UNIFORM;
 use super::int::against_the_range;
+use super::uniform::{I31, UNIFORM};
 use crate::emit::module::{FuncIdx, FuncState, Label, LocalIdx, ModuleState};
 use crate::ir::{ArithOp, BitOp, IntegerOp};
-
-const I31: HeapType = HeapType::Abstract {
-    shared: false,
-    ty: AbstractHeapType::I31,
-};
 
 /// Defines the function of `op` on two uniform values. Two `int`s of 31
 /// bits whose result fits in 31 bits need no call, and any other two go to

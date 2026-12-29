@@ -13,6 +13,12 @@ pub(super) const EQ: HeapType = HeapType::Abstract {
     ty: AbstractHeapType::Eq,
 };
 
+/// The type of an `int` of 31 bits in a uniform value.
+pub(super) const I31: HeapType = HeapType::Abstract {
+    shared: false,
+    ty: AbstractHeapType::I31,
+};
+
 /// The type of a uniform value. A local of this type holds any object too.
 pub(in crate::emit) const UNIFORM: ValType = ValType::Ref(RefType {
     nullable: true,
@@ -76,10 +82,7 @@ impl UniformRepr {
     /// The type of the box of a value of `rep`, one of [`BOXED`].
     pub fn box_type(&mut self, m: &mut ModuleState, rep: Rep) -> HeapType {
         match rep {
-            Rep::Int => HeapType::Abstract {
-                shared: false,
-                ty: AbstractHeapType::I31,
-            },
+            Rep::Int => I31,
             Rep::Float => self.float_type(m).heap_type(),
             Rep::Bool => self.bool_type(m).heap_type(),
             _ => unreachable!("a box of {rep:?}"),
@@ -89,14 +92,10 @@ impl UniformRepr {
     /// Pops a boxed `int` and pushes it as an `i32`. A `bool` is an `int`
     /// too, as a test of `isinstance` says, and gives 0 or 1.
     pub fn unbox_int(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        let i31 = HeapType::Abstract {
-            shared: false,
-            ty: AbstractHeapType::I31,
-        };
         let value = f.temp(UNIFORM);
-        f.ins().local_tee(value).ref_test(i31);
+        f.ins().local_tee(value).ref_test(I31);
         f.if_(BlockType::Result(ValType::I32));
-        f.ins().local_get(value).ref_cast(i31, false).i31_get_s();
+        f.ins().local_get(value).ref_cast(I31, false).i31_get_s();
         f.else_();
         f.ins().local_get(value);
         self.unbox_bool(m, f);
