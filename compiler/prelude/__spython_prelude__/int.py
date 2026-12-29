@@ -5,10 +5,11 @@ from typing import NoReturn
 from __spython_prelude__.big import (
     BigInt,
     Integer,
-    big_of,
     bit_count as digits_bits,
+    digits_of,
     fits,
     int_of_i64,
+    is_negative,
     normal,
     plain_int,
     zeros,
@@ -39,17 +40,17 @@ from __spython_prelude__.str import is_space, repr_of
 def bit_length(n: Integer) -> Integer:
     """`int.bit_length`, the number of bits of `abs(n)` without the zeros
     on the left."""
-    return int_of_i64(digits_bits(big_of(n).digits))
+    return int_of_i64(digits_bits(digits_of(n)))
 
 
 def size_in_bits(n: Integer) -> int:
     """`bit_length` of an `n` with fewer than 2^30 bits."""
-    return i64_int(digits_bits(big_of(n).digits))
+    return i64_int(digits_bits(digits_of(n)))
 
 
 def bit_count(n: Integer) -> int:
     """`int.bit_count`, the number of ones among the bits of `abs(n)`."""
-    digits = big_of(n).digits
+    digits = digits_of(n)
     ones = 0
     i = array_len(digits)
     while i > 0:
@@ -102,7 +103,7 @@ def length_of(n: Integer) -> Integer:
     """`length` of an `n` of any size, which raises `OverflowError` outside `Py_ssize_t`."""
     if not isinstance(n, BigInt):
         return length(as_int(n))
-    if n.negative:
+    if is_negative(n):
         length(-1)
     if not fits(n, 63):
         raise OverflowError("cannot fit 'int' into an index-sized integer")

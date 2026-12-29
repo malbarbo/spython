@@ -22,11 +22,13 @@ from __spython_prelude__.intrinsics import (
     i32,
     i64,
     i64_clz,
+    i64_div_s,
     i64_div_u,
     i64_float,
     i64_i32,
     i64_int,
     i64_lt_u,
+    i64_rem_s,
     i64_shr_u,
     kind_of,
     mul_mod,
@@ -41,15 +43,16 @@ type Integer = int | BigInt
 
 @final
 class BigInt:
-    """An `int` outside 31 bits, as its sign and the digits of its absolute value in the base 2^32,
-    the least first. The last digit is not 0. The arithmetic of the digits is the one of `I64`: the
-    product of two digits plus two digits fits there without a sign."""
+    """An `int` outside 31 bits. One that fits in 64 bits with a sign is the `value`, and has no
+    digits. Another one has the digits of its absolute value in the base 2^32, the least first and
+    the last one not 0, and its `value` is its sign, -1 or 1. The arithmetic of the digits is the
+    one of `I64`: the product of two digits plus two digits fits there without a sign."""
 
-    negative: bool
+    value: I64
     digits: Array[I32]
 
-    def __init__(self, negative: bool, digits: Array[I32]) -> None:
-        self.negative = negative
+    def __init__(self, value: I64, digits: Array[I32]) -> None:
+        self.value = value
         self.digits = digits
 
     def type_name(self) -> str:
@@ -64,19 +67,61 @@ class BigInt:
         prime = i64(2305843009213693951)
         h = i64(0)
         i = array_len(self.digits) - 1
+        if i < 0:
+            h = magnitude(self.value)
         while i >= 0:
             high = i64_shr_u(h, i64(29))
             h = ((h << i64(32)) & prime) + high + u32_i64(array_get(self.digits, i))
             i -= 1
-        # `h` is below 2^62, so this gives `prime` + 1 at most.
+        # The sum is `prime` + 3 at most, since `h` is up to 2^63.
         h = (h & prime) + i64_shr_u(h, i64(61))
         if not h < prime:
             h = h - prime
-        if self.negative:
+        if self.value < i64(0):
             h = negated(h)
         if h == i64(-1):
             return i64(-2)
         return h
+
+
+def holds_i64(x: object) -> bool:
+    """Returns `True` if `x`, an `int` of the program, fits in 64 bits with a sign, `False`
+    otherwise."""
+    return not isinstance(x, BigInt) or array_len(x.digits) == 0
+
+
+def i64_of(x: object) -> I64:
+    """`x`, an `int` of the program that fits in 64 bits with a sign, or the sign of another one."""
+    if isinstance(x, BigInt):
+        return x.value
+    return i64(as_int(x))
+
+
+def is_negative(x: object) -> bool:
+    return i64_of(x) < i64(0)
+
+
+def magnitude(x: I64) -> I64:
+    """The absolute value of `x`, without a sign."""
+    if x < i64(0):
+        return negated(x)
+    return x
+
+
+def digits_of(x: object) -> Array[I32]:
+    """The digits of the absolute value of `x`, an `int` of the program. 0 has no digit."""
+    if isinstance(x, BigInt) and array_len(x.digits) > 0:
+        return x.digits
+    value = magnitude(i64_of(x))
+    high = i64_shr_u(value, i64(32))
+    if value == i64(0):
+        none: Array[I32] = array_new(0)
+        return none
+    digits: Array[I32] = array_new(1 if high == i64(0) else 2)
+    array_set(digits, 0, i64_i32(value))
+    if high != i64(0):
+        array_set(digits, 1, i64_i32(high))
+    return digits
 
 
 def compare(a: object, b: object) -> int:
@@ -105,13 +150,21 @@ def compare_with(a: BigInt, x: object) -> int:
 
 
 def sign(a: BigInt) -> int:
-    if a.negative:
+    if a.value < i64(0):
         return -1
     return 1
 
 
 def compare_big(a: BigInt, b: BigInt) -> int:
-    if a.negative != b.negative:
+    if array_len(a.digits) == 0:
+        if array_len(b.digits) > 0:
+            return -sign(b)
+        if a.value < b.value:
+            return -1
+        if b.value < a.value:
+            return 1
+        return 0
+    if array_len(b.digits) == 0 or a.value != b.value:
         return sign(a)
     return sign(a) * compare_digits(a.digits, b.digits)
 
@@ -142,7 +195,10 @@ def compare_float(a: BigInt, x: float) -> int:
         if x > 0.0:
             return -1
         return 1
-    order = compare_big(a, big_of(int_of_float(x)))
+    whole = int_of_float(x)
+    if not isinstance(whole, BigInt):
+        return sign(a)
+    order = compare_big(a, whole)
     if order == 0 and x % 1.0 != 0.0:
         return -sign(a)
     return order
@@ -150,20 +206,40 @@ def compare_float(a: BigInt, x: float) -> int:
 
 def add(a: object, b: object) -> Integer:
     """`a + b` of two `int`s of the program."""
-    return add_signed(big_of(a), big_of(b), False)
+    if holds_i64(a) and holds_i64(b):
+        x = i64_of(a)
+        y = i64_of(b)
+        total = x + y
+        # A sum that overflows has a sign that neither of the two has.
+        if not (x ^ total) & (y ^ total) < i64(0):
+            return int_of_i64(total)
+    return add_signed(a, b, is_negative(b))
 
 
 def subtract(a: object, b: object) -> Integer:
     """`a - b` of two `int`s of the program."""
-    return add_signed(big_of(a), big_of(b), True)
+    if holds_i64(a) and holds_i64(b):
+        x = i64_of(a)
+        y = i64_of(b)
+        rest = x - y
+        if not (x ^ y) & (x ^ rest) < i64(0):
+            return int_of_i64(rest)
+    return add_signed(a, b, not is_negative(b))
 
 
 def multiply(a: object, b: object) -> Integer:
     """`a * b` of two `int`s of the program, by the product of school."""
-    x = big_of(a)
-    y = big_of(b)
-    xs = x.digits
-    ys = y.digits
+    if holds_i64(a) and holds_i64(b):
+        x = i64_of(a)
+        y = i64_of(b)
+        # The bits of the two are 63 at most.
+        if i64(64) < i64_clz(magnitude(x)) + i64_clz(magnitude(y)):
+            return int_of_i64(x * y)
+    return normal(is_negative(a) != is_negative(b), product(digits_of(a), digits_of(b)))
+
+
+def product(xs: Array[I32], ys: Array[I32]) -> Array[I32]:
+    """The digits of the product of the numbers of `xs` and `ys`. The last ones may be 0."""
     n = array_len(xs)
     m = array_len(ys)
     digits = zeros(n + m)
@@ -172,7 +248,7 @@ def multiply(a: object, b: object) -> Integer:
         carry = add_row(digits, i, ys, u32_i64(array_get(xs, i)), i64(0))
         array_set(digits, i + m, i64_i32(carry))
         i += 1
-    return normal(x.negative != y.negative, digits)
+    return digits
 
 
 def add_row(
@@ -196,17 +272,42 @@ def add_row(
 
 def floor_divide(a: object, b: object) -> Integer:
     """`a // b` of two `int`s of the program."""
+    if divides_in_i64(a, b):
+        x = i64_of(a)
+        y = i64_of(b)
+        quotient = i64_div_s(x, y)
+        rest = x - quotient * y
+        if rest != i64(0) and rest ^ y < i64(0):
+            quotient = quotient - i64(1)
+        return int_of_i64(quotient)
     return Division(a, b, "integer division or modulo by zero").quotient()
+
+
+def divides_in_i64(a: object, b: object) -> bool:
+    """Returns `True` if `a`, `b` and their quotient fit in 64 bits with a sign and `b` is not 0,
+    `False` otherwise."""
+    if not (holds_i64(a) and holds_i64(b)):
+        return False
+    y = i64_of(b)
+    return y != i64(0) and (y != i64(-1) or i64_of(a) != i64(-9223372036854775808))
 
 
 def modulo(a: object, b: object) -> Integer:
     """`a % b` of two `int`s of the program."""
+    if divides_in_i64(a, b):
+        y = i64_of(b)
+        rest = i64_rem_s(i64_of(a), y)
+        if rest != i64(0) and rest ^ y < i64(0):
+            rest = rest + y
+        return int_of_i64(rest)
     return Division(a, b, "integer modulo by zero").rest()
 
 
 def divmod_of(a: Integer, b: Integer) -> tuple[Integer, Integer]:
     if isinstance(a, int) and isinstance(b, int) and b > 0:
         return (a // b, a % b)
+    if divides_in_i64(a, b):
+        return (floor_divide(a, b), modulo(a, b))
     division = Division(a, b, "integer division or modulo by zero")
     return (division.quotient(), division.rest())
 
@@ -215,62 +316,70 @@ def true_divide(a: Integer, b: Integer) -> float:
     """`a / b` of two `int`s of the program, the `float` nearest to the exact quotient."""
     if isinstance(a, int) and isinstance(b, int):
         return a / b
-    x = big_of(a)
-    y = big_of(b)
-    if array_len(y.digits) == 0:
+    xs = digits_of(a)
+    ys = digits_of(b)
+    if array_len(ys) == 0:
         raise ZeroDivisionError("division by zero")
-    if bit_count(x.digits) < i64(54) and bit_count(y.digits) < i64(54):
-        value = i64_float(low(x.digits)) / i64_float(low(y.digits))
+    if bit_count(xs) < i64(54) and bit_count(ys) < i64(54):
+        value = i64_float(low(xs)) / i64_float(low(ys))
     else:
-        value = divide_digits(x.digits, y.digits)
-    if x.negative != y.negative:
+        value = divide_digits(xs, ys)
+    if is_negative(a) != is_negative(b):
         return -value
     return value
 
 
 def left_shift(a: object, b: object) -> Integer:
     """`a << b` of two `int`s of the program."""
-    x = big_of(a)
     count = shift_count(b)
-    if array_len(x.digits) == 0:
-        return 0
+    if holds_i64(a):
+        x = i64_of(a)
+        if x == i64(0):
+            return 0
+        if not count < i64(0) and count < i64_clz(magnitude(x)):
+            return int_of_i64(x << count)
+    xs = digits_of(a)
     if count < i64(0):
-        shift_too_large(x.digits, big_of(b))
-    return normal(x.negative, shifted_left(x.digits, count))
+        shift_too_large(xs, b)
+    return normal(is_negative(a), shifted_left(xs, count))
 
 
 def right_shift(a: object, b: object) -> Integer:
     """`a >> b` of two `int`s of the program, which goes down."""
-    x = big_of(a)
     count = shift_count(b)
-    if count < i64(0) or not count < bit_count(x.digits):
-        if x.negative:
+    if holds_i64(a):
+        if count < i64(0) or i64(63) < count:
+            count = i64(63)
+        return int_of_i64(i64_of(a) >> count)
+    xs = digits_of(a)
+    negative = is_negative(a)
+    if count < i64(0) or not count < bit_count(xs):
+        if negative:
             return -1
         return 0
-    digits = shifted_right(x.digits, count)
-    if x.negative and low_zeros(x.digits) < count:
+    digits = shifted_right(xs, count)
+    if negative and low_zeros(xs) < count:
         digits = successor(digits)
-    return normal(x.negative, digits)
+    return normal(negative, digits)
 
 
 def shift_count(b: object) -> I64:
     """The count `b` of a shift, an `int` of the program, or -1 for one of 2^32 or more."""
-    count = big_of(b)
-    if count.negative:
+    if is_negative(b):
         raise ValueError("negative shift count")
-    if array_len(count.digits) > 1:
-        return i64(-1)
-    return low(count.digits)
+    if holds_i64(b) and i64_of(b) < i64(4294967296):
+        return i64_of(b)
+    return i64(-1)
 
 
-def shift_too_large(xs: Array[I32], count: BigInt) -> NoReturn:
+def shift_too_large(xs: Array[I32], count: object) -> NoReturn:
     """Raises the error of a shift of `xs`, which is not 0, to the left by `count`, whose result
     does not fit in the memory. CPython counts the digits of 30 bits of the result first, up to
     2^61 - 7."""
     digits = floor_divide(add(count, 29), 30)
     bits = add(int_of_i64(bit_count(xs)), 29)
     total = add(digits, add(floor_divide(bits, 30), 6))
-    if i64(61) < bit_count(big_of(total).digits):
+    if i64(61) < bit_count(digits_of(total)):
         raise OverflowError("too many digits in integer")
     raise MemoryError()
 
@@ -298,29 +407,22 @@ def bit_xor(a: object, b: object) -> object:
 
 def bitwise(a: object, b: object, op: int) -> Integer:
     """`a & b`, `a | b` or `a ^ b` as `op` is 0, 1 or 2, by the two's complement of each one."""
-    x = big_of(a)
-    y = big_of(b)
-    xs = x.digits
-    ys = y.digits
-    if op == 0:
-        negative = x.negative and y.negative
-    elif op == 1:
-        negative = x.negative or y.negative
-    else:
-        negative = x.negative != y.negative
+    if holds_i64(a) and holds_i64(b):
+        return int_of_i64(bits_by(i64_of(a), i64_of(b), op))
+    xs = digits_of(a)
+    ys = digits_of(b)
+    # The digits after the last one are the ones of the sign.
+    flip_x = i64(0)
+    if is_negative(a):
+        flip_x = i64(4294967295)
+    flip_y = i64(0)
+    if is_negative(b):
+        flip_y = i64(4294967295)
+    flip = bits_by(flip_x, flip_y, op)
     # The absolute value of a negative result may need one digit more.
     n = max(array_len(xs), array_len(ys)) + 1
     digits: Array[I32] = array_new(n)
     # The complement of a number inverts its digits and adds 1.
-    flip_x = i64(0)
-    if x.negative:
-        flip_x = i64(4294967295)
-    flip_y = i64(0)
-    if y.negative:
-        flip_y = i64(4294967295)
-    flip = i64(0)
-    if negative:
-        flip = i64(4294967295)
     carry_x = flip_x & i64(1)
     carry_y = flip_y & i64(1)
     carry = flip & i64(1)
@@ -336,52 +438,57 @@ def bitwise(a: object, b: object, op: int) -> Integer:
             right = u32_i64(array_get(ys, i))
         right = (right ^ flip_y) + carry_y
         carry_y = i64_shr_u(right, i64(32))
-        if op == 0:
-            value = left & right
-        elif op == 1:
-            value = (left ^ right) ^ (left & right)
-        else:
-            value = left ^ right
-        value = ((value & i64(4294967295)) ^ flip) + carry
+        value = bits_by(left, right, op) & i64(4294967295)
+        value = (value ^ flip) + carry
         carry = i64_shr_u(value, i64(32))
         array_set(digits, i, i64_i32(value))
         i += 1
-    return normal(negative, digits)
+    return normal(flip != i64(0), digits)
+
+
+def bits_by(x: I64, y: I64, op: int) -> I64:
+    """The operation of `bitwise` on two numbers of 64 bits."""
+    if op == 0:
+        return x & y
+    if op == 1:
+        return (x ^ y) ^ (x & y)
+    return x ^ y
 
 
 def power(a: object, b: object) -> object:
     """`a ** b` of two `int`s of the program, which is a `float` for a negative `b`."""
-    x = big_of(a)
-    y = big_of(b)
-    if y.negative:
-        return big_float(x) ** big_float(y)
-    if array_len(y.digits) == 0:
+    if is_negative(b):
+        return big_float(a) ** big_float(b)
+    exp = plain_int(b)
+    if isinstance(exp, int) and exp == 0:
         return 1
-    if array_len(x.digits) == 0:
+    xs = digits_of(a)
+    if array_len(xs) == 0:
         return 0
     # The factor of 2 in the base goes by a shift.
-    zeros = int_of_i64(low_zeros(x.digits))
-    odd = odd_power(big_of(right_shift(x, zeros)), y)
-    return left_shift(odd, multiply(y, zeros))
+    zeros = int_of_i64(low_zeros(xs))
+    return left_shift(odd_power(right_shift(a, zeros), exp), multiply(exp, zeros))
 
 
-def odd_power(x: BigInt, y: BigInt) -> Integer:
-    """`x ** y` by squares, for an odd `x` and a `y` above 0."""
-    if is_one(x.digits):
-        if x.negative and bit_at(y.digits, 0):
+def odd_power(x: Integer, exp: Integer) -> Integer:
+    """`x ** exp` by squares, for an odd `x` and an `exp` above 0."""
+    if isinstance(x, int) and (x == 1 or x == -1):
+        if x == -1 and bit_at(digits_of(exp), 0):
             return -1
         return 1
-    i = i64_int(bit_count(y.digits))
-    if i > 30:
-        # The result has more than 2^30 bits, and the products would not end.
-        raise MemoryError()
-    result: Integer = 1
-    while i > 0:
-        i -= 1
-        result = multiply(result, result)
-        if bit_at(y.digits, i):
-            result = multiply(result, x)
-    return result
+    if isinstance(exp, int):
+        bit = 1
+        while bit <= exp // 2:
+            bit *= 2
+        result = x
+        while bit > 1:
+            bit = bit // 2
+            result = multiply(result, result)
+            if exp & bit != 0:
+                result = multiply(result, x)
+        return result
+    # The result has more than 2^30 bits, and the products would not end.
+    raise MemoryError()
 
 
 def power_mod(base: Integer, exp: Integer, mod: Integer) -> Integer:
@@ -395,22 +502,22 @@ def power_mod(base: Integer, exp: Integer, mod: Integer) -> Integer:
         and mod != 0
     ):
         return small_power_mod(base, exp, mod)
-    m = big_of(mod)
-    if array_len(m.digits) == 0:
-        raise ValueError("pow() 3rd argument cannot be 0")
-    if is_one(m.digits):
-        return 0
-    x = modulo(base, m)
-    y = big_of(exp)
-    if y.negative:
-        x = inverse_mod(x, m)
-    result = modulo(1, m)
-    i = i64_int(bit_count(y.digits))
+    if isinstance(mod, int):
+        if mod == 0:
+            raise ValueError("pow() 3rd argument cannot be 0")
+        if mod == 1 or mod == -1:
+            return 0
+    x = modulo(base, mod)
+    if is_negative(exp):
+        x = inverse_mod(x, mod)
+    digits = digits_of(exp)
+    result = modulo(1, mod)
+    i = i64_int(bit_count(digits))
     while i > 0:
         i -= 1
-        result = modulo(multiply(result, result), m)
-        if bit_at(y.digits, i):
-            result = modulo(multiply(result, x), m)
+        result = modulo(multiply(result, result), mod)
+        if bit_at(digits, i):
+            result = modulo(multiply(result, x), mod)
     return result
 
 
@@ -426,7 +533,7 @@ def small_power_mod(base: int, exp: int, mod: int) -> int:
     return result
 
 
-def inverse_mod(a: Integer, mod: BigInt) -> Integer:
+def inverse_mod(a: Integer, mod: Integer) -> Integer:
     """A value whose product with `a` is 1 modulo `mod`, for an `a` in the range of `% mod`, by the
     algorithm of Euclid. Each rest keeps the sign of `mod`, and `t1 * a` is `r1` modulo `mod`."""
     r0: Integer = mod
@@ -434,10 +541,10 @@ def inverse_mod(a: Integer, mod: BigInt) -> Integer:
     t0: Integer = 0
     t1: Integer = 1
     while not (isinstance(r1, int) and -1 <= r1 <= 1):
-        division = Division(r0, r1, "")
-        t = subtract(t0, multiply(division.quotient(), t1))
+        q, rest = divmod_of(r0, r1)
+        t = subtract(t0, multiply(q, t1))
         r0 = r1
-        r1 = division.rest()
+        r1 = rest
         t0 = t1
         t1 = t
     if r1 == 0:
@@ -457,22 +564,20 @@ def round_to(n: Integer, digits: Integer) -> Integer:
     small = isinstance(n, int) and -536870912 <= n < 536870912
     if small and isinstance(digits, int) and -9 < digits < 0:
         return round_small(n, digits)
-    count = big_of(digits)
-    if not count.negative:
+    if not is_negative(digits):
         return n
     # Below half of the power of 10, which has more than 3 bits for each of its zeros. CPython
     # computes the power.
     if (
         not isinstance(digits, int)
-        or digits < -(i64_int(bit_count(big_of(n).digits)) // 3) - 1
+        or digits < -(i64_int(bit_count(digits_of(n))) // 3) - 1
     ):
         return 0
-    scale = left_shift(odd_power(big_of(5), big_of(-digits)), -digits)
-    division = Division(n, scale, "")
-    rest = division.rest()
+    scale = left_shift(odd_power(5, -digits), -digits)
+    q, rest = divmod_of(n, scale)
     down = subtract(n, rest)
-    order = compare_big(big_of(add(rest, rest)), big_of(scale))
-    if order > 0 or (order == 0 and modulo(division.quotient(), 2) == 1):
+    order = compare_digits(digits_of(add(rest, rest)), digits_of(scale))
+    if order > 0 or (order == 0 and modulo(q, 2) == 1):
         return add(down, scale)
     return down
 
@@ -492,30 +597,9 @@ def round_small(n: int, digits: int) -> int:
 
 def absolute(a: object) -> Integer:
     """`abs(a)` of an `int` of the program."""
-    if isinstance(a, BigInt):
-        if a.negative:
-            return BigInt(False, a.digits)
-        return a
-    x = as_int(a)
-    if x >= 0:
-        return x
-    return subtract(0, x)
-
-
-def big_of(x: object) -> BigInt:
-    """`x`, an `int` of the program, as a `BigInt`, also when it fits in 31 bits. 0 has no digit."""
-    if isinstance(x, BigInt):
-        return x
-    n = as_int(x)
-    if n == 0:
-        none: Array[I32] = array_new(0)
-        return BigInt(False, none)
-    value = i64(n)
-    if n < 0:
-        value = negated(value)
-    digits: Array[I32] = array_new(1)
-    array_set(digits, 0, i64_i32(value))
-    return BigInt(n < 0, digits)
+    if is_negative(a):
+        return subtract(0, a)
+    return plain_int(a)
 
 
 def plain_int(x: object) -> Integer:
@@ -530,39 +614,27 @@ def normal(negative: bool, digits: Array[I32]) -> Integer:
     n = array_len(digits)
     while n > 0 and array_get(digits, n - 1) == i32(0):
         n -= 1
-    if n == 0:
-        return 0
-    if n == 1:
-        value = u32_i64(array_get(digits, 0))
+    if n < 3:
+        value = low(digits)
         if negative:
             value = negated(value)
-        if fits_in_int(value):
-            return i64_int(value)
+        # 0, or a number whose sign is the bit at the top.
+        if value == i64(0) or (value < i64(0)) == negative:
+            return int_of_i64(value)
     if n < array_len(digits):
         digits = resized(digits, n)
-    return BigInt(negative, digits)
-
-
-def fits_in_int(x: I64) -> bool:
-    """Returns `True` if `x` fits in 31 bits, `False` otherwise."""
-    # The sum has a bit above the lowest 31 for an `x` outside 31 bits.
-    return (x + i64(1073741824)) & i64(-2147483648) == i64(0)
+    if negative:
+        return BigInt(i64(-1), digits)
+    return BigInt(i64(1), digits)
 
 
 def int_of_i64(x: I64) -> Integer:
     """The `int` of the program that `x` is."""
-    if fits_in_int(x):
+    # The sum has a bit above the lowest 31 for an `x` outside 31 bits.
+    if (x + i64(1073741824)) & i64(-2147483648) == i64(0):
         return i64_int(x)
-    negative = x < i64(0)
-    if negative:
-        # -2^63 is its own opposite, with the bits of 2^63.
-        x = negated(x)
-    high = i64_shr_u(x, i64(32))
-    digits: Array[I32] = array_new(1 if high == i64(0) else 2)
-    array_set(digits, 0, i64_i32(x))
-    if high != i64(0):
-        array_set(digits, 1, i64_i32(high))
-    return BigInt(negative, digits)
+    none: Array[I32] = array_new(0)
+    return BigInt(x, none)
 
 
 def negated(x: I64) -> I64:
@@ -574,25 +646,17 @@ def method_hash(x: Integer) -> I64:
     an `x` of 64 bits as it is, with -2 for -1, and the `hash` of another one."""
     if not isinstance(x, BigInt):
         return hash_of(x)
-    if not fits(x, 63):
+    if array_len(x.digits) > 0:
         return x.hash()
-    h = low(x.digits)
-    if x.negative:
-        return negated(h)
-    return h
+    return x.value
 
 
 def fits(n: BigInt, bits: int) -> bool:
-    """Returns `True` if `n` fits in a number of C with a sign and `bits` bits more, `False`
-    otherwise."""
-    excess = bit_count(n.digits) - i64(bits)
-    return excess < i64(1) or (
-        excess == i64(1) and n.negative and low_zeros(n.digits) == i64(bits)
-    )
-
-
-def is_one(digits: Array[I32]) -> bool:
-    return array_len(digits) == 1 and array_get(digits, 0) == i32(1)
+    """Returns `True` if `n` fits in a number of C with a sign and `bits` bits more, up to 63,
+    `False` otherwise."""
+    # The bits from the one at `bits` on are the ones of the sign.
+    rest = n.value >> i64(bits)
+    return array_len(n.digits) == 0 and (rest == i64(0) or rest == i64(-1))
 
 
 def low(digits: Array[I32]) -> I64:
@@ -606,14 +670,15 @@ def low(digits: Array[I32]) -> I64:
     return value
 
 
-def add_signed(a: BigInt, b: BigInt, opposite: bool) -> Integer:
-    """`a + b`, or `a - b` when `opposite` is `True`."""
-    negative = b.negative != opposite
-    if a.negative == negative:
-        return normal(negative, sum_digits(a.digits, b.digits))
-    if compare_digits(a.digits, b.digits) >= 0:
-        return normal(a.negative, difference(a.digits, b.digits))
-    return normal(negative, difference(b.digits, a.digits))
+def add_signed(a: object, b: object, negative: bool) -> Integer:
+    """`a` plus the absolute value of `b` with the sign of `negative`."""
+    xs = digits_of(a)
+    ys = digits_of(b)
+    if is_negative(a) == negative:
+        return normal(negative, sum_digits(xs, ys))
+    if compare_digits(xs, ys) >= 0:
+        return normal(not negative, difference(xs, ys))
+    return normal(negative, difference(ys, xs))
 
 
 def sum_digits(xs: Array[I32], ys: Array[I32]) -> Array[I32]:
@@ -664,37 +729,39 @@ class Division:
     """The division of two `int`s of the program, whose quotient goes down and whose rest has the
     sign of the divisor. `message` is the one of the error for a divisor of 0."""
 
-    a: BigInt
-    b: BigInt
+    # The sign of the dividend and the one of the divisor.
+    a_negative: bool
+    b_negative: bool
+    divisor: Array[I32]
     # The ones of the division of the absolute values.
     quotient_digits: Array[I32]
     rest_digits: Array[I32]
 
     def __init__(self, a: object, b: object, message: str) -> None:
-        self.a = big_of(a)
-        self.b = big_of(b)
-        if array_len(self.b.digits) == 0:
+        xs = digits_of(a)
+        self.a_negative = is_negative(a)
+        self.b_negative = is_negative(b)
+        self.divisor = digits_of(b)
+        if array_len(self.divisor) == 0:
             raise ZeroDivisionError(message)
-        self.quotient_digits = new_quotient(self.a.digits, self.b.digits)
-        self.rest_digits = divide_into(
-            self.quotient_digits, self.a.digits, self.b.digits
-        )
+        self.quotient_digits = new_quotient(xs, self.divisor)
+        self.rest_digits = divide_into(self.quotient_digits, xs, self.divisor)
 
     def goes_down(self) -> bool:
         """Returns `True` if the exact quotient is below 0 and not whole, `False` otherwise."""
-        return self.a.negative != self.b.negative and not is_zero(self.rest_digits)
+        return self.a_negative != self.b_negative and not is_zero(self.rest_digits)
 
     def quotient(self) -> Integer:
         digits = self.quotient_digits
         if self.goes_down():
             digits = successor(digits)
-        return normal(self.a.negative != self.b.negative, digits)
+        return normal(self.a_negative != self.b_negative, digits)
 
     def rest(self) -> Integer:
         digits = self.rest_digits
         if self.goes_down():
-            digits = difference(self.b.digits, digits)
-        return normal(self.b.negative, digits)
+            digits = difference(self.divisor, digits)
+        return normal(self.b_negative, digits)
 
 
 def is_zero(digits: Array[I32]) -> bool:
@@ -878,15 +945,18 @@ def float_of(x: Integer) -> float:
     return big_float(x)
 
 
-def big_float(x: BigInt) -> float:
-    """The `float` nearest to `x`, a tie to the even."""
-    if i64(1024) < bit_count(x.digits):
+def big_float(x: object) -> float:
+    """The `float` nearest to `x`, an `int` of the program, a tie to the even."""
+    if holds_i64(x):
+        return i64_float(i64_of(x))
+    digits = digits_of(x)
+    if i64(1024) < bit_count(digits):
         int_too_large()
-    top, k = scaled(x.digits)
+    top, k = scaled(digits)
     value = times_power(top, k)
     if value > 1.7976931348623157e308:
         int_too_large()
-    if x.negative:
+    if is_negative(x):
         return -value
     return value
 
@@ -993,11 +1063,12 @@ def times_power(x: float, k: int) -> float:
 
 def text(a: BigInt) -> str:
     """The `str` of `a`, by the digits of `a` in the base 10^9."""
+    digits = digits_of(a)
     # 10^4300 has 14285 bits.
-    if i64(14285) < bit_count(a.digits):
+    if i64(14285) < bit_count(digits):
         too_many_digits()
-    n = array_len(a.digits)
-    rests = resized(a.digits, n)
+    n = array_len(digits)
+    rests = resized(digits, n)
     # Two parts of 9 decimal digits have 59 bits, and each pass gives two parts.
     parts: Array[int] = array_new(n * 64 // 59 + 3)
     count = 0
@@ -1028,10 +1099,10 @@ def text(a: BigInt) -> str:
     if length > 4300:
         too_many_digits()
     start = 0
-    if a.negative:
+    if is_negative(a):
         start = 1
     out = builder_new(start + length)
-    if a.negative:
+    if is_negative(a):
         out[0] = 45
     i = start + length - 1
     j = 0

@@ -8,6 +8,7 @@ from __spython_prelude__.big import (
     BigInt,
     Integer,
     fits,
+    is_negative,
     multiply,
 )
 from __spython_prelude__.intrinsics import (
@@ -18,7 +19,7 @@ from __spython_prelude__.intrinsics import (
 
 def near(n: BigInt) -> int:
     """The limit of 31 bits on the side of `n`."""
-    if n.negative:
+    if is_negative(n):
         return -1073741824
     return 1073741823
 
@@ -61,7 +62,7 @@ def repeat(n: Integer, x: object, s: object) -> int:
             raise OverflowError(
                 "cannot fit '" + type_name(x) + "' into an index-sized integer"
             )
-        if isinstance(s, str) and len(s) > 0 and not n.negative:
+        if isinstance(s, str) and len(s) > 0 and not is_negative(n):
             length = multiply(n, len(s))
             if isinstance(length, BigInt) and not fits(length, 63):
                 raise OverflowError("repeated string is too long")

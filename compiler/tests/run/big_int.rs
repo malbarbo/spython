@@ -203,6 +203,37 @@ fn the_shifts_by_a_large_count_follow_python() {
     }
 }
 
+/// The numbers around the limits of the three forms of an `int`, by each
+/// instruction that the compiled operators use.
+#[test]
+fn the_operators_around_the_limits_of_31_and_64_bits() {
+    same_as_cpython(
+        "the_operators_around_the_limits_of_31_and_64_bits",
+        indoc! {"
+            def show(a: int, b: int) -> None:
+                print(a, b, a + b, a - b, a * b, a & b, a | b, a ^ b, a < b, a == b)
+                if b != 0:
+                    print(a // b, a % b, divmod(a, b), a / b)
+
+            def one(a: int) -> None:
+                print(-a, ~a, abs(a), hash(a), float(a), a.bit_length(), hex(a), bin(a))
+                for k in [0, 1, 31, 32, 33, 63, 64, 65]:
+                    print(a << k, a >> k)
+
+            edges = [0, 1, 3]
+            for k in [30, 31, 32, 53, 61, 62, 63, 64, 96]:
+                edges += [2**k - 1, 2**k, 2**k + 1]
+            edges += [-n for n in edges]
+            for a in edges:
+                one(a)
+                for b in edges:
+                    show(a, b)
+            for x in [2.0**62, 2.0**63, -2.0**63, -2.0**63 - 2048.0, 2.0**64, 1e300, 1.5]:
+                print(int(x), round(x), x == int(x), x < 2**63, x > -2**63)
+        "},
+    );
+}
+
 /// The first 64 bits of a power of 2 less 1 round up to the next power.
 #[test]
 fn the_logarithm_around_a_power_of_2_past_the_floats() {

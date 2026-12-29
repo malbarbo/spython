@@ -1902,7 +1902,7 @@ pub(crate) struct BigLiteral {
     pub class: ClassId,
     /// The type of the digits.
     pub array: ArrayId,
-    pub negative: bool,
+    pub value: i64,
     /// As the class has them, at most [`BIG_LITERAL_MAX`].
     pub digits: Vec<u32>,
 }

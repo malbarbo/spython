@@ -185,7 +185,7 @@ impl Reprs {
             }
             Literal::BigInt(value) => {
                 self.header(ins, Some(value.class));
-                ins.i32_const(i32::from(value.negative));
+                ins.i64_const(value.value);
                 for digit in &value.digits {
                     ins.i32_const(digit.cast_signed());
                 }

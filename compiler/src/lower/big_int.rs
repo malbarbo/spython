@@ -19,7 +19,7 @@ const MAX_DECIMAL_DIGITS: usize = 4300;
 /// The bits of a digit of a `BigInt`.
 const DIGIT_BITS: usize = 32;
 
-/// An `int` of any size, as a `BigInt` holds it.
+/// An `int` of any size, as its sign and the digits of its absolute value.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct IntValue {
     /// `false` for 0.
@@ -30,14 +30,24 @@ pub(super) struct IntValue {
 }
 
 impl IntValue {
-    pub(super) fn of_small(value: i32) -> Self {
-        let digit = value.unsigned_abs();
+    pub(super) fn of_i64(value: i64) -> Self {
+        let mut rest = value.unsigned_abs();
+        let mut digits = Vec::new();
+        while rest != 0 {
+            digits.push(u32::try_from(rest & u64::from(u32::MAX)).expect("32 bits"));
+            rest >>= DIGIT_BITS;
+        }
         IntValue {
             negative: value < 0,
-            digits: Some(digit)
-                .filter(|digit| *digit != 0)
-                .into_iter()
-                .collect(),
+            digits,
+        }
+    }
+
+    /// The fields `value` and `digits` of a `BigInt`.
+    fn into_fields(self) -> (i64, Vec<u32>) {
+        match self.as_i64() {
+            Some(value) => (value, Vec::new()),
+            None => (if self.negative { -1 } else { 1 }, self.digits),
         }
     }
 
@@ -45,9 +55,10 @@ impl IntValue {
     /// for one that is no `int`.
     pub(super) fn of_literal(literal: &Literal) -> Option<Self> {
         match literal {
-            Literal::Int(value) => Some(Self::of_small(*value)),
+            Literal::Int(value) => Some(Self::of_i64(i64::from(*value))),
+            Literal::BigInt(value) if value.digits.is_empty() => Some(Self::of_i64(value.value)),
             Literal::BigInt(value) => Some(IntValue {
-                negative: value.negative,
+                negative: value.value < 0,
                 digits: value.digits.clone(),
             }),
             _ => None,
@@ -233,11 +244,12 @@ impl Lowering<'_, '_> {
             .find(|(_, other)| *other == var)
             .map(|(value, _)| value.clone())?;
         let (class, array) = self.big_int_class();
+        let (value, digits) = value.into_fields();
         Some(Literal::BigInt(BigLiteral {
             class,
             array,
-            negative: value.negative,
-            digits: value.digits,
+            value,
+            digits,
         }))
     }
 
@@ -245,11 +257,15 @@ impl Lowering<'_, '_> {
     /// before any other code.
     fn big_literal(&self, value: IntValue) -> VarId {
         let (class, array) = self.big_int_class();
+        let (number, digits) = value.clone().into_fields();
         let args = vec![
-            Expr::Bool(value.negative),
+            Expr::MachineConst {
+                value: number,
+                rep: Rep::I64,
+            },
             Expr::Array {
                 array,
-                items: (value.digits.iter())
+                items: (digits.iter())
                     .map(|digit| Expr::MachineConst {
                         value: i64::from(digit.cast_signed()),
                         rep: Rep::I32,
@@ -357,42 +373,36 @@ mod tests {
 
     #[test]
     fn an_int_value_counts_as_an_int() {
-        let of = |value: i64| IntValue {
-            negative: value < 0,
-            digits: digits_of(&value.unsigned_abs().to_string())
-                .expect("a short literal")
-                .into_iter()
-                .filter(|_| value != 0)
-                .collect(),
-        };
-        let mut values: Vec<i64> = (0..62)
+        let values: Vec<i64> = (0..62)
             .flat_map(|exp| [-2, -1, 0, 1, 2].map(|d| (1i64 << exp) + d))
             .flat_map(|value| [value, -value])
             .collect();
         for &value in &values {
-            let int = of(value);
+            let int = IntValue::of_i64(value);
             assert_eq!(int.as_i64(), Some(value));
             assert_eq!(int.successor().as_i64(), Some(value + 1), "{value}");
             let bits = 64 - value.unsigned_abs().leading_zeros();
             assert_eq!(int.bit_length(), bits as usize, "{value}");
             assert_eq!(int.has_one_bit(), value.unsigned_abs().is_power_of_two());
             for &other in &values {
-                assert_eq!(int.cmp(&of(other)), value.cmp(&other), "{value} {other}");
+                assert_eq!(
+                    int.cmp(&IntValue::of_i64(other)),
+                    value.cmp(&other),
+                    "{value} {other}"
+                );
                 if value >= 0 && other >= 0 {
-                    assert_eq!(int.union(&of(other)).as_i64(), Some(value | other));
+                    assert_eq!(
+                        int.union(&IntValue::of_i64(other)).as_i64(),
+                        Some(value | other)
+                    );
                 }
             }
         }
-        values.retain(|value| i32::try_from(*value).is_ok());
-        for value in values {
-            let small = i32::try_from(value).expect("32 bits");
-            assert!(IntValue::of_small(small) == of(value), "{value}");
-        }
-        assert_eq!(of(i64::MAX).successor().as_i64(), None);
-        assert_eq!(of(i64::MIN).as_i64(), Some(i64::MIN));
+        assert_eq!(IntValue::of_i64(i64::MAX).successor().as_i64(), None);
+        assert_eq!(IntValue::of_i64(i64::MIN).as_i64(), Some(i64::MIN));
         assert!(IntValue::power_of_2(200).bit_length() == 201);
-        assert!(IntValue::power_of_2(200) > of(i64::MAX));
-        assert!(IntValue::power_of_2(45) == of(1 << 45));
+        assert!(IntValue::power_of_2(200) > IntValue::of_i64(i64::MAX));
+        assert!(IntValue::power_of_2(45) == IntValue::of_i64(1 << 45));
     }
 
     #[test]

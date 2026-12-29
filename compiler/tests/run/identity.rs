@@ -89,7 +89,7 @@ fn structs_with_identity(source: &str) -> usize {
 /// each class, and the default `repr` of `P` writes its address, but the
 /// `repr` of the dataclass and of the list asks for no identity. The
 /// fields of the classes hold `str`s, and the structs of a program with
-/// the list alone have the other mutable `i32`s, as the sign of a `BigInt`.
+/// the list alone have the other mutable `i32`s.
 #[test]
 fn only_a_class_whose_identity_the_program_asks_for_has_the_field() {
     let program = |line: &str| {

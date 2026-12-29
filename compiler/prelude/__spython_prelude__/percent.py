@@ -11,9 +11,11 @@ from __spython_prelude__.big import (
     Integer,
     add,
     bit_count,
+    digits_of,
     fits,
     float_of,
     int_of_float,
+    is_negative,
 )
 from __spython_prelude__.builtins import ascii_of, in_base, integer_in_base
 from __spython_prelude__.dict import Dict
@@ -317,7 +319,7 @@ class Percent:
             self.ljust = True
             width = -max(width, -1073741823)
         self.wide = isinstance(n, BigInt) or n == -1073741824
-        if isinstance(n, BigInt) and i64(63) < bit_count(n.digits):
+        if isinstance(n, BigInt) and i64(63) < bit_count(digits_of(n)):
             # The opposite of -2^63 is -2^63 itself in C, which pads nothing.
             width = 0
         self.width = width
@@ -325,7 +327,7 @@ class Percent:
     def star_precision(self, n: Integer) -> None:
         """Takes `n` as the precision of `*`."""
         self.precision = max(c_int(n), 0)
-        if isinstance(n, BigInt) and not n.negative:
+        if isinstance(n, BigInt) and not is_negative(n):
             self.precision_excess = 1
             most = add(n, 3)
             if isinstance(most, BigInt) and not fits(most, 31):

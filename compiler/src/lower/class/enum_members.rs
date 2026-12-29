@@ -348,7 +348,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (members.iter())
                     .filter_map(|member| IntValue::of_literal(&member.value))
                     .filter(|value| !single || value.has_one_bit())
-                    .fold(IntValue::of_small(0), |mask, value| mask.union(&value))
+                    .fold(IntValue::of_i64(0), |mask, value| mask.union(&value))
             };
             if bits(false) != bits(true) {
                 return Err(unsupported(
@@ -403,7 +403,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 /// is `true`, and `Enum` gives `greatest` plus 1.
 fn auto_value(flag: bool, greatest: Option<&IntValue>) -> IntValue {
     match greatest {
-        None => IntValue::of_small(1),
+        None => IntValue::of_i64(1),
         Some(greatest) if flag => IntValue::power_of_2(greatest.bit_length()),
         Some(greatest) => greatest.successor(),
     }

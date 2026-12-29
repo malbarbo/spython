@@ -5,7 +5,9 @@ from __spython_prelude__.big import (
     Integer,
     absolute,
     big_float,
+    digits_of,
     float_of,
+    is_negative,
     left_shift,
     plain_int,
     scaled,
@@ -196,9 +198,9 @@ def log10(x: Number) -> float:
 def log_parts(x: BigInt) -> tuple[float, int]:
     """`x` as a `float` times 2 to an `int`, which is 0 when a `float` holds `x`. Otherwise the
     `float` is at least 0.5 and less than 1, as `_PyLong_Frexp` of CPython gives it."""
-    if x.negative:
+    if is_negative(x):
         raise ValueError("math domain error")
-    top, k = scaled(x.digits)
+    top, k = scaled(digits_of(x))
     value = times_power(top, k)
     if isfinite(value):
         return value, 0

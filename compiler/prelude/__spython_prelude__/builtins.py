@@ -4,7 +4,7 @@ of the program does."""
 
 from typing import NoReturn
 
-from __spython_prelude__.big import BigInt, Integer, bit_count
+from __spython_prelude__.big import BigInt, Integer, bit_count, digits_of, is_negative
 from __spython_prelude__.intrinsics import (
     array_get,
     array_len,
@@ -39,13 +39,14 @@ def integer_in_base(n: Integer, bits: int, letter: int) -> str:
     if not isinstance(n, BigInt):
         return in_base(as_int(n), bits, letter)
     before = 0
-    if n.negative:
+    if is_negative(n):
         before = 1
     if letter != 0:
         before += 2
-    count = (i64_int(bit_count(n.digits)) + bits - 1) // bits
+    digits = digits_of(n)
+    count = (i64_int(bit_count(digits)) + bits - 1) // bits
     b = builder_new(before + count)
-    if n.negative:
+    if is_negative(n):
         b[0] = 45
     if letter != 0:
         b[before - 2] = 48
@@ -57,8 +58,8 @@ def integer_in_base(n: Integer, bits: int, letter: int) -> str:
     i = 0
     at = before + count - 1
     while at >= before:
-        if have < bits and i < array_len(n.digits):
-            group = group + (u32_i64(array_get(n.digits, i)) << i64(have))
+        if have < bits and i < array_len(digits):
+            group = group + (u32_i64(array_get(digits, i)) << i64(have))
             have += 32
             i += 1
         b[at] = hex_digit(i64_int(group & mask))

@@ -61,6 +61,8 @@ def to_big(n):
     """`n` as the prelude holds it, a `Small` or a `BigInt`."""
     if -SMALL <= n < SMALL:
         return Small(n)
+    if -(1 << 63) <= n < 1 << 63:
+        return big.BigInt(intrinsics.i64(n), intrinsics.array_new(0))
     digits = []
     m = abs(n)
     while m:
@@ -68,7 +70,7 @@ def to_big(n):
         m >>= 32
     array = intrinsics.array_new(len(digits))
     array.items[:] = digits
-    return big.BigInt(n < 0, array)
+    return big.BigInt(intrinsics.i64(-1 if n < 0 else 1), array)
 
 
 def edges():
@@ -99,11 +101,16 @@ def plain(x):
         assert -SMALL <= x < SMALL, x
         return int(x)
     items = x.digits.items
+    if not items:
+        n = x.value.value
+        assert not -SMALL <= n < SMALL, n
+        return n
     digits = [intrinsics.u32_i64(digit).bits for digit in items]
     assert digits[-1] != 0, digits
     n = sum(digit << 32 * i for i, digit in enumerate(digits))
-    n = -n if x.negative else n
-    assert not -SMALL <= n < SMALL, n
+    assert abs(x.value.value) == 1, x.value.value
+    n *= x.value.value
+    assert not -(1 << 63) <= n < 1 << 63, n
     return n
 
 
@@ -372,7 +379,7 @@ def main():
                 check(name, (n, x), found, result(of_int, n, x))
     ties = [((1 << 53) + d) << k for d in (1, 3) for k in (7, 8, 20, 970)]
     for n in table + [s * (n + d) for n in ties for s in (1, -1) for d in (-1, 0, 1)]:
-        found = result(lambda a, b: big.big_float(big.big_of(a)), to_big(n), None)
+        found = result(lambda a, b: big.big_float(a), to_big(n), None)
         check("big_float", n, found, result(lambda a, b: float(a), n, None))
     # `code_point` gives a `Small`, so the test sees each step on the digits of a text.
     vars(int_module)["code_point"] = lambda s, i: Small(intrinsics.code_point(s, i))

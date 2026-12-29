@@ -357,6 +357,24 @@ the lines of the table that it changes, before and after.
    step 3 and `BigLiteral` get the `value`, and the comment on the sign in
    `compiler/tests/run/identity.rs` changes. The text may use
    `StrRepr::decimal`, which writes an `i64` already.
+
+   As landed: `fits`, `sign` and the order read `value` alone. The text goes by
+   the digits in the two forms, with no test of its own. `big_of` is gone:
+   `digits_of` gives the digits of any `int` and `is_negative` its sign. The
+   times are now the user time of the processes, with three times the
+   iterations, and "before" is step 3 in the time of the clock, by iteration.
+
+   | Program | Before | After | CPython | Ratio |
+   | --- | --- | --- | --- | --- |
+   | add | 36 ns | 20 ns | 29 ns | 0.7 |
+   | mul | 88 ns | 95 ns | 73 ns | 1.3 |
+   | div | 1.5 us | 1.5 us | 1.3 us | 1.2 |
+   | mul1k | 1.0 us | 1.0 us | 0.7 us | 1.5 |
+   | str | 193 us | 168 us | 172 us | 1.0 |
+   | pow | 3.9 ms | 4.5 ms | 2.0 ms | 2.2 |
+   | mul10k | 76 us | 72 us | 27 us | 2.7 |
+   | mul100k | 6.9 ms | 7.1 ms | 1.1 ms | 6.4 |
+
 5. **The square and `pow`**: a square of its own, and `pow(a, b, m)` with a
    window of 5 bits, as CPython has, for an exponent of more than 60 bits. The
    window took 22% off the time of 1024 bits in the prototype.
