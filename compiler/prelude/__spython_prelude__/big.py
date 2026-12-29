@@ -19,6 +19,7 @@ from __spython_prelude__.intrinsics import (
     i64,
     i64_shr_u,
     kind_of,
+    mul_mod,
     stop,
 )
 
@@ -360,6 +361,103 @@ def complement(xs: Array[int], negative: bool, n: int) -> Array[int]:
     return digits
 
 
+def power(a: object, b: object) -> object:
+    """`a ** b` of two `int`s of the program, which is a `float` for a negative `b`."""
+    x = big_of(a)
+    y = big_of(b)
+    if y.negative:
+        return big_float(x) ** big_float(y)
+    if array_len(y.digits) == 0:
+        return 1
+    if array_len(x.digits) == 0:
+        return 0
+    # The factor of 2 in the base goes by a shift.
+    zeros = low_zeros(x.digits)
+    odd = odd_power(big_of(right_shift(x, zeros)), y)
+    return left_shift(odd, multiply(y, zeros))
+
+
+def odd_power(x: BigInt, y: BigInt) -> Integer:
+    """`x ** y` by squares, for an odd `x` and a `y` above 0."""
+    if array_len(x.digits) == 1 and array_get(x.digits, 0) == 1:
+        if x.negative and bit_at(y.digits, 0) == 1:
+            return -1
+        return 1
+    if array_len(y.digits) > 2:
+        # The result has more than 2^30 bits, and the products would not end.
+        raise MemoryError()
+    result: Integer = 1
+    i = bit_count(y.digits)
+    while i > 0:
+        i -= 1
+        result = multiply(result, result)
+        if bit_at(y.digits, i) == 1:
+            result = multiply(result, x)
+    return result
+
+
+def power_mod(base: Integer, exp: Integer, mod: Integer) -> Integer:
+    """`pow(base, exp, mod)`, as `long_pow` of CPython gives it. A negative `exp` takes the inverse
+    of `base` modulo `mod`."""
+    if (
+        isinstance(base, int)
+        and isinstance(exp, int)
+        and isinstance(mod, int)
+        and exp >= 0
+        and mod != 0
+    ):
+        return small_power_mod(base, exp, mod)
+    m = big_of(mod)
+    n = array_len(m.digits)
+    if n == 0:
+        raise ValueError("pow() 3rd argument cannot be 0")
+    if n == 1 and array_get(m.digits, 0) == 1:
+        return 0
+    x = modulo(base, m)
+    y = big_of(exp)
+    if y.negative:
+        x = inverse_mod(x, m)
+    result = modulo(1, m)
+    i = bit_count(y.digits)
+    while i > 0:
+        i -= 1
+        result = modulo(multiply(result, result), m)
+        if bit_at(y.digits, i) == 1:
+            result = modulo(multiply(result, x), m)
+    return result
+
+
+def small_power_mod(base: int, exp: int, mod: int) -> int:
+    """`power_mod` for an `exp` that is not negative and a `mod` that is not 0."""
+    result = 1 % mod
+    while exp > 0:
+        if exp % 2 == 1:
+            result = mul_mod(result, base, mod)
+        exp = exp // 2
+        if exp > 0:
+            base = mul_mod(base, base, mod)
+    return result
+
+
+def inverse_mod(a: Integer, mod: BigInt) -> Integer:
+    """A value whose product with `a` is 1 modulo `mod`, for an `a` in the range of `% mod`, by the
+    algorithm of Euclid. Each rest keeps the sign of `mod`, and `t1 * a` is `r1` modulo `mod`."""
+    r0: Integer = mod
+    r1 = a
+    t0: Integer = 0
+    t1: Integer = 1
+    while not (isinstance(r1, int) and -1 <= r1 <= 1):
+        division = Division(r0, r1, "")
+        t = subtract(t0, multiply(division.quotient(), t1))
+        r0 = r1
+        r1 = division.rest()
+        t0 = t1
+        t1 = t
+    if r1 == 0:
+        raise ValueError("base is not invertible for the given modulus")
+    return multiply(t1, r1)
+
+
 def absolute(a: object) -> Integer:
     """`abs(a)` of an `int` of the program."""
     if isinstance(a, BigInt):
@@ -646,6 +744,19 @@ def bit_count(digits: Array[int]) -> int:
     return count
 
 
+def bit_at(digits: Array[int], i: int) -> int:
+    return (array_get(digits, i // 15) >> (i % 15)) & 1
+
+
+def low_zeros(digits: Array[int]) -> int:
+    """The number of bits of 0 below the first bit of 1 of the number of `digits`, which is not
+    0."""
+    count = 0
+    while bit_at(digits, count) == 0:
+        count += 1
+    return count
+
+
 def power_of_2(count: int) -> int:
     """2 to the `count`, which is below 30."""
     value = 1
@@ -695,6 +806,33 @@ def low_float(digits: Array[int]) -> float:
         n -= 1
         low = low * 32768 + array_get(digits, n)
     return float(high) * 1073741824.0 + float(low)
+
+
+def big_float(x: BigInt) -> float:
+    """The `float` nearest to `x`, a tie to the even."""
+    digits = x.digits
+    bits = bit_count(digits)
+    value = 0.0
+    if bits <= 60:
+        value = low_float(digits)
+    else:
+        # The first 55 bits, two more than a `float`. The last one is 1 when the bits after it are
+        # not all 0.
+        k = bits - 55
+        top = big_of(right_shift(BigInt(False, digits), k)).digits
+        last = array_get(top, 0)
+        if last % 2 == 0 and low_zeros(digits) < k:
+            array_set(top, 0, last + 1)
+        value = times_power(low_float(top), k)
+        if value > 1.7976931348623157e308:
+            int_too_large()
+    if x.negative:
+        return -value
+    return value
+
+
+def int_too_large() -> NoReturn:
+    raise OverflowError("int too large to convert to float")
 
 
 def divide_digits(xs: Array[int], ys: Array[int]) -> float:

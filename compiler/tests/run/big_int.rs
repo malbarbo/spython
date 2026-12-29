@@ -3,7 +3,9 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{prelude_script_passes, run, same_as_cpython, stops_with_limit, unsupported};
+use super::{
+    prelude_script_passes, run, same_as_cpython, stops_with_limit, succeeds_as_cpython, unsupported,
+};
 
 #[test]
 fn the_module_big_of_the_prelude_follows_python() {
@@ -532,6 +534,93 @@ fn a_large_int_meets_a_member_and_none() {
             print(sorted([1073741824, N.A]))
             xs: list[int | None] = [None, 1073741824]
             print(xs, xs[1] is None, xs[1] == 1073741824, xs.count(1073741824))
+        "},
+    );
+}
+
+#[test]
+fn the_powers_of_ints_of_any_size_follow_python() {
+    succeeds_as_cpython(
+        "the_powers_of_ints_of_any_size_follow_python",
+        indoc! {"
+            from enum import IntEnum
+
+            class N(IntEnum):
+                A = 3
+
+            def show(b: int, e: int) -> None:
+                try:
+                    print(b ** e, pow(b, e))
+                except (ArithmeticError, MemoryError) as error:
+                    print(type(error).__name__, error)
+
+            def either(x: int | float, y: int) -> None:
+                print(x ** y)
+
+            print(2 ** 29, 2 ** 30, (-2) ** 30, 2 ** 31, (-2) ** 31, 10 ** 100, (-3) ** 101)
+            print((2 ** 100) ** 3, (2 ** 100) ** 0, (2 ** 100) ** True, (2 ** 40) ** -1)
+            for b in [0, 1, -1, 2, -6, 32768, 1073741823, -1073741824, 2 ** 70 + 1, 2 ** 2000]:
+                for e in [0, 1, 2, 7, -1, -2]:
+                    show(b, e)
+            for b in [0, 1, -1]:
+                for e in [2 ** 70, 2 ** 70 + 1, -(2 ** 70), -(2 ** 2000)]:
+                    show(b, e)
+            show(True, 2 ** 70)
+            show(N.A, 40)
+            either(10, 30)
+            either(2 ** 40, 2)
+            either(10, -2)
+            either(2.5, 2)
+            n = 3
+            n **= 50
+            print(n)
+            print({2 ** 30: 'a'}[1073741824], 2 ** 30 - 1, 2 ** 40 % 1000)
+        "},
+    );
+}
+
+/// CPython takes the memory of the result, or a time without end.
+#[test]
+fn a_power_without_memory_for_the_result_raises_memory_error() {
+    let output = run(
+        "a_power_without_memory_for_the_result_raises_memory_error",
+        indoc! {"
+            for b in [2, 3, -6]:
+                try:
+                    print(b ** 2 ** 40)
+                except MemoryError:
+                    print('no memory')
+        "},
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "no memory\nno memory\nno memory\n"
+    );
+}
+
+#[test]
+fn pow_with_a_modulus_of_any_size_follows_python() {
+    succeeds_as_cpython(
+        "pow_with_a_modulus_of_any_size_follows_python",
+        indoc! {"
+            def show(b: int, e: int, m: int) -> None:
+                try:
+                    print(pow(b, e, m))
+                except ValueError as error:
+                    print(error)
+
+            def either(x: int | bool, m: int) -> None:
+                print(pow(x, x, m))
+
+            p = 2 ** 61 - 1
+            for m in [p, -p, 7, -7, 1, -1, 0, 2 ** 64, 1000000007]:
+                for e in [0, 1, 5, -1, -3, p - 2, 2 ** 70, -(2 ** 70)]:
+                    show(3, e, m)
+                    show(-(10 ** 30), e, m)
+                    show(0, e, m)
+            show(True, True, 2 ** 40)
+            either(True, 5)
+            either(12, 10 ** 12)
         "},
     );
 }

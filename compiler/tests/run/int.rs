@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, stops_at_the_int_limit, stops_with_limit};
+use super::{same_as_cpython, stops_with_limit};
 
 #[test]
 fn print_writes_an_int() {
@@ -255,32 +255,6 @@ fn pow_with_a_modulus_follows_python() {
     {
         same_as_cpython(&format!("pow_with_a_bad_modulus_raises_{i}"), source);
     }
-}
-
-#[test]
-fn a_power_outside_31_bits_stops_the_program() {
-    stops_at_the_int_limit(
-        "a_power_outside_31_bits_stops_the_program",
-        indoc! {"
-            print(2 ** 29)
-            print(2 ** 30)
-        "},
-        "536870912\n",
-        2,
-        "    print(2 ** 30)\n          ~~^^~~~\n",
-        "of **",
-    );
-    stops_at_the_int_limit(
-        "a_power_with_a_variable_exponent_outside_31_bits_stops_the_program",
-        indoc! {"
-            e = len('a' * 40)
-            print((-2) ** e)
-        "},
-        "",
-        2,
-        "    print((-2) ** e)\n          ~~~~~^^~~\n",
-        "of **",
-    );
 }
 
 #[test]

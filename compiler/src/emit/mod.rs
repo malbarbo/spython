@@ -2078,11 +2078,6 @@ impl<'a> Emitter<'a> {
                 }
                 self.at(f, *site, |e, f| e.reprs.lcm_end(&mut e.m, f));
             }
-            Expr::IntPow { base, exp, site } => {
-                self.expr(f, base);
-                self.expr(f, exp);
-                self.at(f, *site, |e, f| e.reprs.int_pow(&mut e.m, f));
-            }
             Expr::MulMod { a, b, m } => {
                 self.expr(f, a);
                 self.expr(f, b);

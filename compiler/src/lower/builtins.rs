@@ -462,11 +462,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (base, exp) = match (&*call.arguments.args, &*call.arguments.keywords) {
             ([base, exp] | [base, exp, ast::Expr::NoneLiteral(_)], []) => (base, exp),
             ([base, exp, modulus], []) => {
-                let args = [base, exp, modulus]
-                    .into_iter()
-                    .map(|arg| self.int_operand(arg))
-                    .collect::<Result<_, _>>()?;
-                return self.prelude_call(call, ("int", "power_mod"), args);
+                let operands = [
+                    (self.expr(base)?, base),
+                    (self.expr(exp)?, exp),
+                    (self.expr(modulus)?, modulus),
+                ];
+                return self.split_numbers(call, operands, &|operands| {
+                    let int = |arg: &Expr| matches!(arg.rep(), Rep::Int | Rep::Integer | Rep::Bool);
+                    if !operands.iter().all(int) {
+                        return Err(unsupported(call, "this call of pow"));
+                    }
+                    let args = operands.map(number_as_integer).into();
+                    self.prelude_call(call, ("big", "power_mod"), args)
+                });
             }
             _ => return Err(unsupported(call, "this call of pow")),
         };

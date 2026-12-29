@@ -154,6 +154,47 @@ def shifts():
     ]
 
 
+def powers():
+    """Pairs of a base and an exponent whose power CPython computes in a moment."""
+    pairs = []
+    for n in [0, 1, 2, 3, 6, 10, 12, 32767, 32768, 1 << 30, (1 << 61) - 1, 3 << 77]:
+        for k in [0, 1, 2, 3, 14, 15, 16, 31, 100, 257]:
+            pairs += [(n, k), (-n, k), (n, -k), (-n, -k)]
+    for k in [1 << 30, 1 << 70, (1 << 70) + 1, 10**400, -(1 << 70), -(10**400)]:
+        pairs += [(0, k), (1, k), (-1, k)]
+    # An exponent of three digits, and a base whose last digit is 1.
+    pairs += [(3, 40000), (-32769, 1001)]
+    for n in [*edges(), *random.sample(randoms(), 60)]:
+        pairs += [(n, k) for k in (True, 2, random.randrange(3, 9), -1, -2)]
+        pairs += [(k, n) for k in (0, 1, -1, True)]
+    return pairs
+
+
+def moduli():
+    """The three arguments of `pow`, with bases that have an inverse and ones that do not."""
+    found = []
+    table = [
+        0,
+        1,
+        2,
+        3,
+        7,
+        15,
+        1073741789,
+        (1 << 61) - 1,
+        1 << 64,
+        (1 << 70) + 1,
+        3**200,
+    ]
+    for m in table:
+        for _ in range(12):
+            base = random.choice([random.choice(table), random.getrandbits(90)])
+            exp = random.choice([0, 1, 2, 3, 31, 1 << 31, random.getrandbits(80)])
+            signs = [random.choice([1, -1]) for _ in range(3)]
+            found.append((base * signs[0], exp * signs[1], m * signs[2]))
+    return found
+
+
 def order(a, b):
     """What `compare` of the prelude gives."""
     return -1 if a < b else 1 if a > b else 0 if a == b else 2
@@ -242,6 +283,23 @@ def main():
             ]:
                 found = result(getattr(big, name), a, b, plain)
                 check(name, (n, x), found, result(of_int, n, x))
+    ties = [((1 << 53) + d) << k for d in (1, 3) for k in (7, 8, 20, 970)]
+    for n in table + [s * (n + d) for n in ties for s in (1, -1) for d in (-1, 0, 1)]:
+        found = result(lambda a, b: big.big_float(big.big_of(a)), to_big(n), None)
+        check("big_float", n, found, result(lambda a, b: float(a), n, None))
+    for n, x in powers():
+        a, b = to_big(n), x if x is True else to_big(x)
+        found = result(big.power, a, b, plain)
+        check("power", (n, x), found, result(operator.pow, n, x))
+    for base, exp, mod in moduli():
+        found = result(
+            lambda a, b: big.power_mod(a, b, to_big(mod)),  # noqa: B023 -- it runs here
+            to_big(base),
+            to_big(exp),
+            plain,
+        )
+        expected = result(lambda a, b: pow(a, b, mod), base, exp)  # noqa: B023 -- as above
+        check("power_mod", (base, exp, mod), found, expected)
     for x in [False, True]:
         for y in [False, True]:
             check("bit_and", (x, y), repr(big.bit_and(x, y)), repr(x & y))

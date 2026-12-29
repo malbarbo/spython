@@ -839,7 +839,8 @@ pub(crate) enum Expr {
     },
     /// An operator on two `int`s of the program, each a [`Rep::Integer`] or a
     /// [`Rep::Uniform`] that is a `bool` or an `int`, which gives a
-    /// [`Rep::Integer`], or a [`Rep::Uniform`] for an [`IntegerOp::Bits`].
+    /// [`Rep::Integer`], or a [`Rep::Uniform`] for an [`IntegerOp::Bits`]
+    /// or an [`IntegerOp::Pow`].
     IntegerArith {
         op: IntegerOp,
         /// The function of `big.py` for the operands or the result that do
@@ -1075,13 +1076,6 @@ pub(crate) enum Expr {
     /// `int` stops the program at the site.
     IntLcm {
         args: Vec<Expr>,
-        site: Site,
-    },
-    /// `base ** exp` of two `int`s, with an `exp` that is not negative.
-    /// The site is where a result outside 31 bits stops the program.
-    IntPow {
-        base: Box<Expr>,
-        exp: Box<Expr>,
         site: Site,
     },
     /// `a * b % m` of three `int`s, with an `m` that is not 0. The product
@@ -1807,6 +1801,8 @@ pub(crate) enum IntegerOp {
     Arith(ArithOp),
     /// It gives a `bool` for two `bool`s.
     Bits(BitOp),
+    /// It gives a `float` for a negative exponent.
+    Pow,
 }
 
 /// An operation of a machine integer, with the instruction of WASM that
@@ -2108,7 +2104,6 @@ impl Expr {
             | Expr::IntGcd { .. }
             | Expr::IntLcm { .. }
             | Expr::IntChoose { .. }
-            | Expr::IntPow { .. }
             | Expr::MulMod { .. }
             | Expr::IntRound { .. }
             | Expr::FloatAsInt { .. }
@@ -2199,7 +2194,7 @@ impl Expr {
             Expr::Closure { ty, .. } => Rep::Func(*ty),
             Expr::IntegerArith { op, .. } => match op {
                 IntegerOp::Arith(_) => Rep::Integer,
-                IntegerOp::Bits(_) => Rep::Uniform,
+                IntegerOp::Bits(_) | IntegerOp::Pow => Rep::Uniform,
             },
             Expr::ChainLeft(rep) | Expr::ChainRight(rep) | Expr::LogicLeft(rep) => *rep,
             Expr::Logic { value, .. } => value.rep(),
@@ -2521,11 +2516,6 @@ impl Expr {
             }
             | Expr::Ldexp {
                 x: left, i: right, ..
-            }
-            | Expr::IntPow {
-                base: left,
-                exp: right,
-                ..
             }
             | Expr::IntChoose {
                 n: left, k: right, ..

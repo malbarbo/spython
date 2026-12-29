@@ -242,11 +242,6 @@ impl Lowering<'_, '_> {
                 Some(Expr::ReadStdin(self.site(call.range())))
             }
             "memory_byte" => arg().map(Expr::MemoryByte),
-            "natural_power" => arg().zip(arg()).map(|(base, exp)| Expr::IntPow {
-                base,
-                exp,
-                site: self.site(call.range()),
-            }),
             "mul_mod" => {
                 let (a, b, m) = (arg(), arg(), arg());
                 a.zip(b).zip(m).map(|((a, b), m)| Expr::MulMod { a, b, m })

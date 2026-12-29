@@ -14,11 +14,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("abc", Rejected, "unavailable-module"),
     ("abc_abstract", Rejected, "unavailable-module"),
     ("assert_never", Unsupported, "this statement"),
-    (
-        "big_int",
-        PastLimit,
-        "the result of ** does not fit in an int, which goes from -1073741824 to 1073741823",
-    ),
     ("callable", Rejected, "dynamic-type"),
     ("callable_ellipsis", Rejected, "dynamic-type"),
     ("cast", Rejected, "unchecked-code"),
@@ -262,11 +257,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
         "percent_getitem_object",
         Unsupported,
         "% with an object that has __getitem__",
-    ),
-    (
-        "pow_big_l0",
-        PastLimit,
-        "the result of ** does not fit in an int, which goes from -1073741824 to 1073741823",
     ),
     ("print_func", Unsupported, "print of a function"),
     (

@@ -135,6 +135,10 @@ def i64_shr_u(x, k):
     return I64(_i64(x).bits >> _count64(k))
 
 
+def mul_mod(a, b, m):
+    return type(a)(int(a) * int(b) % int(m))
+
+
 def kind_of(x):
     """A `BigInt` is an `int` in the compiled program."""
     if type(x).__name__ == "BigInt":
@@ -266,7 +270,7 @@ def is_numeric(c):
 
 
 # The other intrinsics that `str.py` and `int.py` import, which the regular expressions do not call.
-Number = decimal_value = mul_mod = natural_power = None
+decimal_value = None
 fold_at = is_case_ignorable = is_cased = None
 is_lowercase = is_printable = is_uppercase = is_xid_continue = is_xid_start = None
 member_repr = plain = title_at = None

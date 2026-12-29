@@ -211,9 +211,6 @@ def is_case_ignorable(code_point: int) -> bool:
     """Returns `True` if the code point has the property `Case_Ignorable` of Unicode,
     `False` otherwise."""
 
-def natural_power(base: int, exp: int) -> int:
-    """`base ** exp` for an `exp` that is not negative. A power outside 31 bits stops the program."""
-
 def mul_mod(a: int, b: int, m: int) -> int:
     """`a * b % m` for an `m` that is not 0, without a product outside 31 bits."""
 

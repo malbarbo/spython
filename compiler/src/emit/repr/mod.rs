@@ -1175,12 +1175,6 @@ impl Reprs {
         self.int.lcm_end(m, f, &mut self.str, &self.exc);
     }
 
-    /// Pops an `int` and an exponent that is not negative, and pushes the
-    /// power.
-    pub fn int_pow(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        self.int.pow(m, f, &mut self.str, &self.exc);
-    }
-
     /// Pops `a`, `b` and `m`, three `int`s with an `m` that is not 0, and
     /// pushes `a * b % m`.
     pub fn int_mul_mod(&self, f: &mut FuncState) {

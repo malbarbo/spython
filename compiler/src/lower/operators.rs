@@ -7,7 +7,7 @@ use ty_python_semantic::HasType;
 
 use super::build::{read, read_held, widen};
 use super::intrinsics::{machine_binary, machine_compare};
-use super::number::{before_integer, number_as_float, number_as_int, number_as_integer};
+use super::number::{before_integer, number_as_float, number_as_integer};
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape};
 use super::special::order_methods;
@@ -797,7 +797,7 @@ impl<'a> Lowering<'a, '_> {
             });
         }
         if op == ast::Operator::Pow && !floats {
-            return self.int_power(node, (left, left_node), (right, right_node));
+            return self.int_power(node, left, (right, right_node));
         }
         if op == ast::Operator::Pow && floats {
             return Ok(Expr::FloatPow {
@@ -943,7 +943,7 @@ impl<'a> Lowering<'a, '_> {
     fn int_power(
         &self,
         node: &impl Ranged,
-        (left, left_node): (Expr, &impl Ranged),
+        left: Expr,
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
         // The sign of the exponent, when its type tells it.
@@ -962,23 +962,16 @@ impl<'a> Lowering<'a, '_> {
             }
             shape => shape.as_ref().and_then(sign),
         };
-        if negative == Some(true) {
-            return Ok(Expr::FloatPow {
-                left: Box::new(number_as_float(left, left_node)?),
-                right: Box::new(number_as_float(right, right_node)?),
-                site: self.site(node.range()),
-            });
-        }
-        let base = number_as_int(left, left_node)?;
-        let exp = self.int_value(right, right_node)?;
-        if negative == Some(false) {
-            return Ok(Expr::IntPow {
-                base: Box::new(base),
-                exp: Box::new(exp),
-                site: self.site(node.range()),
-            });
-        }
-        self.prelude_call(node, ("int", "power"), vec![base, exp])
+        let value = self.integer_arith(node, IntegerOp::Pow, left, right)?;
+        let rep = match negative {
+            Some(true) => Rep::Float,
+            Some(false) => Rep::Integer,
+            None => return Ok(value),
+        };
+        Ok(Expr::Narrow {
+            value: Box::new(value),
+            rep,
+        })
     }
 
     pub(super) fn unary(&self, u: &ast::ExprUnaryOp) -> Result<Expr, Error> {
@@ -1112,6 +1105,7 @@ fn slow_function(op: IntegerOp) -> &'static str {
             BitOp::Or => "bit_or",
             BitOp::Xor => "bit_xor",
         },
+        IntegerOp::Pow => "power",
     }
 }
 

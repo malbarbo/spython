@@ -382,6 +382,24 @@ Each step is a commit or a few, with its tests against CPython.
    large modulus. The bases 0, 1 and -1 take any exponent, as `(-1)**(2**70)`.
    A negative exponent goes by `float`, so `(2**2000)**-1` and `1**-(2**2000)`
    are "int too large to convert to float".
+
+   As landed: `**` has a fast function, as `+`, for a power that fits in 31
+   bits, and `IntPow` leaves the IR. The slow one takes the factor of 2 out of
+   the base and shifts the power of the rest, so `2 ** n` is a shift. `pow` with
+   a modulus keeps `mul_mod` for three `int`s of 31 bits. The `float` of an
+   `int` of any size, `big_float`, comes here, and step 6 gives it to the other
+   operators. An exponent from 2^30 up is a `MemoryError` for an odd factor
+   other than 1 and -1, since the result has more than 2^30 bits and its
+   products would not end here.
+
+   Measured on 2026-12-28 as in step 3, against 7a896650, the least of 9 runs
+   on a busy machine. No program of the corpus has a `**` of two `int`s.
+
+   | Program | before | after |
+   | --- | --- | --- |
+   | `s = (s + (i & 1023) ** 2) % 1048576`, 3 * 10^7 iterations | 382 ms | 396 ms |
+   | `pow(i, 65537, 1000003) + (i & 7) ** 9` in the sum, 3 * 10^6 iterations | 573 ms | 543 ms |
+   | the corpus, 80 files | 1697593 bytes | 1697593 bytes |
 6. **The conversions with `float` and `str`.** `int(x)`, `round(x)`,
    `math.floor`, `ceil` and `trunc` of a `float` are exact, and the
    `OverflowError` of spython goes away. `float(n)` rounds to the nearest, a tie

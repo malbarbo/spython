@@ -3,7 +3,8 @@
 use wasm_encoder::{AbstractHeapType, BlockType, HeapType, ValType};
 
 use super::UNIFORM;
-use crate::emit::module::{FuncIdx, FuncState, LocalIdx, ModuleState};
+use super::int::against_the_range;
+use crate::emit::module::{FuncIdx, FuncState, Label, LocalIdx, ModuleState};
 use crate::ir::{ArithOp, BitOp, IntegerOp};
 
 const I31: HeapType = HeapType::Abstract {
@@ -14,7 +15,7 @@ const I31: HeapType = HeapType::Abstract {
 /// Defines the function of `op` on two uniform values. Two `int`s of 31
 /// bits whose result fits in 31 bits need no call, and any other two go to
 /// `slow`, as does a divisor of 0 or a negative count, for which `slow`
-/// raises.
+/// raises, and a negative exponent, for which it gives a `float`.
 pub(super) fn add_arith(m: &mut ModuleState, op: IntegerOp, slow: FuncIdx) -> FuncIdx {
     let ty = m.func_type(&[UNIFORM, UNIFORM], &[UNIFORM]);
     let mut f = FuncState::new(2);
@@ -22,7 +23,7 @@ pub(super) fn add_arith(m: &mut ModuleState, op: IntegerOp, slow: FuncIdx) -> Fu
     let small = f.temp(ValType::I32);
     f.ins().local_get(a).ref_test(I31);
     f.ins().local_get(b).ref_test(I31).i32_and();
-    f.if_(BlockType::Empty);
+    let fast = f.if_(BlockType::Empty);
     match op {
         // The result of two `int`s of 31 bits fits in 32 bits.
         IntegerOp::Arith(ArithOp::Add) => {
@@ -133,8 +134,17 @@ pub(super) fn add_arith(m: &mut ModuleState, op: IntegerOp, slow: FuncIdx) -> Fu
                 BitOp::Xor => f.ins().i32_xor(),
             };
         }
+        IntegerOp::Pow => {
+            unbox(&mut f, b);
+            f.ins().i32_const(0).i32_ge_s();
+            f.if_(BlockType::Empty);
+            push_power(&mut f, a, b, fast);
+        }
     }
-    if matches!(op, IntegerOp::Arith(ArithOp::RShift) | IntegerOp::Bits(_)) {
+    if matches!(
+        op,
+        IntegerOp::Arith(ArithOp::RShift) | IntegerOp::Bits(_) | IntegerOp::Pow
+    ) {
         // The result always fits in 31 bits.
         f.ins().ref_i31().return_();
     } else {
@@ -158,12 +168,59 @@ pub(super) fn add_arith(m: &mut ModuleState, op: IntegerOp, slow: FuncIdx) -> Fu
     m.add_func(ty, f.finish())
 }
 
+/// Pushes `a ** b` of two `int`s of 31 bits, as an `i32`, with a `b` that is
+/// not negative, by squares. The square of the base is a factor of the
+/// power when a bit of the exponent is left, and the base is not -1, 0 or 1
+/// when the square grows. So a square or a product outside 31 bits means a
+/// power outside them, which leaves the block `fast`.
+fn push_power(f: &mut FuncState, a: LocalIdx, b: LocalIdx, fast: Label) {
+    let (power, base) = (f.temp(ValType::I64), f.temp(ValType::I64));
+    let exp = f.temp(ValType::I32);
+    let multiply = |f: &mut FuncState, value: LocalIdx| {
+        f.ins()
+            .local_get(value)
+            .local_get(base)
+            .i64_mul()
+            .local_tee(value);
+        against_the_range(&mut f.ins());
+        f.ins().i64_ge_u();
+        f.br_if(fast);
+    };
+    f.ins().i64_const(1).local_set(power);
+    unbox(f, a);
+    f.ins().i64_extend_i32_s().local_set(base);
+    unbox(f, b);
+    f.ins().local_set(exp);
+    let done = f.block(BlockType::Empty);
+    let again = f.loop_(BlockType::Empty);
+    f.ins().local_get(exp).i32_const(1).i32_and();
+    f.if_(BlockType::Empty);
+    multiply(f, power);
+    f.end();
+    f.ins()
+        .local_get(exp)
+        .i32_const(1)
+        .i32_shr_u()
+        .local_tee(exp)
+        .i32_eqz();
+    f.br_if(done);
+    multiply(f, base);
+    f.br(again);
+    f.end();
+    f.end();
+    f.ins().local_get(power).i32_wrap_i64();
+    f.free(exp);
+    f.free(base);
+    f.free(power);
+}
+
 /// The number of tests of the operands or of the result that hold the fast
 /// code of `op`.
 fn guards(op: IntegerOp) -> usize {
     match op {
         IntegerOp::Arith(ArithOp::Add | ArithOp::Sub) | IntegerOp::Bits(_) => 0,
-        IntegerOp::Arith(ArithOp::Mul | ArithOp::FloorDiv | ArithOp::Mod | ArithOp::RShift) => 1,
+        IntegerOp::Arith(ArithOp::Mul | ArithOp::FloorDiv | ArithOp::Mod | ArithOp::RShift)
+        | IntegerOp::Pow => 1,
         IntegerOp::Arith(ArithOp::LShift) => 2,
     }
 }
