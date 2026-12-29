@@ -550,7 +550,7 @@ impl Lowering<'_, '_> {
             _ => None,
         };
         let Some(index) = known else {
-            let index = self.int_operand(&sub.slice)?;
+            let index = self.small_value(self.expr(&sub.slice)?, &*sub.slice, "index")?;
             return self.tuple_index(sub, class, value, index, site);
         };
         let mut stmts = Vec::new();

@@ -10,6 +10,7 @@ use ty_python_semantic::HasType;
 
 use super::build::{generated_call, read, switch_with, widen};
 use super::prelude::arg_values;
+use super::shapes::ClassId as CheckerClass;
 use super::shapes::{Shape, expr_shape};
 use super::subscript::index_nodes;
 use super::{Error, Lowering, unsupported};
@@ -362,8 +363,66 @@ impl Lowering<'_, '_> {
                 value: Box::new(lowered),
                 rep: Rep::Integer,
             }),
+            Rep::Uniform if let Some(protocol) = self.index_protocol(operand) => {
+                let value = (lowered, Rep::Integer);
+                let method = (&protocol, "__index__");
+                self.protocol_unary(&operand.range(), method, value, |this, range, value| {
+                    if this.indexes(value.rep()) {
+                        let site = this.conversion_site(range);
+                        return Ok((this.number_of(value, &["__index__"], Rep::Integer, site))
+                            .expect("a class with __index__"));
+                    }
+                    match value.rep() {
+                        Rep::Integer => Ok(value),
+                        _ => number_as_int(value, range).map(|int| this.as_integer(int)),
+                    }
+                })
+            }
             _ => self.int_value(lowered, operand),
         }
+    }
+
+    /// The protocol that the checker gives `operand`, when it declares
+    /// `__index__`.
+    fn index_protocol(&self, operand: &impl HasType) -> Option<CheckerClass> {
+        self.protocol_of(operand)
+            .filter(|protocol| self.declares(protocol, "__index__"))
+    }
+
+    /// `lowered`, the value of `operand`, as the `int` of 31 bits that the
+    /// function `name` of the module `sizes` of the prelude gives for an
+    /// `int` of any size, which raises for one outside the type of C. The
+    /// function of an object with `__index__` takes the object too, since
+    /// the message may have the name of its class.
+    pub(super) fn small_value(
+        &self,
+        lowered: Expr,
+        operand: &(impl HasType + Ranged),
+        name: &str,
+    ) -> Result<Expr, Error> {
+        if self.in_prelude() {
+            return self.int_value(lowered, operand);
+        }
+        let site = self.conversion_site(operand);
+        let is_object = self.indexes(lowered.rep())
+            || lowered.rep() == Rep::Uniform
+                && !self.is_int_only(operand)
+                && self.index_protocol(operand).is_some();
+        if is_object {
+            let mut stmts = Vec::new();
+            let object = self.hold(&mut stmts, lowered);
+            let int = self.integer_value(read(object), operand)?;
+            let args = vec![self.uniform(int), self.uniform(read(object))];
+            let name = format!("{name}_by");
+            let small = self.prelude_call_exact_at(("sizes", &name), args, site)?;
+            return Ok(Expr::block(stmts, small));
+        }
+        let int = self.integer_value(lowered, operand)?;
+        if int.rep() == Rep::Int {
+            return Ok(int);
+        }
+        let args = vec![self.uniform(before_integer(int))];
+        self.prelude_call_exact_at(("sizes", name), args, site)
     }
 
     /// `number`, an `int`, a `bool` or a `float`, as a `float`. An `int`
@@ -446,8 +505,7 @@ impl Lowering<'_, '_> {
             });
         }
         if lowered.rep() == Rep::Uniform
-            && let Some(protocol) = self.protocol_of(operand)
-            && self.declares(&protocol, "__index__")
+            && let Some(protocol) = self.index_protocol(operand)
         {
             let value = (lowered, Rep::Int);
             return self.protocol_unary(

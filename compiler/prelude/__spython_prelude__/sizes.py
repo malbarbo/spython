@@ -1,0 +1,60 @@
+"""An `int` of the program as a size, an index or another number of C, for the builtins that need a
+small one. No length reaches the limits of 31 bits, so an `int` outside them stands for the nearest
+one, and one outside the C type raises the error of CPython."""
+
+from typing import NoReturn
+
+from __spython_prelude__.big import BigInt, Integer, bit_count
+from __spython_prelude__.intrinsics import (
+    Array,
+    array_get,
+    array_len,
+    as_int,
+    type_name,
+)
+
+
+def near(n: BigInt) -> int:
+    """The limit of 31 bits on the side of `n`."""
+    if n.negative:
+        return -1073741824
+    return 1073741823
+
+
+def fits(n: BigInt, bits: int) -> bool:
+    """Returns `True` if `n` fits in a number of C with a sign and `bits` bits more, `False`
+    otherwise."""
+    count = bit_count(n.digits)
+    return count <= bits or (count == bits + 1 and n.negative and is_power(n.digits))
+
+
+def is_power(digits: Array[int]) -> bool:
+    """Returns `True` if the number of `digits` is a power of 2, `False` otherwise."""
+    last = array_len(digits) - 1
+    top = array_get(digits, last)
+    if top & (top - 1) != 0:
+        return False
+    for i in range(last):
+        if array_get(digits, i) != 0:
+            return False
+    return True
+
+
+def index(n: Integer) -> int:
+    """`n`, the index of a subscript."""
+    if isinstance(n, BigInt):
+        if not fits(n, 63):
+            index_error("int")
+        return near(n)
+    return as_int(n)
+
+
+def index_by(n: Integer, x: object) -> int:
+    """`index` of the `n` that the `__index__` of `x` gave."""
+    if isinstance(n, BigInt) and not fits(n, 63):
+        index_error(type_name(x))
+    return index(n)
+
+
+def index_error(name: str) -> NoReturn:
+    raise IndexError("cannot fit '" + name + "' into an index-sized integer")

@@ -766,7 +766,7 @@ impl Lowering<'_, '_> {
         if object.rep() == Rep::Str {
             return Some(Expr::Index {
                 value: Box::new(object),
-                index: Box::new(self.as_small(index)),
+                index: Box::new(self.small_index(index)),
                 site: Site::Caller,
             });
         }
@@ -774,9 +774,20 @@ impl Lowering<'_, '_> {
         // An index of a `range` may have any size.
         let index = match self.is_prelude_class(class, PreludeClass::Range) {
             true => self.uniform(index),
-            false => self.as_small(index),
+            false => self.small_index(index),
         };
         self.try_own_call(class, "__getitem__", object, vec![index])
+    }
+
+    /// `index`, the key of a subscript, as one of 31 bits when it is an
+    /// `int`.
+    fn small_index(&self, index: Expr) -> Expr {
+        if index.rep() != Rep::Integer {
+            return index;
+        }
+        let args = vec![self.uniform(index)];
+        self.prelude_call_exact_at(("sizes", "index"), args, Site::Caller)
+            .expect("a function of the prelude")
     }
 
     /// The slice of `object`, a `str` or an object of a sequence, by the

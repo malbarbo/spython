@@ -190,16 +190,16 @@ impl<'a> Lowering<'a, '_> {
             };
         }
         if self.any_tuple_or_none(value.rep()).is_some() {
-            let index = self.int_operand(&sub.slice)?;
+            let index = self.expr(&sub.slice)?;
             return self.special_getitem(sub, value, index);
         }
         if value.rep().class().is_some() {
             let is_range = (value.rep().class())
                 .is_some_and(|class| self.is_prelude_class(class, PreludeClass::Range));
-            let index = match self.list_only(value.rep()) {
-                Some(_) => self.int_operand(&sub.slice)?,
-                None if is_range => self.integer_value(self.expr(&sub.slice)?, &*sub.slice)?,
-                None => self.expr(&sub.slice)?,
+            let index = self.expr(&sub.slice)?;
+            let index = match is_range {
+                true => self.integer_value(index, &*sub.slice)?,
+                false => index,
             };
             let item = self.special_getitem(sub, value, index)?;
             return self.narrowed_place(expr, item, "the item", sub.range());
@@ -250,7 +250,7 @@ impl<'a> Lowering<'a, '_> {
                 site: self.site(sub.range()),
             });
         }
-        let index = self.int_operand(&sub.slice)?;
+        let index = self.small_value(self.expr(&sub.slice)?, &*sub.slice, "index")?;
         Ok(Expr::Index {
             value: Box::new(value),
             index: Box::new(index),
@@ -329,17 +329,15 @@ impl<'a> Lowering<'a, '_> {
         if !deletes {
             return Err(unsupported(target, "a del of this target"));
         }
-        let index = self.item_index(&object, target)?;
+        let index = self.expr(&target.slice)?;
         self.special_delitem(target, object, index).map(Stmt::Expr)
     }
 
-    /// The index of `target`, an item of `container`. A list takes an
-    /// `int`, and the call of its method converts an object with
-    /// `__index__` itself.
-    fn item_index(&self, container: &Expr, target: &ast::ExprSubscript) -> Result<Expr, Error> {
-        let index = self.expr(&target.slice)?;
-        if self.list_only(container.rep()).is_some() && !self.indexes(index.rep()) {
-            return self.int_value(index, &*target.slice);
+    /// `index`, the value of `node`, as the index of an item of `container`.
+    /// A list and a tuple of any length take an `int` of 31 bits.
+    fn item_index(&self, container: Rep, index: Expr, node: &ast::Expr) -> Result<Expr, Error> {
+        if self.list_only(container).is_some() || self.any_tuple_or_none(container).is_some() {
+            return self.small_value(index, node, "index");
         }
         Ok(index)
     }
@@ -460,7 +458,7 @@ impl<'a> Lowering<'a, '_> {
             if let ast::Expr::Slice(slice) = &*target.slice {
                 return self.augmented_slice(a, target, slice, container);
             }
-            let index = self.item_index(&container, target)?;
+            let index = self.expr(&target.slice)?;
             let mut stmts = Vec::new();
             let container = self.hold(&mut stmts, container);
             let index = self.hold(&mut stmts, index);
@@ -546,6 +544,7 @@ impl<'a> Lowering<'a, '_> {
         object: Expr,
         index: Expr,
     ) -> Result<Expr, Error> {
+        let index = self.item_index(object.rep(), index, &sub.slice)?;
         let ints = [false, self.is_int_only(&*sub.slice)];
         self.call_special(sub, "__getitem__", vec![object, index], (&[0, 1], &ints))
     }
@@ -558,6 +557,7 @@ impl<'a> Lowering<'a, '_> {
         object: Expr,
         index: Expr,
     ) -> Result<Expr, Error> {
+        let index = self.item_index(object.rep(), index, &target.slice)?;
         let ints = [false, self.is_int_only(&*target.slice)];
         self.call_special(target, "__delitem__", vec![object, index], (&[0, 1], &ints))
     }
@@ -572,6 +572,7 @@ impl<'a> Lowering<'a, '_> {
         object: Expr,
         index: Expr,
     ) -> Result<Expr, Error> {
+        let index = self.item_index(object.rep(), index, &target.slice)?;
         let ints = [false, false, self.is_int_only(&*target.slice)];
         self.call_special(
             target,

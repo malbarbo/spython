@@ -1096,3 +1096,112 @@ fn an_argument_of_a_method_may_be_a_limit_of_31_bits() {
             "},
     );
 }
+
+/// The integers around the limits of 31 bits, of the C `int` and of
+/// `Py_ssize_t`, for the tests of an argument of any size.
+const LIMITS: &str = indoc! {"
+    LIMITS: list[int] = [
+        2**30 - 1, 2**30, -(2**30), -(2**30) - 1,
+        2**31 - 1, 2**31, -(2**31), -(2**31) - 1,
+        2**63 - 1, 2**63, -(2**63), -(2**63) - 1, 2**70, -(2**70), 3 * 2**62, 2**64 + 1,
+    ]
+
+
+    class N:
+        def __init__(self, n: int) -> None:
+            self.n = n
+
+        def __index__(self) -> int:
+            return self.n
+
+        def tag(self) -> None:
+            pass
+
+
+    def show(name: str, f: Callable[[], object]) -> None:
+        try:
+            print(name, repr(f()))
+        except (ArithmeticError, LookupError, MemoryError, TypeError, ValueError) as e:
+            print(name, type(e).__name__, e)
+
+
+"};
+
+/// Runs `program` after [`LIMITS`], whose names it takes, as
+/// [`same_as_cpython`].
+fn same_at_the_limits(name: &str, imports: &str, program: &str) {
+    same_as_cpython(name, &format!("{imports}\n\n{LIMITS}{program}"));
+}
+
+#[test]
+fn a_subscript_takes_an_index_of_any_size() {
+    same_at_the_limits(
+        "a_subscript_takes_an_index_of_any_size",
+        "from typing import Callable, Protocol, Sequence",
+        indoc! {"
+            class Index(Protocol):
+                def __index__(self) -> int: ...
+
+                def tag(self) -> None: ...
+
+            def of_protocol(xs: list[int], s: str, i: Index, first: bool) -> object:
+                return xs[i] if first else s[i]
+
+            def of_sequence(xs: Sequence[object], i: int) -> object:
+                return xs[i]
+
+            def assign(xs: list[int], n: int) -> None:
+                xs[n] = 9
+
+            def assign_by(xs: list[int], n: int) -> None:
+                xs[N(n)] = 9
+
+            def augment(xs: list[int], n: int) -> None:
+                xs[n] += 9
+
+            def augment_by(xs: list[int], n: int) -> None:
+                xs[N(n)] += 9
+
+            def delete(xs: list[int], n: int) -> None:
+                del xs[n]
+
+            def delete_by(xs: list[int], n: int) -> None:
+                del xs[N(n)]
+
+            def value() -> int:
+                print('value')
+                return 1
+
+            def assign_value(xs: list[int], n: int) -> None:
+                xs[n] = value()
+
+            xs = [1, 2, 3]
+            t = tuple(xs)
+            for n in LIMITS + [1, -1]:
+                print(n)
+                show('str', lambda: 'abc'[n])
+                show('list', lambda: xs[n])
+                show('tuple', lambda: t[n])
+                show('pair', lambda: (1, 2)[n])
+                show('str by', lambda: 'abc'[N(n)])
+                show('list by', lambda: xs[N(n)])
+                show('tuple by', lambda: t[N(n)])
+                show('pair by', lambda: (1, 2)[N(n)])
+                show('protocol', lambda: of_protocol(xs, 'abc', N(n), True))
+                show('protocol', lambda: of_protocol(xs, 'abc', N(n), False))
+                show('sequence', lambda: of_sequence(xs, n))
+                show('sequence', lambda: of_sequence('abc', n))
+                show('sequence', lambda: of_sequence(t, n))
+                show('sequence', lambda: of_sequence((1, 2), n))
+                show('assign', lambda: assign(xs, n))
+                show('assign by', lambda: assign_by(xs, n))
+                show('assign value', lambda: assign_value(xs, n))
+                show('augment', lambda: augment(xs, n))
+                show('augment by', lambda: augment_by(xs, n))
+                show('delete', lambda: delete(xs + xs, n))
+                show('delete by', lambda: delete_by(xs + xs, n))
+            print(xs, 'abc'[True], xs[False], t[True])
+            print(xs[2**70])
+            "},
+    );
+}

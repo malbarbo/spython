@@ -45,6 +45,7 @@ pub const FILES: &[(&str, &str)] = &[
     module!("re_parser.py"),
     module!("sequence.py"),
     module!("set.py"),
+    module!("sizes.py"),
     module!("slices.py"),
     module!("sort.py"),
     module!("str.py"),
