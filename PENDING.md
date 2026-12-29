@@ -433,6 +433,11 @@ standard library meets it, or after plan 014.
   the classes that `may_reach` leaves out, so a wrong answer there is a trap. A
   limit with the type of the value, as the end of `protocol_body` has, would say
   what happened, for more bytes.
+- A loop with `xs[n] = xs[n] + 1` and `xs = xs * 2`, for an `xs` whose type is
+  inferred, is refused with "this operator on a union". The type of `xs[n]`
+  that the compiler asks for is `int | Unknown | Divergent`, of a cycle of ty,
+  where `reveal_type` says `int`. With `xs: list[int]` the program runs. The fix
+  goes in the fork.
 - `flags` of a `re.Pattern` stops the program for flags outside 31 bits, as in
   `re.compile("a", 2**30).flags`. The checker takes the type of the property
   from `re.py` of the prelude, where an `int` of any size is `Integer`. A
