@@ -4,7 +4,6 @@
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
-use super::big_int::IntValue;
 use super::build::{generated_call, param, quiet_call, read, widen};
 use super::class::KindData;
 use super::class::enum_members::{Boundary, OWN, VALUE};
@@ -13,6 +12,7 @@ use super::shapes::{ClassId as CheckerClass, Shape, expr_shape};
 use super::{Error, Lowering, unsupported};
 use crate::cpython::Class;
 use crate::cpython::enums::{INIT_FRAMES, UNIQUE_FRAME};
+use crate::int_value::IntValue;
 use crate::ir::{BitOp, ClassId, Expr, FuncId, Literal, LogicOp, Place, Rep, Site, Stmt};
 
 impl<'a, 'db> Lowering<'a, 'db> {

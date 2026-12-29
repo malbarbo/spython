@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::cpython::Class;
+use crate::int_value::IntValue;
 
 /// The text of the stop of a program that writes a function, which CPython
 /// writes with its address.
@@ -1902,9 +1903,8 @@ pub(crate) struct BigLiteral {
     pub class: ClassId,
     /// The type of the digits.
     pub array: ArrayId,
-    pub value: i64,
-    /// As the class has them, at most [`BIG_LITERAL_MAX`].
-    pub digits: Vec<u32>,
+    /// It has at most [`BIG_LITERAL_MAX`] digits.
+    pub value: IntValue,
 }
 
 /// A literal that a field of a member of an `Enum` holds.

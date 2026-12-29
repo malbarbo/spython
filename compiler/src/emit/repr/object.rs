@@ -184,12 +184,13 @@ impl Reprs {
                 self.uniform.box_int(ins);
             }
             Literal::BigInt(value) => {
+                let (number, digits) = value.value.fields();
                 self.header(ins, Some(value.class));
-                ins.i64_const(value.value);
-                for digit in &value.digits {
+                ins.i64_const(number);
+                for digit in digits {
                     ins.i32_const(digit.cast_signed());
                 }
-                let count = u32::try_from(value.digits.len()).expect("a limit of the digits");
+                let count = u32::try_from(digits.len()).expect("a limit of the digits");
                 ins.array_new_fixed(self.array_type(value.array), count);
                 ins.struct_new(self.layout.exact(value.class));
             }

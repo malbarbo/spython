@@ -7,11 +7,11 @@ use ty_python_semantic::types::KnownClass;
 use super::form::is_filler;
 use super::{Classes, Declared, Field, Kind, Method};
 use crate::Error;
+use crate::int_value::IntValue;
 use crate::ir::{BIG_LITERAL_MAX, ClassId, Expr, Literal, Number, Place, Rep};
 pub(in crate::lower) use crate::ir::{
     MEMBER_NAME as NAME, MEMBER_OWN as OWN, MEMBER_VALUE as VALUE,
 };
-use crate::lower::big_int::IntValue;
 use crate::lower::expr::is_literal;
 use crate::lower::init::enum_init_unset;
 use crate::lower::shapes::{ClassId as CheckerClass, ClassInfo, Shape, expr_shape};
@@ -372,7 +372,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             } => {
                 let literal = self.literal_in(var).expect("the global of a large int");
                 return Some(literal).filter(|literal| match literal {
-                    Literal::BigInt(value) => value.digits.len() <= BIG_LITERAL_MAX,
+                    Literal::BigInt(value) => value.value.fields().1.len() <= BIG_LITERAL_MAX,
                     _ => true,
                 });
             }

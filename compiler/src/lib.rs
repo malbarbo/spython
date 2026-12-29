@@ -18,6 +18,7 @@
 
 mod cpython;
 mod emit;
+mod int_value;
 mod ir;
 mod live;
 mod lower;
