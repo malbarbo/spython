@@ -313,17 +313,17 @@ fn python_command(file: &Path) -> Command {
     command
 }
 
-/// Runs the script `tests/re/<script>` in CPython over the Python of the
+/// Runs the script `tests/prelude/<script>` in CPython over the Python of the
 /// prelude, with a directory of its own for the test `name`, and asserts
 /// that the script passes.
-fn re_script_passes(name: &str, script: &str) {
+fn prelude_script_passes(name: &str, script: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let work = path(name, "dir");
     std::fs::create_dir_all(&work).expect("the directory of the package");
     let mut command = cpython_command();
     command
         .arg("-I")
-        .arg(dir.join("tests/re").join(script))
+        .arg(dir.join("tests/prelude").join(script))
         .arg(dir.join("prelude/__spython_prelude__"))
         .arg(&work);
     let output = python_output(command);

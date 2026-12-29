@@ -381,7 +381,7 @@ Each step is a commit or a few, with its tests against CPython.
 ## Tests
 
 - `big.py` is Python, so a test runs its functions in CPython, with the
-  intrinsics of `compiler/tests/re/intrinsics.py` as a model, on random
+  intrinsics of `compiler/tests/prelude/intrinsics.py` as a model, on random
   numbers against the `int` of CPython. It is quick and covers the division.
 - Each step has programs in `compiler/tests/run/` that run in V8 and in
   CPython, with a table of numbers around 2^15, 2^30, 2^31, 2^53, 2^62, 2^63,

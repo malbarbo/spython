@@ -534,7 +534,7 @@ fn a_stop_in_the_compile_of_a_pattern_has_the_frames_of_cpython() {
     );
 }
 
-/// The program of `tests/re/fuzz_program.py` with 300 patterns, or with the
+/// The program of `tests/prelude/fuzz_program.py` with 300 patterns, or with the
 /// count that `RE_PROGRAM_PATTERNS` gives.
 #[test]
 fn the_compiled_engine_matches_random_patterns_as_cpython() {
@@ -547,7 +547,7 @@ fn the_compiled_engine_matches_random_patterns_as_cpython() {
     let mut command = cpython_command();
     command
         .arg("-I")
-        .arg(dir.join("tests/re/fuzz_program.py"))
+        .arg(dir.join("tests/prelude/fuzz_program.py"))
         .arg(dir.join("prelude/__spython_prelude__"))
         .arg(&work)
         .arg(&program)

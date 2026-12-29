@@ -11,14 +11,14 @@ extra-paths = ["compiler/prelude", "lib"]
 include = [
     "lib",
     "compiler/prelude/__spython_prelude__",
-    "compiler/tests/re",
+    "compiler/tests/prelude",
     "engine/src",
     "scripts",
     "examples",
 ]
 
 [[overrides]]
-# The scripts of compiler/tests/re compare the re of the prelude with the
+# The scripts of compiler/tests/prelude compare the re of the prelude with the
 # internals of the re of CPython, which have no types in typeshed.
-include = ["compiler/tests/re/**"]
+include = ["compiler/tests/prelude/**"]
 analysis = { allowed-unresolved-imports = ["_sre", "re._compiler", "re._parser"] }
