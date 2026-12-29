@@ -492,6 +492,21 @@ Each step is a commit or a few, with its tests against CPython.
    `x`, `o` and `b`. `format(n, 'c')` is "%c arg not in range(0x110000)" inside
    64 bits and "Python int too large to convert to C long" outside, where `%c`
    has the first message alone. `'%d' % 1e30` is exact.
+
+   As landed: `integer_in_base` of `builtins.py` writes the digits of `bin`,
+   `oct` and `hex`, and of the same types of `format` and `%`. The check of a
+   big number of `test_html.py` is back. A member of an `IntEnum` with a large
+   value waits for step 11.
+
+   Measured on 2026-12-29 as in step 3, against c6d78495, the least of 13 runs
+   on a busy machine, where two measures of a program differ by up to 20%:
+
+   | Program | before | after |
+   | --- | --- | --- |
+   | `n += len(f'{i:8d}')`, 2 * 10^6 iterations | 1250 ms | 1030 ms |
+   | `n += len('%05d' % i)`, 2 * 10^6 iterations | 1000 ms | 1030 ms |
+   | `n += len(hex(i))`, 3 * 10^6 iterations | 1150 ms | 1200 ms |
+   | the corpus, 80 files | 1790451 bytes | 1790415 bytes |
 10. **`math` and the sums**: `gcd`, `lcm`, `comb`, `perm`, `factorial`, `isqrt`,
     `prod`, `sumprod`, `sum` and the start of `enumerate`. `log`, `log2` and
     `log10` of an `int` past the range of a `float` give a number, as
@@ -521,9 +536,9 @@ Each step is a commit or a few, with its tests against CPython.
     The values of `Enum`, `IntEnum`, `Flag` and `IntFlag`, with `auto()`, have
     any size.
 12. **The end.** Each `Narrow` that still stops is found and gets its use. The
-    lines of the official tests that were out for the limit come back, as the
-    one of `test_html.py`. The docs and `PENDING.md` say what is true. The
-    text "does not fit in an int" stays only for a length.
+    lines of the official tests that were out for the limit come back. The docs
+    and `PENDING.md` say what is true. The text "does not fit in an int" stays
+    only for a length.
 
 `stat` and `json` do not come with this plan. `json` still waits for `bytes`.
 
