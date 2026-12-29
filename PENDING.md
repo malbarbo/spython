@@ -265,7 +265,10 @@ standard library meets it, or after plan 014.
   something else: with a load of 77 to 93, one run of `make test-rs` gave "deno
   run [...] a_new_type_gives_back_its_argument.wasm [...] ran for more than
   10s", and the test alone passes in 0.31 seconds. `make coverage`, whose tests
-  are slower, failed so twice with a load of 60 to 130, in 1 and in 3 tests.
+  are slower, failed so twice with a load of 60 to 130, in 1 and in 3 tests. With
+  a load of 79 to 91, `the_module_big_of_the_prelude_follows_python`, which has 60
+  seconds, and `the_tests_of_math_pass` failed so, and each one passes alone. Part
+  of these loads was a deno that each run of the tests of the CLI left alive.
 - `n ** i` with a member of an `IntEnum` or an `IntFlag` on a side is refused by
   the lint `dynamic-type`: the checker gives it `Any`, where it gives `int |
   float` for two `int`s. A parameter of the type `int` takes the member.

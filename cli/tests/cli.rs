@@ -17,6 +17,24 @@ fn spython() -> Command {
     command
 }
 
+/// Stops `child` and the deno that it runs, which goes on when `spython` alone
+/// is killed. On Unix, `child` leads a process group of its own.
+fn kill_tree(child: &mut std::process::Child) {
+    let mut kill = if cfg!(windows) {
+        let mut kill = Command::new("taskkill");
+        kill.args(["/T", "/F", "/PID", &child.id().to_string()]);
+        kill
+    } else {
+        // `kill` is a builtin of the shell, so it needs no package.
+        let mut kill = Command::new("sh");
+        kill.args(["-c", &format!("kill -KILL -{}", child.id())]);
+        kill
+    };
+    let killed = kill.output().expect("failed to run the command that kills");
+    assert!(killed.status.success(), "{killed:?}");
+    child.wait().expect("the child to end");
+}
+
 /// Normalize Windows output: strip \r and convert backslashes to forward slashes.
 fn normalize_output(s: &str) -> String {
     s.replace('\r', "").replace('\\', "/")
@@ -853,13 +871,15 @@ fn test_banner_and_function_name_come_first() {
     // what came out before it.
     use std::io::BufRead;
     let doctests = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/doctests"));
-    let mut child = spython()
+    let mut command = spython();
+    command
         .current_dir(doctests)
         .args(["test", "--level", "4", "doctest_hangs.py"])
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .expect("failed to run spython");
+        .stderr(std::process::Stdio::piped());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command.spawn().expect("failed to run spython");
     let stderr = child.stderr.take().expect("stderr is piped");
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -880,8 +900,15 @@ fn test_banner_and_function_name_come_first() {
             Err(_) => break,
         }
     }
-    let _ = child.kill();
-    let _ = child.wait();
+    kill_tree(&mut child);
+    // The pipe closes when no process has it, so the program ended too.
+    let end = loop {
+        match receiver.recv_timeout(std::time::Duration::from_secs(10)) {
+            Ok(_) => {}
+            Err(end) => break end,
+        }
+    };
+    assert_eq!(end, std::sync::mpsc::RecvTimeoutError::Disconnected);
     assert_eq!(normalize_output(&err), expected);
 }
 
