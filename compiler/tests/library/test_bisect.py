@@ -1,16 +1,38 @@
 # Lib/test/test_bisect.py of CPython 3.13.5, with the licence in compiler/library/Lib/LICENSE.txt.
 # Changes: the types of the parameters and of the empty lists, a call for each test at the end,
-# `assertRaises` is always a context, `UserList` is a class of this file, the class `A` is out of
-# its test, the tests name `bisect` and run once, since there is no version in C, `CmpErr` has a
-# `def` for each comparison and is compared with itself, `test_cmp_err` has a loop for each type of
-# result, and `test_vsBuiltinSort` inserts in a `list` alone.
+# `assertRaises` is always a context, `MAXSIZE` is the `maxsize` of `sys`, `UserList` is a class of
+# this file, the class `A` is out of its test, the tests name `bisect` and run once, since there is
+# no version in C, `CmpErr` has a `def` for each comparison and is compared with itself,
+# `test_cmp_err` has a loop for each type of result, and `test_vsBuiltinSort` inserts in a `list`
+# alone.
 # Out, by the checker: `test_insort_keynotNone`, `test_lt_returns_non_bool`, `test_non_sequence`,
-# `test_len_only`, `test_get_only` and `test_arg_parsing`. Out, by the compiler:
-# `test_large_range` and `test_large_pyrange`, with an `int` over 31 bits, and `test_listDerived`,
-# with a subclass of `list`.
+# `test_len_only`, `test_get_only`, `test_arg_parsing`, and in `test_large_pyrange` the two calls of
+# `insort`, whose list is no `MutableSequence`, with the `insert` of `Range`. Out, by the compiler:
+# `test_listDerived`, with a subclass of `list`.
 
 import bisect
 import unittest
+
+
+MAXSIZE = 2**63 - 1
+
+
+class Range(object):
+    """A trivial range()-like object."""
+    def __init__(self, start: int, stop: int) -> None:
+        self.start = start
+        self.stop = stop
+
+    def __len__(self) -> int:
+        return self.stop - self.start
+
+    def __getitem__(self, idx: int) -> int:
+        n = self.stop - self.start
+        if idx < 0:
+            idx += n
+        if idx >= n:
+            raise IndexError(idx)
+        return self.start + idx
 
 
 class UserList:
@@ -132,6 +154,24 @@ class TestBisect(unittest.TestCase):
             bisect.insort_left([1, 2, 3], 5, -1, 3)
         with self.assertRaises(ValueError):
             bisect.insort_right([1, 2, 3], 5, -1, 3)
+
+    def test_large_range(self) -> None:
+        # Issue 13496
+        n = MAXSIZE
+        data = range(n-1)
+        self.assertEqual(bisect.bisect_left(data, n-3), n-3)
+        self.assertEqual(bisect.bisect_right(data, n-3), n-2)
+        self.assertEqual(bisect.bisect_left(data, n-3, n-10, n), n-3)
+        self.assertEqual(bisect.bisect_right(data, n-3, n-10, n), n-2)
+
+    def test_large_pyrange(self) -> None:
+        # Same as above, but without C-imposed limits on range() parameters
+        n = MAXSIZE
+        data = Range(0, n-1)
+        self.assertEqual(bisect.bisect_left(data, n-3), n-3)
+        self.assertEqual(bisect.bisect_right(data, n-3), n-2)
+        self.assertEqual(bisect.bisect_left(data, n-3, n-10, n), n-3)
+        self.assertEqual(bisect.bisect_right(data, n-3, n-10, n), n-2)
 
     def test_random(self, n: int = 25) -> None:
         from random import randrange
@@ -317,26 +357,30 @@ if __name__ == "__main__":
     t2 = TestBisect()
     t2.run('TestBisect.test_negative_lo', t2.test_negative_lo)
     t3 = TestBisect()
-    t3.run('TestBisect.test_random', lambda: t3.test_random())
+    t3.run('TestBisect.test_large_range', t3.test_large_range)
     t4 = TestBisect()
-    t4.run('TestBisect.test_optionalSlicing', t4.test_optionalSlicing)
+    t4.run('TestBisect.test_large_pyrange', t4.test_large_pyrange)
     t5 = TestBisect()
-    t5.run('TestBisect.test_backcompatibility', t5.test_backcompatibility)
+    t5.run('TestBisect.test_random', lambda: t5.test_random())
     t6 = TestBisect()
-    t6.run('TestBisect.test_keyword_args', t6.test_keyword_args)
+    t6.run('TestBisect.test_optionalSlicing', t6.test_optionalSlicing)
     t7 = TestBisect()
-    t7.run('TestBisect.test_lookups_with_key_function', t7.test_lookups_with_key_function)
+    t7.run('TestBisect.test_backcompatibility', t7.test_backcompatibility)
     t8 = TestBisect()
-    t8.run('TestBisect.test_insort', t8.test_insort)
+    t8.run('TestBisect.test_keyword_args', t8.test_keyword_args)
     t9 = TestBisect()
-    t9.run('TestBisect.test_lt_returns_notimplemented', t9.test_lt_returns_notimplemented)
-    t10 = TestInsort()
-    t10.run('TestInsort.test_vsBuiltinSort', lambda: t10.test_vsBuiltinSort())
-    t11 = TestInsort()
-    t11.run('TestInsort.test_backcompatibility', t11.test_backcompatibility)
-    t12 = TestErrorHandling()
-    t12.run('TestErrorHandling.test_cmp_err', t12.test_cmp_err)
-    t13 = TestDocExample()
-    t13.run('TestDocExample.test_grades', t13.test_grades)
-    t14 = TestDocExample()
-    t14.run('TestDocExample.test_colors', t14.test_colors)
+    t9.run('TestBisect.test_lookups_with_key_function', t9.test_lookups_with_key_function)
+    t10 = TestBisect()
+    t10.run('TestBisect.test_insort', t10.test_insort)
+    t11 = TestBisect()
+    t11.run('TestBisect.test_lt_returns_notimplemented', t11.test_lt_returns_notimplemented)
+    t12 = TestInsort()
+    t12.run('TestInsort.test_vsBuiltinSort', lambda: t12.test_vsBuiltinSort())
+    t13 = TestInsort()
+    t13.run('TestInsort.test_backcompatibility', t13.test_backcompatibility)
+    t14 = TestErrorHandling()
+    t14.run('TestErrorHandling.test_cmp_err', t14.test_cmp_err)
+    t15 = TestDocExample()
+    t15.run('TestDocExample.test_grades', t15.test_grades)
+    t16 = TestDocExample()
+    t16.run('TestDocExample.test_colors', t16.test_colors)

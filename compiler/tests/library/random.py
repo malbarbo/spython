@@ -11,12 +11,24 @@ class State:
 state = State()
 
 
+def next_bits() -> int:
+    """The next 12 bits of a linear congruential generator."""
+    state.value = (state.value * 6364136223846793005 + 1442695040888963407) % 2**64
+    return state.value >> 52
+
+
 def randrange(start: int, stop: int | None = None, step: int = 1) -> int:
     if stop is None:
         start, stop = 0, start
-    # The numbers of a linear congruential generator fit in an `int` of 31 bits.
-    state.value = (state.value * 1103 + 12345) % 65536
-    return start + step * (state.value // 16 % ((stop - start + step - 1) // step))
+    count = (stop - start + step - 1) // step
+    number = next_bits()
+    for _ in range(12, count.bit_length(), 12):
+        number = number << 12 | next_bits()
+    return start + step * (number % count)
+
+
+def randint(a: int, b: int) -> int:
+    return randrange(a, b + 1)
 
 
 def random() -> float:

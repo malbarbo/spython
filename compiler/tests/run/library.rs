@@ -72,10 +72,26 @@ fn the_tests_of_bisect_pass() {
 }
 
 #[test]
+fn the_tests_of_builtin_pass() {
+    the_tests_of_cpython_pass(
+        "the_tests_of_builtin_pass",
+        include_str!("../library/test_builtin.py"),
+    );
+}
+
+#[test]
 fn the_tests_of_colorsys_pass() {
     the_tests_of_cpython_pass(
         "the_tests_of_colorsys_pass",
         include_str!("../library/test_colorsys.py"),
+    );
+}
+
+#[test]
+fn the_tests_of_enumerate_pass() {
+    the_tests_of_cpython_pass(
+        "the_tests_of_enumerate_pass",
+        include_str!("../library/test_enumerate.py"),
     );
 }
 
@@ -104,6 +120,14 @@ fn the_tests_of_html_pass() {
 }
 
 #[test]
+fn the_tests_of_int_pass() {
+    the_tests_of_cpython_pass(
+        "the_tests_of_int_pass",
+        include_str!("../library/test_int.py"),
+    );
+}
+
+#[test]
 fn the_tests_of_keyword_pass() {
     the_tests_of_cpython_pass(
         "the_tests_of_keyword_pass",
@@ -112,10 +136,34 @@ fn the_tests_of_keyword_pass() {
 }
 
 #[test]
+fn the_tests_of_long_pass() {
+    the_tests_of_cpython_pass(
+        "the_tests_of_long_pass",
+        include_str!("../library/test_long.py"),
+    );
+}
+
+#[test]
 fn the_tests_of_math_pass() {
     the_tests_of_cpython_pass(
         "the_tests_of_math_pass",
         include_str!("../library/test_math.py"),
+    );
+}
+
+#[test]
+fn the_tests_of_numeric_tower_pass() {
+    the_tests_of_cpython_pass(
+        "the_tests_of_numeric_tower_pass",
+        include_str!("../library/test_numeric_tower.py"),
+    );
+}
+
+#[test]
+fn the_tests_of_pow_pass() {
+    the_tests_of_cpython_pass(
+        "the_tests_of_pow_pass",
+        include_str!("../library/test_pow.py"),
     );
 }
 

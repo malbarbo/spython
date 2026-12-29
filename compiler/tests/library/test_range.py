@@ -2,9 +2,8 @@
 # Changes: the types of the parameters, a call for each test at the end, `assertRaises` is always a
 # context, `MAXSIZE` is the `maxsize` of `sys`, `EMPTY` is `[]`, `assertEqual` compares the types of
 # two values, `assert_iterators_equal` has a loop in place of `itertools`, the classes of
-# `test_index`, `test_types` and `test_user_index_method` are out of their tests, `test_slice`
-# slices with a subscript, and `test_comparison` looks for an equal hash with a `set`, since `hash`
-# gives an `int` of 31 bits alone.
+# `test_index`, `test_types` and `test_user_index_method` are out of their tests, and `test_slice`
+# slices with a subscript.
 # Out, by the checker: `test_range_constructor_error_messages`, `test_invalid_invocation`,
 # `test_odd_bug`, the calls of `range` with arguments of other types, the assignments and the `del`
 # of `assert_attrs`, the class `IN`, the comparisons of a `range` with other types and by order, the
@@ -494,18 +493,19 @@ class RangeTest(unittest.TestCase):
         for a in test_ranges:
             for b in test_ranges:
                 if a == b:
-                    self.assertEqual(len({a, b}), 1)
+                    self.assertEqual(hash(a), hash(b))
 
         # Huge integers aren't a problem.
         self.assertEqual(range(0, 2**100 - 1, 2),
                          range(0, 2**100, 2))
-        self.assertEqual(len({range(0, 2**100 - 1, 2), range(0, 2**100, 2)}), 1)
+        self.assertEqual(hash(range(0, 2**100 - 1, 2)),
+                         hash(range(0, 2**100, 2)))
         self.assertNotEqual(range(0, 2**100, 2),
                             range(0, 2**100 + 1, 2))
         self.assertEqual(range(2**200, 2**201 - 2**99, 2**100),
                          range(2**200, 2**201, 2**100))
-        self.assertEqual(len({range(2**200, 2**201 - 2**99, 2**100),
-                              range(2**200, 2**201, 2**100)}), 1)
+        self.assertEqual(hash(range(2**200, 2**201 - 2**99, 2**100)),
+                         hash(range(2**200, 2**201, 2**100)))
         self.assertNotEqual(range(2**200, 2**201, 2**100),
                             range(2**200, 2**201 + 1, 2**100))
 

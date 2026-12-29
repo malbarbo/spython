@@ -32,6 +32,16 @@ class Raises:
         return True
 
 
+class SubTest:
+    """The context that `subTest` gives. A failure ends the program, so it says nothing more."""
+
+    def __enter__(self) -> None:
+        pass
+
+    def __exit__(self, kind: object, error: object, traceback: object) -> None:
+        pass
+
+
 class TestCase:
     def setUp(self) -> None:
         pass
@@ -53,17 +63,17 @@ class TestCase:
         if first != second and round(abs(first - second), 7) != 0:
             raise AssertionError(f"{first!r} != {second!r} within 7 places")
 
-    def assertTrue(self, value: object) -> None:
+    def assertTrue(self, value: object, msg: str = "") -> None:
         if not value:
-            raise AssertionError(f"{value!r} is not true")
+            raise AssertionError(f"{value!r} is not true {msg}")
 
     def assertFalse(self, value: object) -> None:
         if value:
             raise AssertionError(f"{value!r} is not false")
 
-    def assertNotEqual(self, first: object, second: object) -> None:
+    def assertNotEqual(self, first: object, second: object, msg: str = "") -> None:
         if not first != second:
-            raise AssertionError(f"{first!r} == {second!r}")
+            raise AssertionError(f"{first!r} == {second!r} {msg}")
 
     def assertLess(self, first: float, second: float) -> None:
         if not first < second:
@@ -80,6 +90,16 @@ class TestCase:
     def assertNotIn(self, member: object, container: Sequence[object]) -> None:
         if member in container:
             raise AssertionError(f"{member!r} found in {container!r}")
+
+    def assertGreater(self, first: float, second: float) -> None:
+        if not first > second:
+            raise AssertionError(f"{first!r} not greater than {second!r}")
+
+    def fail(self, msg: str) -> None:
+        raise AssertionError(msg)
+
+    def subTest(self, **params: object) -> SubTest:
+        return SubTest()
 
     def assertRaises(self, expected: type[Exception]) -> Raises:
         return Raises(expected, "")
