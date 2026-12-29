@@ -418,13 +418,25 @@ impl Lowering<'_, '_> {
     }
 }
 
+/// The uniform value that `value` narrows to an `int` of any size, which may
+/// be a `bool` or a member of an `IntEnum`, or `value` itself.
+pub(super) fn before_integer(value: Expr) -> Expr {
+    match value {
+        Expr::Narrow {
+            value,
+            rep: Rep::Integer,
+        } => *value,
+        value => value,
+    }
+}
+
 /// `lowered`, the value of `operand`, an `int` or a `bool`, as an `int` that
 /// fits in 31 bits. Another one stops the program.
 pub(super) fn number_as_int(lowered: Expr, operand: &impl Ranged) -> Result<Expr, Error> {
     match lowered.rep() {
         Rep::Int => Ok(lowered),
         Rep::Integer => Ok(Expr::Narrow {
-            value: Box::new(lowered),
+            value: Box::new(before_integer(lowered)),
             rep: Rep::Int,
         }),
         Rep::Bool => Ok(Expr::BoolAsInt(Box::new(lowered))),

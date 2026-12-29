@@ -305,6 +305,29 @@ Each step is a commit or a few, with its tests against CPython.
 2. **`+`, `-`, `*`, the unary `-`, `+` and `~`, and `abs`**, with the fast
    functions. The module of each program changes here, so the step measures
    the corpus, the three programs of the measures and the loop above.
+
+   As landed: the node of the operator names its slow function, so `Program`
+   does not. `-x` is `0 - x` and `~x` is `-1 - x`. The target of a `for` over a
+   `range` is a uniform value now, since `i += x` may give it any `int`. The
+   method of an object, as `__add__`, sees the member of an `IntEnum` itself,
+   which was its `int` before.
+
+   Measured on 2026-12-28 against 05df5dee, with deno 2.9.8, as the time of
+   the CPU in the user mode with the compile, the least of 7 runs:
+
+   | Program | before | after |
+   | --- | --- | --- |
+   | the loop above, 10^8 iterations | 2100 ms | 1403 ms |
+   | `for i in range(n): s = s + i * 3 - s`, 10^8 iterations | 877 ms | 494 ms |
+   | `fib(35)`, by the recursion | 167 ms | 311 ms |
+   | the corpus, 80 files | 1468165 bytes | 1653809 bytes |
+   | level 0 that prints an `int`, a `str` and a `float` | 28716 bytes | 32374 bytes |
+   | level 0 that prints an `int` | 29230 bytes | 32900 bytes |
+   | level 0 that prints nothing | 12640 bytes | 16213 bytes |
+
+   `fib` loses because V8 put the old operators in line there. Without the
+   inlining of V8, `fib(40)` takes 3563 ms and took 4048 ms. CPython takes
+   533 ms for `fib(35)`.
 3. **`//`, `%`, `divmod` and `/`.** `/` of two `int`s is the nearest `float`
    of the exact quotient, and "integer division result too large for a float"
    past the range. The step measures the table of 1500! again. `//` and

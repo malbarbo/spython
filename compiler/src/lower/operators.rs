@@ -7,7 +7,8 @@ use ty_python_semantic::HasType;
 
 use super::build::{read, read_held, widen};
 use super::intrinsics::{machine_binary, machine_compare};
-use super::number::{number_as_float, number_as_int};
+use super::number::{before_integer, number_as_float, number_as_int};
+use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape};
 use super::special::order_methods;
 use super::structural::{Kind, Method};
@@ -188,7 +189,7 @@ impl<'a> Lowering<'a, '_> {
         }
         let plain = |left, right| {
             let operands = [(left, left_node), (right, right_node)];
-            self.split_operands(node, operands, &|[left, right]| {
+            self.split_arith(node, op, operands, &|[left, right]| {
                 self.binary_pair(node, op, (left, left_node), (right, right_node))
             })
         };
@@ -198,6 +199,22 @@ impl<'a> Lowering<'a, '_> {
             return self.int_flag_binary(node, op, (left, left_node), (right, right_node), &plain);
         }
         plain(left, right)
+    }
+
+    /// The value that `arm` gives for the operands of the arithmetic operator
+    /// `op` of `node`, each of one type. A `bool` is an `int` to each
+    /// operator but `&`, `|` and `^`, which give a `bool` for two of them.
+    pub(super) fn split_arith(
+        &self,
+        node: &(impl HasType + Ranged),
+        op: ast::Operator,
+        operands: [(Expr, &ast::Expr); 2],
+        arm: &dyn Fn([Expr; 2]) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        match bit_op(op) {
+            Some(_) => self.split_operands(node, operands, arm),
+            None => self.split_numbers(node, operands, arm),
+        }
     }
 
     /// [`Self::binary_op`] for operands that are no values of a union.
@@ -810,11 +827,48 @@ impl<'a> Lowering<'a, '_> {
                 right,
             });
         }
+        if self.has_integers(&left, &right)
+            && let Some(slow) = slow_arith(op)
+        {
+            return self.integer_arith(node, (op, slow), left, right);
+        }
         Ok(Expr::Arith {
             op,
             left: Box::new(self.int_value(left, left_node)?),
             right: Box::new(self.int_value(right, right_node)?),
             site: self.site(node.range()),
+        })
+    }
+
+    /// Returns `true` if an operator on `left` and `right`, two `int`s, is one
+    /// of the program, whose result may have any size, `false` for one of two
+    /// `int`s of the prelude.
+    fn has_integers(&self, left: &Expr, right: &Expr) -> bool {
+        !self.in_prelude() || left.rep() == Rep::Integer || right.rep() == Rep::Integer
+    }
+
+    /// `left op right` of `node`, two `int`s or `bool`s of the program, where
+    /// `slow` is the name of the function of `big.py` for `op`.
+    fn integer_arith(
+        &self,
+        node: &impl Ranged,
+        (op, slow): (ArithOp, &str),
+        left: Expr,
+        right: Expr,
+    ) -> Result<Expr, Error> {
+        let slow = (self.prelude_named(PreludeClass::BigInt.module(), slow)?)
+            .expect("a function of the prelude");
+        let operand = |value: Expr| match value.rep() {
+            Rep::Bool => self.uniform(Expr::BoolAsInt(Box::new(value))),
+            // The function takes a `bool` and a member of an `IntEnum`.
+            _ => self.uniform(before_integer(value)),
+        };
+        Ok(Expr::IntegerArith {
+            op,
+            slow,
+            left: Box::new(operand(left)),
+            right: Box::new(operand(right)),
+            site: self.call_site(slow, node),
         })
     }
 
@@ -913,7 +967,7 @@ impl<'a> Lowering<'a, '_> {
             _ => {
                 let lowered = self.expr(&u.operand)?;
                 let plain = |lowered| {
-                    self.split_operands(u, [(lowered, &u.operand)], &|[value]| {
+                    self.split_numbers(u, [(lowered, &u.operand)], &|[value]| {
                         self.unary_lowered(value, u)
                     })
                 };
@@ -949,12 +1003,12 @@ impl<'a> Lowering<'a, '_> {
                 if lowered.rep() == Rep::Float {
                     return Ok(Expr::FloatNeg(Box::new(lowered)));
                 }
-                Ok(Expr::Arith {
-                    op: ArithOp::Sub,
-                    left: Box::new(Expr::Int(0)),
-                    right: Box::new(self.int_value(lowered, operand)?),
-                    site: self.site(u.range()),
-                })
+                self.binary(
+                    u,
+                    (ast::Operator::Sub, false),
+                    (Expr::Int(0), operand),
+                    (lowered, operand),
+                )
             }
             ast::UnaryOp::UAdd => {
                 if lowered.rep().class().is_some() {
@@ -966,10 +1020,13 @@ impl<'a> Lowering<'a, '_> {
                 if lowered.rep() == Rep::Uniform {
                     return Err(unsupported(u, "this operator on a union"));
                 }
-                self.int_value(lowered, operand)
+                match lowered.rep() {
+                    Rep::Integer => Ok(lowered),
+                    _ => self.int_value(lowered, operand),
+                }
             }
             ast::UnaryOp::Not => unreachable!("not takes the truth of its operand"),
-            // `~n` is `-n - 1`, which fits in 31 bits for each `int`.
+            // `~n` is `-1 - n`.
             ast::UnaryOp::Invert => {
                 if let Some(class) = self.flag_of(operand) {
                     return self.flag_invert(u, class, (lowered, operand));
@@ -977,12 +1034,12 @@ impl<'a> Lowering<'a, '_> {
                 if lowered.rep().class().is_some() {
                     return self.special_unary(u, "__invert__", lowered);
                 }
-                Ok(Expr::Bits {
-                    op: BitOp::Xor,
-                    left: Box::new(self.int_value(lowered, operand)?),
-                    right: Box::new(Expr::Int(-1)),
-                    rep: Rep::Int,
-                })
+                self.binary(
+                    u,
+                    (ast::Operator::Sub, false),
+                    (Expr::Int(-1), operand),
+                    (lowered, operand),
+                )
             }
         }
     }
@@ -1007,6 +1064,17 @@ fn arith_op(op: ast::Operator) -> Option<ArithOp> {
         ast::Operator::LShift => Some(ArithOp::LShift),
         ast::Operator::RShift => Some(ArithOp::RShift),
         _ => None,
+    }
+}
+
+/// The function of `big.py` for `op` on `int`s of any size, and `None` for an
+/// operator that takes 31 bits alone.
+fn slow_arith(op: ArithOp) -> Option<&'static str> {
+    match op {
+        ArithOp::Add => Some("add"),
+        ArithOp::Sub => Some("subtract"),
+        ArithOp::Mul => Some("multiply"),
+        ArithOp::FloorDiv | ArithOp::Mod | ArithOp::LShift | ArithOp::RShift => None,
     }
 }
 

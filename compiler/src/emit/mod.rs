@@ -1926,6 +1926,20 @@ impl<'a> Emitter<'a> {
                 self.expr(f, right);
                 self.at(f, *site, |e, f| e.reprs.int_arith(&mut e.m, f, *op));
             }
+            Expr::IntegerArith {
+                op,
+                slow,
+                left,
+                right,
+                site,
+            } => {
+                self.expr(f, left);
+                self.expr(f, right);
+                let slow = self.func_slots(*slow).index;
+                self.at(f, *site, |e, f| {
+                    e.reprs.integer_arith(&mut e.m, f, *op, slow);
+                });
+            }
             Expr::Bits {
                 op,
                 left,

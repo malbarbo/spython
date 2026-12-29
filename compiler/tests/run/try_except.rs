@@ -1076,11 +1076,11 @@ fn a_limit_passes_an_except_whose_class_has_no_value() {
         indoc! {"
             def f(n: int) -> None:
                 try:
-                    print(n * n)
+                    print(int('1' * n))
                 except E:
                     print('e')
             try:
-                f(100000)
+                f(20)
             except NameError:
                 print('caught')
             class E(Exception):

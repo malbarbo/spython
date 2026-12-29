@@ -3,6 +3,7 @@ and random ones, and compares each result with the one of the `int` of CPython. 
 `Small`, whose operators stop the test outside 31 bits, as the `int` of the prelude does."""
 
 import math
+import operator
 import os
 import random
 import sys
@@ -37,7 +38,7 @@ class Small(int):
     """An `int` whose arithmetic gives a `Small`, and fails outside 31 bits."""
 
 
-for name in ["add", "sub", "mul", "floordiv", "mod"]:
+for name in ["add", "sub", "mul", "floordiv", "mod", "and", "rshift"]:
     for method in [f"__{name}__", f"__r{name}__"]:
         setattr(Small, method, checked(method))
 
@@ -56,20 +57,39 @@ def to_big(n):
     return big.BigInt(n < 0, array)
 
 
-def numbers():
-    """The table of the numbers, and random ones of up to 1200 bits with digits of 0 and 32767."""
+def edges():
+    """The numbers around the powers of 2 and the multiples of the prime of the hash."""
     powers = [15, 30, 31, 45, 53, 54, 60, 61, 62, 63, 64, 75, 1023, 1024, 1050]
     found = {0, 1, 10**400}
     for k in powers:
         found.update((1 << k) + d for d in (-2, -1, 0, 1, 2))
     prime = (1 << 61) - 1
     found.update(prime * k + d for k in (1, 2, prime) for d in (-1, 0, 1))
+    return sorted({s * n for n in found for s in (1, -1)})
+
+
+def randoms():
+    """Random numbers of up to 1200 bits with digits of 0 and 32767."""
+    found = set()
     for _ in range(RANDOM):
         n = 0
         for _ in range(random.randint(1, random.choice([3, 5, 80]))):
             n = n << 15 | random.choice([0, 32767, random.randrange(32768)])
         found.add(n)
     return sorted({s * n for n in found for s in (1, -1)})
+
+
+def plain(x):
+    """The `int` of `x`, a result of the prelude, which has to be in its one form."""
+    if not isinstance(x, big.BigInt):
+        assert -SMALL <= x < SMALL, x
+        return int(x)
+    items = x.digits.items
+    assert all(0 <= digit < 32768 for digit in items) and items[-1] != 0, items
+    n = sum(int(digit) << 15 * i for i, digit in enumerate(items))
+    n = -n if x.negative else n
+    assert not -SMALL <= n < SMALL, n
+    return n
 
 
 def order(a, b):
@@ -95,7 +115,7 @@ def main():
         if found != expected:
             failures.append((seed, name, args, found, expected))
 
-    table = numbers()
+    table = edges() + randoms()
     count = 0
     for n in table:
         a = to_big(n)
@@ -127,6 +147,20 @@ def main():
             check("compare", (n, x), big.compare(a, b), expected)
             expected = expected if expected in (0, 2) else -expected
             check("compare", (x, n), big.compare(b, a), expected)
+    operators = {
+        "add": operator.add,
+        "subtract": operator.sub,
+        "multiply": operator.mul,
+    }
+    # The product of two long numbers takes long here, so the operators run on fewer random ones.
+    for n in edges() + random.sample(randoms(), 200):
+        a = to_big(n)
+        check("absolute", n, plain(big.absolute(a)), abs(n))
+        for x in [n, 1 - n, True, *random.sample(table, 2)]:
+            b = x if x is True else to_big(x)
+            for name, of_int in operators.items():
+                check(name, (n, x), plain(getattr(big, name)(a, b)), of_int(n, x))
+                check(name, (x, n), plain(getattr(big, name)(b, a)), of_int(x, n))
     for n in [10**4300 - 1, 1 - 10**4300]:
         check("text", "10**4300 - 1", big.text(to_big(n)), str(n))
     for n in [10**4300, -(10**4300), 10**4310, 10**9000]:

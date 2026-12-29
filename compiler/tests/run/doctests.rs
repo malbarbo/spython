@@ -709,12 +709,12 @@ fn an_example_that_leaves_the_limit_of_an_int_stops_the_program() {
             3
             >>> if sucessor(0) == 1:
             ...     print('before')
-            ...     sucessor(1073741823)
+            ...     sucessor(3)
             0
             >>> sucessor(2)
             3
             """
-            return n + 1
+            return int('1073741824') if n == 3 else n + 1
     "#};
     let file = path(name, "py");
     let module = compile_tests(source, &file, false).expect("the program to compile");
@@ -738,12 +738,12 @@ fn an_example_that_leaves_the_limit_of_an_int_stops_the_program() {
                       2
                 Traceback (most recent call last):
                   File "<doctest sucessor[1]>", line 3, in <module>
-                    sucessor(1073741823)
-                    ~~~~~~~~^^^^^^^^^^^^
+                    sucessor(3)
+                    ~~~~~~~~^^^
                   File "{file}", line 12, in sucessor
-                    return n + 1
-                           ~~^~~
-                spython: the result 1073741824 does not fit in an int, which goes from -1073741824 to 1073741823
+                    return int('1073741824') if n == 3 else n + 1
+                           ~~~^^^^^^^^^^^^^^
+                spython: the result of int does not fit in an int, which goes from -1073741824 to 1073741823
             "#},
             file = file.display()
         ),

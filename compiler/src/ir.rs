@@ -837,6 +837,18 @@ pub(crate) enum Expr {
         right: Box<Expr>,
         site: Site,
     },
+    /// An operator on two `int`s of the program, each a [`Rep::Integer`] or a
+    /// [`Rep::Uniform`] that is a `bool` or an `int`, which gives a
+    /// [`Rep::Integer`].
+    IntegerArith {
+        op: ArithOp,
+        /// The function of `big.py` for the operands or the result that do
+        /// not fit in 31 bits, and for a `bool` or a member of an `IntEnum`.
+        slow: FuncId,
+        left: Box<Expr>,
+        right: Box<Expr>,
+        site: Site,
+    },
     /// `&`, `|` or `^` on two `int`s, or on two `bool`s when `rep` is
     /// [`Rep::Bool`]. The result of two values of 31 bits fits in 31 bits,
     /// so it raises nothing.
@@ -1771,7 +1783,7 @@ impl Case {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ArithOp {
     Add,
     Sub,
@@ -2177,6 +2189,7 @@ impl Expr {
             | Expr::Generator(class) => Rep::Object(*class),
             Expr::Array { array, .. } | Expr::ArrayNew { array, .. } => Rep::Array(*array),
             Expr::Closure { ty, .. } => Rep::Func(*ty),
+            Expr::IntegerArith { .. } => Rep::Integer,
             Expr::ChainLeft(rep) | Expr::ChainRight(rep) | Expr::LogicLeft(rep) => *rep,
             Expr::Logic { value, .. } => value.rep(),
             Expr::IfElse { then, .. } => then.rep(),
@@ -2477,6 +2490,7 @@ impl Expr {
             Expr::Is(left, right)
             | Expr::Machine { left, right, .. }
             | Expr::Arith { left, right, .. }
+            | Expr::IntegerArith { left, right, .. }
             | Expr::Bits { left, right, .. }
             | Expr::FloatArith { left, right, .. }
             | Expr::IntRound {

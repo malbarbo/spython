@@ -6,8 +6,8 @@ use std::process::Stdio;
 use indoc::{formatdoc, indoc};
 
 use super::{
-    compile, merges_as_cpython, path, same_as_cpython, stops_at_the_int_limit, succeeds_as_cpython,
-    unsupported, writes_as_cpython,
+    compile, merges_as_cpython, path, same_as_cpython, succeeds_as_cpython, unsupported,
+    writes_as_cpython,
 };
 
 #[test]
@@ -151,15 +151,12 @@ fn print_to_a_file_is_unsupported() {
 
 #[test]
 fn print_evaluates_every_argument_before_it_writes() {
-    stops_at_the_int_limit(
+    same_as_cpython(
         "print_evaluates_every_argument_before_it_writes",
         indoc! {"
-            print('a', 1073741823 + 1)
+            n = int('0')
+            print('a', 1 // n)
         "},
-        "",
-        1,
-        "    print('a', 1073741823 + 1)\n               ~~~~~~~~~~~^~~\n",
-        "1073741824",
     );
 }
 

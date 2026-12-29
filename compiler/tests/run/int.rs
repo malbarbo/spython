@@ -53,7 +53,6 @@ fn the_shifts_and_the_inversion_of_int_follow_python() {
             def shift(n: int, k: int) -> None:
                 print(n >> k, ~n)
 
-
             print(1 << 4, 256 >> 2, -7 >> 1, ~5, ~-1, ~0)
             print(~1073741823, ~-1073741824, -1 << 30, 1 << 29, -1073741824 >> 1)
             print(5 << 0, -5 << 3, 0 << 1000, -1 << 30, (-1 << 29) >> 1)
@@ -108,7 +107,6 @@ fn bin_oct_and_hex_write_an_int_in_their_base() {
             def show(n: int) -> None:
                 print(bin(n), oct(n), hex(n))
 
-
             for n in [0, 1, -1, 5, -5, 8, 255, -256, 4095, 123456789, 1073741823, -1073741824]:
                 show(n)
         "},
@@ -122,7 +120,6 @@ fn the_methods_of_the_bits_of_int_follow_python() {
         indoc! {"
             def show(n: int) -> None:
                 print(n, n.bit_length(), n.bit_count(), n.is_integer())
-
 
             for n in [0, 1, -1, 5, -5, 8, -8, 255, 1073741823, -1073741824, -1073741823]:
                 show(n)
@@ -162,64 +159,6 @@ fn an_int_expression_as_a_statement_prints_nothing() {
             True
             print(1)
         "},
-    );
-}
-
-#[test]
-fn a_sum_outside_31_bits_stops_the_program() {
-    stops_at_the_int_limit(
-        "a_sum_outside_31_bits_stops_the_program",
-        indoc! {"
-            print('antes')
-            print(1073741823 + 1)
-            print('depois')
-        "},
-        "antes\n",
-        2,
-        "    print(1073741823 + 1)\n          ~~~~~~~~~~~^~~\n",
-        "1073741824",
-    );
-}
-
-#[test]
-fn a_difference_outside_31_bits_stops_the_program() {
-    stops_at_the_int_limit(
-        "a_difference_outside_31_bits_stops_the_program",
-        indoc! {"
-            print(-1073741824 - 1)
-        "},
-        "",
-        1,
-        "    print(-1073741824 - 1)\n          ~~~~~~~~~~~~^~~\n",
-        "-1073741825",
-    );
-}
-
-#[test]
-fn a_product_outside_31_bits_stops_the_program() {
-    stops_at_the_int_limit(
-        "a_product_outside_31_bits_stops_the_program",
-        indoc! {"
-            print(65536 * 65536)
-        "},
-        "",
-        1,
-        "    print(65536 * 65536)\n          ~~~~~~^~~~~~~\n",
-        "4294967296",
-    );
-}
-
-#[test]
-fn the_negation_of_the_least_int_stops_the_program() {
-    stops_at_the_int_limit(
-        "the_negation_of_the_least_int_stops_the_program",
-        indoc! {"
-            print(-(-1073741823 - 1))
-        "},
-        "",
-        1,
-        "    print(-(-1073741823 - 1))\n          ^^^^^^^^^^^^^^^^^^\n",
-        "1073741824",
     );
 }
 
@@ -273,31 +212,25 @@ fn the_modulo_by_zero_raises_zero_division_error() {
 }
 
 #[test]
-fn the_traceback_of_the_int_limit_shows_every_line_of_the_operator() {
-    stops_at_the_int_limit(
-        "the_traceback_of_the_int_limit_shows_every_line_of_the_operator",
+fn the_traceback_shows_every_line_of_the_operator() {
+    same_as_cpython(
+        "the_traceback_shows_every_line_of_the_operator",
         indoc! {"
-            print('日本', (1073741823 +
-                   1))
+            n = int('0')
+            print('日本', (1073741823 //
+                   n))
         "},
-        "",
-        1,
-        "    print('日本', (1073741823 +\n                   ~~~~~~~~~~~^\n           1))\n           ~\n",
-        "1073741824",
     );
 }
 
 #[test]
-fn the_traceback_of_the_int_limit_has_no_carets_under_a_whole_line() {
-    stops_at_the_int_limit(
-        "the_traceback_of_the_int_limit_has_no_carets_under_a_whole_line",
+fn the_traceback_of_an_operator_has_no_carets_under_a_whole_line() {
+    same_as_cpython(
+        "the_traceback_of_an_operator_has_no_carets_under_a_whole_line",
         indoc! {"
-            -(-1073741823 - 1)
+            n = int('0')
+            1 // n
         "},
-        "",
-        1,
-        "    -(-1073741823 - 1)\n",
-        "1073741824",
     );
 }
 
@@ -308,7 +241,6 @@ fn a_power_of_two_ints_has_the_type_that_its_exponent_gives() {
         indoc! {"
             def power(b: int, e: int) -> None:
                 print(b ** e, pow(b, e))
-
 
             n = 3
             print(2 ** 10, (-3) ** 3, 0 ** 0, 7 ** 1, (-1024) ** 3, n ** 2)
@@ -337,7 +269,6 @@ fn pow_with_a_modulus_follows_python() {
         indoc! {"
             def show(b: int, e: int, m: int) -> None:
                 print(pow(b, e, m))
-
 
             print(pow(2, 10, 7), pow(-2, 3, 5), pow(2, 3, -5), pow(3, 0, -5), pow(5, 0, 1), pow(2, 3, None))
             show(3, -1, 7)
@@ -391,7 +322,6 @@ fn int_of_a_str_reads_it_as_cpython_does() {
         indoc! {"
             def read(s: str, base: int) -> None:
                 print(repr(s), base, int(s, base))
-
 
             print(int('42'), int('  -17  '), int('+0'), int('1_000'), int('٣_4'), int('\\u3000 12\\u2003\\x85'))
             print(int('-1073741824'), int('1073741823'), int('00'), int('0' * 5000 + '7'), int('ff', base=16))
@@ -493,7 +423,6 @@ fn an_int_equal_to_a_bool_stays_an_int() {
             while a == t:
                 a = a + 1
             print(a)
-
 
         f(1, True, 1, [True])
         f(0, False, 'a', [False])

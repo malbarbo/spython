@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{path, run, same_as_cpython, stops_at_the_int_limit, stops_with_limit, unsupported};
+use super::{path, run, same_as_cpython, stops_with_limit, unsupported};
 
 #[test]
 fn a_variable_holds_an_int_a_bool_or_a_str() {
@@ -82,20 +82,26 @@ fn an_augmented_assignment_by_zero_raises_zero_division_error() {
 }
 
 #[test]
-fn an_augmented_assignment_outside_31_bits_stops_the_program() {
-    stops_at_the_int_limit(
-        "an_augmented_assignment_outside_31_bits_stops_the_program",
+fn an_augmented_assignment_leaves_31_bits() {
+    same_as_cpython(
+        "an_augmented_assignment_leaves_31_bits",
         indoc! {"
             n = 1073741823
             print(n)
             n += 1
+            print(n)
+            n *= n
+            print(n)
+            n -= n - 1
+            print(n)
+
+            def f() -> None:
+                for i in range(3):
+                    i *= 1000000000
+                    print(i)
+
+            f()
         "},
-        indoc! {"
-            1073741823
-        "},
-        3,
-        "    n += 1\n",
-        "1073741824",
     );
 }
 

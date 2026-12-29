@@ -80,11 +80,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
         Unsupported,
         "a call of a function that the module does not define",
     ),
-    (
-        "fact13",
-        PastLimit,
-        "the result 6227020800 does not fit in an int, which goes from -1073741824 to 1073741823",
-    ),
     ("field_builtin", Unsupported, "a field of this type"),
     (
         "field_function_keyword",
@@ -134,11 +129,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
         "input_l0",
         Unsupported,
         "a call of a function that the module does not define",
-    ),
-    (
-        "int_big_mult",
-        PastLimit,
-        "the result 10000000000 does not fit in an int, which goes from -1073741824 to 1073741823",
     ),
     (
         "int_of_union_with_base",

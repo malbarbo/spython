@@ -292,7 +292,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let slot = slot_shape(self.model(), target);
             let rep = match &slot {
                 Some(shape) => self.rep_of(Some(shape.clone())),
-                None if self.range_call(iter).is_some() => Some(Rep::Int),
+                None if self.range_call(iter).is_some() => self.rep_of(Some(Shape::Int)),
                 // The tuple of `*args` in a copy with a parameter for each
                 // item may have no class, and the type of an item gives the
                 // rep.

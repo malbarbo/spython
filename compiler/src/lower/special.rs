@@ -8,6 +8,7 @@ use super::build::{generated_call, param, switch, try_switch, widen};
 use super::class::enum_members::VALUE;
 use super::expr::plain_truth;
 use super::flow::return_values;
+use super::number::before_integer;
 use super::operators::{Op, Side, arith_methods, bit_op, inplace_method};
 use super::prelude_class::PreludeClass;
 use super::reps::arg_rep;
@@ -397,6 +398,9 @@ impl Lowering<'_, '_> {
             let call = self.call_operator(node, func, left, right, site)?;
             return Ok(self.coerce(call, ret).expect("the join holds every result"));
         }
+        // A method of the program sees the `bool` or the member of an
+        // `IntEnum` that the `int` is.
+        let (left, right) = (before_integer(left), before_integer(right));
         let function = if augmented { "inplace_op" } else { "binary_op" };
         let operands = [(left, None), (right, None)];
         self.operator_call(node, (function, Op::Arith(op)), operands, (ret, site))
@@ -975,7 +979,7 @@ impl Lowering<'_, '_> {
         let range = node.range();
         let plain = |left, right| {
             let operands = [(left, left_node), (right, right_node)];
-            self.split_operands(left_node, operands, &|[left, right]| {
+            self.split_arith(left_node, op, operands, &|[left, right]| {
                 self.augmented_pair(range, op, (left, left_node), (right, right_node))
             })
         };

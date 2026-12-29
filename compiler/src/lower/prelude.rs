@@ -944,19 +944,19 @@ mod tests {
 
     #[test]
     fn a_method_of_a_copy_comes_with_its_first_call() {
-        let len = |params: &str, sum: &str| {
-            funcs(&format!("def f({params}) -> int:\n    return {sum}\n"))
+        let len = |params: &str, value: &str| {
+            funcs(&format!("def f({params}) -> int:\n    return {value}\n"))
         };
         let one = len("a: dict[str, int]", "len(a)");
         assert_eq!(len("a: dict[str, int]", "0"), 1);
         assert_eq!(
-            len("a: dict[str, int], b: dict[str, int]", "len(a) + len(b)"),
+            len("a: dict[str, int], b: dict[str, int]", "len(a) < len(b)"),
             one
         );
-        let two = len("a: dict[str, int], b: dict[int, int]", "len(a) + len(b)");
+        let two = len("a: dict[str, int], b: dict[int, int]", "len(a) < len(b)");
         let three = len(
             "a: dict[str, int], b: dict[int, int], c: dict[bool, int]",
-            "len(a) + len(b) + len(c)",
+            "len(a) < len(b) < len(c)",
         );
         // The first `len` brings the `__len__` of the copy of `Dict` and the
         // slot that calls it, which every type of dict shares, and `length`

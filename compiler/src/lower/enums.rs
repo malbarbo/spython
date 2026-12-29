@@ -500,7 +500,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // so one here is a `bool` or a member of an `IntEnum`.
         let exact = self.flag_of(left_node).is_some()
             || self.classes.borrow().get(class).flag() != Some(Boundary::Keep)
-            || left.rep() == Rep::Int;
+            || matches!(left.rep(), Rep::Int | Rep::Integer);
         let bits = Expr::Bits {
             op,
             left: Box::new(self.flag_bits(left, left_node)?),

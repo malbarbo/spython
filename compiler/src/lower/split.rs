@@ -155,12 +155,39 @@ impl Lowering<'_, '_> {
         operands: [(Expr, &ast::Expr); N],
         arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
+        self.split_by(node, operands, false, arm)
+    }
+
+    /// [`Self::split_operands`], where a `bool` and an `int` of the program
+    /// share an arm when `numbers` is `true`. An operand that is one of
+    /// them needs no test.
+    fn split_by<const N: usize>(
+        &self,
+        node: &(impl HasType + Ranged),
+        operands: [(Expr, &ast::Expr); N],
+        numbers: bool,
+        arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
         let mut reps = Vec::with_capacity(N);
-        for (value, operand) in &operands {
-            reps.push(self.union_reps(value, operand));
-        }
         let nodes = operands.each_ref().map(|(_, operand)| *operand);
-        let values = operands.map(|(value, _)| value);
+        let values = operands.map(|(value, operand)| {
+            let mut of = self.union_reps(&value, operand);
+            if let Some(of) = &mut of
+                && numbers
+                && of.contains(&Rep::Integer)
+            {
+                of.retain(|rep| *rep != Rep::Bool);
+            }
+            if of.as_deref() == Some(&[Rep::Integer]) {
+                reps.push(None);
+                return Expr::Narrow {
+                    value: Box::new(value),
+                    rep: Rep::Integer,
+                };
+            }
+            reps.push(of);
+            value
+        });
         if reps.iter().all(Option::is_none) {
             return arm(values);
         }
@@ -174,6 +201,17 @@ impl Lowering<'_, '_> {
             (value, reps)
         });
         self.by_constraints_as(node, values, constraints.as_deref(), arm)
+    }
+
+    /// [`Self::split_operands`] for an operator to which a `bool` is the `int`
+    /// 0 or 1, so an operand of the program gets one arm for the two.
+    pub(super) fn split_numbers<const N: usize>(
+        &self,
+        node: &(impl HasType + Ranged),
+        operands: [(Expr, &ast::Expr); N],
+        arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        self.split_by(node, operands, true, arm)
     }
 
     /// The reps of each constraint of the type variable of both `left` and

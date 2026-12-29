@@ -22,21 +22,6 @@ fn abs_follows_python() {
 }
 
 #[test]
-fn abs_of_the_least_int_stops_the_program() {
-    stops_at_the_int_limit(
-        "abs_of_the_least_int_stops_the_program",
-        indoc! {"
-            n = -1073741823 - 1
-            print(abs(n))
-        "},
-        "",
-        2,
-        "    print(abs(n))\n          ~~~^^^\n",
-        "1073741824",
-    );
-}
-
-#[test]
 fn min_and_max_follow_python() {
     same_as_cpython(
         "min_and_max_follow_python",
@@ -66,7 +51,6 @@ fn min_and_max_of_values_of_two_types_give_one_of_the_values() {
             def f(x: int | bool, y: int | float) -> None:
                 print(min(1, x), max(1, x), max(1, y), min(y, 0.5, 2), max(True, 1), min(1, True))
 
-
             f(True, 2.5)
             f(0, 1)
         "},
@@ -80,7 +64,6 @@ fn round_takes_a_number_of_digits_of_int_or_bool() {
         indoc! {"
             def g(x: float, n: int | bool) -> None:
                 print(round(x, n), round(1234, n))
-
 
             g(2.675, True)
             g(2.675, 2)
@@ -96,7 +79,6 @@ fn divmod_of_a_union_of_numbers_follows_python() {
         indoc! {"
             def h(a: int | float, b: int | float) -> None:
                 print(divmod(a, b))
-
 
             h(7, 2)
             h(7.5, 2)
@@ -422,15 +404,12 @@ fn divmod_follows_python() {
         indoc! {"
             import math
 
-
             def f(n: int) -> int:
                 q, r = divmod(n, 10)
                 return q + r
 
-
             def g(n: int) -> tuple[int, int]:
                 return divmod(n, 10)
-
 
             print(f(47), g(-47), divmod(7, 2), divmod(-7, 2), divmod(-1, 3))
             print(divmod(7.0, -2.0), divmod(-0.0, 1.0), divmod(0.0, -1.0), divmod(7.5, 2.0))

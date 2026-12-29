@@ -3,7 +3,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, stops_at_the_int_limit};
+use super::same_as_cpython;
 
 #[test]
 fn not_negates_a_bool() {
@@ -408,18 +408,15 @@ fn a_division_by_a_variable_that_is_zero_raises_zero_division_error() {
 }
 
 #[test]
-fn a_loop_that_doubles_an_int_stops_at_the_int_limit() {
-    stops_at_the_int_limit(
-        "a_loop_that_doubles_an_int_stops_at_the_int_limit",
+fn a_loop_that_doubles_an_int_leaves_31_bits() {
+    same_as_cpython(
+        "a_loop_that_doubles_an_int_leaves_31_bits",
         indoc! {"
             n = 1
-            while True:
+            while n < 100000000000000000000000000000000000000:
                 n *= 2
+                print(n)
         "},
-        "",
-        3,
-        "    n *= 2\n",
-        "1073741824",
     );
 }
 

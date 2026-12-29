@@ -128,7 +128,7 @@ def _count64(shift):
 def i64(n):
     if not isinstance(n, int) or not -(1 << 63) <= n < 1 << 64:
         raise ValueError(f"i64 of {n!r}")
-    return I64(n)
+    return I64(int(n))
 
 
 def i64_shr_u(x, k):
@@ -143,6 +143,11 @@ def kind_of(x):
         if isinstance(x, of):
             return kind
     return 0
+
+
+def as_int(x):
+    assert isinstance(x, int)
+    return x
 
 
 def as_float(x):

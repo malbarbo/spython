@@ -4,6 +4,7 @@ mod array;
 mod dynamic;
 mod float;
 mod int;
+mod integer;
 mod object;
 pub(super) mod str;
 mod uniform;
@@ -89,6 +90,9 @@ pub(crate) struct Reprs {
     str: StrRepr,
     uniform: UniformRepr,
     array: ArrayRepr,
+    /// The function of each operator on two `int`s of the program, as
+    /// [`integer::add_arith`] gives it.
+    integer_ops: HashMap<ArithOp, FuncIdx>,
     /// The functions of [`Helper`] that the module has.
     helpers: HashMap<Helper, FuncIdx>,
     /// The function of [`Self::uniform_eq`] for each list of dataclasses
@@ -251,6 +255,7 @@ impl Reprs {
             str,
             uniform: UniformRepr::new(),
             array: ArrayRepr::new(m, &array_types),
+            integer_ops: HashMap::new(),
             helpers: HashMap::new(),
             identities: HashMap::new(),
             identity_last: None,
@@ -1105,6 +1110,19 @@ impl Reprs {
     /// Pops two `int`s and pushes the result of `op`.
     pub fn int_arith(&mut self, m: &mut ModuleState, f: &mut FuncState, op: ArithOp) {
         self.int.arith(m, f, &mut self.str, &self.exc, op);
+    }
+
+    /// Pops two `int`s of the program and pushes the result of `op`, where
+    /// `slow` is the function of `big.py` for any two of them.
+    pub fn integer_arith(
+        &mut self,
+        m: &mut ModuleState,
+        f: &mut FuncState,
+        op: ArithOp,
+        slow: FuncIdx,
+    ) {
+        let func = *(self.integer_ops.entry(op)).or_insert_with(|| integer::add_arith(m, op, slow));
+        f.ins().call(func);
     }
 
     /// Pops an `i64` and pushes it as an `int`. A value outside the range

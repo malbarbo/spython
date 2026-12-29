@@ -2,7 +2,7 @@
 program runs. The test of `int` comes before the one of `BigInt`: without the `BigInt`, the
 checker sees the rest as the `float` of an annotation, which is an f64."""
 
-from __spython_prelude__.big import BigInt, stop_big
+from __spython_prelude__.big import BigInt, absolute as absolute_int, stop_big
 from __spython_prelude__.intrinsics import Number
 
 
@@ -16,9 +16,9 @@ def as_float(x: Number) -> float:
 
 def absolute(x: Number) -> Number:
     if isinstance(x, int):
-        return abs(x)
+        return absolute_int(x)
     if isinstance(x, BigInt):
-        stop_big()
+        return absolute_int(x)
     return abs(x)
 
 

@@ -45,6 +45,97 @@ fn an_int_literal_of_any_size_prints_as_in_python() {
     same_as_cpython("an_int_literal_of_any_size_prints_as_in_python", &source);
 }
 
+/// Each operator on each pair of [`edges`], and with a `bool`, a member and
+/// a `float`.
+#[test]
+fn the_arithmetic_of_ints_of_any_size_follows_python() {
+    let source = formatdoc! {"
+        from enum import IntEnum
+
+        class E(IntEnum):
+            X = 1073741823
+
+        def show(a: int, b: int) -> None:
+            print(a + b, a - b, a * b)
+
+        xs = [0, 1, -1, 3, True, E.X, {edges}]
+        for a in xs:
+            print(-a, +a, -1 - a == ~(a + 0), abs(a))
+            for b in xs[:6]:
+                show(a, b)
+                show(b, a)
+        for a in xs[::5]:
+            for b in xs:
+                show(a, b)
+        ",
+        edges = edges(),
+    };
+    same_as_cpython("the_arithmetic_of_ints_of_any_size_follows_python", &source);
+}
+
+#[test]
+fn a_union_with_an_int_of_any_size_takes_the_operators() {
+    same_as_cpython(
+        "a_union_with_an_int_of_any_size_takes_the_operators",
+        indoc! {"
+            def twice(x: int | str) -> int | str:
+                return x * 2
+
+            def scale(x: int | float) -> int | float:
+                return x * 65536 - 1
+
+            for x in [3, True, 1073741823, 98765432109876543210, 'ab']:
+                print(twice(x))
+            for y in [1, True, 1073741823, 98765432109876543210, 0.5]:
+                print(scale(y))
+            n = 1
+            for i in range(1, 100):
+                n *= i
+            print(n, n - n, n * 0, {n: 1}[n + 0], len('ab') * 1073741823)
+        "},
+    );
+}
+
+/// The method of an object sees the value itself, which may be a `bool` or a
+/// member of an `IntEnum`.
+#[test]
+fn an_operator_of_an_object_takes_an_int_as_it_is() {
+    same_as_cpython(
+        "an_operator_of_an_object_takes_an_int_as_it_is",
+        indoc! {"
+            from enum import IntEnum
+
+            class E(IntEnum):
+                X = 3
+
+            class A:
+                def __add__(self, other: int) -> str:
+                    return f'add {type(other).__name__} {other!r}'
+
+                def __radd__(self, other: int) -> str:
+                    return f'radd {type(other).__name__} {other!r}'
+
+                def __rsub__(self, other: float) -> str:
+                    return f'rsub {type(other).__name__} {other!r}'
+
+                def __iadd__(self, other: int) -> 'A':
+                    print('iadd', type(other).__name__, repr(other))
+                    return self
+
+            def f(n: int, x: float) -> None:
+                a = A()
+                a += n
+                print(a + n, n + a, n - a, x - a)
+                print([1] * (n - n + 2), 'ab' * (n - n + 2))
+
+            f(True, True)
+            f(E.X, E.X)
+            f(2, 2.5)
+            f(4294967296, 4294967296)
+        "},
+    );
+}
+
 // The parser of CPython raises SyntaxError.
 #[test]
 fn a_decimal_literal_of_more_than_4300_digits_is_unsupported() {
