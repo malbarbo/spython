@@ -1,6 +1,7 @@
 # Plan: an int of any size
 
-Status: in progress, from 6238e02a. The user approved it on 2026-12-28.
+Status: done on 2026-12-29, from 6238e02a to 1ed804ba. The user approved it on
+2026-12-28.
 
 Two subagents reviewed it on 2026-12-28. One read the representation and the
 steps against the compiler. It found that `Narrow` gives 0 for a large `int` in
@@ -662,3 +663,40 @@ Each step is a commit or a few, with its tests against CPython.
 - `sys.maxsize`, which is refused today.
 - The `OverflowError` of `bisect` with a `lo` or a `hi` past 64 bits, which is
   of `_bisect`. The Python file gives a result, as plan 016 decided.
+
+## What landed
+
+The twelve steps. An `int` of a program has any size, in each operator, builtin,
+method and container, and gives the result of CPython. What a step left out is
+in its "As landed" note. The tests of CPython for a large `int` run in
+`compiler/tests/library/`.
+
+`/code-review medium` found two uses where an `int` outside 31 bits still
+stopped the program: an index whose type is a type variable, in a generic
+`Protocol`, and a call by name as `xs.__getitem__(n)`. So the note of step 12,
+that the `flags` of a `re.Pattern` were the only one left, was wrong. Both are
+fixed, and a debug build of the compiler stops now when it narrows an `int` of
+the program to 31 bits (`assert_narrows` in `number.rs`), for a small number
+too, so any test that compiles such a use finds it.
+
+`/simplify` gave ten commits, the assertion among them. The emitter keeps of the
+31-bit `int` only what the prelude uses, and the prelude has one function for
+each test and conversion of an `int`. Five programs, the least user time of 7
+runs in deno on 2026-12-29, before and after its last four commits:
+
+| Program | before | after |
+| --- | --- | --- |
+| `i < n` and `i == c`, 3 * 10^7 iterations | 433 ms | 249 ms |
+| `&`, `\|` and `^`, 10^8 iterations | 545 ms | 403 ms |
+| `i / 7`, 10^8 iterations | 631 ms | 493 ms |
+| `round(i, -2)`, 2 * 10^6 iterations | 510 ms | 43 ms |
+| six operators on 60 bits, 3 * 10^6 iterations | 890 ms | 711 ms |
+
+The corpus has 80 programs before and after, and went from 1468165 to 1811901
+bytes. `make check`, `make test`, `make coverage` (96.08% of the lines) and
+`make test-pygments` passed.
+
+Left in `PENDING.md`: the `flags` of a `re.Pattern` outside 31 bits, the last
+bit of `math.cbrt` and `math.atan2`, `**` with a member of an `IntEnum`, and the
+cycle of ty that refuses a loop over a list. The dynamic values, `bytes` and
+`json` come in plans of their own.
