@@ -360,10 +360,19 @@ impl Lowering<'_, '_> {
         };
         let field = |field| self.own_field(owner, field);
         let hash = match source {
-            // `__hash__` gives an `int`, whose `hash` takes -1 to -2.
-            Source::Method(func) => Expr::Hash(Box::new(
-                self.int_call(func, vec![param(0, Rep::Object(owner))]),
-            )),
+            Source::Method(func) => {
+                let ret = self.funcs.borrow().get(func).ret;
+                let object = param(0, Rep::Object(owner));
+                match generated_call(func, vec![object], ret, Site::Caller) {
+                    // A method of the prelude.
+                    int if int.rep() == Rep::Int => Expr::Hash(Box::new(int)),
+                    int => self.prelude_call_exact_at(
+                        ("big", "method_hash"),
+                        vec![self.uniform(int)],
+                        Site::Never,
+                    )?,
+                }
+            }
             Source::Copy(class) => generated_call(
                 self.method_func(class, "hash").expect("a method hash"),
                 vec![param(0, Rep::Object(owner))],

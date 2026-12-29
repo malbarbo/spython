@@ -1211,13 +1211,6 @@ impl Lowering<'_, '_> {
         Ok(func)
     }
 
-    /// The call of `func`, a method that gives an `int`, with `args`, as an
-    /// `int`.
-    pub(super) fn int_call(&self, func: FuncId, args: Vec<Expr>) -> Expr {
-        let ret = self.funcs.borrow().get(func).ret;
-        as_int(generated_call(func, args, ret, Site::Caller))
-    }
-
     /// The call at `node` of the method `name` of the class of an object,
     /// with `args` in the order that they run. `params` has the parameter
     /// of each argument, and the object goes to the parameter 0, `self`.

@@ -4,11 +4,14 @@ one, and one outside the C type raises the error of CPython."""
 
 from typing import NoReturn
 
-from __spython_prelude__.big import BigInt, Integer, bit_count, multiply
+from __spython_prelude__.big import (
+    BigInt,
+    Integer,
+    bit_count,
+    is_power,
+    multiply,
+)
 from __spython_prelude__.intrinsics import (
-    Array,
-    array_get,
-    array_len,
     as_int,
     type_name,
 )
@@ -31,18 +34,6 @@ def fits(n: BigInt, bits: int) -> bool:
 def is_long(n: Integer) -> bool:
     """Returns `True` if `n` fits in 64 bits with the sign, `False` otherwise."""
     return not isinstance(n, BigInt) or fits(n, 63)
-
-
-def is_power(digits: Array[int]) -> bool:
-    """Returns `True` if the number of `digits` is a power of 2, `False` otherwise."""
-    last = array_len(digits) - 1
-    top = array_get(digits, last)
-    if top & (top - 1) != 0:
-        return False
-    for i in range(last):
-        if array_get(digits, i) != 0:
-            return False
-    return True
 
 
 def index(n: Integer) -> int:

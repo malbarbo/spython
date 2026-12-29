@@ -134,6 +134,17 @@ def i64(n):
     return I64(int(n))
 
 
+def i64_int(x):
+    n = _i64(x).value
+    if not -(1 << 30) <= n < 1 << 30:
+        raise ValueError(f"i64_int of {n}")
+    return n
+
+
+def hash_of(x):
+    return I64(hash(x))
+
+
 def i64_shr_u(x, k):
     return I64(_i64(x).bits >> _count64(k))
 

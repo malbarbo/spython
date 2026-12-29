@@ -40,11 +40,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
         "the wasmgc backend does not support a call of a class as a function",
     ),
     ("constraint_iadd", Rejected, "unsupported-operator"),
-    (
-        "dataclass_frozen",
-        PastLimit,
-        "the result -6644214454873602895 does not fit in an int, which goes from -1073741824 to 1073741823",
-    ),
     ("dc_asdict", Rejected, "dynamic-type"),
     ("decorator_func", Unsupported, "this def"),
     ("dict_get_key", Rejected, "no-matching-overload"),
@@ -54,11 +49,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
         "len of this type: Unknown & list[Unknown]",
     ),
     ("e_bool_of_list", Rejected, "dynamic-type"),
-    (
-        "e_hash_str",
-        PastLimit,
-        "the result 4644417185603328019 does not fit in an int, which goes from -1073741824 to 1073741823",
-    ),
     ("e_id_eq", Rejected, "dynamic-type"),
     ("e_set_pop", Unsupported, "a call of this method"),
     (
@@ -113,11 +103,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
         "generic_named_tuple",
         Unsupported,
         "an argument of this type: P[Literal[1], Literal[\"a\"]]",
-    ),
-    (
-        "hash_of_tuple",
-        PastLimit,
-        "the result -3550055125485641917 does not fit in an int, which goes from -1073741824 to 1073741823",
     ),
     ("import_star", Unsupported, "an import of every name"),
     (

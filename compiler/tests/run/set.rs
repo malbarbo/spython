@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, stops_at_the_int_limit, succeeds_as_cpython, unsupported};
+use super::{same_as_cpython, succeeds_as_cpython, unsupported};
 
 /// The table grows and keeps the slots of the removed items as CPython
 /// does, so `len` and `in` agree after many changes.
@@ -1443,18 +1443,13 @@ fn a_set_is_found_as_a_frozenset() {
     );
 }
 
-/// The `Limit` shows each bit of the `hash`.
 #[test]
 fn the_hash_of_a_frozenset_has_the_bits_of_cpython() {
-    stops_at_the_int_limit(
+    same_as_cpython(
         "the_hash_of_a_frozenset_has_the_bits_of_cpython",
         indoc! {"
             print(hash(frozenset({1, -2, 3})))
         "},
-        "",
-        1,
-        "    print(hash(frozenset({1, -2, 3})))\n          ~~~~^^^^^^^^^^^^^^^^^^^^^^^\n",
-        "-1971321016467107158",
     );
 }
 

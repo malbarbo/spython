@@ -400,10 +400,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let value = self.expr(arg)?;
         let site = self.site(call.range());
-        Ok(Expr::MachineInt {
-            value: Box::new(self.hash_lowered(value, arg, site)?),
-            site,
-        })
+        let hash = self.hash_lowered(value, arg, site)?;
+        self.prelude_call_exact_at(("big", "int_of_i64"), vec![hash], site)
     }
 
     /// `type(x)`, the class of `x` as a value.

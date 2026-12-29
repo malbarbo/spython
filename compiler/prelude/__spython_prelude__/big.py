@@ -16,7 +16,9 @@ from __spython_prelude__.intrinsics import (
     as_int,
     builder_done,
     builder_new,
+    hash_of,
     i64,
+    i64_int,
     i64_shr_u,
     kind_of,
     mul_mod,
@@ -59,7 +61,7 @@ class BigInt:
         if h == prime:
             h = i64(0)
         if self.negative:
-            h = (h ^ i64(-1)) + i64(1)
+            h = negated(h)
         if h == i64(-1):
             return i64(-2)
         return h
@@ -517,6 +519,59 @@ def normal(negative: bool, digits: Array[int]) -> Integer:
             return value
         return -value
     return BigInt(negative, trimmed(digits))
+
+
+def int_of_i64(x: I64) -> Integer:
+    """The `int` of the program that `x` is."""
+    # The sum has a bit above the lowest 31 for an `x` outside 31 bits.
+    if (x + i64(1073741824)) & i64(-2147483648) == i64(0):
+        return i64_int(x)
+    negative = i64_shr_u(x, i64(63)) == i64(1)
+    if negative:
+        x = negated(x)
+    # A number of 64 bits has at most 5 digits, and -2^63 is its own opposite, with the bits of
+    # 2^63.
+    digits: Array[int] = array_new(5)
+    i = 0
+    while i < 5:
+        array_set(digits, i, i64_int(x & i64(32767)))
+        x = i64_shr_u(x, i64(15))
+        i += 1
+    return BigInt(negative, trimmed(digits))
+
+
+def negated(x: I64) -> I64:
+    return (x ^ i64(-1)) + i64(1)
+
+
+def method_hash(x: Integer) -> I64:
+    """The `hash` of an object whose `__hash__` gives `x`, as `slot_tp_hash` of CPython takes it:
+    an `x` of 64 bits as it is, with -2 for -1, and the `hash` of another one."""
+    if not isinstance(x, BigInt):
+        return hash_of(x)
+    n = bit_count(x.digits)
+    if n > 64 or (n == 64 and not (x.negative and is_power(x.digits))):
+        return x.hash()
+    h = i64(0)
+    i = array_len(x.digits)
+    while i > 0:
+        i -= 1
+        h = (h << i64(15)) + i64(array_get(x.digits, i))
+    if x.negative:
+        return negated(h)
+    return h
+
+
+def is_power(digits: Array[int]) -> bool:
+    """Returns `True` if the number of `digits` is a power of 2, `False` otherwise."""
+    last = array_len(digits) - 1
+    top = array_get(digits, last)
+    if top & (top - 1) != 0:
+        return False
+    for i in range(last):
+        if array_get(digits, i) != 0:
+            return False
+    return True
 
 
 def is_least(digits: Array[int]) -> bool:

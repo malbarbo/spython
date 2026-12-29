@@ -3,8 +3,8 @@
 use indoc::{formatdoc, indoc};
 
 use super::{
-    run, same_as_cpython, same_as_cpython_314, stops_at_the_int_limit, stops_with_limit,
-    succeeds_as_cpython, unsupported, unsupported_at,
+    run, same_as_cpython, same_as_cpython_314, stops_with_limit, succeeds_as_cpython, unsupported,
+    unsupported_at,
 };
 
 #[test]
@@ -2826,10 +2826,9 @@ fn a_frozen_dataclass_has_the_hash_of_cpython() {
     );
 }
 
-/// The `Limit` shows each bit of the `hash`.
 #[test]
 fn the_hash_of_a_frozen_dataclass_has_the_bits_of_cpython() {
-    stops_at_the_int_limit(
+    same_as_cpython(
         "the_hash_of_a_frozen_dataclass_has_the_bits_of_cpython",
         indoc! {"
             from dataclasses import dataclass
@@ -2841,10 +2840,6 @@ fn the_hash_of_a_frozen_dataclass_has_the_bits_of_cpython() {
 
             print(hash(Q(1, -2)))
         "},
-        "",
-        8,
-        "    print(hash(Q(1, -2)))\n          ~~~~^^^^^^^^^^\n",
-        "-6779188579744246035",
     );
 }
 

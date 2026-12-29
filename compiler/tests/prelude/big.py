@@ -274,6 +274,12 @@ def main():
             check("compare", (n, x), big.compare(a, b), expected)
             expected = expected if expected in (0, 2) else -expected
             check("compare", (x, n), big.compare(b, a), expected)
+    for n in table:
+        # `hash` of an object calls its `__hash__`.
+        expected = hash(type("Hashed", (), {"__hash__": lambda self, n=n: n})())
+        check("method_hash", n, big.method_hash(to_big(n)), intrinsics.i64(expected))
+        if -(1 << 63) <= n < 1 << 63:
+            check("int_of_i64", n, plain(big.int_of_i64(intrinsics.i64(n))), n)
     operators = {
         "add": operator.add,
         "subtract": operator.sub,

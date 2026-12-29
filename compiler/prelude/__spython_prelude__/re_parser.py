@@ -120,8 +120,8 @@ class Item:
         return self.items == o.items and self.bits == o.bits and self.blocks == o.blocks
 
     def __hash__(self) -> int:
-        """A hash that agrees with `__eq__`. The `hash` of a tuple does not fit in an `int`, and
-        `_uniq` keeps the order of the items whatever their hash."""
+        """A hash that agrees with `__eq__`. The `hash` of a tuple does not fit in an `int` of the
+        prelude, and `_uniq` keeps the order of the items whatever their hash."""
         return self.op ^ self.a ^ self.b ^ self.c
 
 

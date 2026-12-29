@@ -377,9 +377,6 @@ standard library meets it, or after plan 014.
   loop assigns, as in `_parse` of `re_parser.py`, and the
   `dynamic-type` lint refuses the read. `_digits` and
   `_lookbehindgroups` take the code out of the loop (step 23 of slice 7).
-- A `__hash__` of the program that returns the `hash` of a tuple stops
-  the program, because the hash does not fit in the `int` of 31 bits
-  (step 23 of slice 7, the `__hash__` of `Item` in `re_parser.py`).
 - `a.re.compile(...)`, with the `re` that a module `a` imports, is
   refused as a name that a module imports, where CPython runs it (step
   23 of slice 7).

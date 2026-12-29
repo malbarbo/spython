@@ -4,7 +4,7 @@ use std::path::Path;
 
 use indoc::indoc;
 
-use super::{compile, same_as_cpython, stops_at_the_int_limit, succeeds_as_cpython};
+use super::{compile, same_as_cpython, succeeds_as_cpython};
 
 #[test]
 fn a_tuple_gives_its_items_and_its_length() {
@@ -1096,18 +1096,13 @@ fn tuples_and_ranges_have_the_hash_of_cpython() {
     );
 }
 
-/// The `Limit` shows each bit of the `hash`.
 #[test]
 fn the_hash_of_a_tuple_has_the_bits_of_cpython() {
-    stops_at_the_int_limit(
+    same_as_cpython(
         "the_hash_of_a_tuple_has_the_bits_of_cpython",
         indoc! {"
             print(hash((1, -2, (3,), ())))
         "},
-        "",
-        1,
-        "    print(hash((1, -2, (3,), ())))\n          ~~~~^^^^^^^^^^^^^^^^^^^\n",
-        "-643364825431311379",
     );
 }
 

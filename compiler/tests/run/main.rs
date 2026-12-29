@@ -800,28 +800,6 @@ fn raises_memory_error(output: &Output, stdout: &str, traceback: &str) {
 }
 
 /// Asserts that the compiled `source` prints `stdout`, then stops with the
-/// error of an `int` outside 31 bits at `line`, with `lines` under the
-/// `File` line of the traceback.
-fn stops_at_the_int_limit(
-    name: &str,
-    source: &str,
-    stdout: &str,
-    line: u32,
-    lines: &str,
-    result: &str,
-) {
-    let file = path(name, "py");
-    let traceback = format!(
-        "Traceback (most recent call last):\n  File \"{}\", line {line}, in <module>\n{lines}",
-        file.display()
-    );
-    let limit = format!(
-        "the result {result} does not fit in an int, which goes from -1073741824 to 1073741823"
-    );
-    stops_with_limit(&run(name, source), stdout, &traceback, &limit);
-}
-
-/// Asserts that the compiled `source` prints `stdout`, then stops with the
 /// limit that a `NamedTuple` cannot become a tuple of another type, with a
 /// traceback of `frames`, where `{file}` stands for the path of the
 /// program.
