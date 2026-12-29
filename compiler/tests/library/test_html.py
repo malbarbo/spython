@@ -1,6 +1,5 @@
 # Lib/test/test_html.py of CPython 3.13.5, with the licence in compiler/library/Lib/LICENSE.txt.
 # Changes: the types of the parameters and a call for each test at the end.
-# Out, by the compiler: the check of 1000000000000000000, an `int` over 31 bits.
 """
 Tests for the html module functions.
 """
@@ -62,6 +61,8 @@ class HtmlTests(unittest.TestCase):
         # check small numbers
         check_num(0, '\uFFFD')
         check_num(9, '\t')
+        # check a big number
+        check_num(1000000000000000000, '\uFFFD')
         # check that multiple trailing semicolons are handled correctly
         for e in ['&quot;;', '&#34;;', '&#x22;;', '&#X22;;']:
             check(e, '";')

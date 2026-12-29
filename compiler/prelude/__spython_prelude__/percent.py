@@ -11,10 +11,10 @@ from __spython_prelude__.big import (
     Integer,
     add,
     bit_count,
+    float_of,
     int_of_float,
-    stop_big,
 )
-from __spython_prelude__.builtins import ascii_of, in_base
+from __spython_prelude__.builtins import ascii_of, in_base, integer_in_base
 from __spython_prelude__.dict import Dict
 from __spython_prelude__.format import (
     above,
@@ -301,7 +301,7 @@ class Percent:
             return
         raise TypeError("not enough arguments for format string")
 
-    def star(self, n: int) -> None:
+    def star(self, n: Integer) -> None:
         """Takes `n` as the width or the precision of `*`."""
         if self.wanted == _WIDTH:
             self.star_width(n)
@@ -429,12 +429,8 @@ def number_of(digits: str) -> int:
 def give[T](p: Percent, x: T) -> None:
     """Writes `x` where the last `need` of `p` asked for an argument."""
     kind = kind_of(x)
-    if p.wanted == _WIDTH and isinstance(x, BigInt):
-        p.star_width(x)
-    elif p.wanted == _PRECISION and isinstance(x, BigInt):
-        p.star_precision(x)
-    elif p.wanted == _VALUE and p.ch == 99 and isinstance(x, BigInt):  # c
-        char_error()
+    if isinstance(x, BigInt):
+        give_int(p, x)
     elif kind == 1:  # bool
         give_bool(p, as_bool(x))
     elif kind == 2 and p.wanted == _VALUE and (p.ch == 114 or p.ch == 97):  # r, a
@@ -472,7 +468,9 @@ def give_number[T](p: Percent, x: T) -> None:
         except TypeError:
             pass
     kind = kind_of(n)
-    if kind == 1:  # bool
+    if isinstance(n, BigInt):
+        give_int(p, n)
+    elif kind == 1:  # bool
         give_bool(p, as_bool(n))
     elif kind == 2:  # int
         give_int(p, as_int(n))
@@ -489,7 +487,7 @@ def give_repr(p: Percent, text: str, c: int) -> None:
     p.write(text, False)
 
 
-def give_int(p: Percent, n: int) -> None:
+def give_int(p: Percent, n: Integer) -> None:
     if p.wanted != _VALUE:
         p.star(n)
         return
@@ -497,17 +495,13 @@ def give_int(p: Percent, n: int) -> None:
     if is_text(c):
         p.write(str(n), False)
     elif is_float(c):
-        p.write(float_text(p, float(n)), True)
+        p.write(float_text(p, float_of(n)), True)
     elif c == 99:  # c
-        if n < 0 or n > 0x10FFFF:
-            char_error()
+        if isinstance(n, BigInt) or n < 0 or n > 0x10FFFF:
+            raise OverflowError("%c arg not in range(0x110000)")
         p.write(chr_of(n), False)
     else:
         p.write(int_text(p, n), True)
-
-
-def char_error() -> NoReturn:
-    raise OverflowError("%c arg not in range(0x110000)")
 
 
 def give_bool(p: Percent, b: bool) -> None:
@@ -529,10 +523,7 @@ def give_float(p: Percent, x: float) -> None:
     elif is_float(c):
         p.write(float_text(p, x), True)
     elif is_int(c):
-        n = int_of_float(x)
-        if isinstance(n, BigInt):
-            stop_big()
-        p.write(int_text(p, n), True)
+        p.write(int_text(p, int_of_float(x)), True)
     else:
         wrong_type(c, "float")
 
@@ -575,7 +566,7 @@ def wrong_type(c: int, name: str) -> NoReturn:
     raise TypeError("%" + chr_of(c) + " format: " + what + " is required, not " + name)
 
 
-def int_text(p: Percent, n: int) -> str:
+def int_text(p: Percent, n: Integer) -> str:
     """`n` as `_PyUnicode_FormatLong` writes it, with zeros in front up to the precision."""
     if p.precision_excess == 2:
         raise OverflowError("precision too large")
@@ -583,15 +574,15 @@ def int_text(p: Percent, n: int) -> str:
     digits = ""
     prefix = ""
     if c == 111:  # o
-        digits = in_base(n, 3, 0)
+        digits = integer_in_base(n, 3, 0)
         prefix = "0o"
     elif c == 120 or c == 88:  # x and X
-        digits = in_base(n, 4, 0)
+        digits = integer_in_base(n, 4, 0)
         prefix = "0x"
     else:
         digits = str(n)
     sign = ""
-    if n < 0:
+    if code_point(digits, 0) == 45:
         sign = "-"
         digits = digits[1:]
     if not p.alternate:

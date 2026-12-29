@@ -1611,3 +1611,41 @@ fn an_int_of_any_size_takes_a_format() {
         ),
     );
 }
+
+#[test]
+fn percent_takes_an_int_of_any_size() {
+    same_at_the_limits(
+        "percent_takes_an_int_of_any_size",
+        "from typing import Callable",
+        &format!(
+            "{TEXT_NUMBERS}{}",
+            indoc! {"
+                class M:
+                    def __init__(self, n: int) -> None:
+                        self.n = n
+
+                    def __int__(self) -> int:
+                        return self.n
+
+                PLACES = ['%d', '%i', '%u', '%x', '%X', '%o', '%#x', '%#X', '%#o', '%c', '%e']
+                PLACES += ['%f', '%g', '%.3E', '%50d', '%-50d|', '%050d', '%+d', '% d', '%.50d']
+                PLACES += ['%60.50d', '%-60.50x|', '%#060x', '%#60x', '%+.50o', '%ld']
+                for t in PLACES:
+                    for n in NUMBERS:
+                        show(t, lambda: t % n)
+                        show(t, lambda: t % (n,))
+                        show(t, lambda: t % N(n))
+                        show(t, lambda: t % M(n))
+                    for x in [1e30, -1e30, 1e300, 2.0**30, -(2.0**30) - 1, 2.0**31, 1.5]:
+                        show(t, lambda: t % x)
+                for t in ['%s', '%r', '%a', '%.3s', '%50.12r']:
+                    for n in NUMBERS:
+                        show(t, lambda: t % n)
+                for t in ['%d', '%s', '%x', '%o', '%.5d', '%f', '%c']:
+                    show(t, lambda: (t % 10**4300)[-100:])
+                print('%(a)d %(b)x' % {'a': 2**70, 'b': -(2**80)})
+                print('%d' % -(10**4300))
+            "}
+        ),
+    );
+}
