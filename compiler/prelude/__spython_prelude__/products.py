@@ -39,10 +39,19 @@ def product(xs: Array[I32], ys: Array[I32]) -> Array[I32]:
     m = array_len(ys)
     if n < m:
         return product(ys, xs)
+    if m >= CUT:
+        return long_product(xs, ys)
     digits = zeros(n + m)
-    if m < CUT:
-        put_product(digits, 0, xs, 0, n, ys, 0, m)
-        return digits
+    put_product(digits, 0, xs, 0, n, ys, 0, m)
+    return digits
+
+
+def long_product(xs: Array[I32], ys: Array[I32]) -> Array[I32]:
+    """`product` of an `ys` of `CUT` digits at least, and an `xs` that has as many or more. It is
+    apart because V8 stops inlining the calls of a loop when the function around it is large."""
+    n = array_len(xs)
+    m = array_len(ys)
+    digits = zeros(n + m)
     work = zeros(4 * m + 128)
     if n == m:
         put_karatsuba(digits, 0, xs, 0, ys, 0, n, work, 0)
@@ -134,29 +143,34 @@ def put_square(digits: Array[I32], at: int, xs: Array[I32], x: int, n: int) -> N
     """Puts the square of the `n` digits of `xs` at `x` into the `2 * n` of `digits` at `at`, the
     first `n` of them 0."""
     # The product of each pair of digits once.
-    i = 0
-    while i < n:
-        factor = u32_i64(array_get(xs, x + i))
-        rest = n - 1 - i
-        carry = add_row(digits, at + i + i + 1, xs, x + i + 1, rest, factor, i64(0))
-        array_set(digits, at + i + n, i64_i32(carry))
-        i += 1
+    first = x
+    to = at
+    after = at + n
+    rest = n
+    while rest > 0:
+        factor = u32_i64(array_get(xs, x))
+        x += 1
+        rest -= 1
+        carry = add_row(digits, to + 1, xs, x, rest, factor, i64(0))
+        array_set(digits, after, i64_i32(carry))
+        after += 1
+        to += 2
     # Twice the pairs, and the squares.
     carry = i64(0)
-    i = 0
-    while i < n:
-        digit = u32_i64(array_get(xs, x + i))
+    while at < to:
+        digit = u32_i64(array_get(xs, first))
+        first += 1
         digit = digit * digit
         low = digit & i64(4294967295)
         value = (u32_i64(array_get(digits, at)) << i64(1)) + low + carry
         array_set(digits, at, i64_i32(value))
         carry = i64_shr_u(value, i64(32))
         high = i64_shr_u(digit, i64(32))
-        value = (u32_i64(array_get(digits, at + 1)) << i64(1)) + high + carry
-        array_set(digits, at + 1, i64_i32(value))
+        at += 1
+        value = (u32_i64(array_get(digits, at)) << i64(1)) + high + carry
+        array_set(digits, at, i64_i32(value))
         carry = i64_shr_u(value, i64(32))
-        at += 2
-        i += 1
+        at += 1
 
 
 def put_karatsuba(
