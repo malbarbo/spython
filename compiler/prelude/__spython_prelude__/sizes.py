@@ -28,6 +28,11 @@ def fits(n: BigInt, bits: int) -> bool:
     return count <= bits or (count == bits + 1 and n.negative and is_power(n.digits))
 
 
+def is_long(n: Integer) -> bool:
+    """Returns `True` if `n` fits in 64 bits with the sign, `False` otherwise."""
+    return not isinstance(n, BigInt) or fits(n, 63)
+
+
 def is_power(digits: Array[int]) -> bool:
     """Returns `True` if the number of `digits` is a power of 2, `False` otherwise."""
     last = array_len(digits) - 1

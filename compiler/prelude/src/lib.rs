@@ -29,6 +29,7 @@ pub const FILES: &[(&str, &str)] = &[
     module!("float.py"),
     module!("format.py"),
     module!("int.py"),
+    module!("integer.py"),
     module!("intrinsics.pyi"),
     module!("iterators.py"),
     module!("list.py"),

@@ -1,19 +1,17 @@
 """The class of `range`, which follows `rangeobject.c` of CPython 3.13, and its iterator. A `for`
 over a call of `range` takes an object of the class only for a bound outside 31 bits."""
 
-from __spython_prelude__.big import (
-    BigInt,
-    Integer,
-    add,
-    compare,
-    floor_divide,
-    left_shift,
-    modulo,
-    multiply,
-    plain_int,
-    subtract,
-)
+from __spython_prelude__.big import BigInt, Integer, plain_int
 from __spython_prelude__.int import is_bool, is_int
+from __spython_prelude__.integer import (
+    below,
+    minus,
+    plus,
+    quotient,
+    rest,
+    same_int,
+    times,
+)
 from __spython_prelude__.intrinsics import (
     I64,
     as_bool,
@@ -23,6 +21,7 @@ from __spython_prelude__.intrinsics import (
     is_int_member,
 )
 from __spython_prelude__.iterators import Iter
+from __spython_prelude__.sizes import is_long
 from __spython_prelude__.tuple import hash_add, hash_end, hash_start
 
 
@@ -242,12 +241,6 @@ def fits_in_long(r: Range, back: bool) -> bool:
     return is_long(plus(end, 1))
 
 
-def is_long(x: Integer) -> bool:
-    """Returns `True` if `x` fits in 64 bits with the sign, `False` otherwise."""
-    limit = left_shift(1, 63)
-    return below(x, limit) and not below(x, minus(0, limit))
-
-
 def item_at(start: Integer, i: Integer, step: Integer) -> Integer:
     return plus(start, times(i, step))
 
@@ -315,57 +308,3 @@ def integer_of(x: object) -> Integer:
     if is_bool(x):
         return 1 if as_bool(x) else 0
     return as_int(x)
-
-
-# The operators on two `int`s of any size, each with the test of the ones that need no `BigInt`.
-
-
-def is_half(x: int) -> bool:
-    """Returns `True` if the sum of `x` and of another such `int` fits in 31 bits, `False`
-    otherwise."""
-    return -536870912 <= x < 536870912
-
-
-def plus(a: Integer, b: Integer) -> Integer:
-    if isinstance(a, int) and isinstance(b, int) and is_half(a) and is_half(b):
-        return a + b
-    return add(a, b)
-
-
-def minus(a: Integer, b: Integer) -> Integer:
-    if isinstance(a, int) and isinstance(b, int) and is_half(a) and is_half(b):
-        return a - b
-    return subtract(a, b)
-
-
-def times(a: Integer, b: Integer) -> Integer:
-    if isinstance(a, int) and isinstance(b, int):
-        if b == 1:
-            return a
-        if -32768 < a < 32768 and -32768 < b < 32768:
-            return a * b
-    return multiply(a, b)
-
-
-def quotient(a: Integer, b: Integer) -> Integer:
-    if isinstance(a, int) and isinstance(b, int) and is_half(a):
-        return a // b
-    return floor_divide(a, b)
-
-
-def rest(a: Integer, b: Integer) -> Integer:
-    if isinstance(a, int) and isinstance(b, int):
-        return a % b
-    return modulo(a, b)
-
-
-def below(a: Integer, b: Integer) -> bool:
-    if isinstance(a, int) and isinstance(b, int):
-        return a < b
-    return compare(a, b) < 0
-
-
-def same_int(a: Integer, b: Integer) -> bool:
-    if isinstance(a, int) and isinstance(b, int):
-        return a == b
-    return compare(a, b) == 0
