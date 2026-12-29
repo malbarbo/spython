@@ -1,4 +1,4 @@
-//! The operators of `int`, its limit of 31 bits, and the division by 0.
+//! The operators of `int` and the division by 0.
 
 use indoc::indoc;
 

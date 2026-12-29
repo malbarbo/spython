@@ -1848,3 +1848,128 @@ fn the_sums_take_an_int_of_any_size() {
         "},
     );
 }
+
+/// The fields, the special methods, the generators, the generic code and the
+/// protocols of a program.
+#[test]
+fn the_classes_of_a_program_take_an_int_of_any_size() {
+    same_as_cpython(
+        "the_classes_of_a_program_take_an_int_of_any_size",
+        indoc! {"
+            from dataclasses import dataclass, replace
+            from typing import Callable, Iterator, NamedTuple, Protocol
+
+
+            @dataclass(order=True, frozen=True)
+            class P:
+                x: int
+                y: int = 2**40
+
+
+            class N(NamedTuple):
+                a: int
+                b: int = 2**50
+
+
+            class C:
+                limit: int = 2**65
+
+                def __init__(self, v: int) -> None:
+                    self.v = v
+
+                def __int__(self) -> int:
+                    return self.v
+
+                def __index__(self) -> int:
+                    return self.v
+
+                def __round__(self, n: int = 0) -> int:
+                    return self.v + n
+
+                def __abs__(self) -> int:
+                    return self.v
+
+                def __invert__(self) -> int:
+                    return ~self.v
+
+                def __add__(self, o: int) -> int:
+                    return self.v + o
+
+                def __radd__(self, o: int) -> int:
+                    return self.v - o
+
+                def __getitem__(self, i: int) -> int:
+                    return i + self.v
+
+                def __contains__(self, i: object) -> bool:
+                    return i == self.v
+
+                def __lt__(self, o: int) -> bool:
+                    return self.v < o
+
+                def __call__(self, k: int) -> int:
+                    return k * self.v
+
+
+            class Box[T]:
+                def __init__(self, x: T) -> None:
+                    self.x = x
+
+                def get(self) -> T:
+                    return self.x
+
+
+            class HasIndex(Protocol):
+                def __index__(self) -> int: ...
+
+
+            class HasInt(Protocol):
+                def __int__(self) -> int: ...
+
+
+            def powers(n: int) -> Iterator[int]:
+                while n < 2**70:
+                    yield n
+                    n *= 2**20
+
+
+            def total(a: int = 2**99, *xs: int, k: int = 3**50, **kw: int) -> int:
+                return a + sum(xs) + k + sum(kw.values())
+
+
+            def apply(f: Callable[[int], int], x: int) -> int:
+                return f(x)
+
+
+            def double[T: (int, str)](x: T) -> T:
+                return x + x
+
+
+            def at(h: HasIndex) -> None:
+                try:
+                    print([10, 20][h])
+                except IndexError as error:
+                    print(error)
+
+
+            def to_int(h: HasInt) -> int:
+                return int(h)
+
+
+            for n in [2**70, -(2**70), 2**30, -(2**30) - 1]:
+                print(P(n), P(n) < P(n, 3), P(n) == P(n), replace(P(1), y=n))
+                print(hash(P(n)) == hash(P(n)), N(n), N(n) == (n, 2**50), {N(n): 1}[N(n)])
+                c = C(n)
+                print(int(c), hex(c), round(c), round(c, n), abs(c), ~c, c + 1, 1 + c)
+                print(c[n], n in c, c < n, c(n), C.limit, c.limit)
+                print(list(powers(abs(n) >> 40 | 1)), total(), total(1, n, n, k=2, z=n))
+                print(apply(lambda x: x * x, n), apply(abs, n), double(n))
+                print(Box(n).get() + 1, Box([n]).x[0] - 1, to_int(n), to_int(c))
+                at(n)
+                at(c)
+                print((n, 1) < (n, True), (1.5, n) < (1.5, n + 1), (n,) == (float(n),))
+                first, *rest = (n, n, 1)
+                print(first, rest, *[n], sep=';')
+        "},
+    );
+}
