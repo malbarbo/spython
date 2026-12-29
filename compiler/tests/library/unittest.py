@@ -65,6 +65,14 @@ class TestCase:
         if not first != second:
             raise AssertionError(f"{first!r} == {second!r}")
 
+    def assertLess(self, first: float, second: float) -> None:
+        if not first < second:
+            raise AssertionError(f"{first!r} not less than {second!r}")
+
+    def assertLessEqual(self, first: float, second: float) -> None:
+        if not first <= second:
+            raise AssertionError(f"{first!r} not less than or equal to {second!r}")
+
     def assertIn(self, member: object, container: Sequence[object]) -> None:
         if member not in container:
             raise AssertionError(f"{member!r} not found in {container!r}")

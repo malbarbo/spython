@@ -41,8 +41,8 @@ fn the_tests_of_cpython_pass(name: &str, source: &str) {
         };
         if let Some(name) = name_after("class ") {
             class = name;
-        } else if let Some(test) = name_after("    def test_") {
-            tests.push(format!("{class}.test_{test} ok"));
+        } else if let Some(test) = name_after("    def test") {
+            tests.push(format!("{class}.test{test} ok"));
         }
     }
     let [bisect, heapq] = NO_C;
@@ -108,6 +108,14 @@ fn the_tests_of_keyword_pass() {
     the_tests_of_cpython_pass(
         "the_tests_of_keyword_pass",
         include_str!("../library/test_keyword.py"),
+    );
+}
+
+#[test]
+fn the_tests_of_math_pass() {
+    the_tests_of_cpython_pass(
+        "the_tests_of_math_pass",
+        include_str!("../library/test_math.py"),
     );
 }
 
