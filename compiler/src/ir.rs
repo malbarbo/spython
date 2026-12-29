@@ -1303,6 +1303,11 @@ pub(crate) enum Expr {
         left: Box<Expr>,
         right: Box<Expr>,
     },
+    /// `op` on `operand`, which has the rep that `op` takes.
+    MachineUnary {
+        op: MachineUnaryOp,
+        operand: Box<Expr>,
+    },
     /// A machine integer of type `rep` with the bits of `value`.
     MachineConst {
         value: i64,
@@ -1761,7 +1766,12 @@ pub(crate) enum IntegerOp {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MachineOp {
     Add,
+    Sub,
     Mul,
+    DivS,
+    DivU,
+    RemS,
+    RemU,
     And,
     Or,
     Xor,
@@ -1771,7 +1781,39 @@ pub(crate) enum MachineOp {
     Rotl,
     Eq,
     Ne,
+    LtS,
     LtU,
+}
+
+/// An instruction of WASM on one machine integer, or that gives one of a
+/// `float`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MachineUnaryOp {
+    /// The number of the high bits of an `I64` that are 0, as an `I64`.
+    Clz,
+    /// The low bits of an `I64`, as an `I32`.
+    Wrap,
+    /// An `I32` without a sign as an `I64`.
+    ExtendU,
+    /// The `float` nearest to an `I64`, a tie to the even.
+    ToFloatS,
+    /// The same for an `I64` without a sign.
+    ToFloatU,
+    /// A `float` without its fraction, as an `I64`.
+    TruncS,
+}
+
+impl MachineUnaryOp {
+    /// The rep of the operand and the one of the result.
+    pub(crate) fn reps(self) -> (Rep, Rep) {
+        match self {
+            Self::Clz => (Rep::I64, Rep::I64),
+            Self::Wrap => (Rep::I64, Rep::I32),
+            Self::ExtendU => (Rep::I32, Rep::I64),
+            Self::ToFloatS | Self::ToFloatU => (Rep::I64, Rep::Float),
+            Self::TruncS => (Rep::Float, Rep::I64),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2099,10 +2141,16 @@ impl Expr {
             | Expr::ParseFloat(_) => Rep::Float,
             Expr::Hash(_) => Rep::I64,
             Expr::MachineConst { rep, .. } | Expr::MachineOfInt { rep, .. } => *rep,
+            Expr::MachineUnary { op, .. } => op.reps().1,
             Expr::Machine { op, left, .. } => match op {
-                MachineOp::Eq | MachineOp::Ne | MachineOp::LtU => Rep::Bool,
+                MachineOp::Eq | MachineOp::Ne | MachineOp::LtS | MachineOp::LtU => Rep::Bool,
                 MachineOp::Add
+                | MachineOp::Sub
                 | MachineOp::Mul
+                | MachineOp::DivS
+                | MachineOp::DivU
+                | MachineOp::RemS
+                | MachineOp::RemU
                 | MachineOp::And
                 | MachineOp::Or
                 | MachineOp::Xor
@@ -2469,6 +2517,7 @@ impl Expr {
             | Expr::Identity { object: value, .. }
             | Expr::MachineInt { value, .. }
             | Expr::MachineOfInt { value, .. }
+            | Expr::MachineUnary { operand: value, .. }
             | Expr::CodePointIs { operand: value, .. }
             | Expr::Len { operand: value, .. }
             | Expr::Truth(value)

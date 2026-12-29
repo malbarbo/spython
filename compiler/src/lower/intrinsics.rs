@@ -13,7 +13,8 @@ use super::shapes::{Shape, expr_shape};
 use super::special::{class_pairs_body, same_pairs};
 use super::{Lowering, Op, Side, unsupported};
 use crate::ir::{
-    ArrayId, Case, ClassId, CmpOp, CodePointSet, Expr, MachineOp, MathFunc, Rep, Site, Stmt, Wasi,
+    ArrayId, Case, ClassId, CmpOp, CodePointSet, Expr, MachineOp, MachineUnaryOp, MathFunc, Rep,
+    Site, Stmt, Wasi,
 };
 use crate::{Error, NOT_SUPPORTED};
 
@@ -434,17 +435,14 @@ impl Lowering<'_, '_> {
                 value,
                 site: self.site(call.range()),
             }),
-            "i64_shr_u" => {
-                let (value, count) = arg().zip(arg()).expect("a shift has two arguments");
-                return machine(call, MachineOp::ShrU, *value, *count);
+            _ if let Some(op) = machine_function(name) => {
+                let (left, right) = arg().zip(arg()).expect("the two operands");
+                return machine(call, op, *left, *right);
             }
-            "i32_lt_u" => {
-                let (left, right) = arg().zip(arg()).expect("a comparison has two arguments");
-                return machine(call, MachineOp::LtU, *left, *right);
-            }
-            "i64_rotl" => {
-                let (value, count) = arg().zip(arg()).expect("a rotation has two arguments");
-                return machine(call, MachineOp::Rotl, *value, *count);
+            _ if let Some(op) = machine_unary_function(name) => {
+                let operand = arg().expect("the operand");
+                assert_eq!(operand.rep(), op.reps().0, "the operand of {op:?}");
+                Some(Expr::MachineUnary { op, operand })
             }
             "plain" => arg().map(Expr::Plain),
             "unset" => self
@@ -557,6 +555,35 @@ impl Lowering<'_, '_> {
     }
 }
 
+/// The instruction of `name`, a function of the intrinsics on two machine
+/// integers.
+fn machine_function(name: &str) -> Option<MachineOp> {
+    Some(match name {
+        "i32_lt_u" | "i64_lt_u" => MachineOp::LtU,
+        "i64_div_s" => MachineOp::DivS,
+        "i64_div_u" => MachineOp::DivU,
+        "i64_rem_s" => MachineOp::RemS,
+        "i64_rem_u" => MachineOp::RemU,
+        "i64_rotl" => MachineOp::Rotl,
+        "i64_shr_u" => MachineOp::ShrU,
+        _ => return None,
+    })
+}
+
+/// The instruction of `name`, a function of the intrinsics on one operand
+/// that takes or gives a machine integer.
+fn machine_unary_function(name: &str) -> Option<MachineUnaryOp> {
+    Some(match name {
+        "float_i64" => MachineUnaryOp::TruncS,
+        "i64_clz" => MachineUnaryOp::Clz,
+        "i64_float" => MachineUnaryOp::ToFloatS,
+        "i64_i32" => MachineUnaryOp::Wrap,
+        "u32_i64" => MachineUnaryOp::ExtendU,
+        "u64_float" => MachineUnaryOp::ToFloatU,
+        _ => return None,
+    })
+}
+
 /// The bits of `arg`, an `int` literal with or without a `-`, as a machine
 /// integer of `bits` bits, or `None` when `arg` is not such a literal. The
 /// literal goes from -2^(bits-1) to 2^bits - 1, and one above 2^(bits-1) - 1
@@ -604,6 +631,7 @@ pub(super) fn machine_binary(
 ) -> Result<Expr, Error> {
     let op = match op {
         ast::Operator::Add => MachineOp::Add,
+        ast::Operator::Sub => MachineOp::Sub,
         ast::Operator::Mult => MachineOp::Mul,
         ast::Operator::BitAnd => MachineOp::And,
         ast::Operator::BitOr => MachineOp::Or,
@@ -629,6 +657,7 @@ pub(super) fn machine_compare(
     let op = match op {
         CmpOp::Eq => MachineOp::Eq,
         CmpOp::Ne => MachineOp::Ne,
+        CmpOp::Lt => MachineOp::LtS,
         _ => return Err(unsupported(c, "this comparison of machine integers")),
     };
     machine(c, op, left, right)
@@ -716,7 +745,12 @@ mod tests {
     #[test]
     fn a_constant_count_of_a_shift_is_below_the_width() {
         let node = TextRange::default();
-        for op in [MachineOp::Shl, MachineOp::ShrU, MachineOp::Rotl] {
+        for op in [
+            MachineOp::Shl,
+            MachineOp::ShrS,
+            MachineOp::ShrU,
+            MachineOp::Rotl,
+        ] {
             let shift = |count| machine(&node, op, param(0, Rep::I64), count);
             let constant = |value| Expr::MachineConst {
                 value,

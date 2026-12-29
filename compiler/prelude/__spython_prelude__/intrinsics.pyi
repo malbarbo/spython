@@ -32,10 +32,13 @@ class I64:
     WASM, which wrap around the width."""
 
     def __add__(self, other: I64, /) -> I64: ...
+    def __sub__(self, other: I64, /) -> I64: ...
     def __mul__(self, other: I64, /) -> I64: ...
     def __and__(self, other: I64, /) -> I64: ...
     def __xor__(self, other: I64, /) -> I64: ...
     def __lshift__(self, other: I64, /) -> I64: ...
+    def __rshift__(self, other: I64, /) -> I64: ...
+    def __lt__(self, other: I64, /) -> bool: ...
     def __eq__(self, other: object, /) -> bool: ...
     def __ne__(self, other: object, /) -> bool: ...
 
@@ -51,6 +54,41 @@ def i64_shr_u(x: I64, k: I64) -> I64:
 
 def i64_rotl(x: I64, k: I64) -> I64:
     """`x` rotated left by `k` bits, for a `k` from 0 to 63."""
+
+def i64_lt_u(x: I64, y: I64) -> bool:
+    """Returns `True` if `x` is below `y` as numbers without a sign, `False` otherwise."""
+
+def i64_div_s(x: I64, y: I64) -> I64:
+    """`x` divided by `y`, without the fraction. A `y` of 0, or -2^63 by -1, traps, with no error of
+    Python."""
+
+def i64_div_u(x: I64, y: I64) -> I64:
+    """The same for numbers without a sign. A `y` of 0 traps."""
+
+def i64_rem_s(x: I64, y: I64) -> I64:
+    """The rest of `i64_div_s`, with the sign of `x`. A `y` of 0 traps, and -2^63 by -1 gives 0."""
+
+def i64_rem_u(x: I64, y: I64) -> I64:
+    """The rest of `i64_div_u`. A `y` of 0 traps."""
+
+def i64_clz(x: I64) -> I64:
+    """The number of the high bits of `x` that are 0, 64 for 0."""
+
+def i64_i32(x: I64) -> I32:
+    """The low 32 bits of `x`."""
+
+def u32_i64(x: I32) -> I64:
+    """`x`, a number without a sign, as an `I64`."""
+
+def i64_float(x: I64) -> float:
+    """The `float` nearest to `x`, a tie to the even."""
+
+def u64_float(x: I64) -> float:
+    """The `float` nearest to `x`, a number without a sign, a tie to the even."""
+
+def float_i64(x: float) -> I64:
+    """`x` without its fraction. An `x` that is not from -2^63 to below 2^63 traps, with no error of
+    Python."""
 
 class I32:
     """An integer of 32 bits, which only the prelude holds. Its operators are the instructions of

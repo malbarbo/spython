@@ -301,6 +301,10 @@ the lines of the table that it changes, before and after.
    for them before and the model fails. The rest of -2^63 by -1 is 0. The test
    of a constant count of a shift, in `machine`, already has the shift with a
    sign.
+
+   As landed: the model in Python has the test of the limits. No program can
+   name an intrinsic, so the tests of the compiled instructions are the ones of
+   the operators that use them, from step 3 on.
 3. **Digits of 32 bits**, in one commit, with the field `negative` as it is. The
    field and the functions of `big.py` go from `Array[int]` to `Array[I32]`, and
    a digit is an `I64` once it is read, so `I32` needs no arithmetic. Besides

@@ -101,6 +101,12 @@ class I64:
     def __add__(self, other):
         return I64(self.bits + _i64(other).bits)
 
+    def __sub__(self, other):
+        return I64(self.bits - _i64(other).bits)
+
+    def __mul__(self, other):
+        return I64(self.bits * _i64(other).bits)
+
     def __and__(self, other):
         return I64(self.bits & _i64(other).bits)
 
@@ -109,6 +115,12 @@ class I64:
 
     def __lshift__(self, other):
         return I64(self.bits << _count64(other))
+
+    def __rshift__(self, other):
+        return I64(self.value >> _count64(other))
+
+    def __lt__(self, other):
+        return self.value < _i64(other).value
 
     def __eq__(self, other):
         return self.bits == _i64(other).bits
@@ -148,6 +160,60 @@ def hash_of(x):
 
 def i64_shr_u(x, k):
     return I64(_i64(x).bits >> _count64(k))
+
+
+def i64_lt_u(x, y):
+    return _i64(x).bits < _i64(y).bits
+
+
+def i64_div_s(x, y):
+    """Python raises for a divisor of 0, where the compiled code traps, as it does for a quotient of
+    2^63."""
+    n, d = _i64(x).value, _i64(y).value
+    quotient = abs(n) // abs(d)
+    if (n < 0) != (d < 0):
+        quotient = -quotient
+    assert quotient < 1 << 63, (n, d)
+    return I64(quotient)
+
+
+def i64_div_u(x, y):
+    return I64(_i64(x).bits // _i64(y).bits)
+
+
+def i64_rem_s(x, y):
+    n, d = _i64(x).value, _i64(y).value
+    rest = abs(n) % abs(d)
+    return I64(-rest if n < 0 else rest)
+
+
+def i64_rem_u(x, y):
+    return I64(_i64(x).bits % _i64(y).bits)
+
+
+def i64_clz(x):
+    return I64(64 - _i64(x).bits.bit_length())
+
+
+def i64_i32(x):
+    return I32(_wrap(_i64(x).bits))
+
+
+def u32_i64(x):
+    return I64(_i32(x).value & 0xFFFFFFFF)
+
+
+def i64_float(x):
+    return float(_i64(x).value)
+
+
+def u64_float(x):
+    return float(_i64(x).bits)
+
+
+def float_i64(x):
+    assert -(2.0**63) <= x < 2.0**63, x
+    return I64(int(x))
 
 
 def nearest(x):

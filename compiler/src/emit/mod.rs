@@ -15,8 +15,9 @@ use wasm_encoder::{BlockType, ConstExpr, ValType};
 use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
     Binding, Capture, Captured, CellStart, Check, ClassId, CmpOp, Expr, Func, FuncCode, FuncId,
-    FuncTypeId, ImportId, LargeRange, Link, LogicOp, MachineOp, MinMaxOp, ModuleId, Place, Program,
-    Rep, Role, Site, SiteId, Spread, Stmt, Tolerance, Undefined, UserClass, ValueKind, Var, VarId,
+    FuncTypeId, ImportId, LargeRange, Link, LogicOp, MachineOp, MachineUnaryOp, MinMaxOp, ModuleId,
+    Place, Program, Rep, Role, Site, SiteId, Spread, Stmt, Tolerance, Undefined, UserClass,
+    ValueKind, Var, VarId,
 };
 use generator::Generator;
 use layout::HeaderField;
@@ -2350,6 +2351,17 @@ impl<'a> Emitter<'a> {
                 self.expr(f, right);
                 machine_op(f, *op, left.rep());
             }
+            Expr::MachineUnary { op, operand } => {
+                self.expr(f, operand);
+                match op {
+                    MachineUnaryOp::Clz => f.ins().i64_clz(),
+                    MachineUnaryOp::Wrap => f.ins().i32_wrap_i64(),
+                    MachineUnaryOp::ExtendU => f.ins().i64_extend_i32_u(),
+                    MachineUnaryOp::ToFloatS => f.ins().f64_convert_i64_s(),
+                    MachineUnaryOp::ToFloatU => f.ins().f64_convert_i64_u(),
+                    MachineUnaryOp::TruncS => f.ins().i64_trunc_f64_s(),
+                };
+            }
             Expr::MachineConst { value, rep } => match rep {
                 Rep::I64 => {
                     f.ins().i64_const(*value);
@@ -2811,14 +2823,22 @@ fn machine_op(f: &mut FuncState, op: MachineOp, rep: Rep) {
     let mut ins = f.ins();
     match (op, rep) {
         (MachineOp::Add, Rep::I64) => ins.i64_add(),
+        (MachineOp::Sub, Rep::I64) => ins.i64_sub(),
         (MachineOp::Mul, Rep::I64) => ins.i64_mul(),
+        (MachineOp::DivS, Rep::I64) => ins.i64_div_s(),
+        (MachineOp::DivU, Rep::I64) => ins.i64_div_u(),
+        (MachineOp::RemS, Rep::I64) => ins.i64_rem_s(),
+        (MachineOp::RemU, Rep::I64) => ins.i64_rem_u(),
         (MachineOp::And, Rep::I64) => ins.i64_and(),
         (MachineOp::Xor, Rep::I64) => ins.i64_xor(),
         (MachineOp::Shl, Rep::I64) => ins.i64_shl(),
+        (MachineOp::ShrS, Rep::I64) => ins.i64_shr_s(),
         (MachineOp::ShrU, Rep::I64) => ins.i64_shr_u(),
         (MachineOp::Rotl, Rep::I64) => ins.i64_rotl(),
         (MachineOp::Eq, Rep::I64) => ins.i64_eq(),
         (MachineOp::Ne, Rep::I64) => ins.i64_ne(),
+        (MachineOp::LtS, Rep::I64) => ins.i64_lt_s(),
+        (MachineOp::LtU, Rep::I64) => ins.i64_lt_u(),
         (MachineOp::And, Rep::I32) => ins.i32_and(),
         (MachineOp::Or, Rep::I32) => ins.i32_or(),
         (MachineOp::Shl, Rep::I32) => ins.i32_shl(),

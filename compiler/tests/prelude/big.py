@@ -233,6 +233,37 @@ def floats():
     return found
 
 
+def machine_checks(check):
+    """The model of the instructions of WASM on the limits of 64 bits."""
+    least, most = -(1 << 63), (1 << 63) - 1
+    i64 = intrinsics.i64
+    for name, args, expected in [
+        ("i64_div_s", (-7, 2), -3),
+        ("i64_div_s", (least, 1), least),
+        ("i64_rem_s", (-7, 2), -1),
+        ("i64_rem_s", (7, -2), 1),
+        ("i64_rem_s", (least, -1), 0),
+        ("i64_div_u", (-1, 2), most),
+        ("i64_rem_u", (-1, 10), 5),
+        ("i64_clz", (0,), 64),
+        ("i64_clz", (1,), 63),
+        ("i64_clz", (least,), 0),
+        ("i64_lt_u", (1, -1), True),
+        ("i64_lt_u", (-1, 1), False),
+        ("i64_i32", ((1 << 40) + (1 << 31),), -(1 << 31)),
+        ("i64_float", (most,), 2.0**63),
+        ("i64_float", ((1 << 53) + 1,), 2.0**53),
+        ("u64_float", (-1,), 2.0**64),
+    ]:
+        found = getattr(intrinsics, name)(*map(i64, args))
+        check(name, args, getattr(found, "value", found), expected)
+    check("u32_i64", -1, intrinsics.u32_i64(intrinsics.i32(-1)).value, (1 << 32) - 1)
+    check("float_i64", -1.5, intrinsics.float_i64(-1.5).value, -1)
+    check("i64_sub", least, (i64(least) - i64(1)).value, most)
+    check("i64_shr", -3, (i64(-3) >> i64(1)).value, -2)
+    check("i64_lt", least, i64(least) < i64(0), True)
+
+
 def main():
     seed = int(os.environ.get("BIG_SEED", "21"))
     random.seed(seed)
@@ -242,6 +273,7 @@ def main():
         if found != expected:
             failures.append((seed, name, args, found, expected))
 
+    machine_checks(check)
     table = edges() + randoms()
     count = 0
     for n in table:
