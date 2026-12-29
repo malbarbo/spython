@@ -92,6 +92,50 @@ def plain(x):
     return n
 
 
+def result(function, a, b, of=int):
+    """What `function` gives for `a` and `b`, with the sign of a zero, or its error. `of` makes an
+    `int` of each part."""
+    try:
+        x = function(a, b)
+    except (OverflowError, ZeroDivisionError) as error:
+        return f"{type(error).__name__}: {error}"
+    if isinstance(x, tuple):
+        return tuple(of(part) for part in x)
+    return x.hex() if isinstance(x, float) else of(x)
+
+
+def quotients():
+    """Pairs whose quotient has digits that the first guess misses, or is near a tie or near an
+    edge of the range of a `float`."""
+    pairs = []
+    for _ in range(400):
+        y = 1
+        for _ in range(random.randint(1, 4)):
+            y = y << 15 | random.choice([0, 1, 16384, 32767, random.randrange(32768)])
+        q = 0
+        for _ in range(random.randint(1, 5)):
+            q = q << 15 | random.choice([0, 1, 32766, 32767, random.randrange(32768)])
+        pairs.append((q * y + random.choice([0, 1, y - 1]), y))
+        # A quotient of 54 bits is halfway between two `float`s when it is odd.
+        half = random.randrange(1 << 53, 1 << 54) | 1
+        pairs.append((half * y + random.choice([-1, 0, 1]), y))
+        pairs.append(
+            ((half * y << 100) + random.choice([-1, 0, 1]), y << random.randint(0, 100))
+        )
+        # Around the least `float`s, where the last bit is 2^-1074.
+        count = random.choice([1074, 1075, 1076, random.randint(1020, 1130)])
+        small = random.choice(
+            [1, 2, 3, 5, half, random.getrandbits(random.randint(1, 60)) + 1]
+        )
+        pairs.append((small * y + random.choice([-1, 0, 1]), y << count))
+        # Around the largest `float`.
+        top = random.choice([(1 << 54) - 1, (1 << 54) - 2, (1 << 55) - 1, half])
+        pairs.append(
+            ((top * y << random.randint(968, 972)) + random.choice([-1, 0, 1]), y)
+        )
+    return [(n * random.choice([1, -1]), x * random.choice([1, -1])) for n, x in pairs]
+
+
 def order(a, b):
     """What `compare` of the prelude gives."""
     return -1 if a < b else 1 if a > b else 0 if a == b else 2
@@ -151,16 +195,27 @@ def main():
         "add": operator.add,
         "subtract": operator.sub,
         "multiply": operator.mul,
+        "floor_divide": operator.floordiv,
+        "modulo": operator.mod,
+        "true_divide": operator.truediv,
+        "divmod_of": divmod,
     }
     # The product of two long numbers takes long here, so the operators run on fewer random ones.
-    for n in edges() + random.sample(randoms(), 200):
+    for n in edges() + random.sample(randoms(), 80):
         a = to_big(n)
         check("absolute", n, plain(big.absolute(a)), abs(n))
-        for x in [n, 1 - n, True, *random.sample(table, 2)]:
+        for x in [n, 1 - n, -1, True, *random.sample(table, 2)]:
             b = x if x is True else to_big(x)
             for name, of_int in operators.items():
-                check(name, (n, x), plain(getattr(big, name)(a, b)), of_int(n, x))
-                check(name, (x, n), plain(getattr(big, name)(b, a)), of_int(x, n))
+                found = result(getattr(big, name), a, b, plain)
+                check(name, (n, x), found, result(of_int, n, x))
+                found = result(getattr(big, name), b, a, plain)
+                check(name, (x, n), found, result(of_int, x, n))
+    for n, x in quotients():
+        a, b = to_big(n), to_big(x)
+        for name in ["floor_divide", "modulo", "true_divide"]:
+            found = result(getattr(big, name), a, b, plain)
+            check(name, (n, x), found, result(operators[name], n, x))
     for n in [10**4300 - 1, 1 - 10**4300]:
         check("text", "10**4300 - 1", big.text(to_big(n)), str(n))
     for n in [10**4300, -(10**4300), 10**4310, 10**9000]:

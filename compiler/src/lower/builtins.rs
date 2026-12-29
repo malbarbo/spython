@@ -7,7 +7,7 @@ use super::build::{generated_call, read};
 use super::call::{named_param, one_arg};
 use super::call_args::RestItems;
 use super::modules::Known;
-use super::number::number_as_float;
+use super::number::{number_as_float, number_as_integer};
 use super::params::{Sig, bound_params_of};
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape, is_builtins, is_site_builtins};
@@ -483,7 +483,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let (left, right) = (self.expr(a)?, self.expr(b)?);
         // A uniform number gives an arm for each of its types.
-        self.split_operands(call, [(left, a), (right, b)], &|[left, right]| {
+        self.split_numbers(call, [(left, a), (right, b)], &|[left, right]| {
             self.divmod_lowered(call, (left, a), (right, b))
         })
     }
@@ -499,8 +499,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let number = |rep| int(rep) || rep == Rep::Float;
         let (module, args) = match (left.rep(), right.rep()) {
             (l, r) if int(l) && int(r) => (
-                "int",
-                vec![self.int_value(left, a)?, self.int_value(right, b)?],
+                "big",
+                vec![number_as_integer(left), number_as_integer(right)],
             ),
             (l, r) if number(l) && number(r) => (
                 "float",

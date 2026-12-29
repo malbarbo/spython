@@ -980,6 +980,7 @@ impl<'a> Ins<'a> {
         i32_store8(arg: MemArg);
         i32_add();
         i32_and();
+        i32_div_s();
         i32_eq();
         i32_eqz();
         i32_ge_s();

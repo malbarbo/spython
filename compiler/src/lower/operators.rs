@@ -7,7 +7,7 @@ use ty_python_semantic::HasType;
 
 use super::build::{read, read_held, widen};
 use super::intrinsics::{machine_binary, machine_compare};
-use super::number::{before_integer, number_as_float, number_as_int};
+use super::number::{before_integer, number_as_float, number_as_int, number_as_integer};
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape};
 use super::special::order_methods;
@@ -780,6 +780,10 @@ impl<'a> Lowering<'a, '_> {
             });
         }
         if op == ast::Operator::Div {
+            if !floats && self.has_integers(&left, &right) {
+                let operands = vec![number_as_integer(left), number_as_integer(right)];
+                return self.prelude_call(node, ("big", "true_divide"), operands);
+            }
             return Ok(Expr::Div {
                 op: DivOp::True { ints: !floats },
                 left: Box::new(number_as_float(left, left_node)?),
@@ -1074,7 +1078,9 @@ fn slow_arith(op: ArithOp) -> Option<&'static str> {
         ArithOp::Add => Some("add"),
         ArithOp::Sub => Some("subtract"),
         ArithOp::Mul => Some("multiply"),
-        ArithOp::FloorDiv | ArithOp::Mod | ArithOp::LShift | ArithOp::RShift => None,
+        ArithOp::FloorDiv => Some("floor_divide"),
+        ArithOp::Mod => Some("modulo"),
+        ArithOp::LShift | ArithOp::RShift => None,
     }
 }
 

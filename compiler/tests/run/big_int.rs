@@ -1,5 +1,5 @@
-//! The `int`s that do not fit in 31 bits: the literals, the compares, the `hash`, the truth, the
-//! tests of the type and the text.
+//! The `int`s that do not fit in 31 bits: the literals, the arithmetic, the compares, the `hash`,
+//! the truth, the tests of the type and the text.
 
 use indoc::{formatdoc, indoc};
 
@@ -71,6 +71,71 @@ fn the_arithmetic_of_ints_of_any_size_follows_python() {
         edges = edges(),
     };
     same_as_cpython("the_arithmetic_of_ints_of_any_size_follows_python", &source);
+}
+
+/// `//`, `%`, `divmod` and `/` on each pair of [`edges`], and with a `bool`
+/// and a member.
+#[test]
+fn the_division_of_ints_of_any_size_follows_python() {
+    let source = formatdoc! {"
+        from enum import IntEnum
+
+        class E(IntEnum):
+            X = 1073741823
+
+        def show(a: int, b: int) -> None:
+            try:
+                print(a // b, a % b, divmod(a, b))
+                print(a / b)
+            except (OverflowError, ZeroDivisionError) as e:
+                print(type(e).__name__, e)
+
+        xs = [0, 1, -1, 7, -7, True, E.X, {edges}]
+        for a in xs:
+            for b in xs[:7]:
+                show(a, b)
+                show(b, a)
+        for a in xs[::5]:
+            for b in xs:
+                show(a, b)
+        n = 1
+        for i in range(1, 100):
+            n *= i
+        m = n
+        m //= 1000003
+        print(m)
+        m %= 1000000007
+        print(m, n / (n + 1), 1 / n, 1 / (n * n), (n * n) / 1 - 1.0)
+        ",
+        edges = edges(),
+    };
+    same_as_cpython("the_division_of_ints_of_any_size_follows_python", &source);
+}
+
+#[test]
+fn the_errors_of_the_division_of_ints_follow_python() {
+    for (name, division) in [
+        ("floor", "n // zero"),
+        ("mod", "n % zero"),
+        ("divmod", "divmod(n, zero)"),
+        ("true", "n / zero"),
+        ("small_floor", "7 // zero"),
+        ("small_mod", "7 % zero"),
+        ("small_true", "7 / zero"),
+        ("too_large", "0x1{zeros} / 1"),
+    ] {
+        let division = division.replace("{zeros}", &"0".repeat(256));
+        let source = formatdoc! {"
+            n = 98765432109876543210
+            zero = int('0')
+            print(n)
+            print({division})
+        "};
+        same_as_cpython(
+            &format!("the_errors_of_the_division_of_ints_follow_python_{name}"),
+            &source,
+        );
+    }
 }
 
 #[test]

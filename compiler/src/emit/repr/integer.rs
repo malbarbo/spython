@@ -13,7 +13,7 @@ const I31: HeapType = HeapType::Abstract {
 
 /// Defines the function of `op` on two uniform values. Two `int`s of 31
 /// bits whose result fits in 31 bits need no call, and any other two go to
-/// `slow`.
+/// `slow`, as does a divisor of 0, for which `slow` raises.
 pub(super) fn add_arith(m: &mut ModuleState, op: ArithOp, slow: FuncIdx) -> FuncIdx {
     let ty = m.func_type(&[UNIFORM, UNIFORM], &[UNIFORM]);
     let mut f = FuncState::new(2);
@@ -52,7 +52,51 @@ pub(super) fn add_arith(m: &mut ModuleState, op: ArithOp, slow: FuncIdx) -> Func
             f.free(product);
             f.ins().local_get(small);
         }
-        ArithOp::FloorDiv | ArithOp::Mod | ArithOp::LShift | ArithOp::RShift => {
+        ArithOp::FloorDiv | ArithOp::Mod => {
+            let (n, divisor, rest) = (
+                f.temp(ValType::I32),
+                f.temp(ValType::I32),
+                f.temp(ValType::I32),
+            );
+            unbox(&mut f, a);
+            f.ins().local_set(n);
+            unbox(&mut f, b);
+            f.ins().local_tee(divisor);
+            f.if_(BlockType::Empty);
+            // The rest of the `i32`s takes the sign of the dividend. When it
+            // is not 0 and the divisor has the other sign, the quotient goes
+            // down by 1 and the divisor goes into the rest.
+            f.ins()
+                .local_get(n)
+                .local_get(divisor)
+                .i32_rem_s()
+                .local_set(rest);
+            if op == ArithOp::FloorDiv {
+                f.ins().local_get(n).local_get(divisor).i32_div_s();
+            } else {
+                f.ins().local_get(rest).local_get(divisor).i32_const(0);
+            }
+            f.ins()
+                .local_get(rest)
+                .local_get(divisor)
+                .i32_xor()
+                .i32_const(0)
+                .i32_lt_s()
+                .local_get(rest)
+                .i32_const(0)
+                .i32_ne()
+                .i32_and();
+            if op == ArithOp::FloorDiv {
+                f.ins().i32_sub();
+            } else {
+                f.ins().select().i32_add();
+            }
+            f.free(rest);
+            f.free(divisor);
+            f.free(n);
+            f.ins().local_tee(small);
+        }
+        ArithOp::LShift | ArithOp::RShift => {
             unreachable!("an operator on two ints of 31 bits")
         }
     }
@@ -67,7 +111,7 @@ pub(super) fn add_arith(m: &mut ModuleState, op: ArithOp, slow: FuncIdx) -> Func
     f.if_(BlockType::Empty);
     f.ins().local_get(small).ref_i31().return_();
     f.end();
-    if op == ArithOp::Mul {
+    if matches!(op, ArithOp::Mul | ArithOp::FloorDiv | ArithOp::Mod) {
         f.end();
     }
     f.end();

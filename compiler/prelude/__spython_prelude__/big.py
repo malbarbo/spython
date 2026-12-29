@@ -190,6 +190,40 @@ def multiply(a: object, b: object) -> Integer:
     return normal(x.negative != y.negative, digits)
 
 
+def floor_divide(a: object, b: object) -> Integer:
+    """`a // b` of two `int`s of the program."""
+    return Division(a, b, "integer division or modulo by zero").quotient()
+
+
+def modulo(a: object, b: object) -> Integer:
+    """`a % b` of two `int`s of the program."""
+    return Division(a, b, "integer modulo by zero").rest()
+
+
+def divmod_of(a: Integer, b: Integer) -> tuple[Integer, Integer]:
+    if isinstance(a, int) and isinstance(b, int) and b > 0:
+        return (a // b, a % b)
+    division = Division(a, b, "integer division or modulo by zero")
+    return (division.quotient(), division.rest())
+
+
+def true_divide(a: Integer, b: Integer) -> float:
+    """`a / b` of two `int`s of the program, the `float` nearest to the exact quotient."""
+    if isinstance(a, int) and isinstance(b, int):
+        return a / b
+    x = big_of(a)
+    y = big_of(b)
+    if array_len(y.digits) == 0:
+        raise ZeroDivisionError("division by zero")
+    if bit_count(x.digits) <= 53 and bit_count(y.digits) <= 53:
+        value = low_float(x.digits) / low_float(y.digits)
+    else:
+        value = divide_digits(x.digits, y.digits)
+    if x.negative != y.negative:
+        return -value
+    return value
+
+
 def absolute(a: object) -> Integer:
     """`abs(a)` of an `int` of the program."""
     if isinstance(a, BigInt):
@@ -241,11 +275,7 @@ def normal(negative: bool, digits: Array[int]) -> Integer:
         if negative:
             return value
         return -value
-    if n == array_len(digits):
-        return BigInt(negative, digits)
-    kept: Array[int] = array_new(n)
-    array_copy(kept, 0, digits, 0, n)
-    return BigInt(negative, kept)
+    return BigInt(negative, trimmed(digits))
 
 
 def is_least(digits: Array[int]) -> bool:
@@ -300,6 +330,285 @@ def difference(xs: Array[int], ys: Array[int]) -> Array[int]:
         carry = value >> 15
         i += 1
     return digits
+
+
+class Division:
+    """The division of two `int`s of the program, whose quotient goes down and whose rest has the
+    sign of the divisor. `message` is the one of the error for a divisor of 0."""
+
+    a: BigInt
+    b: BigInt
+    # The ones of the division of the absolute values.
+    quotient_digits: Array[int]
+    rest_digits: Array[int]
+
+    def __init__(self, a: object, b: object, message: str) -> None:
+        self.a = big_of(a)
+        self.b = big_of(b)
+        if array_len(self.b.digits) == 0:
+            raise ZeroDivisionError(message)
+        self.quotient_digits = new_quotient(self.a.digits, self.b.digits)
+        self.rest_digits = divide_into(
+            self.quotient_digits, self.a.digits, self.b.digits
+        )
+
+    def goes_down(self) -> bool:
+        """Returns `True` if the exact quotient is below 0 and not whole, `False` otherwise."""
+        return self.a.negative != self.b.negative and not is_zero(self.rest_digits)
+
+    def quotient(self) -> Integer:
+        digits = self.quotient_digits
+        if self.goes_down():
+            one: Array[int] = array_new(1)
+            array_set(one, 0, 1)
+            digits = sum_digits(digits, one)
+        return normal(self.a.negative != self.b.negative, digits)
+
+    def rest(self) -> Integer:
+        digits = self.rest_digits
+        if self.goes_down():
+            digits = difference(self.b.digits, digits)
+        return normal(self.b.negative, digits)
+
+
+def is_zero(digits: Array[int]) -> bool:
+    i = array_len(digits)
+    while i > 0:
+        i -= 1
+        if array_get(digits, i) != 0:
+            return False
+    return True
+
+
+def new_quotient(xs: Array[int], ys: Array[int]) -> Array[int]:
+    """An array for the digits of the quotient of `xs` by `ys`, of one digit at least."""
+    n = array_len(xs) - array_len(ys) + 1
+    n = max(n, 1)
+    digits: Array[int] = array_new(n)
+    i = 0
+    while i < n:
+        array_set(digits, i, 0)
+        i += 1
+    return digits
+
+
+def divide_into(quotient: Array[int], xs: Array[int], ys: Array[int]) -> Array[int]:
+    """Puts the quotient of `xs` by `ys` into `quotient`, from `new_quotient`, and returns the
+    rest. `ys` is not 0 and its last digit is not 0."""
+    n = array_len(ys)
+    m = array_len(xs)
+    if m < n:
+        return xs
+    if n == 1:
+        rest: Array[int] = array_new(1)
+        array_set(rest, 0, divide_by_digit(quotient, xs, array_get(ys, 0)))
+        return rest
+    # Algorithm D of Knuth, in section 4.3.1 of volume 2 of The Art of Computer Programming. The
+    # last digit of the divisor has to be 16384 or more, so that a guess is 2 above at most.
+    scale = 1
+    while array_get(ys, n - 1) * scale < 16384:
+        scale *= 2
+    u = times_digit(xs, scale)
+    v = times_digit(ys, scale)
+    j = m - n
+    while j >= 0:
+        q = guess(u, v, j + n, n)
+        if subtract_times(u, v, q, j, n):
+            q -= 1
+            add_back(u, v, j, n)
+        array_set(quotient, j, q)
+        j -= 1
+    divide_by_digit(u, u, scale)
+    left: Array[int] = array_new(n)
+    array_copy(left, 0, u, 0, n)
+    return left
+
+
+def guess(u: Array[int], v: Array[int], top: int, n: int) -> int:
+    """The digit of the quotient, or the one above it, by the three digits of `u` up to `top` and
+    the last two of the `n` digits of `v`."""
+    v1 = array_get(v, n - 1)
+    v2 = array_get(v, n - 2)
+    value = array_get(u, top) * 32768 + array_get(u, top - 1)
+    q = value // v1
+    rest = value - q * v1
+    # `rest` below 32768 and `q` up to 32767 keep the two products in 31 bits.
+    while rest < 32768 and (
+        q >= 32768 or q * v2 > rest * 32768 + array_get(u, top - 2)
+    ):
+        q -= 1
+        rest += v1
+    return q
+
+
+def subtract_times(u: Array[int], v: Array[int], q: int, j: int, n: int) -> bool:
+    """Takes `q` times the `n` digits of `v` from the digits of `u` from `j` on. Returns `True` if
+    the result is below 0, `False` otherwise."""
+    carry = 0
+    i = 0
+    while i < n:
+        value = array_get(u, i + j) - q * array_get(v, i) + carry
+        array_set(u, i + j, value & 32767)
+        carry = value >> 15
+        i += 1
+    value = array_get(u, j + n) + carry
+    array_set(u, j + n, value & 32767)
+    return value < 0
+
+
+def add_back(u: Array[int], v: Array[int], j: int, n: int) -> None:
+    """Adds the `n` digits of `v` to the digits of `u` from `j` on, without the last carry."""
+    carry = 0
+    i = 0
+    while i < n:
+        value = array_get(u, i + j) + array_get(v, i) + carry
+        array_set(u, i + j, value & 32767)
+        carry = value >> 15
+        i += 1
+    array_set(u, j + n, (array_get(u, j + n) + carry) & 32767)
+
+
+def times_digit(xs: Array[int], y: int) -> Array[int]:
+    """The product of `xs` and `y`, of up to 15 bits, with one digit more than `xs`."""
+    n = array_len(xs)
+    digits: Array[int] = array_new(n + 1)
+    carry = 0
+    i = 0
+    while i < n:
+        value = array_get(xs, i) * y + carry
+        array_set(digits, i, value & 32767)
+        carry = value >> 15
+        i += 1
+    array_set(digits, n, carry)
+    return digits
+
+
+def divide_by_digit(quotient: Array[int], xs: Array[int], y: int) -> int:
+    """Puts the quotient of `xs` by `y`, of up to 15 bits, into `quotient`, which may be `xs`, and
+    returns the rest."""
+    rest = 0
+    i = array_len(xs)
+    while i > 0:
+        i -= 1
+        value = rest * 32768 + array_get(xs, i)
+        q = value // y
+        array_set(quotient, i, q)
+        rest = value - q * y
+    return rest
+
+
+def bit_count(digits: Array[int]) -> int:
+    """The number of bits of the number of `digits`, whose last digit is not 0."""
+    n = array_len(digits)
+    if n == 0:
+        return 0
+    count = (n - 1) * 15
+    top = array_get(digits, n - 1)
+    while top > 0:
+        top = top >> 1
+        count += 1
+    return count
+
+
+def shift_left(xs: Array[int], count: int) -> Array[int]:
+    """The digits of `xs` times 2 to the `count`, where the last one may be 0."""
+    zeros = count // 15
+    scale = 1
+    i = zeros * 15
+    while i < count:
+        scale *= 2
+        i += 1
+    scaled = times_digit(xs, scale)
+    n = array_len(scaled)
+    digits: Array[int] = array_new(zeros + n)
+    i = 0
+    while i < zeros:
+        array_set(digits, i, 0)
+        i += 1
+    array_copy(digits, zeros, scaled, 0, n)
+    return digits
+
+
+def trimmed(digits: Array[int]) -> Array[int]:
+    """`digits` without the last ones that are 0."""
+    n = array_len(digits)
+    while n > 0 and array_get(digits, n - 1) == 0:
+        n -= 1
+    if n == array_len(digits):
+        return digits
+    kept: Array[int] = array_new(n)
+    array_copy(kept, 0, digits, 0, n)
+    return kept
+
+
+def low_float(digits: Array[int]) -> float:
+    """The `float` nearest to the number of the first four of `digits`, a tie to the even. Both
+    sides of the sum are exact, so it rounds once."""
+    n = array_len(digits)
+    n = min(n, 4)
+    high = 0
+    low = 0
+    while n > 2:
+        n -= 1
+        high = high * 32768 + array_get(digits, n)
+    while n > 0:
+        n -= 1
+        low = low * 32768 + array_get(digits, n)
+    return float(high) * 1073741824.0 + float(low)
+
+
+def divide_digits(xs: Array[int], ys: Array[int]) -> float:
+    """The `float` nearest to the quotient of `xs` by `ys`, whose last digits are not 0."""
+    difference_of_bits = bit_count(xs) - bit_count(ys)
+    if difference_of_bits > 1024:
+        quotient_too_large()
+    # The quotient by 2^k has 55 or 56 bits, two more than a `float`, and fewer below the least
+    # normal `float`. The last one is 1 when the bits after it are not all 0.
+    k = -1076
+    if difference_of_bits > -1021:
+        k = difference_of_bits - 55
+    if k > 0:
+        ys = trimmed(shift_left(ys, k))
+    else:
+        xs = trimmed(shift_left(xs, -k))
+    quotient = new_quotient(xs, ys)
+    rest = divide_into(quotient, xs, ys)
+    last = array_get(quotient, 0)
+    if last % 2 == 0 and not is_zero(rest):
+        last += 1
+        array_set(quotient, 0, last)
+    value = low_float(quotient)
+    if k == -1076 and value < 36028797018963968.0:
+        # The least `float` above 0 is 2^-1074, so the value has to be a multiple of 4.
+        array_set(quotient, 0, last - last % 4)
+        value = low_float(quotient)
+        if last % 8 == 3 or last % 8 >= 6:
+            value += 4.0
+    value = times_power(value, k)
+    if value > 1.7976931348623157e308:
+        quotient_too_large()
+    return value
+
+
+def quotient_too_large() -> NoReturn:
+    raise OverflowError("integer division result too large for a float")
+
+
+def times_power(x: float, k: int) -> float:
+    """`x` times 2 to the `k`. Each product is exact when the result is a `float`."""
+    while k >= 30:
+        x *= 1073741824.0
+        k -= 30
+    while k > 0:
+        x *= 2.0
+        k -= 1
+    while k <= -30:
+        x /= 1073741824.0
+        k += 30
+    while k < 0:
+        x /= 2.0
+        k += 1
+    return x
 
 
 def stop_big() -> NoReturn:

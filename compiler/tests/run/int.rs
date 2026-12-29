@@ -174,20 +174,6 @@ fn the_floor_division_and_the_modulo_follow_python() {
     );
 }
 
-#[test]
-fn the_floor_division_of_the_least_int_by_minus_one_stops_the_program() {
-    stops_at_the_int_limit(
-        "the_floor_division_of_the_least_int_by_minus_one_stops_the_program",
-        indoc! {"
-            print(-1073741824 // -1)
-        "},
-        "",
-        1,
-        "    print(-1073741824 // -1)\n          ~~~~~~~~~~~~^^~~~\n",
-        "1073741824",
-    );
-}
-
 // The checker rejects a divisor that it knows to be 0, unless a comment
 // silences the error.
 #[test]

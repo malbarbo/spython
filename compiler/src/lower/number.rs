@@ -430,6 +430,14 @@ pub(super) fn before_integer(value: Expr) -> Expr {
     }
 }
 
+/// `value`, an `int` or a `bool`, as an `int` of any size.
+pub(super) fn number_as_integer(value: Expr) -> Expr {
+    match value.rep() {
+        Rep::Bool => Expr::BoolAsInt(Box::new(value)),
+        _ => value,
+    }
+}
+
 /// `lowered`, the value of `operand`, an `int` or a `bool`, as an `int` that
 /// fits in 31 bits. Another one stops the program.
 pub(super) fn number_as_int(lowered: Expr, operand: &impl Ranged) -> Result<Expr, Error> {

@@ -109,7 +109,7 @@ fn only_a_class_whose_identity_the_program_asks_for_has_the_field() {
         "}
     };
     assert_eq!(structs_with_identity(&program("")), 1);
-    assert_eq!(structs_with_identity(&program("print(id(D('c')) % 16)")), 2);
+    assert_eq!(structs_with_identity(&program("print(id(D('c')) > 0)")), 2);
 }
 
 /// CPython shares an `int`, a `str`, a tuple, a `frozenset` or a `range`

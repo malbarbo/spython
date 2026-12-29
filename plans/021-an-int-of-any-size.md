@@ -333,6 +333,29 @@ Each step is a commit or a few, with its tests against CPython.
    past the range. The step measures the table of 1500! again. `//` and
    `divmod` by 0 are "integer division or modulo by zero", `%` is "integer
    modulo by zero" and `/` is "division by zero".
+
+   As landed: `//` and `%` have a fast function, as `+`. `/` and `divmod` are
+   functions of `big.py`, which test for two small `int`s first, so the IR has
+   no node for them.
+
+   Measured on 2026-12-28 with deno 2.9.8, as the time of the CPU in the user
+   mode. The table of 1500!, `f`, by 500 turns less the time of an empty loop:
+
+   | Operation | spython | CPython |
+   | --- | --- | --- |
+   | `f * f` | 1.03 ms | 0.03 ms |
+   | `str(f)` | 1.61 ms | 0.17 ms |
+   | `divmod(f * f, f)`, without the product | 1.13 ms | 0.13 ms |
+   | 1500! by products | 1.61 ms | 0.24 ms |
+
+   Against 3f931e5b, with the compile, the least of 5 runs:
+
+   | Program | before | after |
+   | --- | --- | --- |
+   | the loop above, 10^8 iterations | 1464 ms | 1507 ms |
+   | `s = s + n // i - i // 7`, 3 * 10^7 iterations | 1461 ms | 1421 ms |
+   | `s = s + i / 7`, 10^8 iterations | 498 ms | 733 ms |
+   | the corpus, 80 files | 1655361 bytes | 1695976 bytes |
 4. **`<<`, `>>`, `&`, `|` and `^`**, with the two's complement of a negative
    number. `1 << 2**70` is `OverflowError: too many digits in integer`,
    `0 << 2**70` is 0 and `-5 >> 2**70` is -1. A negative count is
