@@ -5,7 +5,7 @@ an `int`, a `float` and a `str` with it, for `format`, an f-string and `str.form
 
 from typing import NoReturn
 
-from __spython_prelude__.big import BigInt, Integer, float_of
+from __spython_prelude__.big import BigInt, Integer, fits, float_of
 from __spython_prelude__.builtins import in_base, integer_in_base
 from __spython_prelude__.int import is_ascii_digit
 from __spython_prelude__.intrinsics import (
@@ -15,7 +15,6 @@ from __spython_prelude__.intrinsics import (
     plain,
     type_name,
 )
-from __spython_prelude__.sizes import fits
 from __spython_prelude__.str import chr_of, upper
 
 

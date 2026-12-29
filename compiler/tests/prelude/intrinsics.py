@@ -2,6 +2,7 @@
 CPython. An `I32` is an `int` of 32 bits and an `I64` one of 64, with the arithmetic of WASM, and a
 value or a call that the compiled code does not allow stops the test."""
 
+import enum
 import math
 import unicodedata
 
@@ -165,6 +166,10 @@ def kind_of(x):
         if isinstance(x, of):
             return kind
     return 0
+
+
+def is_int_member(x):
+    return isinstance(x, enum.IntEnum | enum.IntFlag)
 
 
 def as_bool(x):

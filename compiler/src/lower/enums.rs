@@ -680,7 +680,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let member = self.hold_member_test(&mut stmts, b);
             for &class in classes.iter().rev() {
                 let exact = self.prelude_call_exact_at(
-                    ("enum", "exact_int"),
+                    ("int", "exact_int"),
                     vec![self.uniform(read(a))],
                     site,
                 )?;

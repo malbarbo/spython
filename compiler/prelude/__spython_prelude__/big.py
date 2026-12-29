@@ -498,8 +498,8 @@ def big_of(x: object) -> BigInt:
     return BigInt(n < 0, digits)
 
 
-def plain_int(x: Integer) -> Integer:
-    """`x`, where a `bool` or a member of an `IntEnum`, which the program may give, is its `int`."""
+def plain_int(x: object) -> Integer:
+    """`x`, an `int` of the program, where a `bool` or a member of an `IntEnum` is its `int`."""
     if isinstance(x, BigInt):
         return x
     return as_int(x)
@@ -549,8 +549,7 @@ def method_hash(x: Integer) -> I64:
     an `x` of 64 bits as it is, with -2 for -1, and the `hash` of another one."""
     if not isinstance(x, BigInt):
         return hash_of(x)
-    n = bit_count(x.digits)
-    if n > 64 or (n == 64 and not (x.negative and is_power(x.digits))):
+    if not fits(x, 63):
         return x.hash()
     h = i64(0)
     i = array_len(x.digits)
@@ -560,6 +559,13 @@ def method_hash(x: Integer) -> I64:
     if x.negative:
         return negated(h)
     return h
+
+
+def fits(n: BigInt, bits: int) -> bool:
+    """Returns `True` if `n` fits in a number of C with a sign and `bits` bits more, `False`
+    otherwise."""
+    count = bit_count(n.digits)
+    return count <= bits or (count == bits + 1 and n.negative and is_power(n.digits))
 
 
 def is_power(digits: Array[int]) -> bool:

@@ -1,10 +1,10 @@
 """The class of an `Enum` as a value, which follows `EnumType` of `enum.py` in CPython 3.13."""
 
-from __spython_prelude__.big import Integer, left_shift
+from __spython_prelude__.big import Integer, left_shift, plain_int
 from __spython_prelude__.builtins import bin, hex
 from __spython_prelude__.dict import Dict
 from __spython_prelude__.format import format_int_of
-from __spython_prelude__.int import bit_count, bit_length, is_bool, is_int
+from __spython_prelude__.int import bit_count, bit_length, exact_int, is_int
 from __spython_prelude__.integer import (
     below,
     both,
@@ -15,7 +15,6 @@ from __spython_prelude__.integer import (
     same_int,
 )
 from __spython_prelude__.intrinsics import (
-    is_int_member,
     new_member,
     same,
     same_class,
@@ -24,7 +23,6 @@ from __spython_prelude__.intrinsics import (
 )
 from __spython_prelude__.list import List, ListIter
 from __spython_prelude__.operators import unsupported
-from __spython_prelude__.range import integer_of
 from __spython_prelude__.type import Type
 
 
@@ -164,7 +162,7 @@ class FlagType[M](EnumType[M]):
         # The own name of a member comes first among its names.
         j = 0
         for i in range(len(members)):
-            b = integer_of(values[i])
+            b = plain_int(values[i])
             bits.append(b)
             canonical.append(names[j])
             while j < len(names) and same(named[j], members[i]):
@@ -243,7 +241,7 @@ class FlagType[M](EnumType[M]):
             stop_unsupported(
                 "a value of a Flag that is a bool or a member of an IntEnum"
             )
-        return integer_of(x)
+        return plain_int(x)
 
     def fits(self, value: Integer) -> bool:
         """Returns `True` if `value` is a valid value of the flag, `False` otherwise. A `Flag`
@@ -372,12 +370,6 @@ def no_contains(x: object, flag: object) -> bool:
 def holds(bits: Integer, value: Integer) -> bool:
     """Returns `True` if `value` has each bit of `bits`, `False` otherwise."""
     return same_int(both(bits, value), bits)
-
-
-def exact_int(x: object) -> bool:
-    """Returns `True` if `x` is an `int` other than a `bool` and a member of an `IntEnum` or of an
-    `IntFlag`, `False` otherwise."""
-    return is_int(x) and not is_bool(x) and not is_int_member(x)
 
 
 def flag_bin(num: Integer, max_bits: int) -> str:

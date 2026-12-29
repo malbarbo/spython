@@ -7,8 +7,7 @@ from typing import NoReturn
 from __spython_prelude__.big import (
     BigInt,
     Integer,
-    bit_count,
-    is_power,
+    fits,
     multiply,
 )
 from __spython_prelude__.intrinsics import (
@@ -22,13 +21,6 @@ def near(n: BigInt) -> int:
     if n.negative:
         return -1073741824
     return 1073741823
-
-
-def fits(n: BigInt, bits: int) -> bool:
-    """Returns `True` if `n` fits in a number of C with a sign and `bits` bits more, `False`
-    otherwise."""
-    count = bit_count(n.digits)
-    return count <= bits or (count == bits + 1 and n.negative and is_power(n.digits))
 
 
 def is_long(n: Integer) -> bool:

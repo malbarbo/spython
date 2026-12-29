@@ -7,6 +7,7 @@ from __spython_prelude__.big import (
     Integer,
     big_of,
     bit_count as digits_bits,
+    fits,
     normal,
     plain_int,
     zeros,
@@ -19,10 +20,10 @@ from __spython_prelude__.intrinsics import (
     as_int,
     code_point,
     decimal_value,
+    is_int_member,
     kind_of,
     stop,
 )
-from __spython_prelude__.sizes import fits
 from __spython_prelude__.str import is_space, repr_of
 
 
@@ -335,6 +336,12 @@ def invalid(s: str, base: int) -> NoReturn:
 def is_int(x: object) -> bool:
     """Returns `True` if `x` is an `int`, a `bool` too, `False` otherwise."""
     return 1 <= kind_of(x) <= 2
+
+
+def exact_int(x: object) -> bool:
+    """Returns `True` if `x` is an `int` other than a `bool` and a member of an `IntEnum` or of an
+    `IntFlag`, `False` otherwise."""
+    return kind_of(x) == 2 and not is_int_member(x)
 
 
 def is_bool(x: object) -> bool:

@@ -4,7 +4,7 @@ The builtins have more classes. An exception group and `KeyboardInterrupt` do no
 program with the usual traceback, `SyntaxError` and the classes that derive from it write
 the place of the error, and the three errors of Unicode take five arguments."""
 
-from __spython_prelude__.big import BigInt, modulo
+from __spython_prelude__.big import BigInt, fits, modulo
 from __spython_prelude__.format import default_repr
 from __spython_prelude__.intrinsics import (
     arg_str,
@@ -14,7 +14,6 @@ from __spython_prelude__.intrinsics import (
     traceback_name,
     type_name,
 )
-from __spython_prelude__.sizes import fits
 from __spython_prelude__.str import hex_byte
 
 

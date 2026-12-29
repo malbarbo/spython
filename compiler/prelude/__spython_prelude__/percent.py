@@ -11,6 +11,7 @@ from __spython_prelude__.big import (
     Integer,
     add,
     bit_count,
+    fits,
     float_of,
     int_of_float,
 )
@@ -37,7 +38,7 @@ from __spython_prelude__.intrinsics import (
 )
 from __spython_prelude__.list import List
 from __spython_prelude__.range import Range
-from __spython_prelude__.sizes import c_int, fits, size
+from __spython_prelude__.sizes import c_int, size
 from __spython_prelude__.str import chr_of, upper
 from __spython_prelude__.tuple import Tuple
 

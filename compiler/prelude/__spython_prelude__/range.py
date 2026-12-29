@@ -21,7 +21,7 @@ from __spython_prelude__.intrinsics import (
     is_int_member,
 )
 from __spython_prelude__.iterators import Iter
-from __spython_prelude__.sizes import is_long
+from __spython_prelude__.sizes import is_long, size
 from __spython_prelude__.tuple import hash_add, hash_end, hash_start
 
 
@@ -40,7 +40,7 @@ class Range:
         self.length = range_length(self.start, self.stop, self.step)
 
     def __len__(self) -> Integer:
-        check_length(self.length)
+        size(self.length)
         return self.length
 
     def __bool__(self) -> bool:
@@ -57,8 +57,8 @@ class Range:
     def __contains__(self, x: object) -> bool:
         """CPython looks for an `int` or a `bool` by its value, and for a value of another type,
         which a `Sequence` gives, by the comparison with each item."""
-        if is_integer(x):
-            return self.holds(integer_of(x))
+        if is_int(x):
+            return self.holds(plain_int(x))
         return not below(self.find_object(x), 0)
 
     def holds(self, x: Integer) -> bool:
@@ -72,12 +72,12 @@ class Range:
 
     def index(self, x: object) -> Integer:
         """The messages of CPython tell apart a `bool` and a member of an `IntEnum`."""
-        if not is_integer(x):
+        if not is_int(x):
             i = self.find_object(x)
             if below(i, 0):
                 raise ValueError("sequence.index(x): x not in sequence")
             return i
-        n = integer_of(x)
+        n = plain_int(x)
         if self.holds(n):
             return quotient(minus(n, self.start), self.step)
         if is_int_member(x):
@@ -88,8 +88,8 @@ class Range:
         raise ValueError(text + " is not in range")
 
     def count(self, x: object) -> int:
-        if is_integer(x):
-            return 1 if self.holds(integer_of(x)) else 0
+        if is_int(x):
+            return 1 if self.holds(plain_int(x)) else 0
         n = 0
         it = self.iter()
         found, y = it.next()
@@ -181,7 +181,7 @@ class RangeIter(Iter[Integer]):
         return "longrange_iterator"
 
     def check_length(self) -> None:
-        check_length(self.left)
+        size(self.left)
 
     def next(self) -> tuple[bool, Integer]:
         x = self.next_item
@@ -215,12 +215,6 @@ def range_length(start: Integer, stop: Integer, step: Integer) -> Integer:
     if not below(stop, start):
         return 0
     return plus(quotient(minus(plus(stop, 1), start), step), 1)
-
-
-def check_length(length: Integer) -> None:
-    """Raises the error of a `range` of `length` items where CPython takes a C `ssize_t`."""
-    if not is_long(length):
-        raise OverflowError("Python int too large to convert to C ssize_t")
 
 
 def fits_in_long(r: Range, back: bool) -> bool:
@@ -294,17 +288,3 @@ def slice_bound(
     elif not below(i, n):
         return most
     return i
-
-
-def is_integer(x: object) -> bool:
-    """Returns `True` if `x` is an `int` of any size, a `bool` too, `False` otherwise."""
-    return is_int(x) or isinstance(x, BigInt)
-
-
-def integer_of(x: object) -> Integer:
-    """The value of `x`, a `bool` or an `int` of any size, as `is_integer` finds."""
-    if isinstance(x, BigInt):
-        return x
-    if is_bool(x):
-        return 1 if as_bool(x) else 0
-    return as_int(x)

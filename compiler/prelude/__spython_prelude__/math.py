@@ -11,7 +11,7 @@ from __spython_prelude__.big import (
     scaled,
     times_power,
 )
-from __spython_prelude__.int import bit_length
+from __spython_prelude__.int import bit_length, exact_int
 from __spython_prelude__.integer import (
     below,
     minus,
@@ -29,7 +29,6 @@ from __spython_prelude__.intrinsics import (
     float_log10,
     fma,
     is_int_member,
-    kind_of,
     sqrt,
     type_name,
 )
@@ -414,7 +413,7 @@ def sumprod(p: Iter[object], q: Iter[object]) -> Number:
             raise ValueError("Inputs are not the same length")
         finished = not p_found
         if int_path:
-            if not finished and is_plain_int(x) and is_plain_int(y):
+            if not finished and exact_int(x) and exact_int(y):
                 a = int_or_raise(x)
                 b = int_or_raise(y)
                 product = times(a, b)
@@ -453,12 +452,6 @@ def sumprod(p: Iter[object], q: Iter[object]) -> Number:
                 n = plus(n, product)
             else:
                 total += float_of(product)
-
-
-def is_plain_int(x: object) -> bool:
-    """Returns `True` if `x` is an `int`, `False` for a `bool`, a member of an `IntEnum` and any
-    other value."""
-    return kind_of(x) == 2 and not is_int_member(x)
 
 
 def is_pair_of_float(x: object, y: object) -> bool:
