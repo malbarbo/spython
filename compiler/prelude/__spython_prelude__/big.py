@@ -284,7 +284,14 @@ def divmod_of(a: Integer, b: Integer) -> tuple[Integer, Integer]:
     if isinstance(a, int) and isinstance(b, int) and b > 0:
         return (a // b, a % b)
     if divides_in_i64(a, b):
-        return (floor_divide(a, b), modulo(a, b))
+        x = i64_of(a)
+        y = i64_of(b)
+        quotient = i64_div_s(x, y)
+        rest = x - quotient * y
+        if rest != i64(0) and rest ^ y < i64(0):
+            quotient = quotient - i64(1)
+            rest = rest + y
+        return (int_of_i64(quotient), int_of_i64(rest))
     division = Division(a, b, "integer division or modulo by zero")
     return (division.quotient(), division.rest())
 
@@ -293,14 +300,11 @@ def true_divide(a: Integer, b: Integer) -> float:
     """`a / b` of two `int`s of the program, the `float` nearest to the exact quotient."""
     if isinstance(a, int) and isinstance(b, int):
         return a / b
-    xs = digits_of(a)
-    ys = digits_of(b)
-    if array_len(ys) == 0:
+    if bits_of(b) == i64(0):
         raise ZeroDivisionError("division by zero")
-    if digits_bits(xs) < i64(54) and digits_bits(ys) < i64(54):
-        value = i64_float(low(xs)) / i64_float(low(ys))
-    else:
-        value = divide_digits(xs, ys)
+    if bits_of(a) < i64(54) and bits_of(b) < i64(54):
+        return i64_float(i64_of(a)) / i64_float(i64_of(b))
+    value = divide_digits(digits_of(a), digits_of(b))
     if is_negative(a) != is_negative(b):
         return -value
     return value
@@ -669,6 +673,9 @@ def add_signed(a: object, b: object, negative: bool) -> Integer:
     """`a` plus the absolute value of `b` with the sign of `negative`."""
     xs = digits_of(a)
     ys = digits_of(b)
+    if array_len(xs) == 0:
+        # The opposite of a large number shares its digits.
+        return normal(negative, ys)
     if is_negative(a) == negative:
         return normal(negative, sum_digits(xs, ys))
     if compare_digits(xs, ys) >= 0:
@@ -677,11 +684,12 @@ def add_signed(a: object, b: object, negative: bool) -> Integer:
 
 
 def sum_digits(xs: Array[I32], ys: Array[I32]) -> Array[I32]:
+    """The digits of the sum of the numbers of `xs` and `ys`."""
     if array_len(xs) < array_len(ys):
         return sum_digits(ys, xs)
     n = array_len(xs)
     m = array_len(ys)
-    digits: Array[I32] = array_new(n + 1)
+    digits: Array[I32] = array_new(n)
     carry = i64(0)
     i = 0
     while i < m:
@@ -695,7 +703,9 @@ def sum_digits(xs: Array[I32], ys: Array[I32]) -> Array[I32]:
         carry = i64_shr_u(value, i64(32))
         i += 1
     array_copy(digits, i, xs, i, n - i)
-    array_set(digits, n, i64_i32(carry))
+    if carry != i64(0):
+        digits = resized(digits, n + 1)
+        array_set(digits, n, i64_i32(carry))
     return digits
 
 
