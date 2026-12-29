@@ -8,9 +8,9 @@ literals count digits, which modules read the digits and the sign outside
 `big.py`, and that the time of the start has to come off with the same program.
 
 The other ran prototypes of each algorithm against CPython and wrote "The
-algorithms". It found that the test of 31 bits of an index makes the
-product of school 40% slower, that the last test of the hash would be wrong with 64 bits, and a
-division without a borrow, and it set the goal of each line by measures.
+algorithms". It found that the test of 31 bits of an index makes the product of
+school 40% slower, that the last test of the hash would be wrong with 64 bits,
+and a division without a borrow, and it set the goal of each line by measures.
 
 Plan 021 gave an `int` any size, with the simplest algorithms on digits of 15
 bits. This plan makes them fast, with the same results. The backend of
