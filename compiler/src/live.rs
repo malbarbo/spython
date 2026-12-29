@@ -154,6 +154,7 @@ impl Visit for Uses {
                 self.body(else_);
             }
             Stmt::ForRange {
+                large,
                 var,
                 start,
                 stop,
@@ -166,6 +167,10 @@ impl Visit for Uses {
                     self.expr(value);
                 }
                 self.loop_(|this| {
+                    if let Some(large) = large {
+                        this.expr(&mut large.cond);
+                        this.expr(&mut large.next);
+                    }
                     this.write(*var);
                     this.body(body);
                 });

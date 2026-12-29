@@ -300,6 +300,11 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// `value`, an `int`, as one of any size.
+    pub(super) fn as_integer(&self, value: Expr) -> Expr {
+        self.as_rep(self.uniform(value), Rep::Integer)
+    }
+
     /// `value`, where an `int` of any size becomes one that fits in 31 bits,
     /// or stops the program.
     pub(super) fn as_small(&self, value: Expr) -> Expr {

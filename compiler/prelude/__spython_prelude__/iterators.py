@@ -35,6 +35,10 @@ class Iter[T]:
             found, y = self.next()
         return False
 
+    def check_length(self) -> None:
+        """Raises the error of an iterator with more items than a `list` may have, which `list`
+        and `tuple` give before the first item, as `PyObject_LengthHint` does."""
+
     def type_name(self) -> str:
         """The name of the class of the builtin, as `type(x).__name__` gives it."""
         return ""

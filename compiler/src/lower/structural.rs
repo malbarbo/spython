@@ -399,7 +399,7 @@ impl Lowering<'_, '_> {
             });
         }
         let ret = match method {
-            Method::Index | Method::Count => Rep::Int,
+            Method::Index | Method::Count => self.int_rep(),
             _ => self
                 .rep_of(expr_shape(self.model(), &ast::Expr::Call(call.clone())))
                 .ok_or_else(|| unsupported(call, "a call of this method"))?,
@@ -766,11 +766,16 @@ impl Lowering<'_, '_> {
         if object.rep() == Rep::Str {
             return Some(Expr::Index {
                 value: Box::new(object),
-                index: Box::new(index),
+                index: Box::new(self.as_small(index)),
                 site: Site::Caller,
             });
         }
         let (class, object) = self.as_tuple_of(object)?;
+        // An index of a `range` may have any size.
+        let index = match self.is_prelude_class(class, PreludeClass::Range) {
+            true => self.uniform(index),
+            false => self.as_small(index),
+        };
         self.try_own_call(class, "__getitem__", object, vec![index])
     }
 
@@ -911,7 +916,7 @@ impl Lowering<'_, '_> {
             return Some(self.sequence_prelude("sequence", "range_index_arguments", vec![given]));
         }
         // `index` of a range takes an `int` alone, as a value of any type.
-        self.call_own_method(object, "index_object", vec![self.uniform(x())])
+        self.call_own_method(object, "index", vec![self.uniform(x())])
     }
 
     /// `object.count(x)`, with the `x` of `call`, where `object` is a `str`

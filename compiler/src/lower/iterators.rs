@@ -695,7 +695,7 @@ impl<'a> Lowering<'a, '_> {
     /// as a value, an object of `Range` of the prelude.
     pub(super) fn range_value(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let class = self.prelude_class(PreludeClass::Range);
-        let args = Vec::from(self.range_args(call)?);
+        let args = (self.range_args(call)?).map(|arg| self.uniform(arg)).into();
         Ok(self.new_copy(class, args, self.site(call.range())))
     }
 
@@ -710,7 +710,7 @@ impl<'a> Lowering<'a, '_> {
             .arguments
             .args
             .iter()
-            .map(|arg| self.int_operand(arg))
+            .map(|arg| self.integer_value(self.expr(arg)?, arg))
             .collect::<Result<Vec<_>, Error>>()?;
         let mut args = args.into_iter();
         match (args.next(), args.next(), args.next(), args.next()) {

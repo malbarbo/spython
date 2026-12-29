@@ -855,3 +855,224 @@ fn the_methods_of_an_int_of_any_size_follow_python() {
         ", edges()},
     );
 }
+
+#[test]
+fn a_for_over_a_range_takes_bounds_of_any_size() {
+    same_as_cpython(
+        "a_for_over_a_range_takes_bounds_of_any_size",
+        indoc! {"
+            from enum import IntEnum
+            from typing import Iterator
+
+            class E(IntEnum):
+                A = 3
+
+            class N:
+                def __index__(self) -> int:
+                    return 2**70
+
+            B = 2**70
+
+            def loop(start: int, stop: int, step: int) -> None:
+                n = 0
+                for i in range(start, stop, step):
+                    n += 1
+                    if n == 2:
+                        continue
+                    print(i, end=' ')
+                    if n == 4:
+                        break
+                else:
+                    print('end', end=' ')
+                print(n)
+
+            def items(n: int) -> Iterator[int]:
+                for i in range(n, n + 3):
+                    yield i
+                    if i % 2 == 0:
+                        continue
+                    yield -i
+                else:
+                    yield 0
+
+            loop(0, 3, 1)
+            loop(B, B + 3, 1)
+            loop(B, B - 6, -2)
+            loop(2**30 - 2, 2**30 + 1, 1)
+            loop(-(2**30), -(2**30) - 3, -1)
+            loop(0, 2**80, 2**78)
+            loop(5, 1, B)
+            loop(5, 1, -B)
+            loop(B, 0, 1)
+            loop(0, B, 1)
+            loop(2**30 - 3, 2**30 - 1, 2**30 - 1)
+            for start in (B, 1, B):
+                for i in range(start, start + 2):
+                    print(i)
+                    i += B
+            for i in range(True, E.A):
+                print(i)
+            for i in range(N(), B + 1):
+                print(i)
+            print(list(items(4)), list(items(B)), list(items(2**30 - 2)))
+            print([i * 2 for i in range(B, B + 2)], list(-i for i in range(B, B + 3)))
+            print([[j for j in range(i, i + 2)] for i in range(B, B + 2)])
+            fs = [lambda: i for i in range(B, B + 2)]
+            print([f() for f in fs])
+            for step in (0, B - B):
+                try:
+                    for i in range(B, B, step):
+                        print(i)
+                except ValueError as e:
+                    print(e)
+            "},
+    );
+}
+
+/// Each operation of a `range` with small and large bounds, by its own type
+/// and by the type `Sequence`.
+#[test]
+fn a_range_of_any_size_follows_python() {
+    same_as_cpython(
+        "a_range_of_any_size_follows_python",
+        indoc! {"
+            from enum import IntEnum
+            from typing import Sequence
+
+            class E(IntEnum):
+                A = 3
+
+            class N:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __index__(self) -> int:
+                    return self.n
+
+            B = 2**70
+
+            def own(r: range, i: int) -> None:
+                print(r, r.start, r.stop, r.step, bool(r), i in r, r.count(i))
+                print(r[i:], r[:i], r[::-1], r[::i], r[i:0:-2], r[:N(i)], r[::N(i)])
+                try:
+                    print(len(r))
+                except OverflowError as e:
+                    print(e)
+                try:
+                    print(r[i])
+                except IndexError as e:
+                    print(e)
+                try:
+                    print(r.index(i))
+                except ValueError as e:
+                    print(e)
+
+            def sequence(xs: Sequence[int], i: int) -> None:
+                print(xs[i:], xs[:i], xs[::i], i in xs, xs.count(i), 1.0 in xs[:3])
+                try:
+                    print(len(xs))
+                except OverflowError as e:
+                    print(e)
+                try:
+                    print(xs[i])
+                except IndexError as e:
+                    print(e)
+                try:
+                    print(xs.index(i))
+                except ValueError as e:
+                    print(e)
+
+            ranges = [
+                range(B),
+                range(B, B + 3),
+                range(-B, B, B),
+                range(B, -B, -B),
+                range(B, 0),
+                range(0, 10, B),
+                range(1, B, 2),
+                range(2**30 - 2, 2**30 + 2),
+                range(-(2**30) + 1, -(2**30) - 3, -1),
+                range(-(2**30), 2**30 - 1),
+                range(2**63 - 1),
+                range(2**63),
+                range(7),
+            ]
+            for r in ranges:
+                for i in (1, -1, 3, 2**30, -(2**30), 2**62 + 1, B, -B):
+                    own(r, i)
+                    sequence(r, i)
+                print([r == other for other in ranges])
+            print(range(True), range(E.A), range(B)[E.A], range(B)[True], range(N(B))[N(-1)])
+            print(True in range(B), E.A in range(B), range(B).index(E.A), range(B).index(True))
+            for x in (True, E.A):
+                try:
+                    print(range(B, B + 1).index(x))
+                except ValueError as e:
+                    print(e)
+            print(len({range(B), range(0, B), range(B, B + 1), range(B, B + 2, 7), range(0, 1)}))
+            print(range(B, 5) == range(0), range(0, B - 1, 2) == range(0, B, 2))
+            a, b = range(B, B + 2)
+            c, *d = range(B, B + 4)
+            print(a, b, c, d, list(zip(range(B), 'ab')), max(range(B, B + 4)))
+            print(sorted(range(B, B - 3, -1)), [*range(B, B + 2)], set(range(B, B + 1)))
+            try:
+                print(range(B, B + 1, B - B))
+            except ValueError as e:
+                print(e)
+            try:
+                print(range(B)[:: B - B])
+            except ValueError as e:
+                print(e)
+            "},
+    );
+}
+
+#[test]
+fn a_list_of_a_range_too_long_raises_overflow_error() {
+    same_as_cpython(
+        "a_list_of_a_range_too_long_raises_overflow_error",
+        indoc! {"
+            from typing import Callable
+
+            r = range(2**63)
+            xs: list[int] = []
+            makers: list[Callable[[], object]] = [
+                lambda: list(r),
+                lambda: tuple(r),
+                lambda: sorted(r),
+                lambda: [*r],
+                lambda: list(iter(r)),
+                lambda: list(reversed(r)),
+                lambda: xs.extend(r),
+            ]
+            for make in makers:
+                try:
+                    make()
+                except OverflowError as e:
+                    print(e)
+            "},
+    );
+}
+
+/// CPython has an iterator that counts in a C `long`, and another one for
+/// the other ranges, and shows which one it is.
+#[test]
+fn the_iterator_of_a_range_has_the_name_of_cpython() {
+    same_as_cpython(
+        "the_iterator_of_a_range_has_the_name_of_cpython",
+        indoc! {"
+            L = 2**63
+
+            def name(it: object) -> str:
+                return repr(it).split()[0]
+
+            for start in (0, 5, -7, L - 1, L - 4, -L, -L + 1, -L + 4):
+                for stop in (0, 3, L - 1, L, L - 3, -L, -L - 1, -L + 2):
+                    for step in (1, -1, 2, -5, L - 1, L, -L, -L - 1, 3 * 2**40):
+                        r = range(start, stop, step)
+                        print(r, name(iter(r)), name(reversed(r)))
+                        it, back = iter(r), reversed(r)
+                        print([next(it, None) for _ in 'abc'], [next(back, None) for _ in 'abc'])
+            "},
+    );
+}

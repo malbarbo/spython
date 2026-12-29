@@ -440,6 +440,27 @@ Each step is a commit or a few, with its tests against CPython.
    its body: with small bounds it counts in an `i32`, as today, and otherwise
    each item is the last one plus the step, by the function of `+`. A flag that
    the loop reads tells the two apart, and the step measures its cost.
+
+   As landed: the flag of the loop is an iterator, `None` for small bounds, that
+   `large_range` of `range.py` gives before the loop. A loop whose bounds all have
+   31 bits by their type, as `range(len(xs))`, has no flag. One class,
+   `RangeIter`, goes both ways, and its `repr` says `longrange_iterator` where
+   CPython has another class. `len` of a `range` and of a `Sequence` is an
+   `Integer`; the one of an object of the program waits for step 8. `list` and
+   what goes by it ask the iterator for its length first, by `check_length`.
+   `test_range.py` of CPython passes, without the tests that its first lines
+   name. `hash` of a `range` in a program waits for step 11, and `sum` of large
+   items for step 10.
+
+   Measured on 2026-12-29 as in step 3, against 0d5a8afb, the least of 9 runs
+   on a busy machine:
+
+   | Program | before | after |
+   | --- | --- | --- |
+   | `for i in range(n): s = i - s`, 3 * 10^8 iterations | 860 ms | 880 ms |
+   | `for i in range(n): s = s + i * 3 - s`, 6 * 10^7 iterations | 540 ms | 580 ms |
+   | `r = range(n)` and `for i in r: s = i`, 2 * 10^7 iterations | 190 ms | 350 ms |
+   | the corpus, 80 files | 1753774 bytes | 1768670 bytes |
 8. **The conversions of the table above**, and the places after it. One commit
    for each use. `len` of an object is an `Integer`: a result of `__len__` from
    2^63 up is `OverflowError: cannot fit 'int' into an index-sized integer`, for

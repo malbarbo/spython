@@ -4,7 +4,7 @@ The `unittest` of CPython finds the tests by their names at run time, which a co
 cannot do, so each test file ends with a call for each of its tests."""
 
 import re
-from typing import Callable
+from typing import Callable, Sequence
 
 
 class Raises:
@@ -61,9 +61,17 @@ class TestCase:
         if value:
             raise AssertionError(f"{value!r} is not false")
 
-    def assertIn(self, member: str, container: list[str]) -> None:
+    def assertNotEqual(self, first: object, second: object) -> None:
+        if not first != second:
+            raise AssertionError(f"{first!r} == {second!r}")
+
+    def assertIn(self, member: object, container: Sequence[object]) -> None:
         if member not in container:
             raise AssertionError(f"{member!r} not found in {container!r}")
+
+    def assertNotIn(self, member: object, container: Sequence[object]) -> None:
+        if member in container:
+            raise AssertionError(f"{member!r} found in {container!r}")
 
     def assertRaises(self, expected: type[Exception]) -> Raises:
         return Raises(expected, "")

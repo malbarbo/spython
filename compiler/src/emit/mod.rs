@@ -15,8 +15,8 @@ use wasm_encoder::{BlockType, ConstExpr, ValType};
 use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
     Binding, Capture, Captured, CellStart, Check, ClassId, CmpOp, Expr, Func, FuncCode, FuncId,
-    FuncTypeId, ImportId, Link, LogicOp, MachineOp, MinMaxOp, ModuleId, Place, Program, Rep, Role,
-    Site, SiteId, Spread, Stmt, Tolerance, Undefined, UserClass, ValueKind, Var, VarId,
+    FuncTypeId, ImportId, LargeRange, Link, LogicOp, MachineOp, MinMaxOp, ModuleId, Place, Program,
+    Rep, Role, Site, SiteId, Spread, Stmt, Tolerance, Undefined, UserClass, ValueKind, Var, VarId,
 };
 use generator::Generator;
 use layout::HeaderField;
@@ -657,6 +657,7 @@ impl<'a> Emitter<'a> {
             }
             Stmt::While { cond, body, else_ } => self.while_(f, cond, body, else_),
             Stmt::ForRange {
+                large,
                 var,
                 start,
                 stop,
@@ -664,7 +665,10 @@ impl<'a> Emitter<'a> {
                 body,
                 else_,
                 site,
-            } => self.for_range(f, *var, [start, stop, step], (body, else_), *site),
+            } => {
+                let bounds = [start, stop, step];
+                self.for_range(f, (*var, large.as_deref()), bounds, (body, else_), *site);
+            }
             Stmt::Unreachable => {
                 f.ins().unreachable();
             }
@@ -1179,7 +1183,7 @@ impl<'a> Emitter<'a> {
     fn for_range(
         &mut self,
         f: &mut FuncState,
-        var: Place,
+        (var, large): (Place, Option<&LargeRange>),
         [start, stop, step]: [&Expr; 3],
         (body, else_): (&[Stmt], &[Stmt]),
         site: Site,
@@ -1193,6 +1197,11 @@ impl<'a> Emitter<'a> {
             _ => None,
         };
         self.fresh(f, &[body, else_], |e, f| {
+            if let Some(large) = large {
+                e.expr(f, &large.cond);
+                f.ins().i32_eqz();
+                f.if_(BlockType::Empty);
+            }
             e.expr(f, start);
             f.ins().local_set(counter);
             e.expr(f, stop);
@@ -1203,12 +1212,27 @@ impl<'a> Emitter<'a> {
                 f.ins().local_get(by);
                 e.at(f, site, |e, f| e.raise_if_zero(f, &RANGE_STEP_ZERO));
             }
+            if large.is_some() {
+                f.end();
+            }
         });
         let break_ = f.block(BlockType::Empty);
         let done = f.block(BlockType::Empty);
         self.resume_else(f, body, else_, done);
         let top = f.loop_(BlockType::Empty);
         self.fresh(f, &[body], |e, f| {
+            let small = large.map(|large| {
+                let both = f.block(BlockType::Empty);
+                let small = f.block(BlockType::Empty);
+                e.expr(f, &large.cond);
+                f.ins().i32_eqz();
+                f.br_if(small);
+                e.expr(f, &large.next);
+                f.br_if(both);
+                f.br(done);
+                f.end();
+                both
+            });
             f.ins().local_get(counter).local_get(end);
             match sign {
                 Some(true) => {
@@ -1237,6 +1261,9 @@ impl<'a> Emitter<'a> {
                 e.reprs.widen(&mut e.m, f, Rep::Int, rep);
             }
             e.store(f, var);
+            if small.is_some() {
+                f.end();
+            }
         });
         let continue_ = f.block(BlockType::Empty);
         self.code.loops.push(Loop { break_, continue_ });

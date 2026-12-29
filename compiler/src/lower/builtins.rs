@@ -89,8 +89,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         // `len` and `int` give an `int`, and `float` a `float`, of any type.
         let ret = match name {
-            "len" => Rep::Int,
-            "int" => Rep::Integer,
+            "len" | "int" => Rep::Integer,
             "float" => Rep::Float,
             _ => self.result_rep(call)?,
         };
@@ -341,7 +340,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             let site = self.site(call.range());
             let call = (operand, Vec::new());
-            let len = (Rep::Int, None);
+            let len = (self.int_rep(), None);
             return Ok(self.structural_method((arg, structure), Method::Len, call, len, site));
         }
         let site = self.site(call.range());

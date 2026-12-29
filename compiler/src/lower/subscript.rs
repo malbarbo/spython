@@ -4,6 +4,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
 use super::build::read;
+use super::prelude_class::PreludeClass;
 use super::shapes::{ClassId as CheckerClass, expr_shape};
 use super::structural::{Kind, Method, Structure};
 use super::{Lowering, unsupported};
@@ -59,9 +60,11 @@ impl<'a> Lowering<'a, '_> {
         let Some(module) = unit.prelude().filter(|_| unit.defs.contains_key(name)) else {
             return Err(self.unsupported_type(&*sub.value, "a subscript of this type"));
         };
-        let args = std::iter::once(value)
-            .chain(self.list_slice_bounds(slice)?)
-            .collect();
+        let bounds = match self.is_prelude_class(class, PreludeClass::Range) {
+            true => self.integer_slice_bounds(slice)?,
+            false => self.list_slice_bounds(slice)?,
+        };
+        let args = std::iter::once(value).chain(bounds).collect();
         self.prelude_call_at(sub, (module, name), args, self.site(sub.range()))
     }
 
@@ -77,7 +80,7 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         let site = self.site(sub.range());
         if let ast::Expr::Slice(slice) = &*sub.slice {
-            let mut bounds = self.list_slice_bounds(slice)?;
+            let mut bounds = self.integer_slice_bounds(slice)?;
             bounds.resize_with(3, || Expr::None);
             let bounds = bounds
                 .into_iter()
@@ -88,7 +91,7 @@ impl<'a> Lowering<'a, '_> {
             let structure = (&*sub.value, structure);
             return Ok(self.structural_method(structure, Method::Slice, call, ret, site));
         }
-        let index = self.int_operand(&sub.slice)?;
+        let index = self.integer_value(self.expr(&sub.slice)?, &*sub.slice)?;
         let call = (value, vec![index]);
         let ret = (structure.item.rep, None);
         let structure = (&*sub.value, structure);
@@ -100,6 +103,25 @@ impl<'a> Lowering<'a, '_> {
     /// slice has one. A bound that the slice leaves out, or that is `None`,
     /// goes to the prelude as `None`.
     fn list_slice_bounds(&self, slice: &ast::ExprSlice) -> Result<Vec<Expr>, Error> {
+        self.slice_bounds(slice, "slices", &|value, part| self.int_value(value, part))
+    }
+
+    /// [`Self::list_slice_bounds`] of a slice of a `range`, whose bounds may
+    /// have any size.
+    fn integer_slice_bounds(&self, slice: &ast::ExprSlice) -> Result<Vec<Expr>, Error> {
+        self.slice_bounds(slice, "range", &|value, part| {
+            self.integer_value(value, part).map(|int| self.uniform(int))
+        })
+    }
+
+    /// The bounds of `slice`, each as the `int` that `int` gives, with the
+    /// test of the step by the function `step_of` of `module`.
+    fn slice_bounds(
+        &self,
+        slice: &ast::ExprSlice,
+        module: &str,
+        int_of: &dyn Fn(Expr, &ast::Expr) -> Result<Expr, Error>,
+    ) -> Result<Vec<Expr>, Error> {
         let parts = match &slice.step {
             Some(_) => vec![&slice.lower, &slice.upper, &slice.step],
             None => vec![&slice.lower, &slice.upper],
@@ -109,7 +131,7 @@ impl<'a> Lowering<'a, '_> {
             .collect();
         if slice.step.is_none() || !parts.iter().flatten().any(|part| self.has_index(part)) {
             return (parts.into_iter())
-                .map(|part| part.map_or(Ok(Expr::None), |part| self.int_operand(part)))
+                .map(|part| part.map_or(Ok(Expr::None), |part| int_of(self.expr(part)?, part)))
                 .collect();
         }
         // `PySlice_Unpack` takes the `int` of the step, and tests it, before
@@ -126,10 +148,10 @@ impl<'a> Lowering<'a, '_> {
         let mut ints: Vec<Expr> = parts.iter().map(|_| Expr::None).collect();
         for i in [2, 0, 1] {
             if let Some((part, held)) = held.get(i).copied().flatten() {
-                let mut int = self.int_value(read(held), part)?;
+                let mut int = int_of(read(held), part)?;
                 if i == 2 {
                     let site = self.conversion_site(part);
-                    int = self.prelude_call_at(part, ("slices", "step_of"), vec![int], site)?;
+                    int = self.prelude_call_at(part, (module, "step_of"), vec![int], site)?;
                 }
                 *ints.get_mut(i).expect("a part") = read(self.hold(&mut stmts, int));
             }
@@ -172,8 +194,11 @@ impl<'a> Lowering<'a, '_> {
             return self.special_getitem(sub, value, index);
         }
         if value.rep().class().is_some() {
+            let is_range = (value.rep().class())
+                .is_some_and(|class| self.is_prelude_class(class, PreludeClass::Range));
             let index = match self.list_only(value.rep()) {
                 Some(_) => self.int_operand(&sub.slice)?,
+                None if is_range => self.integer_value(self.expr(&sub.slice)?, &*sub.slice)?,
                 None => self.expr(&sub.slice)?,
             };
             let item = self.special_getitem(sub, value, index)?;

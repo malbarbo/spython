@@ -112,6 +112,14 @@ fn the_tests_of_keyword_pass() {
 }
 
 #[test]
+fn the_tests_of_range_pass() {
+    the_tests_of_cpython_pass(
+        "the_tests_of_range_pass",
+        include_str!("../library/test_range.py"),
+    );
+}
+
+#[test]
 fn the_tests_of_textwrap_pass() {
     the_tests_of_cpython_pass(
         "the_tests_of_textwrap_pass",

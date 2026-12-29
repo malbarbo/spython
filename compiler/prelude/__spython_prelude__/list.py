@@ -194,6 +194,7 @@ class List[T]:
     def extend_iter(self, it: Iter[T]) -> None:
         """Puts each item that `it` gives at the end, in order, as `list_extend` does for an
         iterable that is not a list."""
+        it.check_length()
         found, x = it.next()
         while found:
             self.append(x)

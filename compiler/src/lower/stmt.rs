@@ -13,7 +13,7 @@ use super::special::is_not_implemented;
 use super::yields::yield_from_value;
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{ArithOp, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
+use crate::ir::{ArithOp, CmpOp, Expr, FuncId, LargeRange, Place, Rep, Site, Stmt};
 
 impl<'a> Lowering<'a, '_> {
     pub(super) fn body(&self, body: &'a [ast::Stmt]) -> Result<Vec<Stmt>, Error> {
@@ -479,6 +479,7 @@ impl<'a> Lowering<'a, '_> {
         });
         let count = i32::try_from(items.len()).expect("fewer than 2^31 items");
         Ok(vec![Stmt::ForRange {
+            large: None,
             var: counter,
             start: Expr::Int(0),
             stop: Expr::Int(count),
@@ -522,9 +523,7 @@ impl<'a> Lowering<'a, '_> {
         else_: &'a [ast::Stmt],
     ) -> Result<Vec<Stmt>, Error> {
         if let Some(range) = self.range_call(iter) {
-            return self
-                .for_range(target, range, body, else_)
-                .map(|stmt| vec![stmt]);
+            return self.for_range(target, range, body, else_);
         }
         let site = self.site(iter.range());
         let mut seq = self.loop_iterable(iter)?;
@@ -611,25 +610,81 @@ impl<'a> Lowering<'a, '_> {
             .then_some(call)
     }
 
-    /// `for target in range(...)`.
+    /// `for target in range(...)`. A bound that may not fit in 31 bits gives
+    /// the loop an iterator of the prelude, for the turns where it does not.
     fn for_range(
         &self,
         target: &ast::Expr,
         range: &ast::ExprCall,
         body: &mut dyn FnMut() -> Result<Vec<Stmt>, Error>,
         else_: &'a [ast::Stmt],
-    ) -> Result<Stmt, Error> {
-        let [start, stop, step] = self.range_args(range)?;
-        let (var, _) = self.place(target, Rep::Int)?;
-        Ok(Stmt::ForRange {
+    ) -> Result<Vec<Stmt>, Error> {
+        let bounds = self.range_args(range)?;
+        let small = bounds.iter().all(|bound| bound.rep() == Rep::Int);
+        let item = if small { Rep::Int } else { Rep::Uniform };
+        let (var, rep) = self.place(target, item)?;
+        let site = self.site(range.range());
+        let mut stmts = Vec::new();
+        let (large, [start, stop, step]) = if small {
+            (None, bounds)
+        } else {
+            // The emitter tests the sign of a step that is no literal.
+            let bounds = bounds.map(|bound| match bound {
+                Expr::Int(literal) => Err(literal),
+                bound => Ok(self.hold(&mut stmts, self.uniform(bound))),
+            });
+            let bounds = || bounds.map(|bound| bound.map_or_else(Expr::Int, read));
+            let args = bounds().map(|bound| self.uniform(bound)).into();
+            let it = self.prelude_call(range, ("range", "large_range"), args)?;
+            let it = self.hold(&mut stmts, it);
+            let large = LargeRange {
+                cond: Expr::Not(Box::new(Expr::IsNone(Box::new(read(it))))),
+                next: self.next_of_range(it, (target, var, rep), site)?,
+            };
+            (
+                Some(large),
+                bounds().map(|bound| self.as_rep(bound, Rep::Int)),
+            )
+        };
+        stmts.push(Stmt::ForRange {
+            large: large.map(Box::new),
             var,
             start,
             stop,
             step,
             body: body()?,
             else_: self.body(else_)?,
-            site: self.site(range.range()),
-        })
+            site,
+        });
+        Ok(stmts)
+    }
+
+    /// Gives the variable `var` of `rep`, the `target` of a `for`, the next
+    /// item of `it`, an iterator of a `range` or `None`, as a `bool` that is
+    /// `false` past the last one.
+    fn next_of_range(
+        &self,
+        it: (Place, Rep),
+        (target, var, rep): (&ast::Expr, Place, Rep),
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let Rep::ObjectOrNone(class) = it.1 else {
+            unreachable!("the iterator of a range or None");
+        };
+        let mut stmts = Vec::new();
+        let it = self.as_rep(read(it), Rep::Object(class));
+        let step = self.hold(&mut stmts, self.iterator_call(it, "next", site));
+        let item = (self.coerce(self.step_field(step, 1), rep))
+            .ok_or_else(|| unsupported(target, "a variable with values of two types"))?;
+        stmts.push(Stmt::If {
+            cond: self.step_field(step, 0),
+            then: vec![Stmt::Assign {
+                targets: vec![var],
+                value: item,
+            }],
+            else_: Vec::new(),
+        });
+        Ok(Expr::block(stmts, self.step_field(step, 0)))
     }
 
     /// The target and the name of the global of `a`, when `a` is a copy

@@ -612,13 +612,17 @@ pub(crate) enum Stmt {
         body: Vec<Stmt>,
         else_: Vec<Stmt>,
     },
-    /// `for` over `range(start, stop, step)` of three `int`s, which run
-    /// once, in order. A counter of its own gives the variable each value,
-    /// so an assignment to the variable in the body leaves the loop as it
-    /// was, and the variable holds the values of an `int` in its own rep.
+    /// `for` over `range(start, stop, step)` of three `int`s of 31 bits,
+    /// which run once, in order. A counter of its own gives the variable
+    /// each value, so an assignment to the variable in the body leaves the
+    /// loop as it was, and the variable holds the values of an `int` in its
+    /// own rep.
     /// A step of 0 raises `ValueError` at the site. `continue` goes to the
     /// next value, and `else_` runs when the loop ends without a `break`.
     ForRange {
+        /// The loop for bounds outside 31 bits, when the program may have
+        /// them.
+        large: Option<Box<LargeRange>>,
         var: Place,
         start: Expr,
         stop: Expr,
@@ -2234,6 +2238,23 @@ pub(crate) trait Visit {
     }
 }
 
+/// What a [`Stmt::ForRange`] does when a bound does not fit in 31 bits. The
+/// body is the same.
+pub(crate) struct LargeRange {
+    /// A `bool` that tells, at each turn, if the loop is of this kind. The
+    /// bounds of the loop do not run when it is `true`.
+    pub cond: Expr,
+    /// Gives the variable the next item, as a `bool` that is `false` past
+    /// the last one.
+    pub next: Expr,
+}
+
+impl LargeRange {
+    fn exprs(&mut self) -> [&mut Expr; 2] {
+        [&mut self.cond, &mut self.next]
+    }
+}
+
 impl Stmt {
     /// The bodies right inside `self`, in the order of the code, without
     /// the ones of its expressions. The lowering gives a `del` as a block,
@@ -2324,6 +2345,7 @@ impl Stmt {
                 v.body(else_);
             }
             Stmt::ForRange {
+                large,
                 var,
                 start,
                 stop,
@@ -2332,6 +2354,9 @@ impl Stmt {
                 else_,
                 ..
             } => {
+                for value in large.iter_mut().flat_map(|large| large.exprs()) {
+                    v.expr(value);
+                }
                 v.expr(start);
                 v.expr(stop);
                 v.expr(step);

@@ -11,6 +11,7 @@ use super::build::{
 use super::class::enum_members::VALUE;
 use super::class_test::PRIMITIVES;
 use super::prelude::builtin_module;
+use super::prelude_class::PreludeClass;
 use super::shapes::{DefId, Shape, expr_shape, is_builtins};
 use super::special::as_int;
 use super::{Error, Loaded, Lowering, unsupported};
@@ -77,7 +78,7 @@ impl<'a> Lowering<'a, '_> {
     fn builtin_func_reps(&self, builtin: BuiltinFunc) -> (Rep, Rep) {
         match builtin {
             BuiltinFunc::Abs | BuiltinFunc::Iter => (Rep::Uniform, Rep::Uniform),
-            BuiltinFunc::Len => (Rep::Uniform, Rep::Int),
+            BuiltinFunc::Len => (Rep::Uniform, Rep::Integer),
             BuiltinFunc::Ord => (Rep::Str, Rep::Int),
             BuiltinFunc::Repr => (Rep::Uniform, Rep::Str),
             BuiltinFunc::StrMethod(_, func) => (Rep::Str, self.funcs.borrow().get(func).ret),
@@ -102,7 +103,7 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn len_of_any(&self, node: &impl Ranged, value: Expr) -> Result<Expr, Error> {
         let func = self.known_builtin_func(node, BuiltinFunc::Len)?;
         let site = self.site(node.range());
-        Ok(generated_call(func, vec![value], Rep::Int, site))
+        Ok(generated_call(func, vec![value], Rep::Integer, site))
     }
 
     /// [`Self::builtin_func`], which is one for each builtin.
@@ -163,7 +164,9 @@ impl<'a> Lowering<'a, '_> {
                 value: Box::new(value()),
                 class,
             };
-            let len = if self.fixed_tuple(Rep::Object(class)).is_some() {
+            let len = if self.fixed_tuple(Rep::Object(class)).is_some()
+                || self.is_prelude_class(class, PreludeClass::Range)
+            {
                 self.len_arm(object)
             } else if let Some(func) = self.method_func(class, "__len__") {
                 let len = as_int(self.call_own(func, object, Vec::new(), Site::Caller));
@@ -174,19 +177,17 @@ impl<'a> Lowering<'a, '_> {
             } else {
                 continue;
             };
-            arms.push((class, len));
+            arms.push((class, self.as_integer(len)));
         }
-        let text = self.len_arm(self.as_rep(value(), Rep::Str));
+        let text = self.as_integer(self.len_arm(self.as_rep(value(), Rep::Str)));
+        let no_len =
+            self.prelude_call_exact_at(("values", "no_len"), vec![value()], Site::Caller)?;
         Ok(vec![
             when(value(), Rep::Str, text),
             try_switch(value, arms, |len, _| {
                 Ok::<_, Error>(vec![Stmt::Return(Some(len))])
             })?,
-            Stmt::Return(Some(self.prelude_call_exact_at(
-                ("values", "no_len"),
-                vec![value()],
-                Site::Caller,
-            )?)),
+            Stmt::Return(Some(self.as_integer(no_len))),
         ])
     }
 

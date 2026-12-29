@@ -1040,6 +1040,14 @@ impl Lowering<'_, '_> {
             let object = self.uniform(operand);
             return self.prelude_call(call, ("values", "no_len"), vec![object]);
         }
+        // The method of a `range` tests the length itself.
+        if let Some(class) =
+            class.filter(|class| self.is_prelude_class(*class, PreludeClass::Range))
+        {
+            let func = (self.method_func(class, "__len__")).expect("a range has __len__");
+            let len = self.call_own(func, operand, Vec::new(), self.site(call.range()));
+            return Ok(self.as_integer(len));
+        }
         let len = self.call_special(call, "__len__", vec![operand], (&[0], &[]))?;
         self.prelude_call(call, ("int", "length"), vec![as_int(len)])
     }
