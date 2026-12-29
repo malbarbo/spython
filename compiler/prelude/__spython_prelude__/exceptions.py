@@ -4,15 +4,17 @@ The builtins have more classes. An exception group and `KeyboardInterrupt` do no
 program with the usual traceback, `SyntaxError` and the classes that derive from it write
 the place of the error, and the three errors of Unicode take five arguments."""
 
-from __spython_prelude__.big import BigInt, stop_big
+from __spython_prelude__.big import BigInt, modulo
 from __spython_prelude__.format import default_repr
 from __spython_prelude__.intrinsics import (
     arg_str,
+    as_int,
     identity,
     stop_unsupported,
     traceback_name,
     type_name,
 )
+from __spython_prelude__.sizes import fits
 from __spython_prelude__.str import hex_byte
 
 
@@ -391,7 +393,10 @@ def exit_code(e: SystemExit) -> tuple[int, str]:
     if isinstance(code, int):
         return code % 256, ""
     if isinstance(code, BigInt):
-        stop_big()
+        # `PyLong_AsLong` gives -1 for an `int` outside 64 bits.
+        if not fits(code, 63):
+            return 255, ""
+        return as_int(modulo(code, 256)), ""
     try:
         text = str(code)
     except:  # as `_Py_HandleSystemExit` of CPython, which catches every exception

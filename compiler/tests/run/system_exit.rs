@@ -11,13 +11,31 @@ use super::doctests::same_as_the_runner;
 use super::{path, run, same_as_cpython, stops_with_limit};
 
 /// An uncaught `SystemExit` writes nothing for a code of `None` or of an
-/// `int`, and ends with the code. Linux keeps the low 8 bits of the code.
+/// `int`, and ends with the code. Linux keeps the low 8 bits of the code, and
+/// an `int` outside 64 bits is -1.
 /// A code of another type goes to the standard error, and the program
 /// ends with 1.
 #[test]
 fn an_uncaught_system_exit_ends_the_program_with_its_code() {
     let args = [
-        "", "None", "0", "3", "True", "False", "256", "-256", "'bye'", "''", "1, 2", "4.5",
+        "",
+        "None",
+        "0",
+        "3",
+        "True",
+        "False",
+        "256",
+        "-256",
+        "'bye'",
+        "''",
+        "1, 2",
+        "4.5",
+        "2 ** 31 + 5",
+        "-(2 ** 31) - 5",
+        "2 ** 63 - 1",
+        "2 ** 63",
+        "-(2 ** 63)",
+        "-(2 ** 63) - 1",
     ];
     for (i, args) in args.iter().enumerate() {
         same_as_cpython(

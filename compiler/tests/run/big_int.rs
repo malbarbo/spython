@@ -506,18 +506,6 @@ fn a_sum_with_a_large_int_stops_the_program() {
 }
 
 #[test]
-fn an_exit_with_a_large_int_stops_the_program() {
-    let output = run(
-        "an_exit_with_a_large_int_stops_the_program",
-        indoc! {"
-            raise SystemExit(1073741824)
-        "},
-    );
-    let limit = "this operation takes an int from -1073741824 to 1073741823 alone";
-    stops_with_limit(&output, "", "", limit);
-}
-
-#[test]
 fn a_large_int_meets_a_member_and_none() {
     same_as_cpython(
         "a_large_int_meets_a_member_and_none",
