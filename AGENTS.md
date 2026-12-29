@@ -333,6 +333,9 @@ turns the feature on for the others.
 modules that the tests write with the ones of an earlier run, for a
 refactor of the compiler that must not change them.
 
+`scripts/measure_int.py` compares the time of the large `int`s with the one of
+CPython, for a change of `big.py`. It takes about 30 seconds.
+
 `scripts/check_refusals.py`, in `make check`, looks for a test of each
 message with which the compiler refuses a program. The messages without one
 are in `scripts/untested_refusals.txt`, which only gets shorter: a new refusal

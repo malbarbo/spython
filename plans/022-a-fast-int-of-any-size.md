@@ -269,6 +269,24 @@ the lines of the table that it changes, before and after.
    the one of the same program with one iteration: a program with a large `int`
    compiles more of the prelude, which took 20 to 35 ms more than the program
    that does nothing, as much as the goal of the shortest lines.
+
+   As landed: it takes 30 s with 3 runs, and the iterations are more than the
+   ones of the first table, so that CPython takes 40 ms or more in each line.
+   The sum takes `a = 2**40`, since the one of the first table leaves 64 bits
+   after two iterations. The times before the next steps, with the debug build
+   of f74dbf07:
+
+   | Program | Iterations | spython | CPython | Ratio |
+   | --- | --- | --- | --- | --- |
+   | add: sum, 41 to 61 bits | 2000000 | 109 ms | 64 ms | 1.7 |
+   | mul: product and rest, 62 bits | 500000 | 198 ms | 42 ms | 4.8 |
+   | div: 2000 by 1000 bits | 40000 | 358 ms | 56 ms | 6.4 |
+   | mul1k: product, 1000 bits | 60000 | 383 ms | 44 ms | 8.6 |
+   | str: 4200 decimal digits | 400 | 689 ms | 75 ms | 9.2 |
+   | pow: 1024 bits | 20 | 575 ms | 45 ms | 12.9 |
+   | mul10k: product, 10 thousand bits | 2000 | 1078 ms | 65 ms | 16.6 |
+   | mul100k: product, 100 thousand bits | 40 | 2107 ms | 49 ms | 43.1 |
+
 2. **The instructions.** `I64` gets `-`, `<` with a sign, a `<` without one, the
    division and the rest with and without a sign, the shift with a sign and
    `clz`, the conversions with an `I32` without a sign, and the ones with a
