@@ -2,10 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{
-    same_as_cpython, stops_at_the_int_limit, succeeds_as_cpython,
-    unsupported,
-};
+use super::{same_as_cpython, succeeds_as_cpython, unsupported};
 
 #[test]
 fn floor_ceil_and_trunc_follow_python() {
@@ -1053,22 +1050,6 @@ fn prod_follows_python() {
             print(math.prod(map(seen, [2, 3]), start=start()))
             print(prod((seen(x) for x in [5, 7]), start=start()))
         "},
-    );
-}
-
-#[test]
-fn prod_of_ints_stops_at_the_int_limit() {
-    stops_at_the_int_limit(
-        "prod_of_ints_stops_at_the_int_limit",
-        indoc! {"
-            import math
-
-            print(math.prod([1 << 20, 1 << 20]))
-        "},
-        "",
-        3,
-        "    print(math.prod([1 << 20, 1 << 20]))\n          ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^\n",
-        "1099511627776",
     );
 }
 

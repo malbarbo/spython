@@ -21,7 +21,6 @@ from __spython_prelude__.intrinsics import (
     kind_of,
     mul_mod,
     nearest,
-    stop,
 )
 
 type Integer = int | BigInt
@@ -935,11 +934,6 @@ def times_power(x: float, k: int) -> float:
         x /= 2.0
         k += 1
     return x
-
-
-def stop_big() -> NoReturn:
-    """Stops the program at an operation that does not take a `BigInt` yet."""
-    stop("this operation takes an int from -1073741824 to 1073741823 alone")
 
 
 def text(a: BigInt) -> str:

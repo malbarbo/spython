@@ -3,7 +3,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, stops_at_the_int_limit, succeeds_as_cpython, unsupported};
+use super::{same_as_cpython, succeeds_as_cpython, unsupported};
 
 #[test]
 fn a_list_comprehension_makes_a_list() {
@@ -360,21 +360,6 @@ fn min_and_max_of_objects_compare_with_their_methods() {
             print(any([B(), B()]), all([B(), B()]))
             print(max([P(3), P(2)]))
         "},
-    );
-}
-
-#[test]
-fn sum_of_ints_stops_at_the_int_limit() {
-    stops_at_the_int_limit(
-        "sum_of_ints_stops_at_the_int_limit",
-        indoc! {"
-            xs = [1073741823, 1]
-            print(sum(xs))
-        "},
-        "",
-        2,
-        "    print(sum(xs))\n          ~~~^^^^\n",
-        "1073741824",
     );
 }
 

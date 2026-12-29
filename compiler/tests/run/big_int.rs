@@ -3,9 +3,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{
-    prelude_script_passes, run, same_as_cpython, stops_with_limit, succeeds_as_cpython, unsupported,
-};
+use super::{prelude_script_passes, run, same_as_cpython, succeeds_as_cpython, unsupported};
 
 #[test]
 fn the_module_big_of_the_prelude_follows_python() {
@@ -483,26 +481,6 @@ fn str_translate_refuses_a_large_int() {
             print('abc'.translate({97: 1073741824}))
         "},
     );
-}
-
-#[test]
-fn a_sum_with_a_large_int_stops_the_program() {
-    for (i, call) in [
-        "sum([1, 1073741824])",
-        "sum([1], 1073741824)",
-        "math.prod([1, 1073741824])",
-        "math.prod([1], start=1073741824)",
-        "math.sumprod([1, 1073741824], [1, 1])",
-        "math.sumprod([1.5, 1073741824], [1, 1.5])",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let name = format!("a_sum_with_a_large_int_stops_the_program_{i}");
-        let output = run(&name, &format!("import math\nprint({call})\n"));
-        let limit = "this operation takes an int from -1073741824 to 1073741823 alone";
-        stops_with_limit(&output, "", "", limit);
-    }
 }
 
 #[test]
@@ -1806,6 +1784,67 @@ fn a_function_of_math_takes_a_large_int_of_a_protocol() {
             show(True)
             show(2**70 + 1)
             show(10**400)
+        "},
+    );
+}
+
+/// `sum`, `math.prod` and `math.sumprod` around the 64 bits of the numbers
+/// of C, where CPython ends the compensation of the `float`s, as it does
+/// at a member of an `IntEnum`.
+#[test]
+fn the_sums_take_an_int_of_any_size() {
+    same_as_cpython(
+        "the_sums_take_an_int_of_any_size",
+        indoc! {"
+            import math
+            from enum import IntEnum
+
+            class N(IntEnum):
+                A = 6
+
+            tenths: list[int | float] = [0.1 for _ in range(10)]
+            lists: list[list[int | float]] = [
+                [],
+                [1, 2**30],
+                [2**62, -(2**62)] + tenths,
+                [2**62, 2**62, -(2**63)] + tenths,
+                [2**63 - 1, 1, -(2**63)] + tenths,
+                [-(2**63), 2**63 - 1, 1] + tenths,
+                [-(2**63) - 1, 2**63 + 1] + tenths,
+                tenths[5:] + [2**63 - 1, -(2**63)] + tenths,
+                tenths[5:] + [2**63, -(2**63)] + tenths,
+                [1e16, 1.0, 2**70, 1.0, -1e16],
+                [N.A] + tenths,
+                [0.1, N.A] + tenths,
+                [True] + tenths,
+                [1.0, 10**400],
+                [10**400, 1.0],
+                [10**400, -(10**400), 1.5],
+                [math.inf, 1, 2**70],
+            ]
+            for xs in lists:
+                for start in [0, 5, 2**63 - 1, 2**63, -(2**63), 10**400, 0.0, 1.5]:
+                    try:
+                        print(sum(xs, start), math.prod(xs, start=start))
+                    except OverflowError as error:
+                        print(error)
+                try:
+                    print(sum(xs, N.A), math.prod(xs, start=N.A))
+                    print(sum(xs), math.fsum(xs))
+                except (OverflowError, ValueError) as error:
+                    print(error)
+            pool: list[int | float] = [0, -3, N.A, True, 2**31, -(2**32), 2**62, 2**63 - 1, -(2**63), 2**63, 2**70]
+            pool += [0.1, 1e16, -1e16, 2.5e-9, 1e300, math.inf, 10**400]
+            for i in range(300):
+                p = [pool[(i * k + k) % 18] for k in range(1, 7)]
+                q = [pool[(i * k + i // 18) % 17] for k in range(3, 9)]
+                try:
+                    print(math.sumprod(p, q))
+                    print(math.sumprod(q, p))
+                except OverflowError as error:
+                    print(error)
+            print(sum((x for x in [2**40, 1]), 2**40), sum(range(2**70, 2**70 + 5)))
+            print(sum([1.0, 10**400]))
         "},
     );
 }

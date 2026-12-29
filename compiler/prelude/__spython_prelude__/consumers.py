@@ -4,14 +4,16 @@ the items from an iterator as it needs them, as CPython does."""
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable
 
-from __spython_prelude__.big import BigInt, stop_big
-from __spython_prelude__.intrinsics import Number, Ordered
+from __spython_prelude__.big import BigInt, Integer, big_float, float_of
+from __spython_prelude__.integer import plus
+from __spython_prelude__.intrinsics import Number, Ordered, is_int_member, kind_of
 from __spython_prelude__.iterators import Iter
 from __spython_prelude__.math import isfinite
+from __spython_prelude__.sizes import is_long
 
 
 def sum_numbers(it: Iter[object], start: Number) -> Number:
-    """`sum(xs, start)` of numbers, as in CPython 3.12. The sum stays an `int` while the items
+    """`sum(xs, start)` of numbers, as in CPython 3.13. The sum stays an `int` while the items
     are `int` or `bool`. The first `float` turns it into a `float`, and from there each `float`
     goes in with the compensation of Neumaier, and each `int` goes in without it. The items are
     `object`, since `Iter[Number]` gives items of type `float` alone."""
@@ -19,41 +21,63 @@ def sum_numbers(it: Iter[object], start: Number) -> Number:
     # CPython gives back `start` itself, which may be a member of an `IntEnum`.
     if not found:
         return start
-    n = 0
+    n: Integer = 0
     total = 0.0
+    c = 0.0
+    exact = True
+    # CPython adds the numbers of C in a loop of its own, the one with the compensation. A value
+    # that does not fit there ends that loop for good.
+    in_c = kind_of(start) != 1 and not is_int_member(start)
     if isinstance(start, int):
         n = start
-        exact = True
     elif isinstance(start, BigInt):
-        stop_big()
+        n = start
+        in_c = is_long(start)
     else:
         total = start
         exact = False
-    c = 0.0
     while found:
+        # The test of `int` below takes the `int` of a member.
+        member = is_int_member(x)
         if isinstance(x, float):
             if exact:
                 exact = False
-                total = n + x
-            else:
+                total = float_of(n) + x
+            elif in_c:
                 t = total + x
                 if abs(total) >= abs(x):
                     c += (total - t) + x
                 else:
                     c += (x - t) + total
                 total = t
-        elif isinstance(x, int):
-            if exact:
-                n = n + x
             else:
                 total += x
+        elif isinstance(x, int):
+            if exact:
+                n = plus(n, x)
+                in_c = in_c and is_long(n) and not member
+            else:
+                total += float(x)
         elif isinstance(x, BigInt):
-            stop_big()
+            if exact:
+                n = plus(n, x)
+                in_c = in_c and is_long(x) and is_long(n)
+            else:
+                if in_c and not is_long(x):
+                    in_c = False
+                    total = compensated(total, c)
+                    c = 0.0
+                total += big_float(x)
         found, x = it.next()
     if exact:
         return n
+    return compensated(total, c)
+
+
+def compensated(total: float, c: float) -> float:
+    """`total` with its compensation `c`, which leaves out one that is not finite."""
     if c != 0.0 and isfinite(c):
-        total += c
+        return total + c
     return total
 
 

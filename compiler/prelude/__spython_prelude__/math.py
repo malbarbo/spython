@@ -5,9 +5,10 @@ from __spython_prelude__.big import (
     Integer,
     absolute,
     big_float,
+    float_of,
     left_shift,
+    plain_int,
     scaled,
-    stop_big,
     times_power,
 )
 from __spython_prelude__.int import bit_length
@@ -27,6 +28,8 @@ from __spython_prelude__.intrinsics import (
     float_log2,
     float_log10,
     fma,
+    is_int_member,
+    kind_of,
     sqrt,
     type_name,
 )
@@ -360,35 +363,28 @@ def fsum(it: Iter[object]) -> float:
 def prod(it: Iter[object], start: Number) -> Number:
     """`math.prod(xs, start=start)` of numbers, the product of `start` and the items from the
     left. The product stays an `int` while the items are `int` or `bool`, and the first `float`
-    turns it into a `float`. An empty `xs` gives `start` itself. The items are `object`, since `Iter[Number]` gives items of type
-    `float` alone."""
+    turns it into a `float`. An empty `xs` gives `start` itself. The items are `object`, since
+    `Iter[Number]` gives items of type `float` alone."""
     found, x = it.next()
     if not found:
         return start
-    n = 1
+    n: Integer = 1
     total = 1.0
-    if isinstance(start, int):
-        n = start
-        exact = True
-    elif isinstance(start, BigInt):
-        stop_big()
-    else:
+    exact = not isinstance(start, float)
+    if isinstance(start, float):
         total = start
-        exact = False
+    else:
+        n = plain_int(start)
     while found:
         if isinstance(x, float):
             if exact:
                 exact = False
-                total = n * x
-            else:
-                total *= x
-        elif isinstance(x, int):
-            if exact:
-                n = n * x
-            else:
-                total *= x
-        elif isinstance(x, BigInt):
-            stop_big()
+                total = float_of(n)
+            total *= x
+        elif exact:
+            n = times(n, int_or_raise(x))
+        else:
+            total *= float_or_raise(x)
         found, x = it.next()
     if exact:
         return n
@@ -397,17 +393,15 @@ def prod(it: Iter[object], start: Number) -> Number:
 
 def sumprod(p: Iter[object], q: Iter[object]) -> Number:
     """`math.sumprod(p, q)` of numbers, as `math_sumprod_impl` of CPython 3.13 computes it. A
-    first run of pairs of `int`s goes to an `int` sum. Then a run of pairs with a `float` and a
-    number goes to a sum of triple length, until a pair of another kind or a sum that is not
-    finite. Each pair after that adds its product to the total in the plain way. Each step takes
-    an item from `p` and then one from `q`, and raises when one of them has ended alone. The
-    total is `n` while it is `exact`, and `total` after it turns into a `float`."""
-    n = 0
+    first run of pairs of `int`s that stay in 64 bits goes to an `int` sum. Then a run of pairs
+    with a `float` and a number goes to a sum of triple length, until a pair of another kind or a
+    sum that is not finite. Each pair after that adds its product to the total in the plain way.
+    Each step takes an item from `p` and then one from `q`, and raises when one of them has ended
+    alone. The total is `n` while it is `exact`, and `total` after it turns into a `float`."""
+    n: Integer = 0
     total = 0.0
     exact = True
     int_path = True
-    int_total = 0
-    int_in_use = False
     flt_path = True
     hi = 0.0
     lo = 0.0
@@ -420,26 +414,17 @@ def sumprod(p: Iter[object], q: Iter[object]) -> Number:
             raise ValueError("Inputs are not the same length")
         finished = not p_found
         if int_path:
-            # A `bool` takes the plain way, as it is not exactly an `int`.
-            if (
-                not finished
-                and not isinstance(x, bool)
-                and not isinstance(y, bool)
-                and not isinstance(x, float)
-                and not isinstance(y, float)
-            ):
-                int_total = int_total + int_or_raise(x) * int_or_raise(y)
-                int_in_use = True
-                continue
+            if not finished and is_plain_int(x) and is_plain_int(y):
+                a = int_or_raise(x)
+                b = int_or_raise(y)
+                product = times(a, b)
+                new_n = plus(n, product)
+                if is_long(a) and is_long(b) and is_long(product) and is_long(new_n):
+                    n = new_n
+                    continue
             int_path = False
-            if int_in_use:
-                if exact:
-                    n = n + int_total
-                else:
-                    total += int_total
-                int_in_use = False
         if flt_path:
-            if not finished and (isinstance(x, float) or isinstance(y, float)):
+            if not finished and is_pair_of_float(x, y):
                 new_hi, new_lo, new_tiny = tl_fma(
                     float_or_raise(x), float_or_raise(y), hi, lo, tiny
                 )
@@ -450,13 +435,8 @@ def sumprod(p: Iter[object], q: Iter[object]) -> Number:
             flt_path = False
             if flt_in_use:
                 last_hi, last_lo = two_sum(lo, hi)
-                term = tiny + last_lo + last_hi
-                if exact:
-                    exact = False
-                    total = n + term
-                else:
-                    total += term
-                flt_in_use = False
+                exact = False
+                total = float_of(n) + (tiny + last_lo + last_hi)
         if finished:
             if exact:
                 return n
@@ -465,13 +445,28 @@ def sumprod(p: Iter[object], q: Iter[object]) -> Number:
             term = float_or_raise(x) * float_or_raise(y)
             if exact:
                 exact = False
-                total = n + term
-            else:
-                total += term
-        elif exact:
-            n = n + int_or_raise(x) * int_or_raise(y)
+                total = float_of(n)
+            total += term
         else:
-            total += int_or_raise(x) * int_or_raise(y)
+            product = times(int_or_raise(x), int_or_raise(y))
+            if exact:
+                n = plus(n, product)
+            else:
+                total += float_of(product)
+
+
+def is_plain_int(x: object) -> bool:
+    """Returns `True` if `x` is an `int`, `False` for a `bool`, a member of an `IntEnum` and any
+    other value."""
+    return isinstance(x, BigInt) or (kind_of(x) == 2 and not is_int_member(x))
+
+
+def is_pair_of_float(x: object, y: object) -> bool:
+    """Returns `True` if one of the two is a `float` and none is a member of an `IntEnum`, `False`
+    otherwise."""
+    if isinstance(x, float):
+        return not is_int_member(y)
+    return isinstance(y, float) and not is_int_member(x)
 
 
 def tl_fma(
@@ -493,14 +488,14 @@ def two_sum(a: float, b: float) -> tuple[float, float]:
     return x, (a - (x - z)) + (b - z)
 
 
-def int_or_raise(x: object) -> int:
+def int_or_raise(x: object) -> Integer:
     """`x`, an `int` or a `bool`, as an `int`."""
     if isinstance(x, float):
         raise TypeError("must be an int, not float")
     if isinstance(x, int):
         return x
     if isinstance(x, BigInt):
-        stop_big()
+        return x
     raise TypeError("must be an int, not " + type_name(x))
 
 
