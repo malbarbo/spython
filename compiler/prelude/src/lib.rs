@@ -37,6 +37,7 @@ pub const FILES: &[(&str, &str)] = &[
     module!("number.py"),
     module!("operators.py"),
     module!("percent.py"),
+    module!("products.py"),
     module!("range.py"),
     module!("re.py"),
     module!("re_casefix.py"),

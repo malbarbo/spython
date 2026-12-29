@@ -36,6 +36,7 @@ from __spython_prelude__.intrinsics import (
     u32_i64,
     u64_float,
 )
+from __spython_prelude__.products import add_row, product, zeros
 
 type Integer = int | BigInt
 """An `int` of the program."""
@@ -228,7 +229,7 @@ def subtract(a: object, b: object) -> Integer:
 
 
 def multiply(a: object, b: object) -> Integer:
-    """`a * b` of two `int`s of the program, by the product of school."""
+    """`a * b` of two `int`s of the program."""
     if holds_i64(a) and holds_i64(b):
         x = i64_of(a)
         y = i64_of(b)
@@ -236,38 +237,6 @@ def multiply(a: object, b: object) -> Integer:
         if i64(64) < i64_clz(magnitude(x)) + i64_clz(magnitude(y)):
             return int_of_i64(x * y)
     return normal(is_negative(a) != is_negative(b), product(digits_of(a), digits_of(b)))
-
-
-def product(xs: Array[I32], ys: Array[I32]) -> Array[I32]:
-    """The digits of the product of the numbers of `xs` and `ys`. The last ones may be 0."""
-    n = array_len(xs)
-    m = array_len(ys)
-    digits = zeros(n + m)
-    i = 0
-    while i < n:
-        carry = add_row(digits, i, ys, u32_i64(array_get(xs, i)), i64(0))
-        array_set(digits, i + m, i64_i32(carry))
-        i += 1
-    return digits
-
-
-def add_row(
-    digits: Array[I32], at: int, ys: Array[I32], factor: I64, carry: I64
-) -> I64:
-    """Adds `ys` times `factor`, and `carry`, to the digits of `digits` from `at` on, as many as
-    the ones of `ys`. Returns the last carry, which is a digit. `factor` is a digit and `carry` is
-    up to 2^32."""
-    m = array_len(ys)
-    i = 0
-    while i < m:
-        value = (
-            u32_i64(array_get(ys, i)) * factor + u32_i64(array_get(digits, at)) + carry
-        )
-        array_set(digits, at, i64_i32(value))
-        carry = i64_shr_u(value, i64(32))
-        i += 1
-        at += 1
-    return carry
 
 
 def floor_divide(a: object, b: object) -> Integer:
@@ -511,13 +480,36 @@ def power_mod(base: Integer, exp: Integer, mod: Integer) -> Integer:
     if is_negative(exp):
         x = inverse_mod(x, mod)
     digits = digits_of(exp)
+    count = i64_int(bit_count(digits))
+    # Below this size the powers of the table cost more than they save.
+    window = 5 if count > 60 else 1
+    # The odd powers of `x` below 2^window.
+    powers: Array[Integer] = array_new(1 << (window - 1))
+    array_set(powers, 0, x)
+    if window > 1:
+        step = modulo(multiply(x, x), mod)
+        i = 1
+        while i < array_len(powers):
+            x = modulo(multiply(x, step), mod)
+            array_set(powers, i, x)
+            i += 1
     result = modulo(1, mod)
-    i = i64_int(bit_count(digits))
-    while i > 0:
-        i -= 1
-        result = modulo(multiply(result, result), mod)
-        if bit_at(digits, i):
-            result = modulo(multiply(result, x), mod)
+    while count > 0:
+        # The next bits, up to `window` of them, which end in a 1, or a single 0.
+        end = count - 1
+        if bit_at(digits, end):
+            end = max(count - window, 0)
+        while end < count - 1 and not bit_at(digits, end):
+            end += 1
+        bits = 0
+        while count > end:
+            count -= 1
+            bits = bits * 2
+            if bit_at(digits, count):
+                bits += 1
+            result = modulo(multiply(result, result), mod)
+        if bits > 0:
+            result = modulo(multiply(result, array_get(powers, bits // 2)), mod)
     return result
 
 
@@ -779,12 +771,6 @@ def new_quotient(xs: Array[I32], ys: Array[I32]) -> Array[I32]:
     return zeros(max(n, 1))
 
 
-def zeros(count: int) -> Array[I32]:
-    """`count` digits of 0, which is what a new array of `I32` holds."""
-    digits: Array[I32] = array_new(count)
-    return digits
-
-
 def divide_into(quotient: Array[I32], xs: Array[I32], ys: Array[I32]) -> Array[I32]:
     """Puts the quotient of `xs` by `ys` into `quotient`, from `new_quotient`, and returns the
     rest. `ys` is not 0 and its last digit is not 0."""
@@ -814,7 +800,7 @@ def divide_into(quotient: Array[I32], xs: Array[I32], ys: Array[I32]) -> Array[I
         top = u32_i64(array_get(u, j + n))
         q = guess(u, top, j + n, v1, v2)
         # `u - q * v` is `u + q * inverted + q - q * 2^(32 * n)`.
-        top = top + add_row(u, j, inverted, q, q) - q
+        top = top + add_row(u, j, inverted, 0, n, q, q) - q
         array_set(u, j + n, i64_i32(top))
         if top < i64(0):
             q = q - i64(1)

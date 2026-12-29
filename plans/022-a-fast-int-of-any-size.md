@@ -378,6 +378,11 @@ the lines of the table that it changes, before and after.
 5. **The square and `pow`**: a square of its own, and `pow(a, b, m)` with a
    window of 5 bits, as CPython has, for an exponent of more than 60 bits. The
    window took 22% off the time of 1024 bits in the prototype.
+
+   As landed: the product and the square are in a module of their own,
+   `products.py`, and `multiply` takes the square when the two numbers are the
+   same object. The line of `pow` went from 268 to 128 ms, and CPython takes 122
+   to 133.
 6. **The text and `int(s)`** by 10^9, with two rests in each pass of the text,
    and for another base that is not a power of 2 in groups below 2^32. Done in
    step 3.

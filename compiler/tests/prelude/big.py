@@ -15,19 +15,19 @@ from prelude import install, report
 
 install(sys.argv[1], sys.argv[2])
 
-from __spython_prelude__ import big
+from __spython_prelude__ import products
 
 
 def zeros(count):
-    """`zeros` of `big.py`. The array of the model does not know the type of its items."""
+    """`zeros` of `products.py`. The array of the model does not know the type of its items."""
     array = intrinsics.array_new(count)
     array.items[:] = [intrinsics.i32(0)] * count
     return array
 
 
-vars(big)["zeros"] = zeros
+vars(products)["zeros"] = zeros
 
-from __spython_prelude__ import float as float_module, int as int_module
+from __spython_prelude__ import big, float as float_module, int as int_module
 
 SMALL = 1 << 30
 # The largest digit.
@@ -360,6 +360,8 @@ def main():
     for n in edges() + random.sample(randoms(), 80):
         a = to_big(n)
         check("absolute", n, plain(big.absolute(a)), abs(n))
+        # The same object goes to the square.
+        check("multiply", (n, "itself"), plain(big.multiply(a, a)), n * n)
         for x in [n, 1 - n, -1, True, *random.sample(table, 2)]:
             b = x if x is True else to_big(x)
             for name, of_int in operators.items():
