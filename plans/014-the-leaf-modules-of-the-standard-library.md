@@ -592,6 +592,8 @@ result, so `html` comes in with it. The line of `test_html.py` that needs it is
 out, since its literal does not compile either, and a test of ours has the
 number in the text and expects the stop.
 
+Plan 021 lifted the limit: an `int` has any size, and the line is back.
+
 ### Steps
 
 1. The order of a `str | None` raises `TypeError`, by `richcompare`. The tests
@@ -678,7 +680,8 @@ Where the `None` goes:
 ## Out of scope
 
 - An `int` over 31 bits. `json.loads('12345678901')` stops the program with
-  the limit. It is the next large decision after this plan.
+  the limit. It is the next large decision after this plan. Plan 021 lifted
+  this limit.
 - `bytes`, which has a plan of its own before wave 4.
 - `getattr` with a name from run time.
 - The `unittest` of CPython, and its tests without a change.

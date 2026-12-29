@@ -593,6 +593,20 @@ Each step is a commit or a few, with its tests against CPython.
     and `PENDING.md` say what is true. The text "does not fit in an int" stays
     only for a length.
 
+    As landed: the steps before had given each `Narrow` of a program its use, but
+    the `flags` of a `re.Pattern`, which stay in `PENDING.md`. About 1000 lines of
+    programs with large `int`s in every operator, builtin, method, container,
+    class and protocol gave the result of CPython, and
+    `the_classes_of_a_program_take_an_int_of_any_size` keeps the part that no test
+    had. The text "does not fit in an int" comes from the operators of the
+    prelude alone. The official tests are `test_long.py`, `test_int.py`,
+    `test_pow.py`, `HashTest` of `test_numeric_tower.py`, four tests of
+    `test_builtin.py` and `TestLongStart` of `test_enumerate.py`. `test_bisect.py`
+    has its two large tests, and `test_range.py` compares the hashes. The first
+    lines of each file say what is out. None of them found an error in the
+    compiler. A loop with `xs[n] = xs[n] + 1` and `xs = xs * 2` is refused by a
+    cycle of ty, which has nothing to do with the size, and is in `PENDING.md`.
+
 `stat` and `json` do not come with this plan. `json` still waits for `bytes`.
 
 ## Tests
