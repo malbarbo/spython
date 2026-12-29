@@ -4,7 +4,11 @@ of the program does."""
 
 from typing import NoReturn
 
+from __spython_prelude__.big import BigInt, Integer, bit_count
 from __spython_prelude__.intrinsics import (
+    array_get,
+    array_len,
+    as_int,
     builder_done,
     builder_new,
     code_point,
@@ -14,16 +18,49 @@ from __spython_prelude__.intrinsics import (
 from __spython_prelude__.str import hex_digit, put_hex_escape
 
 
-def bin(number: int) -> str:
-    return in_base(number, 1, 98)
+def bin(number: Integer) -> str:
+    return integer_in_base(number, 1, 98)
 
 
-def oct(number: int) -> str:
-    return in_base(number, 3, 111)
+def oct(number: Integer) -> str:
+    return integer_in_base(number, 3, 111)
 
 
-def hex(number: int) -> str:
-    return in_base(number, 4, 120)
+def hex(number: Integer) -> str:
+    return integer_in_base(number, 4, 120)
+
+
+def integer_in_base(n: Integer, bits: int, letter: int) -> str:
+    """`in_base` of an `n` of any size."""
+    if not isinstance(n, BigInt):
+        return in_base(as_int(n), bits, letter)
+    before = 0
+    if n.negative:
+        before = 1
+    if letter != 0:
+        before += 2
+    count = (bit_count(n.digits) + bits - 1) // bits
+    b = builder_new(before + count)
+    if n.negative:
+        b[0] = 45
+    if letter != 0:
+        b[before - 2] = 48
+        b[before - 1] = letter
+    # The bits that `group` holds are the next ones of `n`, from the least.
+    group = 0
+    have = 0
+    i = 0
+    at = before + count - 1
+    while at >= before:
+        if have < bits and i < array_len(n.digits):
+            group += array_get(n.digits, i) << have
+            have += 15
+            i += 1
+        b[at] = hex_digit(group & ((1 << bits) - 1))
+        group = group >> bits
+        have -= bits
+        at -= 1
+    return builder_done(b)
 
 
 def in_base(n: int, bits: int, letter: int) -> str:

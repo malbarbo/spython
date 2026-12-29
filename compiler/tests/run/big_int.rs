@@ -1551,3 +1551,32 @@ fn a_bound_of_a_slice_may_be_none() {
         "},
     );
 }
+
+/// Numbers on each side of a digit of `BigInt` and of a digit of each base,
+/// and one past the range of a `float`, for the tests of the text of a
+/// number. They come after [`LIMITS`].
+const TEXT_NUMBERS: &str = indoc! {"
+    NUMBERS = LIMITS + [0, 1, -1, 1234567, 10**30, 10**400, -(10**400)]
+    for k in [14, 15, 16, 44, 45, 46, 59, 60, 61, 90, 120]:
+        NUMBERS += [2**k - 1, 2**k, -(2**k) - 1, 0x123456789abcdef << k]
+
+"};
+
+#[test]
+fn bin_oct_and_hex_take_an_int_of_any_size() {
+    same_at_the_limits(
+        "bin_oct_and_hex_take_an_int_of_any_size",
+        "from typing import Callable",
+        &format!(
+            "{TEXT_NUMBERS}{}",
+            indoc! {"
+                for n in NUMBERS:
+                    print(bin(n), oct(n), hex(n), bin(N(n)), oct(N(n)), hex(N(n)))
+                    print(int(bin(n), 2) == n, int(oct(n), 0) == n, int(hex(n), 16) == n)
+                # A base that is a power of 2 has no limit of digits.
+                n = 10**4300
+                print(len(bin(n)), len(oct(n)), len(hex(-n)), hex(n)[-300:])
+            "}
+        ),
+    );
+}
