@@ -16,7 +16,7 @@ use super::structural::{Kind, Method, Structure, loop_item_shape};
 use super::{Lowering, class, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{ClassId, CmpOp, Expr, FieldId, FuncId, Place, Rep, Site, Stmt};
+use crate::ir::{ClassId, Expr, FieldId, FuncId, Place, Rep, Site, Stmt};
 
 impl<'a> Lowering<'a, '_> {
     /// The class of the prelude and its type arguments that stand for
@@ -503,24 +503,16 @@ impl<'a> Lowering<'a, '_> {
     /// The call of `__len__` of `object`, an object of a class of the
     /// program, for the length that a builtin asks for, which it does not
     /// keep. As in `PyObject_LengthHint`, a negative length raises
-    /// `ValueError`, and a `TypeError` of `__len__` gives no length. The
+    /// `ValueError`, a length outside `Py_ssize_t` raises `OverflowError`, and a `TypeError` of `__len__` gives no length. The
     /// `try` goes in a function of its own, out of the loop of the caller.
     fn length_hint(&self, node: &impl Ranged, object: Expr, site: Site) -> Result<Expr, Error> {
         let rep = object.rep();
         let len = self.special_unary_at(node, "__len__", param(0, rep), site)?;
-        let len = self
-            .coerce_or_narrow(len, Rep::Int, site)
-            .ok_or_else(|| unsupported(node, "a __len__ that gives a value of this type"))?;
-        let text = Expr::Str("__len__() should return >= 0".to_owned());
-        let error =
-            self.exception_from_text(self.exception_class(Class::ValueError), Some(text), site);
+        let len = vec![self.uniform(len)];
+        let hint = self.prelude_call_exact_at(("int", "length_hint"), len, site)?;
         let type_error = self.exception_class(Class::TypeError);
         let body = vec![Stmt::Try {
-            body: vec![Stmt::If {
-                cond: Expr::compare(len, CmpOp::Lt, Expr::Int(0)),
-                then: vec![Stmt::Raise { value: error, site }],
-                else_: Vec::new(),
-            }],
+            body: vec![Stmt::Expr(hint)],
             handler: self.catch_class(type_error, Vec::new()),
             else_: Vec::new(),
             frame: false,

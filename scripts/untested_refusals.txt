@@ -4,7 +4,6 @@ a ** item of this type
 a ** of this type
 a NamedTuple with a decorator
 a TypedDict before its `class` statement
-a __len__ that gives a value of this type
 a __next__ that gives a value of this type
 a __reversed__ that gives a value of this type
 a bound of a slice of a tuple

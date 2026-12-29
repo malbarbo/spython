@@ -13,7 +13,6 @@ use super::class_test::PRIMITIVES;
 use super::prelude::builtin_module;
 use super::prelude_class::PreludeClass;
 use super::shapes::{DefId, Shape, expr_shape, is_builtins};
-use super::special::as_int;
 use super::{Error, Loaded, Lowering, unsupported};
 use crate::cpython::names;
 use crate::ir::{Captured, ClassId, Expr, FuncId, FuncTypeId, Rep, Site, Stmt, ValueKind};
@@ -169,8 +168,8 @@ impl<'a> Lowering<'a, '_> {
             {
                 self.len_arm(object)
             } else if let Some(func) = self.method_func(class, "__len__") {
-                let len = as_int(self.call_own(func, object, Vec::new(), Site::Caller));
-                self.prelude_call_exact_at(("int", "length"), vec![len], Site::Caller)?
+                let len = self.call_own(func, object, Vec::new(), Site::Caller);
+                self.checked_len(len, Site::Caller)?
             } else if self.classes.borrow().get(class).flag().is_some() {
                 let bits = self.uniform(self.field_at(object, class, VALUE));
                 self.prelude_call_exact_at(("int", "bit_count"), vec![bits], Site::Caller)?

@@ -1460,3 +1460,56 @@ fn a_number_with_a_range_of_its_own_takes_an_int_of_any_size() {
             "},
     );
 }
+
+#[test]
+fn a_length_of_an_object_has_any_size() {
+    same_at_the_limits(
+        "a_length_of_an_object_has_any_size",
+        "from typing import Callable, Iterator, Protocol",
+        indoc! {"
+            class L:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __len__(self) -> int:
+                    return self.n
+
+                def __iter__(self) -> Iterator[int]:
+                    return iter([1])
+
+                def tag(self) -> int:
+                    return 1
+
+            class HasLen(Protocol):
+                def __len__(self) -> int: ...
+
+                def tag(self) -> int: ...
+
+            def protocol(x: HasLen) -> int:
+                return len(x)
+
+            def extended(x: L) -> list[int]:
+                xs: list[int] = []
+                xs.extend(x)
+                return xs
+
+            for n in LIMITS + [0, 1, -1, True]:
+                print(n)
+                show('len', lambda: len(L(n)))
+                show('len of a protocol', lambda: protocol(L(n)))
+                show('len of map', lambda: list(map(len, [L(n)])))
+                show('bool', lambda: bool(L(n)))
+                show('not', lambda: not L(n))
+                show('if', lambda: 1 if L(n) else 2)
+                show('while', lambda: [x for x in [1] if L(n)])
+                # CPython takes the memory for each item of the hint.
+                if n < 2**20 or n > 2**62:
+                    show('list', lambda: list(L(n)))
+                    show('tuple', lambda: tuple(L(n)))
+                    show('sorted', lambda: sorted(L(n)))
+                    show('extend', lambda: extended(L(n)))
+            "},
+    );
+}

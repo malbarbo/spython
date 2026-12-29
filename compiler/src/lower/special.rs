@@ -1049,7 +1049,18 @@ impl Lowering<'_, '_> {
             return Ok(self.as_integer(len));
         }
         let len = self.call_special(call, "__len__", vec![operand], (&[0], &[]))?;
-        self.prelude_call(call, ("int", "length"), vec![as_int(len)])
+        self.checked_len(len, self.site(call.range()))
+    }
+
+    /// `len`, the result of a method `__len__`, as the `int` that `len`
+    /// gives. One that is negative or outside `Py_ssize_t` raises at `site`.
+    pub(super) fn checked_len(&self, len: Expr, site: Site) -> Result<Expr, Error> {
+        if len.rep() == Rep::Int {
+            return self.prelude_call_exact_at(("int", "length"), vec![len], site);
+        }
+        let len = self.uniform(len);
+        let len = self.prelude_call_exact_at(("int", "length_of"), vec![len], site)?;
+        Ok(self.as_rep(len, self.int_rep()))
     }
 
     /// The truth of `value`, a value of `shape`, at `node`, as a `bool`. An
@@ -1178,9 +1189,9 @@ impl Lowering<'_, '_> {
         let object = param(0, Rep::Object(owner));
         let truth = match method {
             Some((_, func)) => {
-                let len = self.int_call(func, vec![object]);
-                let len = self.prelude_call_exact_at(("int", "length"), vec![len], Site::Caller)?;
-                Expr::compare(len, CmpOp::Ne, Expr::Int(0))
+                let ret = self.funcs.borrow().get(func).ret;
+                let len = self.uniform(generated_call(func, vec![object], ret, Site::Caller));
+                self.prelude_call_exact_at(("int", "length_truth"), vec![len], Site::Caller)?
             }
             // A member of an `IntEnum` or of a `Flag` has the truth of its
             // value.

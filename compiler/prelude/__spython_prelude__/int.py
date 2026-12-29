@@ -16,11 +16,13 @@ from __spython_prelude__.intrinsics import (
     array_get,
     array_len,
     array_set,
+    as_int,
     code_point,
     decimal_value,
     kind_of,
     stop,
 )
+from __spython_prelude__.sizes import fits
 from __spython_prelude__.str import is_space, repr_of
 
 
@@ -78,6 +80,31 @@ def length(n: int) -> int:
     if n < 0:
         raise ValueError("__len__() should return >= 0")
     return n
+
+
+def length_of(n: Integer) -> Integer:
+    """`length` of an `n` of any size, which raises `OverflowError` outside `Py_ssize_t`."""
+    if not isinstance(n, BigInt):
+        return length(as_int(n))
+    if n.negative:
+        length(-1)
+    if not fits(n, 63):
+        raise OverflowError("cannot fit 'int' into an index-sized integer")
+    return n
+
+
+def length_truth(n: Integer) -> bool:
+    """The truth of an object whose `__len__` gives `n`."""
+    count = length_of(n)
+    return isinstance(count, BigInt) or as_int(count) != 0
+
+
+def length_hint(n: Integer) -> None:
+    """Tests `n`, the length that `list` and others ask for before the items. CPython takes the
+    memory for the pointers of the items first, and no more than 2^60 - 1 fit."""
+    count = length_of(n)
+    if isinstance(count, BigInt) and not fits(count, 60):
+        raise MemoryError()
 
 
 def small_of_str(s: str, base: int) -> int:
