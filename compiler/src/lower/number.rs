@@ -5,7 +5,7 @@
 use std::convert::Infallible;
 
 use ruff_python_ast as ast;
-use ruff_text_size::Ranged;
+use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 
 use super::build::{generated_call, read, switch_with, widen};
@@ -125,13 +125,16 @@ impl Lowering<'_, '_> {
     /// The site of the conversion of `operand` by `__index__` or
     /// `__float__`, which is the call or the subscript that holds it.
     pub(super) fn conversion_site(&self, operand: &impl Ranged) -> Site {
-        let range = self
-            .context
+        self.site(self.conversion_range(operand))
+    }
+
+    /// The range of [`Self::conversion_site`].
+    pub(super) fn conversion_range(&self, operand: &impl Ranged) -> TextRange {
+        self.context
             .converting
             .get()
             .filter(|range| range.contains_range(operand.range()))
-            .unwrap_or(operand.range());
-        self.site(range)
+            .unwrap_or(operand.range())
     }
 
     /// `lower`, the lowering of `expr`, a call or a subscript, where an
@@ -304,15 +307,6 @@ impl Lowering<'_, '_> {
     /// `value`, an `int`, as one of any size.
     pub(super) fn as_integer(&self, value: Expr) -> Expr {
         self.as_rep(self.uniform(value), Rep::Integer)
-    }
-
-    /// `value`, where an `int` of any size becomes one that fits in 31 bits,
-    /// or stops the program.
-    pub(super) fn as_small(&self, value: Expr) -> Expr {
-        match value.rep() {
-            Rep::Integer => self.as_rep(value, Rep::Int),
-            _ => value,
-        }
     }
 
     /// Returns `true` if the checker gives `operand` a type of numbers,

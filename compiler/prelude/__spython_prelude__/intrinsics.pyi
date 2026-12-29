@@ -106,6 +106,15 @@ def nearest(x: float) -> float:
 def sqrt(x: float) -> float:
     """The square root of `x`, as `math.sqrt`, which raises `ValueError` below 0."""
 
+def float_log(x: float) -> float:
+    """`math.log(x)` of a `float`, which raises `ValueError` for 0 and below."""
+
+def float_log2(x: float) -> float:
+    """`math.log2(x)` of a `float`, which raises `ValueError` for 0 and below."""
+
+def float_log10(x: float) -> float:
+    """`math.log10(x)` of a `float`, which raises `ValueError` for 0 and below."""
+
 def as_bool[T](x: T) -> bool:
     """`x`, which `kind_of` found to be a `bool`."""
 

@@ -829,25 +829,29 @@ def float_of(x: Integer) -> float:
 
 def big_float(x: BigInt) -> float:
     """The `float` nearest to `x`, a tie to the even."""
-    digits = x.digits
-    bits = bit_count(digits)
-    value = 0.0
-    if bits <= 60:
-        value = low_float(digits)
-    else:
-        # The first 55 bits, two more than a `float`. The last one is 1 when the bits after it are
-        # not all 0.
-        k = bits - 55
-        top = big_of(right_shift(BigInt(False, digits), k)).digits
-        last = array_get(top, 0)
-        if last % 2 == 0 and low_zeros(digits) < k:
-            array_set(top, 0, last + 1)
-        value = times_power(low_float(top), k)
-        if value > 1.7976931348623157e308:
-            int_too_large()
+    top, k = scaled(x.digits)
+    value = times_power(top, k)
+    if value > 1.7976931348623157e308:
+        int_too_large()
     if x.negative:
         return -value
     return value
+
+
+def scaled(digits: Array[int]) -> tuple[float, int]:
+    """The number of `digits` with the bits of a `float`, a tie to the even, as a `float` times 2 to
+    an `int`. The `float` goes from 2^54 to 2^55 when the `int` is not 0."""
+    bits = bit_count(digits)
+    if bits <= 60:
+        return low_float(digits), 0
+    # The first 55 bits, two more than a `float`. The last one is 1 when the bits after it are
+    # not all 0.
+    k = bits - 55
+    top = big_of(right_shift(BigInt(False, digits), k)).digits
+    last = array_get(top, 0)
+    if last % 2 == 0 and low_zeros(digits) < k:
+        array_set(top, 0, last + 1)
+    return low_float(top), k
 
 
 def int_too_large() -> NoReturn:

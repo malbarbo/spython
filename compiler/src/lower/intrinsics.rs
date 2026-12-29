@@ -13,7 +13,7 @@ use super::shapes::{Shape, expr_shape};
 use super::special::{class_pairs_body, same_pairs};
 use super::{Lowering, Op, Side, unsupported};
 use crate::ir::{
-    ArrayId, Case, ClassId, CmpOp, CodePointSet, Expr, MachineOp, Rep, Site, Stmt, Wasi,
+    ArrayId, Case, ClassId, CmpOp, CodePointSet, Expr, MachineOp, MathFunc, Rep, Site, Stmt, Wasi,
 };
 use crate::{Error, NOT_SUPPORTED};
 
@@ -260,6 +260,13 @@ impl Lowering<'_, '_> {
                 operand,
                 site: self.site(call.range()),
             }),
+            _ if let Some(func) = name.strip_prefix("float_").and_then(MathFunc::of) => {
+                arg().map(|operand| Expr::MathCall {
+                    func,
+                    operand,
+                    site: self.site(call.range()),
+                })
+            }
             "code_point" => arg()
                 .zip(arg())
                 .map(|(value, index)| Expr::CodePoint { value, index }),

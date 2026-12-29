@@ -1709,3 +1709,103 @@ fn the_int_functions_of_math_take_an_int_of_any_size() {
         "},
     );
 }
+
+/// The logarithms of an `int` past the range of a `float`, which have a
+/// value, and the other functions of `math`, which raise there after every
+/// argument ran.
+#[test]
+fn the_float_functions_of_math_take_an_int_of_any_size() {
+    same_as_cpython(
+        "the_float_functions_of_math_take_an_int_of_any_size",
+        indoc! {"
+            import math
+            from enum import IntEnum
+
+            class N(IntEnum):
+                A = 6
+
+            class I:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __index__(self) -> int:
+                    print('index')
+                    return self.n
+
+            def told(n: int) -> int:
+                print('told')
+                return n
+
+            edges = [1, 10, 2**30, 2**53 + 1, 2**64, 2**1024 - 2**970 - 1, 2**1024 - 2**970, 2**1024]
+            edges += [10**400, 3**700, 7**5000, (2**54 - 1) * 2**3000, 2**5000 - 1]
+            floats: list[int | float] = [0, -1, -(2**70), -(10**400), True, N.A, 2.5, -1.5, math.inf, math.nan]
+            for x in edges + floats:
+                try:
+                    print(math.log(x), math.log2(x), math.log10(x), math.log(x, 3), math.log(7, x))
+                except (ValueError, ZeroDivisionError) as error:
+                    print(type(error).__name__, error)
+                try:
+                    print(math.sqrt(x), math.isnan(x), math.fabs(x), math.frexp(x), math.hypot(x, 1))
+                    print(math.copysign(3, x), math.fmod(x, 7), math.isclose(x, 1), math.ldexp(x, 2))
+                except (ValueError, OverflowError) as error:
+                    print(type(error).__name__, error)
+                try:
+                    print(math.floor(x), math.ceil(x), math.trunc(x))
+                except (ValueError, OverflowError) as error:
+                    print(type(error).__name__, error)
+            for n in edges:
+                print(math.log(n), math.log2(n), math.log10(n), math.floor(n), math.ceil(n), math.trunc(n))
+            big = 10**400
+            for i in range(10):
+                try:
+                    if i == 0:
+                        print(math.atan2(big, told(1)))
+                    elif i == 1:
+                        print(math.fma(1.0, big, told(1)))
+                    elif i == 2:
+                        print(math.hypot(2, big, told(1)))
+                    elif i == 3:
+                        print(math.ldexp(big, told(1)))
+                    elif i == 4:
+                        print(math.isclose(1, told(1), abs_tol=big, rel_tol=told(1)))
+                    elif i == 5:
+                        print(math.copysign(10**400, told(1)))
+                    elif i == 6:
+                        print(math.dist([1, big], [told(1), 2]))
+                    elif i == 7:
+                        print(math.fsum([1.5, big]))
+                    elif i == 8:
+                        print(math.log(I(big)))
+                    else:
+                        print(math.log(I(2**70)), math.log2(I(2**1000)), math.exp(I(3)))
+                except OverflowError as error:
+                    print(type(error).__name__, error)
+            print(math.fsum([2**60, 1.5, 2**70, -(2**70)]), math.dist([2**70, 1], [2**69, 5]))
+            print(math.sqrt(10**400))
+        "},
+    );
+}
+
+/// A value of a protocol takes the function of its type, so an `int` keeps
+/// its digits.
+#[test]
+fn a_function_of_math_takes_a_large_int_of_a_protocol() {
+    same_as_cpython(
+        "a_function_of_math_takes_a_large_int_of_a_protocol",
+        indoc! {"
+            import math
+            from typing import Protocol
+
+            class Index(Protocol):
+                def __index__(self) -> int: ...
+
+            def show(x: Index) -> None:
+                print(math.log(x), math.floor(x), math.ceil(x))
+                print(math.sqrt(x))
+
+            show(True)
+            show(2**70 + 1)
+            show(10**400)
+        "},
+    );
+}

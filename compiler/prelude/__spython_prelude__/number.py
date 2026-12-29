@@ -10,7 +10,6 @@ from __spython_prelude__.big import (
     int_of_float,
     round_float,
     round_to,
-    stop_big,
 )
 from __spython_prelude__.intrinsics import Number
 from __spython_prelude__.sizes import bound
@@ -21,15 +20,6 @@ def as_float(x: Number) -> float:
         return float(x)
     if isinstance(x, BigInt):
         return big_float(x)
-    return x
-
-
-def as_small_float(x: Number) -> float:
-    """`as_float` for a function of `math`, which does not take a `BigInt` yet."""
-    if isinstance(x, int):
-        return float(x)
-    if isinstance(x, BigInt):
-        stop_big()
     return x
 
 

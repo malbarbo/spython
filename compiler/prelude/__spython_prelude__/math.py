@@ -1,6 +1,15 @@
 """The functions of `math` that need no instruction of their own."""
 
-from __spython_prelude__.big import BigInt, Integer, absolute, left_shift, stop_big
+from __spython_prelude__.big import (
+    BigInt,
+    Integer,
+    absolute,
+    big_float,
+    left_shift,
+    scaled,
+    stop_big,
+    times_power,
+)
 from __spython_prelude__.int import bit_length
 from __spython_prelude__.integer import (
     below,
@@ -11,7 +20,16 @@ from __spython_prelude__.integer import (
     same_int,
     times,
 )
-from __spython_prelude__.intrinsics import Number, as_int, fma, sqrt, type_name
+from __spython_prelude__.intrinsics import (
+    Number,
+    as_int,
+    float_log,
+    float_log2,
+    float_log10,
+    fma,
+    sqrt,
+    type_name,
+)
 from __spython_prelude__.iterators import Iter
 from __spython_prelude__.sizes import is_long
 
@@ -144,6 +162,48 @@ def falling(n: Integer, k: int) -> Integer:
         result = times(result, minus(n, i))
         i += 1
     return result
+
+
+def log(x: Number) -> float:
+    if isinstance(x, int):
+        return float_log(float(x))
+    if isinstance(x, BigInt):
+        m, e = log_parts(x)
+        return float_log(m) + float_log(2.0) * float(e)
+    return float_log(x)
+
+
+def log2(x: Number) -> float:
+    if isinstance(x, int):
+        return float_log2(float(x))
+    if isinstance(x, BigInt):
+        m, e = log_parts(x)
+        return float_log2(m) + float_log2(2.0) * float(e)
+    return float_log2(x)
+
+
+def log10(x: Number) -> float:
+    if isinstance(x, int):
+        return float_log10(float(x))
+    if isinstance(x, BigInt):
+        m, e = log_parts(x)
+        return float_log10(m) + float_log10(2.0) * float(e)
+    return float_log10(x)
+
+
+def log_parts(x: BigInt) -> tuple[float, int]:
+    """`x` as a `float` times 2 to an `int`, which is 0 when a `float` holds `x`. Otherwise the
+    `float` is at least 0.5 and less than 1, as `_PyLong_Frexp` of CPython gives it."""
+    if x.negative:
+        raise ValueError("math domain error")
+    top, k = scaled(x.digits)
+    value = times_power(top, k)
+    if isfinite(value):
+        return value, 0
+    m = times_power(top, -55)
+    if m == 1.0:
+        return 0.5, k + 56
+    return m, k + 55
 
 
 # The powers 2, 4, 16, ..., 2**512, whose exponents halve from the last one.
@@ -541,5 +601,5 @@ def float_or_raise(x: object) -> float:
     if isinstance(x, int):
         return float(x)
     if isinstance(x, BigInt):
-        stop_big()
+        return big_float(x)
     raise TypeError("must be real number, not " + type_name(x))

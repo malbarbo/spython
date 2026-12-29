@@ -6,11 +6,12 @@ use ruff_text_size::Ranged;
 use super::build::read;
 use super::consumer::start_keyword;
 use super::imported::KnownRead;
+use super::number::{before_integer, number_as_int};
 use super::prelude_class::PreludeClass;
-use super::shapes::expr_shape;
+use super::shapes::{Shape, expr_shape};
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{DivOp, Expr, FloatFunc2, MathFunc, MathFunc2, Rep, Site, Stmt, Tolerance};
+use crate::ir::{DivOp, Expr, FloatFunc2, MathFunc, MathFunc2, Rep, Stmt, Tolerance};
 
 impl<'a> Lowering<'a, '_> {
     /// The value of `member`, a constant of `math`, through `imported`.
@@ -42,12 +43,16 @@ impl<'a> Lowering<'a, '_> {
         member: &str,
     ) -> Result<Expr, Error> {
         let value = match (member, &*call.arguments.args, &*call.arguments.keywords) {
-            (_, [x, y], []) if let Some(func) = MathFunc2::of(member) => Expr::Math2Call {
-                func,
-                x: Box::new(self.math_float(x)?),
-                y: Box::new(self.math_float(y)?),
-                site: self.site(call.range()),
-            },
+            (_, [x, y], []) if let Some(func) = MathFunc2::of(member) => {
+                self.converting_math(call, &[x, y], || {
+                    Ok(Expr::Math2Call {
+                        func,
+                        x: Box::new(self.math_float(x)?),
+                        y: Box::new(self.math_float(y)?),
+                        site: self.site(call.range()),
+                    })
+                })?
+            }
             ("gcd" | "lcm", args, []) => self.math_fold(call, member, args)?,
             // CPython converts `rel_tol` before `abs_tol` in any order of the
             // call.
@@ -78,23 +83,34 @@ impl<'a> Lowering<'a, '_> {
                     })
                 })?
             }
-            ("fma", [x, y, z], []) => Expr::Fma {
-                x: Box::new(self.math_float(x)?),
-                y: Box::new(self.math_float(y)?),
-                z: Box::new(self.math_float(z)?),
-                site: self.site(call.range()),
-            },
-            ("hypot", args, []) => self.hypot(call, args)?,
-            (_, [x, y], []) if let Some(func) = FloatFunc2::of(member) => Expr::Float2Call {
-                func,
-                x: Box::new(self.math_float(x)?),
-                y: Box::new(self.math_float(y)?),
-            },
-            ("ldexp", [x, i], []) => Expr::Ldexp {
-                x: Box::new(self.math_float(x)?),
-                i: Box::new(self.small_value(self.expr(i)?, i, "bound")?),
-                site: self.site(call.range()),
-            },
+            ("fma", [x, y, z], []) => self.converting_math(call, &[x, y, z], || {
+                Ok(Expr::Fma {
+                    x: Box::new(self.math_float(x)?),
+                    y: Box::new(self.math_float(y)?),
+                    z: Box::new(self.math_float(z)?),
+                    site: self.site(call.range()),
+                })
+            })?,
+            ("hypot", args, []) => {
+                let operands: Vec<_> = args.iter().collect();
+                self.converting_math(call, &operands, || self.hypot(call, args))?
+            }
+            (_, [x, y], []) if let Some(func) = FloatFunc2::of(member) => {
+                self.converting_math(call, &[x, y], || {
+                    Ok(Expr::Float2Call {
+                        func,
+                        x: Box::new(self.math_float(x)?),
+                        y: Box::new(self.math_float(y)?),
+                    })
+                })?
+            }
+            ("ldexp", [x, i], []) => self.converting_math(call, &[x, i], || {
+                Ok(Expr::Ldexp {
+                    x: Box::new(self.math_float(x)?),
+                    i: Box::new(self.small_value(self.expr(i)?, i, "bound")?),
+                    site: self.site(call.range()),
+                })
+            })?,
             ("fsum", [arg], []) => self.fsum(call, arg)?,
             ("prod", [arg], keywords) => self.prod(call, arg, keywords)?,
             ("sumprod", [p, q], []) => self.sumprod(call, p, q)?,
@@ -114,21 +130,15 @@ impl<'a> Lowering<'a, '_> {
             }
             // CPython takes the logarithm of `x` before it converts `base`.
             ("log", [x, base], []) => self.held_math(call, &[x, base], |stmts| {
-                let log = |arg| {
-                    Ok::<_, Error>(Expr::MathCall {
-                        func: MathFunc::Log,
-                        operand: Box::new(self.math_float(arg)?),
-                        site: self.site(call.range()),
-                    })
-                };
-                let left = super::read(self.hold(stmts, log(x)?));
+                let left = super::read(self.hold(stmts, self.logarithm(call, member, x)?));
                 Ok(Expr::Div {
                     op: DivOp::True { ints: false },
                     left: Box::new(left),
-                    right: Box::new(log(base)?),
+                    right: Box::new(self.logarithm(call, member, base)?),
                     site: self.site(call.range()),
                 })
             })?,
+            ("log" | "log2" | "log10", [x], []) => self.logarithm(call, member, x)?,
             (_, [arg], []) => match self.math_unary(call, member, arg)? {
                 Some(value) => value,
                 None => return Err(unsupported(call, "this call of a function of math")),
@@ -167,6 +177,53 @@ impl<'a> Lowering<'a, '_> {
         let held = self.hold_nodes(&mut stmts, operands.iter().copied())?;
         let value = self.substituting(call, &held, || lower(&mut stmts))?;
         Ok(Expr::block(stmts, value))
+    }
+
+    /// What `lower` gives for `call`, a call of a function of `math`, whose
+    /// arguments `operands` become `float`s. The error of an `int` past the
+    /// range of a `float` comes after all of them ran.
+    fn converting_math(
+        &self,
+        call: &ast::ExprCall,
+        operands: &[&ast::Expr],
+        lower: impl FnOnce() -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        let converts = |operand: &&ast::Expr| {
+            !matches!(
+                expr_shape(self.model(), *operand),
+                Some(Shape::Float | Shape::Bool | Shape::BoolLit(_) | Shape::IntLit(_))
+            )
+        };
+        match operands.split_last() {
+            Some((_, before)) if before.iter().any(converts) => {
+                self.held_math(call, operands, |_| lower())
+            }
+            _ => lower(),
+        }
+    }
+
+    /// The logarithm of `arg` by `member`, a function of `math`. An `int`
+    /// past the range of a `float` has one too.
+    fn logarithm(
+        &self,
+        call: &ast::ExprCall,
+        member: &str,
+        arg: &ast::Expr,
+    ) -> Result<Expr, Error> {
+        let func = MathFunc::of(member).expect("a logarithm of math");
+        let site = self.site(call.range());
+        let name = member.to_owned();
+        self.of_number(arg, Rep::Float, move |this, number| match number.rep() {
+            Rep::Float => Ok(Expr::MathCall {
+                func,
+                operand: Box::new(number),
+                site,
+            }),
+            _ => {
+                let number = vec![this.uniform(before_integer(number))];
+                this.prelude_call_exact_at(("math", &name), number, site)
+            }
+        })
     }
 
     /// `math.fsum(xs)` of `arg`, an iterable of numbers.
@@ -312,44 +369,55 @@ impl<'a> Lowering<'a, '_> {
             "trunc" => |operand| *operand,
             _ => return Ok(None),
         };
-        let operand = self.math_number(arg)?;
-        // A uniform number gives the `int` of its class, and a `float`
-        // drops the fraction.
-        let reps = match self.union_reps(&operand, arg) {
-            Some(reps) => reps,
-            None => vec![operand.rep()],
-        };
-        let value = self.by_reps(self.site(call.range()), [(operand, reps)], &|[operand]| {
-            if operand.rep() != Rep::Float {
-                return Ok(self.uniform(self.integer_value(operand, arg)?));
+        let site = self.site(call.range());
+        let node = arg.range();
+        // A number of a union gives the `int` of its type.
+        let of_one = move |this: &Self, number: Expr| match number.rep() {
+            Rep::Float => {
+                let args = vec![whole(Box::new(number))];
+                this.prelude_call_exact_at(("big", "int_of_float"), args, site)
             }
-            let args = vec![whole(Box::new(operand))];
-            Ok(self.uniform(self.prelude_call(call, ("big", "int_of_float"), args)?))
+            Rep::Integer => Ok(this.uniform(number)),
+            _ => Ok(this.uniform(number_as_int(number, &node)?)),
+        };
+        let reps = self.number_reps(expr_shape(self.model(), arg));
+        let value = self.of_number(arg, Rep::Uniform, move |this, number| match &reps {
+            Some(reps) if number.rep() == Rep::Uniform => {
+                this.by_reps(site, [(number, reps.clone())], &|[number]| {
+                    of_one(this, number)
+                })
+            }
+            _ => of_one(this, number),
         })?;
         Ok(Some(value))
     }
 
-    /// The number of `arg`, an `int`, a `bool`, a `float` or a uniform
-    /// value of them, or the `float` of an object, which comes from the
-    /// `__float__` of its class, and without it from `__index__`, as
-    /// `PyFloat_AsDouble` takes it. A value of a protocol gives the `float`
-    /// of the type of the value.
-    fn math_number(&self, arg: &ast::Expr) -> Result<Expr, Error> {
+    /// What `finish` gives, a value of `ret`, for the number of `arg`, an
+    /// `int`, a `bool`, a `float` or a uniform value of them, or the `float`
+    /// of an object, which comes from the `__float__` of its class, and
+    /// without it from `__index__`, as `PyFloat_AsDouble` takes it. A value
+    /// of a protocol takes the way of the type of the value.
+    fn of_number(
+        &self,
+        arg: &ast::Expr,
+        ret: Rep,
+        finish: impl Fn(&Self, Expr) -> Result<Expr, Error> + 'a,
+    ) -> Result<Expr, Error> {
         let operand = self.expr(arg)?;
         if let Some(protocol) = self.protocol_value(&operand, arg) {
-            let value = (operand, Rep::Float);
+            let arg = arg.clone();
             return self.protocol_unary(
-                arg,
+                &self.conversion_range(&arg),
                 (&protocol, "a function of math"),
-                value,
-                |this, arg, value| this.small_float(this.math_number_lowered(value, arg)?, arg),
+                (operand, ret),
+                move |this, _, value| finish(this, this.math_number_lowered(value, &arg)?),
             );
         }
-        self.math_number_lowered(operand, arg)
+        finish(self, self.math_number_lowered(operand, arg)?)
     }
 
-    /// The number of `operand`, the lowered `arg`, as [`Self::math_number`]
-    /// gives it for a value of a type other than a protocol.
+    /// The number of `operand`, the lowered `arg`, as [`Self::of_number`]
+    /// takes it for a value of a type other than a protocol.
     fn math_number_lowered(&self, operand: Expr, arg: &ast::Expr) -> Result<Expr, Error> {
         match operand.rep() {
             Rep::Int | Rep::Integer | Rep::Bool | Rep::Float => Ok(operand),
@@ -388,18 +456,14 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
-    /// The number of `arg` as a `float`.
+    /// The number of `arg` as a `float`. An `int` past the range of a
+    /// `float` raises at the call.
     fn math_float(&self, arg: &ast::Expr) -> Result<Expr, Error> {
-        let operand = self.math_number(arg)?;
-        if operand.rep() == Rep::Uniform {
-            return self.prelude_call(arg, ("number", "as_small_float"), vec![operand]);
-        }
-        self.small_float(operand, arg)
-    }
-
-    /// `number`, the value of `arg`, a number of one type, as a `float`. An
-    /// `int` outside 31 bits stops the program.
-    fn small_float(&self, number: Expr, arg: &ast::Expr) -> Result<Expr, Error> {
-        self.number_as_float(self.as_small(number), arg, Site::Never)
+        let site = self.conversion_site(arg);
+        let node = arg.range();
+        self.of_number(arg, Rep::Float, move |this, number| match number.rep() {
+            Rep::Uniform => this.prelude_call_exact_at(("number", "as_float"), vec![number], site),
+            _ => this.number_as_float(number, &node, site),
+        })
     }
 }
