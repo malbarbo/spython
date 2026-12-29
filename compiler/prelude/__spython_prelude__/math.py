@@ -7,6 +7,7 @@ from __spython_prelude__.big import (
     big_float,
     digits_of,
     float_of,
+    holds_i64,
     is_negative,
     left_shift,
     plain_int,
@@ -35,7 +36,6 @@ from __spython_prelude__.intrinsics import (
     type_name,
 )
 from __spython_prelude__.iterators import Iter
-from __spython_prelude__.sizes import is_long
 
 
 def isnan(x: float) -> bool:
@@ -105,7 +105,7 @@ def lcm(a: Integer, b: Integer) -> Integer:
 def factorial(n: Integer) -> Integer:
     if below(n, 0):
         raise ValueError("factorial() not defined for negative values")
-    if not is_long(n):
+    if not holds_i64(n):
         raise OverflowError(
             "factorial() argument should not exceed 9223372036854775807"
         )
@@ -116,7 +116,7 @@ def perm(n: Integer, k: Integer) -> Integer:
     check_natural(n, k)
     if below(n, k):
         return 0
-    if not is_long(k):
+    if not holds_i64(k):
         raise OverflowError("k must not exceed 9223372036854775807")
     return falling(n, small_count(k))
 
@@ -128,7 +128,7 @@ def comb(n: Integer, k: Integer) -> Integer:
         return 0
     if below(other, k):
         k = other
-    if not is_long(k):
+    if not holds_i64(k):
         raise OverflowError("min(n - k, k) must not exceed 9223372036854775807")
     count = small_count(k)
     result: Integer = 1
@@ -420,7 +420,12 @@ def sumprod(p: Iter[object], q: Iter[object]) -> Number:
                 b = int_or_raise(y)
                 product = times(a, b)
                 new_n = plus(n, product)
-                if is_long(a) and is_long(b) and is_long(product) and is_long(new_n):
+                if (
+                    holds_i64(a)
+                    and holds_i64(b)
+                    and holds_i64(product)
+                    and holds_i64(new_n)
+                ):
                     n = new_n
                     continue
             int_path = False

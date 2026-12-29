@@ -4,12 +4,11 @@ the items from an iterator as it needs them, as CPython does."""
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable
 
-from __spython_prelude__.big import BigInt, Integer, big_float, float_of
+from __spython_prelude__.big import BigInt, Integer, big_float, float_of, holds_i64
 from __spython_prelude__.integer import plus
 from __spython_prelude__.intrinsics import Number, Ordered, is_int_member, kind_of
 from __spython_prelude__.iterators import Iter
 from __spython_prelude__.math import isfinite
-from __spython_prelude__.sizes import is_long
 
 
 def sum_numbers(it: Iter[object], start: Number) -> Number:
@@ -32,7 +31,7 @@ def sum_numbers(it: Iter[object], start: Number) -> Number:
         n = start
     elif isinstance(start, BigInt):
         n = start
-        in_c = in_c and is_long(start)
+        in_c = in_c and holds_i64(start)
     else:
         total = start
         exact = False
@@ -55,15 +54,15 @@ def sum_numbers(it: Iter[object], start: Number) -> Number:
         elif isinstance(x, int):
             if exact:
                 n = plus(n, x)
-                in_c = in_c and is_long(n) and not member
+                in_c = in_c and holds_i64(n) and not member
             else:
                 total += float(x)
         elif isinstance(x, BigInt):
             if exact:
                 n = plus(n, x)
-                in_c = in_c and is_long(x) and is_long(n) and not member
+                in_c = in_c and holds_i64(x) and holds_i64(n) and not member
             else:
-                if in_c and not is_long(x):
+                if in_c and not holds_i64(x):
                     in_c = False
                     total = compensated(total, c)
                     c = 0.0

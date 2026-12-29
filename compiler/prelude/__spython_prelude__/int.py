@@ -5,9 +5,10 @@ from typing import NoReturn
 from __spython_prelude__.big import (
     BigInt,
     Integer,
-    bit_count as digits_bits,
+    bits_of,
     digits_of,
     fits,
+    holds_i64,
     int_of_i64,
     is_negative,
     normal,
@@ -40,12 +41,12 @@ from __spython_prelude__.str import is_space, repr_of
 def bit_length(n: Integer) -> Integer:
     """`int.bit_length`, the number of bits of `abs(n)` without the zeros
     on the left."""
-    return int_of_i64(digits_bits(digits_of(n)))
+    return int_of_i64(bits_of(n))
 
 
 def size_in_bits(n: Integer) -> int:
     """`bit_length` of an `n` with fewer than 2^30 bits."""
-    return i64_int(digits_bits(digits_of(n)))
+    return i64_int(bits_of(n))
 
 
 def bit_count(n: Integer) -> int:
@@ -105,7 +106,7 @@ def length_of(n: Integer) -> Integer:
         return length(as_int(n))
     if is_negative(n):
         length(-1)
-    if not fits(n, 63):
+    if not holds_i64(n):
         raise OverflowError("cannot fit 'int' into an index-sized integer")
     return n
 

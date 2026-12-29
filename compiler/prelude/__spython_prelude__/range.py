@@ -1,7 +1,7 @@
 """The class of `range`, which follows `rangeobject.c` of CPython 3.13, and its iterator. A `for`
 over a call of `range` takes an object of the class only for a bound outside 31 bits."""
 
-from __spython_prelude__.big import BigInt, Integer, plain_int
+from __spython_prelude__.big import BigInt, Integer, holds_i64, plain_int
 from __spython_prelude__.int import is_bool, is_int
 from __spython_prelude__.integer import (
     below,
@@ -21,7 +21,7 @@ from __spython_prelude__.intrinsics import (
     is_int_member,
 )
 from __spython_prelude__.iterators import Iter
-from __spython_prelude__.sizes import is_long, size
+from __spython_prelude__.sizes import size
 from __spython_prelude__.tuple import hash_add, hash_end, hash_start
 
 
@@ -220,19 +220,19 @@ def range_length(start: Integer, stop: Integer, step: Integer) -> Integer:
 def fits_in_long(r: Range, back: bool) -> bool:
     """Returns `True` if CPython iterates over `r`, from the end when `back` is `True`, in a C
     `long`, `False` otherwise, as `range_iter` and `range_reverse` tell."""
-    if not (is_long(r.start) and is_long(r.stop) and is_long(r.step)):
+    if not (holds_i64(r.start) and holds_i64(r.stop) and holds_i64(r.step)):
         return False
-    if not is_long(r.length):
+    if not holds_i64(r.length):
         return False
     if back:
-        return is_long(minus(0, r.step)) and is_long(minus(r.start, r.step))
+        return holds_i64(minus(0, r.step)) and holds_i64(minus(r.start, r.step))
     if same_int(r.length, 0):
         return True
     # The item after the last one is at most this far.
     end = plus(r.stop, r.step)
     if below(0, r.step):
-        return is_long(minus(end, 1))
-    return is_long(plus(end, 1))
+        return holds_i64(minus(end, 1))
+    return holds_i64(plus(end, 1))
 
 
 def item_at(start: Integer, i: Integer, step: Integer) -> Integer:

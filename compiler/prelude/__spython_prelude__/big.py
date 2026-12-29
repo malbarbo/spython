@@ -126,6 +126,13 @@ def digits_of(x: object) -> Array[I32]:
     return digits
 
 
+def bits_of(x: object) -> I64:
+    """The number of bits of the absolute value of `x`, an `int` of the program."""
+    if holds_i64(x):
+        return i64(64) - i64_clz(magnitude(i64_of(x)))
+    return digits_bits(digits_of(x))
+
+
 def compare(a: object, b: object) -> int:
     """-1, 0 or 1 as `a` comes before, with or after `b`, and 2 when they have no order, where one
     of them at least is a `BigInt`."""
@@ -290,7 +297,7 @@ def true_divide(a: Integer, b: Integer) -> float:
     ys = digits_of(b)
     if array_len(ys) == 0:
         raise ZeroDivisionError("division by zero")
-    if bit_count(xs) < i64(54) and bit_count(ys) < i64(54):
+    if digits_bits(xs) < i64(54) and digits_bits(ys) < i64(54):
         value = i64_float(low(xs)) / i64_float(low(ys))
     else:
         value = divide_digits(xs, ys)
@@ -323,7 +330,7 @@ def right_shift(a: object, b: object) -> Integer:
         return int_of_i64(i64_of(a) >> count)
     xs = digits_of(a)
     negative = is_negative(a)
-    if count < i64(0) or not count < bit_count(xs):
+    if count < i64(0) or not count < digits_bits(xs):
         if negative:
             return -1
         return 0
@@ -347,9 +354,9 @@ def shift_too_large(xs: Array[I32], count: object) -> NoReturn:
     does not fit in the memory. CPython counts the digits of 30 bits of the result first, up to
     2^61 - 7."""
     digits = floor_divide(add(count, 29), 30)
-    bits = add(int_of_i64(bit_count(xs)), 29)
+    bits = add(int_of_i64(digits_bits(xs)), 29)
     total = add(digits, add(floor_divide(bits, 30), 6))
-    if i64(61) < bit_count(digits_of(total)):
+    if i64(61) < bits_of(total):
         raise OverflowError("too many digits in integer")
     raise MemoryError()
 
@@ -481,7 +488,7 @@ def power_mod(base: Integer, exp: Integer, mod: Integer) -> Integer:
     if is_negative(exp):
         x = inverse_mod(x, mod)
     digits = digits_of(exp)
-    count = i64_int(bit_count(digits))
+    count = i64_int(digits_bits(digits))
     # Below this size the powers of the table cost more than they save.
     window = 5 if count > 60 else 1
     # The odd powers of `x` below 2^window.
@@ -561,10 +568,7 @@ def round_to(n: Integer, digits: Integer) -> Integer:
         return n
     # Below half of the power of 10, which has more than 3 bits for each of its zeros. CPython
     # computes the power.
-    if (
-        not isinstance(digits, int)
-        or digits < -(i64_int(bit_count(digits_of(n))) // 3) - 1
-    ):
+    if not isinstance(digits, int) or digits < -(i64_int(bits_of(n)) // 3) - 1:
         return 0
     scale = left_shift(odd_power(5, -digits), -digits)
     q, rest = divmod_of(n, scale)
@@ -643,7 +647,7 @@ def method_hash(x: Integer) -> I64:
 
 
 def fits(n: BigInt, bits: int) -> bool:
-    """Returns `True` if `n` fits in a number of C with a sign and `bits` bits more, up to 63,
+    """Returns `True` if `n` fits in a number of C with a sign and `bits` bits more, below 63,
     `False` otherwise."""
     # The bits from the one at `bits` on are the ones of the sign.
     rest = n.value >> i64(bits)
@@ -842,7 +846,7 @@ def divide_by_digit(quotient: Array[I32], xs: Array[I32], y: I64) -> I64:
     return rest
 
 
-def bit_count(digits: Array[I32]) -> I64:
+def digits_bits(digits: Array[I32]) -> I64:
     """The number of bits of the number of `digits`, whose last digit is not 0."""
     n = array_len(digits)
     if n == 0:
@@ -931,7 +935,7 @@ def big_float(x: object) -> float:
     if holds_i64(x):
         return i64_float(i64_of(x))
     digits = digits_of(x)
-    if i64(1024) < bit_count(digits):
+    if i64(1024) < digits_bits(digits):
         int_too_large()
     top, k = scaled(digits)
     value = times_power(top, k)
@@ -956,7 +960,7 @@ def scaled(digits: Array[I32]) -> tuple[float, int]:
         + (u32_i64(array_get(digits, n - 2)) << (bits - i64(32)))
         + i64_shr_u(u32_i64(array_get(digits, n - 3)), i64(64) - bits)
     )
-    k = bit_count(digits) - i64(64)
+    k = digits_bits(digits) - i64(64)
     if low_zeros(digits) < k:
         top = top - (top & i64(1)) + i64(1)
     return u64_float(top), i64_int(k)
@@ -992,7 +996,7 @@ def int_of_float(x: float) -> Integer:
 
 def divide_digits(xs: Array[I32], ys: Array[I32]) -> float:
     """The `float` nearest to the quotient of `xs` by `ys`, whose last digits are not 0."""
-    more_bits = bit_count(xs) - bit_count(ys)
+    more_bits = digits_bits(xs) - digits_bits(ys)
     if i64(1024) < more_bits:
         quotient_too_large()
     # The quotient by 2^k has 55 or 56 bits, two more than a `float`, and fewer below the least
@@ -1046,7 +1050,7 @@ def text(a: BigInt) -> str:
     """The `str` of `a`, by the digits of `a` in the base 10^9."""
     digits = digits_of(a)
     # 10^4300 has 14285 bits.
-    if i64(14285) < bit_count(digits):
+    if i64(14285) < digits_bits(digits):
         too_many_digits()
     n = array_len(digits)
     rests = copied(digits)

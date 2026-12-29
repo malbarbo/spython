@@ -5,7 +5,7 @@ an `int`, a `float` and a `str` with it, for `format`, an f-string and `str.form
 
 from typing import NoReturn
 
-from __spython_prelude__.big import BigInt, Integer, fits, float_of
+from __spython_prelude__.big import BigInt, Integer, float_of, holds_i64
 from __spython_prelude__.builtins import in_base, integer_in_base
 from __spython_prelude__.int import is_ascii_digit
 from __spython_prelude__.intrinsics import (
@@ -273,7 +273,7 @@ def int_digits(n: Integer, spec: Spec) -> str:
             raise ValueError(
                 "Alternate form (#) not allowed with integer format specifier 'c'"
             )
-        if isinstance(n, BigInt) and not fits(n, 63):
+        if not holds_i64(n):
             raise OverflowError("Python int too large to convert to C long")
         if isinstance(n, BigInt) or n < 0 or n > 0x10FFFF:
             raise OverflowError("%c arg not in range(0x110000)")

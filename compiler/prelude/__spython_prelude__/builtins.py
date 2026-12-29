@@ -4,7 +4,7 @@ of the program does."""
 
 from typing import NoReturn
 
-from __spython_prelude__.big import BigInt, Integer, bit_count, digits_of, is_negative
+from __spython_prelude__.big import BigInt, Integer, digits_bits, digits_of, is_negative
 from __spython_prelude__.intrinsics import (
     array_get,
     array_len,
@@ -44,7 +44,7 @@ def integer_in_base(n: Integer, bits: int, letter: int) -> str:
     if letter != 0:
         before += 2
     digits = digits_of(n)
-    count = (i64_int(bit_count(digits)) + bits - 1) // bits
+    count = (i64_int(digits_bits(digits)) + bits - 1) // bits
     b = builder_new(before + count)
     if is_negative(n):
         b[0] = 45

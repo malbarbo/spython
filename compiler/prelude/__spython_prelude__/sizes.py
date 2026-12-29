@@ -8,6 +8,7 @@ from __spython_prelude__.big import (
     BigInt,
     Integer,
     fits,
+    holds_i64,
     is_negative,
     multiply,
 )
@@ -24,17 +25,12 @@ def near(n: BigInt) -> int:
     return 1073741823
 
 
-def is_long(n: Integer) -> bool:
-    """Returns `True` if `n` fits in 64 bits with the sign, `False` otherwise."""
-    return not isinstance(n, BigInt) or fits(n, 63)
-
-
 def index(n: Integer) -> int:
     """`n`, the index of a subscript."""
     # The number of a member of an `IntEnum` takes the place of the member in `n` below.
     x: object = n
     if isinstance(n, BigInt):
-        if not fits(n, 63):
+        if not holds_i64(n):
             index_error(x)
         return near(n)
     return as_int(n)
@@ -42,7 +38,7 @@ def index(n: Integer) -> int:
 
 def index_by(n: Integer, x: object) -> int:
     """`index` of the `n` that the `__index__` of `x` gave."""
-    if isinstance(n, BigInt) and not fits(n, 63):
+    if not holds_i64(n):
         index_error(x)
     return index(n)
 
@@ -58,13 +54,13 @@ def repeat(n: Integer, x: object, s: object) -> int:
     """`n`, which `x` gives, as the count of the repetition of `s`, a `str`, a list or a tuple. A
     list and a tuple test their length themselves."""
     if isinstance(n, BigInt):
-        if not fits(n, 63):
+        if not holds_i64(n):
             raise OverflowError(
                 "cannot fit '" + type_name(x) + "' into an index-sized integer"
             )
         if isinstance(s, str) and len(s) > 0 and not is_negative(n):
             length = multiply(n, len(s))
-            if isinstance(length, BigInt) and not fits(length, 63):
+            if not holds_i64(length):
                 raise OverflowError("repeated string is too long")
             raise MemoryError()
         return near(n)
@@ -73,7 +69,7 @@ def repeat(n: Integer, x: object, s: object) -> int:
 
 def size(n: Integer) -> int:
     """`n`, an argument of the type `Py_ssize_t`."""
-    if isinstance(n, BigInt) and not fits(n, 63):
+    if not holds_i64(n):
         raise OverflowError("Python int too large to convert to C ssize_t")
     return bound(n)
 

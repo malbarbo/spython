@@ -10,8 +10,7 @@ from __spython_prelude__.big import (
     BigInt,
     Integer,
     add,
-    bit_count,
-    digits_of,
+    bits_of,
     fits,
     float_of,
     int_of_float,
@@ -319,7 +318,7 @@ class Percent:
             self.ljust = True
             width = -max(width, -1073741823)
         self.wide = isinstance(n, BigInt) or n == -1073741824
-        if isinstance(n, BigInt) and i64(63) < bit_count(digits_of(n)):
+        if isinstance(n, BigInt) and i64(63) < bits_of(n):
             # The opposite of -2^63 is -2^63 itself in C, which pads nothing.
             width = 0
         self.width = width
