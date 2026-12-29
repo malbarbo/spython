@@ -8,11 +8,14 @@ from __spython_prelude__.big import (
     big_of,
     bit_count as digits_bits,
     fits,
+    int_of_i64,
     normal,
     plain_int,
     zeros,
 )
 from __spython_prelude__.intrinsics import (
+    I32,
+    I64,
     Array,
     array_get,
     array_len,
@@ -20,17 +23,28 @@ from __spython_prelude__.intrinsics import (
     as_int,
     code_point,
     decimal_value,
+    i64,
+    i64_div_u,
+    i64_i32,
+    i64_int,
+    i64_shr_u,
     is_int_member,
     kind_of,
     stop,
+    u32_i64,
 )
 from __spython_prelude__.str import is_space, repr_of
 
 
-def bit_length(n: Integer) -> int:
+def bit_length(n: Integer) -> Integer:
     """`int.bit_length`, the number of bits of `abs(n)` without the zeros
     on the left."""
-    return digits_bits(big_of(n).digits)
+    return int_of_i64(digits_bits(big_of(n).digits))
+
+
+def size_in_bits(n: Integer) -> int:
+    """`bit_length` of an `n` with fewer than 2^30 bits."""
+    return i64_int(digits_bits(big_of(n).digits))
 
 
 def bit_count(n: Integer) -> int:
@@ -40,10 +54,11 @@ def bit_count(n: Integer) -> int:
     i = array_len(digits)
     while i > 0:
         i -= 1
-        digit = array_get(digits, i)
-        while digit > 0:
-            ones += digit & 1
-            digit = digit >> 1
+        digit = u32_i64(array_get(digits, i))
+        while digit != i64(0):
+            # This takes the lowest bit of 1 away.
+            digit = digit & (digit - i64(1))
+            ones += 1
     return ones
 
 
@@ -217,63 +232,64 @@ def large_of_str(s: str, start: int, end: int, base: int, negative: bool) -> Int
     bits = 1
     while (1 << bits) < base:
         bits += 1
-    # The bits of a group of 15 characters fill `bits` digits.
-    digits = zeros((end - start) // 15 * bits + bits + 1)
+    # The bits of a group of 32 characters fill `bits` digits.
+    digits = zeros((end - start) // 32 * bits + bits + 1)
     if 1 << bits == base:
         fill_by_bits(digits, s, start, end, bits)
         return normal(negative, digits)
+    # The largest power of `base` up to 2^32 takes the characters of a group at once.
+    limit = i64_div_u(i64(4294967296), i64(base))
     count = 0
-    group = 0
-    scale = 1
+    group = i64(0)
+    scale = i64(1)
     i = start
     while i < end:
         d = digit_value(ascii_at(s, i))
         if d < base:
-            group = group * base + d
-            scale *= base
-            if scale * base > 32768:
+            group = group * i64(base) + i64(d)
+            scale = scale * i64(base)
+            if limit < scale:
                 count = times_plus(digits, count, scale, group)
-                group = 0
-                scale = 1
+                group = i64(0)
+                scale = i64(1)
         i += 1
     times_plus(digits, count, scale, group)
     return normal(negative, digits)
 
 
-def fill_by_bits(digits: Array[int], s: str, start: int, end: int, bits: int) -> None:
+def fill_by_bits(digits: Array[I32], s: str, start: int, end: int, bits: int) -> None:
     """Puts the number from `start` to `end` of `s`, whose characters have `bits` bits each, into
     `digits`."""
     count = 0
-    group = 0
+    group = i64(0)
     have = 0
     i = end
     while i > start:
         i -= 1
         d = digit_value(ascii_at(s, i))
         if d < 1 << bits:
-            group += d << have
+            group = group + (i64(d) << i64(have))
             have += bits
-            if have >= 15:
-                array_set(digits, count, group & 32767)
+            if have >= 32:
+                array_set(digits, count, i64_i32(group))
                 count += 1
-                group = group >> 15
-                have -= 15
-    array_set(digits, count, group)
+                group = i64_shr_u(group, i64(32))
+                have -= 32
+    array_set(digits, count, i64_i32(group))
 
 
-def times_plus(digits: Array[int], count: int, scale: int, group: int) -> int:
-    """Replaces the number of the first `count` of `digits` by its product by `scale`, up to 2^15,
+def times_plus(digits: Array[I32], count: int, scale: I64, group: I64) -> int:
+    """Replaces the number of the first `count` of `digits` by its product by `scale`, up to 2^32,
     plus `group`, which is below `scale`. Returns the new count."""
     carry = group
     i = 0
     while i < count:
-        # At most 32767 * 32768 + 32767, the largest `int`.
-        value = array_get(digits, i) * scale + carry
-        array_set(digits, i, value & 32767)
-        carry = value >> 15
+        value = u32_i64(array_get(digits, i)) * scale + carry
+        array_set(digits, i, i64_i32(value))
+        carry = i64_shr_u(value, i64(32))
         i += 1
-    if carry > 0:
-        array_set(digits, count, carry)
+    if carry != i64(0):
+        array_set(digits, count, i64_i32(carry))
         count += 1
     return count
 

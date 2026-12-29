@@ -12,37 +12,32 @@ use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::{ArrayId, BigInt, BigLiteral, ClassId, Expr, Literal, Place, Rep, Stmt, VarId};
 
-/// The base of the digits of a `BigInt`.
-const BASE: u32 = 1 << 15;
-
 /// The digits that CPython takes in a decimal literal, the default of
 /// `sys.get_int_max_str_digits`.
 const MAX_DECIMAL_DIGITS: usize = 4300;
 
-/// The bits of a digit.
-const DIGIT_BITS: usize = 15;
+/// The bits of a digit of a `BigInt`.
+const DIGIT_BITS: usize = 32;
 
 /// An `int` of any size, as a `BigInt` holds it.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct IntValue {
     /// `false` for 0.
     negative: bool,
-    /// The digits in the base [`BASE`], the least first. The last one is
+    /// The digits of [`DIGIT_BITS`] bits, the least first. The last one is
     /// not 0.
-    digits: Vec<i32>,
+    digits: Vec<u32>,
 }
 
 impl IntValue {
     pub(super) fn of_small(value: i32) -> Self {
-        let mut rest = value.unsigned_abs();
-        let mut digits = Vec::new();
-        while rest > 0 {
-            digits.push((rest % BASE).cast_signed());
-            rest /= BASE;
-        }
+        let digit = value.unsigned_abs();
         IntValue {
             negative: value < 0,
-            digits,
+            digits: Some(digit)
+                .filter(|digit| *digit != 0)
+                .into_iter()
+                .collect(),
         }
     }
 
@@ -76,7 +71,7 @@ impl IntValue {
     pub(super) fn as_i64(&self) -> Option<i64> {
         let value = (self.digits.iter().rev()).try_fold(0i128, |value, digit| {
             value
-                .checked_mul(i128::from(BASE))?
+                .checked_mul(1 << DIGIT_BITS)?
                 .checked_add(i128::from(*digit))
         })?;
         i64::try_from(if self.negative { -value } else { value }).ok()
@@ -90,7 +85,7 @@ impl IntValue {
     pub(super) fn bit_length(&self) -> usize {
         match self.digits.split_last() {
             Some((last, rest)) => {
-                let bits = i32::BITS - last.leading_zeros();
+                let bits = u32::BITS - last.leading_zeros();
                 rest.len() * DIGIT_BITS + usize::try_from(bits).expect("the bits of a digit")
             }
             None => 0,
@@ -111,15 +106,20 @@ impl IntValue {
     pub(super) fn successor(&self) -> Self {
         let mut digits = self.digits.clone();
         // The absolute value of a negative number goes down.
-        let (step, full, wrapped) = if self.negative {
-            (-1, 0, BASE.cast_signed() - 1)
+        let step = if self.negative { -1 } else { 1 };
+        let (full, wrapped) = if self.negative {
+            (0, u32::MAX)
         } else {
-            (1, BASE.cast_signed() - 1, 0)
+            (u32::MAX, 0)
         };
         match digits.iter().position(|digit| *digit != full) {
             Some(at) => {
                 for (i, digit) in digits.iter_mut().enumerate().take(at + 1) {
-                    *digit = if i < at { wrapped } else { *digit + step };
+                    *digit = if i < at {
+                        wrapped
+                    } else {
+                        digit.wrapping_add_signed(step)
+                    };
                 }
             }
             None => {
@@ -249,7 +249,12 @@ impl Lowering<'_, '_> {
             Expr::Bool(value.negative),
             Expr::Array {
                 array,
-                items: value.digits.iter().copied().map(Expr::Int).collect(),
+                items: (value.digits.iter())
+                    .map(|digit| Expr::MachineConst {
+                        value: i64::from(digit.cast_signed()),
+                        rep: Rep::I32,
+                    })
+                    .collect(),
             },
         ];
         let object = self.new_copy(class, args, self.hidden_site());
@@ -309,7 +314,7 @@ fn small(value: i64) -> Option<i32> {
 /// The digits of `text`, a literal of an `int` as the parser gives it, with
 /// the prefix of its base, and `None` for a decimal one with more digits than
 /// CPython takes.
-fn digits_of(text: &str) -> Option<Vec<i32>> {
+fn digits_of(text: &str) -> Option<Vec<u32>> {
     let (radix, text) = match text.get(..2) {
         Some("0x" | "0X") => (16, text.get(2..)?),
         Some("0o" | "0O") => (8, text.get(2..)?),
@@ -323,15 +328,13 @@ fn digits_of(text: &str) -> Option<Vec<i32>> {
     for digit in text.chars().filter_map(|c| c.to_digit(radix)) {
         let mut carry = digit;
         for digit in &mut digits {
-            let value = *digit * radix + carry;
-            *digit = value % BASE;
-            carry = value / BASE;
+            (*digit, carry) = digit.carrying_mul(radix, carry);
         }
         if carry > 0 {
             digits.push(carry);
         }
     }
-    Some(digits.into_iter().map(u32::cast_signed).collect())
+    Some(digits)
 }
 
 #[cfg(test)]
@@ -345,11 +348,11 @@ mod tests {
             digits.push(1);
             Some(digits)
         };
-        assert_eq!(digits_of("1073741824"), one_and_zeros(2));
-        assert_eq!(digits_of("0x4000_0000"), one_and_zeros(2));
-        assert_eq!(digits_of("0O1_00000_00000_00000"), one_and_zeros(3));
-        assert_eq!(digits_of("0b11_000000000000101"), Some(vec![5, 3]));
-        assert_eq!(digits_of("0xFfFfFfFfFf"), Some(vec![32767, 32767, 1023]));
+        assert_eq!(digits_of("4294967296"), one_and_zeros(1));
+        assert_eq!(digits_of("0x1_00000000_00000000"), one_and_zeros(2));
+        assert_eq!(digits_of("0O4_0000000000"), one_and_zeros(1));
+        assert_eq!(digits_of(&format!("0b11_{:0>32}", "101")), Some(vec![5, 3]));
+        assert_eq!(digits_of("0xFfFfFfFfFf"), Some(vec![u32::MAX, 255]));
     }
 
     #[test]

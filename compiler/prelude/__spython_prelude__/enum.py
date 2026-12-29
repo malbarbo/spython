@@ -4,7 +4,7 @@ from __spython_prelude__.big import Integer, left_shift, plain_int
 from __spython_prelude__.builtins import bin, hex
 from __spython_prelude__.dict import Dict
 from __spython_prelude__.format import format_int_of
-from __spython_prelude__.int import bit_count, bit_length, exact_int, is_int
+from __spython_prelude__.int import bit_count, exact_int, is_int, size_in_bits
 from __spython_prelude__.integer import (
     below,
     both,
@@ -180,7 +180,7 @@ class FlagType[M](EnumType[M]):
         self.single_names = single_names
         self.flag_mask = flag_mask
         self.singles_mask = singles_mask
-        self.all_bits = minus(left_shift(1, bit_length(flag_mask)), 1)
+        self.all_bits = minus(left_shift(1, size_in_bits(flag_mask)), 1)
 
     def __len__(self) -> int:
         return len(self.singles)
@@ -264,7 +264,7 @@ class FlagType[M](EnumType[M]):
         if not self.in_bits(value):
             if not self.keep:
                 flag_mask = self.flag_mask
-                max_bits = max(bit_length(value), bit_length(flag_mask))
+                max_bits = max(size_in_bits(value), size_in_bits(flag_mask))
                 raise ValueError(
                     "<flag '"
                     + self.__name__
@@ -276,7 +276,7 @@ class FlagType[M](EnumType[M]):
                     + flag_bin(flag_mask, max_bits)
                 )
             if below(value, 0):
-                bits = max(bit_length(all_bits), bit_length(value))
+                bits = max(size_in_bits(all_bits), size_in_bits(value))
                 value = plus(left_shift(1, bits), value)
         negative = below(value, 0)
         neg_value = value
@@ -375,7 +375,7 @@ def holds(bits: Integer, value: Integer) -> bool:
 def flag_bin(num: Integer, max_bits: int) -> str:
     """`num` in base 2, as `bin` of `enum.py` writes it, with the bit of the sign apart and at
     least `max_bits` digits after it."""
-    ceiling = left_shift(1, bit_length(num))
+    ceiling = left_shift(1, size_in_bits(num))
     s = ""
     if not below(num, 0):
         s = bin(plus(num, ceiling)).replace("1", "0", 1)

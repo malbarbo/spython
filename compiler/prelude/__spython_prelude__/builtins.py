@@ -13,6 +13,10 @@ from __spython_prelude__.intrinsics import (
     builder_new,
     code_point,
     flush as flush_output,
+    i64,
+    i64_int,
+    i64_shr_u,
+    u32_i64,
     write,
 )
 from __spython_prelude__.str import hex_digit, put_hex_escape
@@ -39,7 +43,7 @@ def integer_in_base(n: Integer, bits: int, letter: int) -> str:
         before = 1
     if letter != 0:
         before += 2
-    count = (bit_count(n.digits) + bits - 1) // bits
+    count = (i64_int(bit_count(n.digits)) + bits - 1) // bits
     b = builder_new(before + count)
     if n.negative:
         b[0] = 45
@@ -47,17 +51,18 @@ def integer_in_base(n: Integer, bits: int, letter: int) -> str:
         b[before - 2] = 48
         b[before - 1] = letter
     # The bits that `group` holds are the next ones of `n`, from the least.
-    group = 0
+    mask = i64((1 << bits) - 1)
+    group = i64(0)
     have = 0
     i = 0
     at = before + count - 1
     while at >= before:
         if have < bits and i < array_len(n.digits):
-            group += array_get(n.digits, i) << have
-            have += 15
+            group = group + (u32_i64(array_get(n.digits, i)) << i64(have))
+            have += 32
             i += 1
-        b[at] = hex_digit(group & ((1 << bits) - 1))
-        group = group >> bits
+        b[at] = hex_digit(i64_int(group & mask))
+        group = i64_shr_u(group, i64(bits))
         have -= bits
         at -= 1
     return builder_done(b)

@@ -329,6 +329,24 @@ the lines of the table that it changes, before and after.
    The model `compiler/tests/prelude/big.py` gets the numbers of item 6 of the
    strategy, and its `to_big`, `quotients` and `shifts`, which are written for
    15 bits, change with the digits.
+
+   As landed: the text and `int(s)` got their final form here, the one of step
+   6, since each line of them changed. `bit_count` gives an `I64`, so
+   `bit_length` has no limit of 31 bits. `scaled` gives 64 bits in place of 55.
+   `measure_int.py` takes turns between the two programs, with 5 runs, since the
+   machine had other work.
+
+   | Program | Before | After | CPython | Ratio |
+   | --- | --- | --- | --- | --- |
+   | add | 109 ms | 71 ms | 62 ms | 1.1 |
+   | mul | 198 ms | 44 ms | 42 ms | 1.0 |
+   | div | 358 ms | 60 ms | 55 ms | 1.1 |
+   | mul1k | 383 ms | 62 ms | 43 ms | 1.4 |
+   | str | 689 ms | 77 ms | 73 ms | 1.1 |
+   | pow | 575 ms | 77 ms | 44 ms | 1.8 |
+   | mul10k | 1078 ms | 151 ms | 52 ms | 2.9 |
+   | mul100k | 2107 ms | 274 ms | 49 ms | 5.6 |
+
 4. **The numbers of 64 bits**: the field `value` in the place of `negative`, and
    a first test in the sum, the difference, the product, the division, the rest,
    the shifts, the bits, the order, the hash, the text and the conversions with
@@ -342,8 +360,9 @@ the lines of the table that it changes, before and after.
 5. **The square and `pow`**: a square of its own, and `pow(a, b, m)` with a
    window of 5 bits, as CPython has, for an exponent of more than 60 bits. The
    window took 22% off the time of 1024 bits in the prototype.
-6. **The text and `int(s)`** by 10^9, with two rests in each pass of the
-   text, and for another base that is not a power of 2 in groups below 2^32.
+6. **The text and `int(s)`** by 10^9, with two rests in each pass of the text,
+   and for another base that is not a power of 2 in groups below 2^32. Done in
+   step 3.
 7. **Karatsuba**, for two numbers with more digits than a size measured in this
    step, near 48, with the longer one cut into pieces of the size of the shorter
    one when the sizes differ. The square goes by the same functions, with a size

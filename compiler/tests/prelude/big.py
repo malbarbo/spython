@@ -1,6 +1,6 @@
 """Runs the functions of `big.py` of the prelude in CPython 3.13, on numbers around the powers of 2
-and random ones, and compares each result with the one of the `int` of CPython. The digits are
-`Small`, whose operators stop the test outside 31 bits, as the `int` of the prelude does."""
+and random ones, and compares each result with the one of the `int` of CPython. An `int` of 31
+bits is a `Small`, whose operators stop the test outside 31 bits, as the `int` of the prelude does."""
 
 import math
 import operator
@@ -15,9 +15,23 @@ from prelude import install, report
 
 install(sys.argv[1], sys.argv[2])
 
-from __spython_prelude__ import big, float as float_module, int as int_module
+from __spython_prelude__ import big
+
+
+def zeros(count):
+    """`zeros` of `big.py`. The array of the model does not know the type of its items."""
+    array = intrinsics.array_new(count)
+    array.items[:] = [intrinsics.i32(0)] * count
+    return array
+
+
+vars(big)["zeros"] = zeros
+
+from __spython_prelude__ import float as float_module, int as int_module
 
 SMALL = 1 << 30
+# The largest digit.
+MOST = (1 << 32) - 1
 RANDOM = 1500
 
 
@@ -50,8 +64,8 @@ def to_big(n):
     digits = []
     m = abs(n)
     while m:
-        digits.append(Small(m & 32767))
-        m >>= 15
+        digits.append(intrinsics.i32(m & MOST))
+        m >>= 32
     array = intrinsics.array_new(len(digits))
     array.items[:] = digits
     return big.BigInt(n < 0, array)
@@ -59,7 +73,7 @@ def to_big(n):
 
 def edges():
     """The numbers around the powers of 2 and the multiples of the prime of the hash."""
-    powers = [15, 30, 31, 45, 53, 54, 60, 61, 62, 63, 64, 75, 1023, 1024, 1050]
+    powers = [15, 30, 31, 32, 53, 54, 61, 62, 63, 64, 65, 95, 96, 1023, 1024, 1050]
     found = {0, 1, 10**400}
     for k in powers:
         found.update((1 << k) + d for d in (-2, -1, 0, 1, 2))
@@ -69,12 +83,12 @@ def edges():
 
 
 def randoms():
-    """Random numbers of up to 1200 bits with digits of 0 and 32767."""
+    """Random numbers of up to 1200 bits with digits of 0 and 2^32 - 1."""
     found = set()
     for _ in range(RANDOM):
         n = 0
-        for _ in range(random.randint(1, random.choice([3, 5, 80]))):
-            n = n << 15 | random.choice([0, 32767, random.randrange(32768)])
+        for _ in range(random.randint(1, random.choice([2, 3, 38]))):
+            n = n << 32 | random.choice([0, 1, 1 << 31, MOST, random.getrandbits(32)])
         found.add(n)
     return sorted({s * n for n in found for s in (1, -1)})
 
@@ -85,8 +99,9 @@ def plain(x):
         assert -SMALL <= x < SMALL, x
         return int(x)
     items = x.digits.items
-    assert all(0 <= digit < 32768 for digit in items) and items[-1] != 0, items
-    n = sum(int(digit) << 15 * i for i, digit in enumerate(items))
+    digits = [intrinsics.u32_i64(digit).bits for digit in items]
+    assert digits[-1] != 0, digits
+    n = sum(digit << 32 * i for i, digit in enumerate(digits))
     n = -n if x.negative else n
     assert not -SMALL <= n < SMALL, n
     return n
@@ -111,10 +126,10 @@ def quotients():
     for _ in range(400):
         y = 1
         for _ in range(random.randint(1, 4)):
-            y = y << 15 | random.choice([0, 1, 16384, 32767, random.randrange(32768)])
+            y = y << 32 | random.choice([0, 1, 1 << 31, MOST, random.getrandbits(32)])
         q = 0
         for _ in range(random.randint(1, 5)):
-            q = q << 15 | random.choice([0, 1, 32766, 32767, random.randrange(32768)])
+            q = q << 32 | random.choice([0, 1, MOST - 1, MOST, random.getrandbits(32)])
         pairs.append((q * y + random.choice([0, 1, y - 1]), y))
         # A quotient of 54 bits is halfway between two `float`s when it is odd.
         half = random.randrange(1 << 53, 1 << 54) | 1
@@ -141,8 +156,8 @@ def shifts():
     the memory, around the largest one that CPython counts, and the ones below 0."""
     most = ((1 << 61) - 8) * 30
     return [
-        *range(48),
-        *(1200 + d for d in range(-2, 18)),
+        *range(70),
+        *(1200 + d for d in range(-2, 35)),
         *(most + d for d in (-31, -30, -29, -1, 0, 1, 30)),
         1 << 45,
         1 << 63,
@@ -162,8 +177,8 @@ def powers():
             pairs += [(n, k), (-n, k), (n, -k), (-n, -k)]
     for k in [1 << 30, 1 << 70, (1 << 70) + 1, 10**400, -(1 << 70), -(10**400)]:
         pairs += [(0, k), (1, k), (-1, k)]
-    # An exponent of three digits, and a base whose last digit is 1.
-    pairs += [(3, 40000), (-32769, 1001)]
+    # A base whose last digit is 1.
+    pairs += [(3, 40000), (-(1 << 32) - 1, 1001)]
     for n in [*edges(), *random.sample(randoms(), 60)]:
         pairs += [(n, k) for k in (True, 2, random.randrange(3, 9), -1, -2)]
         pairs += [(k, n) for k in (0, 1, -1, True)]
@@ -274,6 +289,16 @@ def main():
             failures.append((seed, name, args, found, expected))
 
     machine_checks(check)
+    # Random digits almost never reach this step of the division.
+    add_back = big.add_back
+    reached = 0
+
+    def counted(*args):
+        nonlocal reached
+        reached += 1
+        add_back(*args)
+
+    vars(big)["add_back"] = counted
     table = edges() + randoms()
     count = 0
     for n in table:
@@ -352,7 +377,7 @@ def main():
     # `code_point` gives a `Small`, so the test sees each step on the digits of a text.
     vars(int_module)["code_point"] = lambda s, i: Small(intrinsics.code_point(s, i))
     for n in edges() + random.sample(randoms(), 60):
-        check("bit_length", n, int_module.bit_length(to_big(n)), n.bit_length())
+        check("bit_length", n, plain(int_module.bit_length(to_big(n))), n.bit_length())
         check("bit_count", n, int_module.bit_count(to_big(n)), n.bit_count())
         for base in [10, 1 << random.randint(1, 5), random.randrange(2, 37)]:
             text = random.choice(["-", "+", ""]) + digits_of(abs(n), base)
@@ -429,6 +454,7 @@ def main():
         check("text", len(bin(n)), found, expected)
     report(failures)
     assert count > RANDOM, count
+    assert reached > 20, reached
     return bool(failures)
 
 

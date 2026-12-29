@@ -1904,7 +1904,7 @@ pub(crate) struct BigLiteral {
     pub array: ArrayId,
     pub negative: bool,
     /// As the class has them, at most [`BIG_LITERAL_MAX`].
-    pub digits: Vec<i32>,
+    pub digits: Vec<u32>,
 }
 
 /// A literal that a field of a member of an `Enum` holds.

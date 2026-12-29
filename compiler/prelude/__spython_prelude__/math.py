@@ -11,7 +11,7 @@ from __spython_prelude__.big import (
     scaled,
     times_power,
 )
-from __spython_prelude__.int import bit_length, exact_int
+from __spython_prelude__.int import exact_int, size_in_bits
 from __spython_prelude__.integer import (
     below,
     minus,
@@ -65,7 +65,7 @@ def isqrt(n: Integer) -> Integer:
         # A `float` holds `n` and tells its root apart from the next whole number.
         return int(sqrt(float(n)))
     # The method of Newton, which goes down to the root from a value that is not below it.
-    x = left_shift(1, (bit_length(n) + 1) // 2)
+    x = left_shift(1, (size_in_bits(n) + 1) // 2)
     y = quotient(plus(x, quotient(n, x)), 2)
     while below(y, x):
         x = y
@@ -202,10 +202,10 @@ def log_parts(x: BigInt) -> tuple[float, int]:
     value = times_power(top, k)
     if isfinite(value):
         return value, 0
-    m = times_power(top, -55)
+    m = times_power(top, -64)
     if m == 1.0:
-        return 0.5, k + 56
-    return m, k + 55
+        return 0.5, k + 65
+    return m, k + 64
 
 
 # The powers 2, 4, 16, ..., 2**512, whose exponents halve from the last one.

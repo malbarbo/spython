@@ -2843,6 +2843,8 @@ fn machine_op(f: &mut FuncState, op: MachineOp, rep: Rep) {
         (MachineOp::Or, Rep::I32) => ins.i32_or(),
         (MachineOp::Shl, Rep::I32) => ins.i32_shl(),
         (MachineOp::ShrS, Rep::I32) => ins.i32_shr_s(),
+        (MachineOp::Eq, Rep::I32) => ins.i32_eq(),
+        (MachineOp::Ne, Rep::I32) => ins.i32_ne(),
         (MachineOp::LtU, Rep::I32) => ins.i32_lt_u(),
         _ => unreachable!("{op:?} on {rep:?}"),
     };

@@ -2514,7 +2514,7 @@ fn a_member_too_large_for_an_index_is_named_by_its_class() {
 /// One instruction makes the digits of a member, and it has a limit.
 #[test]
 fn a_member_with_too_many_digits_is_refused() {
-    let zeros = "0".repeat(40_000);
+    let zeros = "0".repeat(80_000);
     let source = formatdoc! {"
         from enum import Enum
 

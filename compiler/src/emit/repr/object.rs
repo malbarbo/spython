@@ -187,7 +187,7 @@ impl Reprs {
                 self.header(ins, Some(value.class));
                 ins.i32_const(i32::from(value.negative));
                 for digit in &value.digits {
-                    self.int.init_literal(ins, *digit);
+                    ins.i32_const(digit.cast_signed());
                 }
                 let count = u32::try_from(value.digits.len()).expect("a limit of the digits");
                 ins.array_new_fixed(self.array_type(value.array), count);

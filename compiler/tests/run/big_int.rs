@@ -203,7 +203,23 @@ fn the_shifts_by_a_large_count_follow_python() {
     }
 }
 
-/// CPython has the memory for the result of the last shift, of 252 MB.
+/// The first 64 bits of a power of 2 less 1 round up to the next power.
+#[test]
+fn the_logarithm_around_a_power_of_2_past_the_floats() {
+    same_as_cpython(
+        "the_logarithm_around_a_power_of_2_past_the_floats",
+        indoc! {"
+            import math
+
+            for k in [1023, 1024, 1025, 5000]:
+                for d in [-1, 0, 1, 12345678901234567890]:
+                    n = 2**k + d
+                    print(math.log(n), math.log2(n), math.log10(n))
+        "},
+    );
+}
+
+/// CPython has the memory for the result of the last shift, of 512 MB.
 #[test]
 fn a_shift_without_memory_for_the_result_raises_memory_error() {
     let output = run(
@@ -217,9 +233,14 @@ fn a_shift_without_memory_for_the_result_raises_memory_error() {
 
             shift(1073741824)
             shift(2013265920)
+            shift(4294967296)
+            print((1 << 1073741824).bit_length())
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "1\nMemoryError\n");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "1\n1\nMemoryError\n1073741825\n"
+    );
 }
 
 #[test]

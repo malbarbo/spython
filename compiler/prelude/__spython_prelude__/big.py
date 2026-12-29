@@ -5,9 +5,9 @@ from typing import NoReturn, final
 
 from __spython_prelude__.arrays import resized
 from __spython_prelude__.intrinsics import (
+    I32,
     I64,
     Array,
-    array_copy,
     array_get,
     array_len,
     array_new,
@@ -17,13 +17,22 @@ from __spython_prelude__.intrinsics import (
     as_int,
     builder_done,
     builder_new,
+    float_i64,
     hash_of,
+    i32,
     i64,
+    i64_clz,
+    i64_div_u,
+    i64_float,
+    i64_i32,
     i64_int,
+    i64_lt_u,
     i64_shr_u,
     kind_of,
     mul_mod,
     nearest,
+    u32_i64,
+    u64_float,
 )
 
 type Integer = int | BigInt
@@ -32,13 +41,14 @@ type Integer = int | BigInt
 
 @final
 class BigInt:
-    """An `int` outside 31 bits, as its sign and the digits of its absolute value in the base 2^15,
-    the least first. The last digit is not 0."""
+    """An `int` outside 31 bits, as its sign and the digits of its absolute value in the base 2^32,
+    the least first. The last digit is not 0. The arithmetic of the digits is the one of `I64`: the
+    product of two digits plus two digits fits there without a sign."""
 
     negative: bool
-    digits: Array[int]
+    digits: Array[I32]
 
-    def __init__(self, negative: bool, digits: Array[int]) -> None:
+    def __init__(self, negative: bool, digits: Array[I32]) -> None:
         self.negative = negative
         self.digits = digits
 
@@ -55,12 +65,13 @@ class BigInt:
         h = i64(0)
         i = array_len(self.digits) - 1
         while i >= 0:
-            high = i64_shr_u(h, i64(46))
-            h = ((h << i64(15)) & prime) + high + i64(array_get(self.digits, i))
+            high = i64_shr_u(h, i64(29))
+            h = ((h << i64(32)) & prime) + high + u32_i64(array_get(self.digits, i))
             i -= 1
+        # `h` is below 2^62, so this gives `prime` + 1 at most.
         h = (h & prime) + i64_shr_u(h, i64(61))
-        if h == prime:
-            h = i64(0)
+        if not h < prime:
+            h = h - prime
         if self.negative:
             h = negated(h)
         if h == i64(-1):
@@ -105,7 +116,7 @@ def compare_big(a: BigInt, b: BigInt) -> int:
     return sign(a) * compare_digits(a.digits, b.digits)
 
 
-def compare_digits(xs: Array[int], ys: Array[int]) -> int:
+def compare_digits(xs: Array[I32], ys: Array[I32]) -> int:
     """-1, 0 or 1 as the number of `xs` is below, equal to or above the one of `ys`."""
     i = array_len(xs)
     if i != array_len(ys):
@@ -114,9 +125,9 @@ def compare_digits(xs: Array[int], ys: Array[int]) -> int:
         return -1
     while i > 0:
         i -= 1
-        x = array_get(xs, i)
-        y = array_get(ys, i)
-        if x > y:
+        x = u32_i64(array_get(xs, i))
+        y = u32_i64(array_get(ys, i))
+        if y < x:
             return 1
         if x < y:
             return -1
@@ -151,23 +162,36 @@ def multiply(a: object, b: object) -> Integer:
     """`a * b` of two `int`s of the program, by the product of school."""
     x = big_of(a)
     y = big_of(b)
-    n = array_len(x.digits)
-    m = array_len(y.digits)
+    xs = x.digits
+    ys = y.digits
+    n = array_len(xs)
+    m = array_len(ys)
     digits = zeros(n + m)
     i = 0
     while i < n:
-        digit = array_get(x.digits, i)
-        carry = 0
-        j = 0
-        while j < m:
-            # At most 32767 * 32767 + 2 * 32767, the largest `int`.
-            value = digit * array_get(y.digits, j) + array_get(digits, i + j) + carry
-            array_set(digits, i + j, value & 32767)
-            carry = value >> 15
-            j += 1
-        array_set(digits, i + m, carry)
+        carry = add_row(digits, i, ys, u32_i64(array_get(xs, i)), i64(0))
+        array_set(digits, i + m, i64_i32(carry))
         i += 1
     return normal(x.negative != y.negative, digits)
+
+
+def add_row(
+    digits: Array[I32], at: int, ys: Array[I32], factor: I64, carry: I64
+) -> I64:
+    """Adds `ys` times `factor`, and `carry`, to the digits of `digits` from `at` on, as many as
+    the ones of `ys`. Returns the last carry, which is a digit. `factor` is a digit and `carry` is
+    up to 2^32."""
+    m = array_len(ys)
+    i = 0
+    while i < m:
+        value = (
+            u32_i64(array_get(ys, i)) * factor + u32_i64(array_get(digits, at)) + carry
+        )
+        array_set(digits, at, i64_i32(value))
+        carry = i64_shr_u(value, i64(32))
+        i += 1
+        at += 1
+    return carry
 
 
 def floor_divide(a: object, b: object) -> Integer:
@@ -195,8 +219,8 @@ def true_divide(a: Integer, b: Integer) -> float:
     y = big_of(b)
     if array_len(y.digits) == 0:
         raise ZeroDivisionError("division by zero")
-    if bit_count(x.digits) <= 53 and bit_count(y.digits) <= 53:
-        value = low_float(x.digits) / low_float(y.digits)
+    if bit_count(x.digits) < i64(54) and bit_count(y.digits) < i64(54):
+        value = i64_float(low(x.digits)) / i64_float(low(y.digits))
     else:
         value = divide_digits(x.digits, y.digits)
     if x.negative != y.negative:
@@ -207,73 +231,46 @@ def true_divide(a: Integer, b: Integer) -> float:
 def left_shift(a: object, b: object) -> Integer:
     """`a << b` of two `int`s of the program."""
     x = big_of(a)
-    count = ShiftCount(b)
+    count = shift_count(b)
     if array_len(x.digits) == 0:
         return 0
-    zeros = count.digits
-    if zeros is None:
-        shift_too_large(x.digits, count.count)
-    return normal(x.negative, shift_digits(x.digits, zeros, count.bits))
+    if count < i64(0):
+        shift_too_large(x.digits, big_of(b))
+    return normal(x.negative, shifted_left(x.digits, count))
 
 
 def right_shift(a: object, b: object) -> Integer:
     """`a >> b` of two `int`s of the program, which goes down."""
     x = big_of(a)
-    count = ShiftCount(b)
-    dropped = count.digits
-    n = array_len(x.digits)
-    if dropped is None or dropped >= n:
+    count = shift_count(b)
+    if count < i64(0) or not count < bit_count(x.digits):
         if x.negative:
             return -1
         return 0
-    kept = n - dropped
-    # The carry of a negative number may need one digit more.
-    digits: Array[int] = array_new(kept + 1 if x.negative else kept)
-    array_copy(digits, 0, x.digits, dropped, kept)
-    if x.negative:
-        array_set(digits, kept, 0)
-    rest = divide_by_digit(digits, digits, 1 << count.bits)
-    i = 0
-    while rest == 0 and i < dropped:
-        rest = array_get(x.digits, i)
-        i += 1
-    if x.negative and rest != 0:
-        # The last digit is 0, so the carry stops there.
-        i = 0
-        while array_get(digits, i) == 32767:
-            array_set(digits, i, 0)
-            i += 1
-        array_set(digits, i, array_get(digits, i) + 1)
+    digits = shifted_right(x.digits, count)
+    if x.negative and low_zeros(x.digits) < count:
+        digits = successor(digits)
     return normal(x.negative, digits)
 
 
-class ShiftCount:
-    """The count `b` of a shift, an `int` of the program, as a number of digits, `None` for 2^27 or
-    more, and a number of bits below 15."""
-
-    count: BigInt
-    digits: int | None
-    bits: int
-
-    def __init__(self, b: object) -> None:
-        self.count = big_of(b)
-        if self.count.negative:
-            raise ValueError("negative shift count")
-        quotient: Array[int] = array_new(array_len(self.count.digits))
-        self.bits = divide_by_digit(quotient, self.count.digits, 15)
-        digits = normal(False, quotient)
-        self.digits = None
-        if isinstance(digits, int) and digits < 134217728:
-            self.digits = digits
+def shift_count(b: object) -> I64:
+    """The count `b` of a shift, an `int` of the program, or -1 for one of 2^32 or more."""
+    count = big_of(b)
+    if count.negative:
+        raise ValueError("negative shift count")
+    if array_len(count.digits) > 1:
+        return i64(-1)
+    return low(count.digits)
 
 
-def shift_too_large(xs: Array[int], count: BigInt) -> NoReturn:
+def shift_too_large(xs: Array[I32], count: BigInt) -> NoReturn:
     """Raises the error of a shift of `xs`, which is not 0, to the left by `count`, whose result
     does not fit in the memory. CPython counts the digits of 30 bits of the result first, up to
     2^61 - 7."""
     digits = floor_divide(add(count, 29), 30)
-    total = add(digits, (bit_count(xs) + 29) // 30 + 6)
-    if bit_count(big_of(total).digits) > 61:
+    bits = add(int_of_i64(bit_count(xs)), 29)
+    total = add(digits, add(floor_divide(bits, 30), 6))
+    if i64(61) < bit_count(big_of(total).digits):
         raise OverflowError("too many digits in integer")
     raise MemoryError()
 
@@ -303,44 +300,53 @@ def bitwise(a: object, b: object, op: int) -> Integer:
     """`a & b`, `a | b` or `a ^ b` as `op` is 0, 1 or 2, by the two's complement of each one."""
     x = big_of(a)
     y = big_of(b)
-    # One digit more holds the sign.
-    n = max(array_len(x.digits), array_len(y.digits)) + 1
-    xs = complement(x.digits, x.negative, n)
-    ys = complement(y.digits, y.negative, n)
-    i = 0
-    while i < n:
-        value = array_get(xs, i)
-        other = array_get(ys, i)
-        if op == 0:
-            value = value & other
-        elif op == 1:
-            value = value | other
-        else:
-            value = value ^ other
-        array_set(xs, i, value)
-        i += 1
-    negative = array_get(xs, n - 1) != 0
+    xs = x.digits
+    ys = y.digits
+    if op == 0:
+        negative = x.negative and y.negative
+    elif op == 1:
+        negative = x.negative or y.negative
+    else:
+        negative = x.negative != y.negative
+    # The absolute value of a negative result may need one digit more.
+    n = max(array_len(xs), array_len(ys)) + 1
+    digits: Array[I32] = array_new(n)
+    # The complement of a number inverts its digits and adds 1.
+    flip_x = i64(0)
+    if x.negative:
+        flip_x = i64(4294967295)
+    flip_y = i64(0)
+    if y.negative:
+        flip_y = i64(4294967295)
+    flip = i64(0)
     if negative:
-        xs = complement(xs, True, n)
-    return normal(negative, xs)
-
-
-def complement(xs: Array[int], negative: bool, n: int) -> Array[int]:
-    """The `n` digits of `xs`, or of its opposite in two's complement when `negative` is `True`."""
-    digits: Array[int] = array_new(n)
-    carry = 1
+        flip = i64(4294967295)
+    carry_x = flip_x & i64(1)
+    carry_y = flip_y & i64(1)
+    carry = flip & i64(1)
     i = 0
     while i < n:
-        value = 0
+        left = i64(0)
         if i < array_len(xs):
-            value = array_get(xs, i)
-        if negative:
-            value = 32767 - value + carry
-            carry = value >> 15
-            value = value & 32767
-        array_set(digits, i, value)
+            left = u32_i64(array_get(xs, i))
+        left = (left ^ flip_x) + carry_x
+        carry_x = i64_shr_u(left, i64(32))
+        right = i64(0)
+        if i < array_len(ys):
+            right = u32_i64(array_get(ys, i))
+        right = (right ^ flip_y) + carry_y
+        carry_y = i64_shr_u(right, i64(32))
+        if op == 0:
+            value = left & right
+        elif op == 1:
+            value = (left ^ right) ^ (left & right)
+        else:
+            value = left ^ right
+        value = ((value & i64(4294967295)) ^ flip) + carry
+        carry = i64_shr_u(value, i64(32))
+        array_set(digits, i, i64_i32(value))
         i += 1
-    return digits
+    return normal(negative, digits)
 
 
 def power(a: object, b: object) -> object:
@@ -354,26 +360,26 @@ def power(a: object, b: object) -> object:
     if array_len(x.digits) == 0:
         return 0
     # The factor of 2 in the base goes by a shift.
-    zeros = low_zeros(x.digits)
+    zeros = int_of_i64(low_zeros(x.digits))
     odd = odd_power(big_of(right_shift(x, zeros)), y)
     return left_shift(odd, multiply(y, zeros))
 
 
 def odd_power(x: BigInt, y: BigInt) -> Integer:
     """`x ** y` by squares, for an odd `x` and a `y` above 0."""
-    if array_len(x.digits) == 1 and array_get(x.digits, 0) == 1:
-        if x.negative and bit_at(y.digits, 0) == 1:
+    if is_one(x.digits):
+        if x.negative and bit_at(y.digits, 0):
             return -1
         return 1
-    if array_len(y.digits) > 2:
+    i = i64_int(bit_count(y.digits))
+    if i > 30:
         # The result has more than 2^30 bits, and the products would not end.
         raise MemoryError()
     result: Integer = 1
-    i = bit_count(y.digits)
     while i > 0:
         i -= 1
         result = multiply(result, result)
-        if bit_at(y.digits, i) == 1:
+        if bit_at(y.digits, i):
             result = multiply(result, x)
     return result
 
@@ -390,21 +396,20 @@ def power_mod(base: Integer, exp: Integer, mod: Integer) -> Integer:
     ):
         return small_power_mod(base, exp, mod)
     m = big_of(mod)
-    n = array_len(m.digits)
-    if n == 0:
+    if array_len(m.digits) == 0:
         raise ValueError("pow() 3rd argument cannot be 0")
-    if n == 1 and array_get(m.digits, 0) == 1:
+    if is_one(m.digits):
         return 0
     x = modulo(base, m)
     y = big_of(exp)
     if y.negative:
         x = inverse_mod(x, m)
     result = modulo(1, m)
-    i = bit_count(y.digits)
+    i = i64_int(bit_count(y.digits))
     while i > 0:
         i -= 1
         result = modulo(multiply(result, result), m)
-        if bit_at(y.digits, i) == 1:
+        if bit_at(y.digits, i):
             result = modulo(multiply(result, x), m)
     return result
 
@@ -457,7 +462,10 @@ def round_to(n: Integer, digits: Integer) -> Integer:
         return n
     # Below half of the power of 10, which has more than 3 bits for each of its zeros. CPython
     # computes the power.
-    if not isinstance(digits, int) or digits < -(bit_count(big_of(n).digits) // 3) - 1:
+    if (
+        not isinstance(digits, int)
+        or digits < -(i64_int(bit_count(big_of(n).digits)) // 3) - 1
+    ):
         return 0
     scale = left_shift(odd_power(big_of(5), big_of(-digits)), -digits)
     division = Division(n, scale, "")
@@ -499,24 +507,14 @@ def big_of(x: object) -> BigInt:
     if isinstance(x, BigInt):
         return x
     n = as_int(x)
-    # -1073741824 has no opposite, so the digits come from the number below 0.
-    rest = n
-    if n > 0:
-        rest = -n
-    count = 0
-    if rest <= -1073741824:
-        count = 3
-    elif rest <= -32768:
-        count = 2
-    elif rest < 0:
-        count = 1
-    digits: Array[int] = array_new(count)
-    i = 0
-    while i < count:
-        above = -(rest // -32768)
-        array_set(digits, i, above * 32768 - rest)
-        rest = above
-        i += 1
+    if n == 0:
+        none: Array[I32] = array_new(0)
+        return BigInt(False, none)
+    value = i64(n)
+    if n < 0:
+        value = negated(value)
+    digits: Array[I32] = array_new(1)
+    array_set(digits, 0, i64_i32(value))
     return BigInt(n < 0, digits)
 
 
@@ -527,43 +525,48 @@ def plain_int(x: object) -> Integer:
     return as_int(x)
 
 
-def normal(negative: bool, digits: Array[int]) -> Integer:
+def normal(negative: bool, digits: Array[I32]) -> Integer:
     """The `int` of the program with the sign and the `digits`, whose last ones may be 0."""
     n = array_len(digits)
-    while n > 0 and array_get(digits, n - 1) == 0:
+    while n > 0 and array_get(digits, n - 1) == i32(0):
         n -= 1
-    if n < 3 or (n == 3 and negative and is_least(digits)):
-        value = 0
-        while n > 0:
-            n -= 1
-            value = value * 32768 - array_get(digits, n)
+    if n == 0:
+        return 0
+    if n == 1:
+        value = u32_i64(array_get(digits, 0))
         if negative:
-            return value
-        return -value
-    return BigInt(negative, trimmed(digits))
+            value = negated(value)
+        if fits_in_int(value):
+            return i64_int(value)
+    if n < array_len(digits):
+        digits = resized(digits, n)
+    return BigInt(negative, digits)
+
+
+def fits_in_int(x: I64) -> bool:
+    """Returns `True` if `x` fits in 31 bits, `False` otherwise."""
+    # The sum has a bit above the lowest 31 for an `x` outside 31 bits.
+    return (x + i64(1073741824)) & i64(-2147483648) == i64(0)
 
 
 def int_of_i64(x: I64) -> Integer:
     """The `int` of the program that `x` is."""
-    # The sum has a bit above the lowest 31 for an `x` outside 31 bits.
-    if (x + i64(1073741824)) & i64(-2147483648) == i64(0):
+    if fits_in_int(x):
         return i64_int(x)
-    negative = i64_shr_u(x, i64(63)) == i64(1)
+    negative = x < i64(0)
     if negative:
+        # -2^63 is its own opposite, with the bits of 2^63.
         x = negated(x)
-    # A number of 64 bits has at most 5 digits, and -2^63 is its own opposite, with the bits of
-    # 2^63.
-    digits: Array[int] = array_new(5)
-    i = 0
-    while i < 5:
-        array_set(digits, i, i64_int(x & i64(32767)))
-        x = i64_shr_u(x, i64(15))
-        i += 1
-    return BigInt(negative, trimmed(digits))
+    high = i64_shr_u(x, i64(32))
+    digits: Array[I32] = array_new(1 if high == i64(0) else 2)
+    array_set(digits, 0, i64_i32(x))
+    if high != i64(0):
+        array_set(digits, 1, i64_i32(high))
+    return BigInt(negative, digits)
 
 
 def negated(x: I64) -> I64:
-    return (x ^ i64(-1)) + i64(1)
+    return i64(0) - x
 
 
 def method_hash(x: Integer) -> I64:
@@ -573,11 +576,7 @@ def method_hash(x: Integer) -> I64:
         return hash_of(x)
     if not fits(x, 63):
         return x.hash()
-    h = i64(0)
-    i = array_len(x.digits)
-    while i > 0:
-        i -= 1
-        h = (h << i64(15)) + i64(array_get(x.digits, i))
+    h = low(x.digits)
     if x.negative:
         return negated(h)
     return h
@@ -586,30 +585,25 @@ def method_hash(x: Integer) -> I64:
 def fits(n: BigInt, bits: int) -> bool:
     """Returns `True` if `n` fits in a number of C with a sign and `bits` bits more, `False`
     otherwise."""
-    count = bit_count(n.digits)
-    return count <= bits or (count == bits + 1 and n.negative and is_power(n.digits))
-
-
-def is_power(digits: Array[int]) -> bool:
-    """Returns `True` if the number of `digits` is a power of 2, `False` otherwise."""
-    last = array_len(digits) - 1
-    top = array_get(digits, last)
-    if top & (top - 1) != 0:
-        return False
-    for i in range(last):
-        if array_get(digits, i) != 0:
-            return False
-    return True
-
-
-def is_least(digits: Array[int]) -> bool:
-    """Returns `True` if the first three digits are the ones of 1073741824, whose opposite fits in
-    31 bits, `False` otherwise."""
-    return (
-        array_get(digits, 2) == 1
-        and array_get(digits, 1) == 0
-        and array_get(digits, 0) == 0
+    excess = bit_count(n.digits) - i64(bits)
+    return excess < i64(1) or (
+        excess == i64(1) and n.negative and low_zeros(n.digits) == i64(bits)
     )
+
+
+def is_one(digits: Array[I32]) -> bool:
+    return array_len(digits) == 1 and array_get(digits, 0) == i32(1)
+
+
+def low(digits: Array[I32]) -> I64:
+    """The number of the first two of `digits`, without a sign."""
+    n = array_len(digits)
+    if n == 0:
+        return i64(0)
+    value = u32_i64(array_get(digits, 0))
+    if n > 1:
+        value = value + (u32_i64(array_get(digits, 1)) << i64(32))
+    return value
 
 
 def add_signed(a: BigInt, b: BigInt, opposite: bool) -> Integer:
@@ -622,36 +616,46 @@ def add_signed(a: BigInt, b: BigInt, opposite: bool) -> Integer:
     return normal(negative, difference(b.digits, a.digits))
 
 
-def sum_digits(xs: Array[int], ys: Array[int]) -> Array[int]:
+def sum_digits(xs: Array[I32], ys: Array[I32]) -> Array[I32]:
     if array_len(xs) < array_len(ys):
         return sum_digits(ys, xs)
     n = array_len(xs)
-    digits: Array[int] = array_new(n + 1)
-    carry = 0
+    m = array_len(ys)
+    digits: Array[I32] = array_new(n + 1)
+    carry = i64(0)
     i = 0
     while i < n:
-        value = array_get(xs, i) + carry
-        if i < array_len(ys):
-            value += array_get(ys, i)
-        array_set(digits, i, value & 32767)
-        carry = value >> 15
+        value = u32_i64(array_get(xs, i)) + carry
+        if i < m:
+            value = value + u32_i64(array_get(ys, i))
+        array_set(digits, i, i64_i32(value))
+        carry = i64_shr_u(value, i64(32))
         i += 1
-    array_set(digits, n, carry)
+    array_set(digits, n, i64_i32(carry))
     return digits
 
 
-def difference(xs: Array[int], ys: Array[int]) -> Array[int]:
+def successor(xs: Array[I32]) -> Array[I32]:
+    """The digits of the number of `xs` plus 1."""
+    one: Array[I32] = array_new(1)
+    array_set(one, 0, i32(1))
+    return sum_digits(xs, one)
+
+
+def difference(xs: Array[I32], ys: Array[I32]) -> Array[I32]:
     """The digits of the number of `xs` minus the one of `ys`, which is not above it."""
     n = array_len(xs)
-    digits: Array[int] = array_new(n)
-    carry = 0
+    m = array_len(ys)
+    digits: Array[I32] = array_new(n)
+    # 0 or -1.
+    carry = i64(0)
     i = 0
     while i < n:
-        value = array_get(xs, i) + carry
-        if i < array_len(ys):
-            value -= array_get(ys, i)
-        array_set(digits, i, value & 32767)
-        carry = value >> 15
+        value = u32_i64(array_get(xs, i)) + carry
+        if i < m:
+            value = value - u32_i64(array_get(ys, i))
+        array_set(digits, i, i64_i32(value))
+        carry = value >> i64(32)
         i += 1
     return digits
 
@@ -663,8 +667,8 @@ class Division:
     a: BigInt
     b: BigInt
     # The ones of the division of the absolute values.
-    quotient_digits: Array[int]
-    rest_digits: Array[int]
+    quotient_digits: Array[I32]
+    rest_digits: Array[I32]
 
     def __init__(self, a: object, b: object, message: str) -> None:
         self.a = big_of(a)
@@ -683,9 +687,7 @@ class Division:
     def quotient(self) -> Integer:
         digits = self.quotient_digits
         if self.goes_down():
-            one: Array[int] = array_new(1)
-            array_set(one, 0, 1)
-            digits = sum_digits(digits, one)
+            digits = successor(digits)
         return normal(self.a.negative != self.b.negative, digits)
 
     def rest(self) -> Integer:
@@ -695,32 +697,28 @@ class Division:
         return normal(self.b.negative, digits)
 
 
-def is_zero(digits: Array[int]) -> bool:
+def is_zero(digits: Array[I32]) -> bool:
     i = array_len(digits)
     while i > 0:
         i -= 1
-        if array_get(digits, i) != 0:
+        if array_get(digits, i) != i32(0):
             return False
     return True
 
 
-def new_quotient(xs: Array[int], ys: Array[int]) -> Array[int]:
+def new_quotient(xs: Array[I32], ys: Array[I32]) -> Array[I32]:
     """An array for the digits of the quotient of `xs` by `ys`, of one digit at least."""
     n = array_len(xs) - array_len(ys) + 1
     return zeros(max(n, 1))
 
 
-def zeros(count: int) -> Array[int]:
-    """`count` digits of 0."""
-    digits: Array[int] = array_new(count)
-    i = 0
-    while i < count:
-        array_set(digits, i, 0)
-        i += 1
+def zeros(count: int) -> Array[I32]:
+    """`count` digits of 0, which is what a new array of `I32` holds."""
+    digits: Array[I32] = array_new(count)
     return digits
 
 
-def divide_into(quotient: Array[int], xs: Array[int], ys: Array[int]) -> Array[int]:
+def divide_into(quotient: Array[I32], xs: Array[I32], ys: Array[I32]) -> Array[I32]:
     """Puts the quotient of `xs` by `ys` into `quotient`, from `new_quotient`, and returns the
     rest. `ys` is not 0 and its last digit is not 0."""
     n = array_len(ys)
@@ -728,163 +726,149 @@ def divide_into(quotient: Array[int], xs: Array[int], ys: Array[int]) -> Array[i
     if m < n:
         return xs
     if n == 1:
-        rest: Array[int] = array_new(1)
-        array_set(rest, 0, divide_by_digit(quotient, xs, array_get(ys, 0)))
+        rest: Array[I32] = array_new(1)
+        last = divide_by_digit(quotient, xs, u32_i64(array_get(ys, 0)))
+        array_set(rest, 0, i64_i32(last))
         return rest
     # Algorithm D of Knuth, in section 4.3.1 of volume 2 of The Art of Computer Programming. The
-    # last digit of the divisor has to be 16384 or more, so that a guess is 2 above at most.
-    scale = 1
-    while array_get(ys, n - 1) * scale < 16384:
-        scale *= 2
-    u = times_digit(xs, scale)
-    v = times_digit(ys, scale)
+    # last digit of the divisor has to have its high bit, so that a guess is 2 above at most.
+    bits = i64_clz(u32_i64(array_get(ys, n - 1))) - i64(32)
+    u = shifted_left(xs, bits)
+    v = shifted_left(ys, bits)
+    v1 = u32_i64(array_get(v, n - 1))
+    v2 = u32_i64(array_get(v, n - 2))
+    inverted: Array[I32] = array_new(n)
+    i = 0
+    while i < n:
+        array_set(inverted, i, i64_i32(u32_i64(array_get(v, i)) ^ i64(-1)))
+        i += 1
     j = m - n
     while j >= 0:
-        q = guess(u, v, j + n, n)
-        if subtract_times(u, v, q, j, n):
-            q -= 1
+        top = u32_i64(array_get(u, j + n))
+        q = guess(u, top, j + n, v1, v2)
+        # `u - q * v` is `u + q * inverted + q - q * 2^(32 * n)`.
+        top = top + add_row(u, j, inverted, q, q) - q
+        array_set(u, j + n, i64_i32(top))
+        if top < i64(0):
+            q = q - i64(1)
             add_back(u, v, j, n)
-        array_set(quotient, j, q)
+        array_set(quotient, j, i64_i32(q))
         j -= 1
-    divide_by_digit(u, u, scale)
-    return resized(u, n)
+    return resized(shifted_right(u, bits), n)
 
 
-def guess(u: Array[int], v: Array[int], top: int, n: int) -> int:
-    """The digit of the quotient, or the one above it, by the three digits of `u` up to `top` and
-    the last two of the `n` digits of `v`."""
-    v1 = array_get(v, n - 1)
-    v2 = array_get(v, n - 2)
-    value = array_get(u, top) * 32768 + array_get(u, top - 1)
-    q = value // v1
+def guess(u: Array[I32], top: I64, at: int, v1: I64, v2: I64) -> I64:
+    """The digit of the quotient, or the one above it, by `top`, the digit of `u` at `at`, the two
+    digits before it, and the last two digits of the divisor, `v1` and `v2`."""
+    value = (top << i64(32)) + u32_i64(array_get(u, at - 1))
+    third = u32_i64(array_get(u, at - 2))
+    q = i64_div_u(value, v1)
     rest = value - q * v1
-    # `rest` below 32768 and `q` up to 32767 keep the two products in 31 bits.
-    while rest < 32768 and (
-        q >= 32768 or q * v2 > rest * 32768 + array_get(u, top - 2)
+    # `rest` and `q` below 2^32 keep the two products in 64 bits.
+    while rest < i64(4294967296) and (
+        i64(4294967295) < q or i64_lt_u((rest << i64(32)) + third, q * v2)
     ):
-        q -= 1
-        rest += v1
+        q = q - i64(1)
+        rest = rest + v1
     return q
 
 
-def subtract_times(u: Array[int], v: Array[int], q: int, j: int, n: int) -> bool:
-    """Takes `q` times the `n` digits of `v` from the digits of `u` from `j` on. Returns `True` if
-    the result is below 0, `False` otherwise."""
-    carry = 0
+def add_back(u: Array[I32], v: Array[I32], j: int, n: int) -> None:
+    """Adds the first `n` digits of `v` to the digits of `u` from `j` on, without the last
+    carry."""
+    carry = i64(0)
     i = 0
     while i < n:
-        value = array_get(u, i + j) - q * array_get(v, i) + carry
-        array_set(u, i + j, value & 32767)
-        carry = value >> 15
+        value = u32_i64(array_get(u, i + j)) + u32_i64(array_get(v, i)) + carry
+        array_set(u, i + j, i64_i32(value))
+        carry = i64_shr_u(value, i64(32))
         i += 1
-    value = array_get(u, j + n) + carry
-    array_set(u, j + n, value & 32767)
-    return value < 0
+    array_set(u, j + n, i64_i32(u32_i64(array_get(u, j + n)) + carry))
 
 
-def add_back(u: Array[int], v: Array[int], j: int, n: int) -> None:
-    """Adds the `n` digits of `v` to the digits of `u` from `j` on, without the last carry."""
-    carry = 0
-    i = 0
-    while i < n:
-        value = array_get(u, i + j) + array_get(v, i) + carry
-        array_set(u, i + j, value & 32767)
-        carry = value >> 15
-        i += 1
-    array_set(u, j + n, (array_get(u, j + n) + carry) & 32767)
-
-
-def times_digit(xs: Array[int], y: int) -> Array[int]:
-    """The product of `xs` and `y`, of up to 15 bits, with one digit more than `xs`."""
-    n = array_len(xs)
-    digits: Array[int] = array_new(n + 1)
-    carry = 0
-    i = 0
-    while i < n:
-        value = array_get(xs, i) * y + carry
-        array_set(digits, i, value & 32767)
-        carry = value >> 15
-        i += 1
-    array_set(digits, n, carry)
-    return digits
-
-
-def divide_by_digit(quotient: Array[int], xs: Array[int], y: int) -> int:
-    """Puts the quotient of `xs` by `y`, of up to 15 bits, into `quotient`, which may be `xs`, and
-    returns the rest."""
-    rest = 0
+def divide_by_digit(quotient: Array[I32], xs: Array[I32], y: I64) -> I64:
+    """Puts the quotient of `xs` by `y`, a digit, into `quotient`, and returns the rest."""
+    rest = i64(0)
     i = array_len(xs)
     while i > 0:
         i -= 1
-        value = rest * 32768 + array_get(xs, i)
-        q = value // y
-        array_set(quotient, i, q)
+        value = (rest << i64(32)) + u32_i64(array_get(xs, i))
+        q = i64_div_u(value, y)
+        array_set(quotient, i, i64_i32(q))
         rest = value - q * y
     return rest
 
 
-def bit_count(digits: Array[int]) -> int:
+def bit_count(digits: Array[I32]) -> I64:
     """The number of bits of the number of `digits`, whose last digit is not 0."""
     n = array_len(digits)
     if n == 0:
-        return 0
-    count = (n - 1) * 15
-    top = array_get(digits, n - 1)
-    while top > 0:
-        top = top >> 1
-        count += 1
-    return count
+        return i64(0)
+    return (i64(n + 1) << i64(5)) - i64_clz(u32_i64(array_get(digits, n - 1)))
 
 
-def bit_at(digits: Array[int], i: int) -> int:
-    return (array_get(digits, i // 15) >> (i % 15)) & 1
+def bit_at(digits: Array[I32], i: int) -> bool:
+    """Returns `True` if the bit `i` of the number of `digits` is 1, `False` otherwise."""
+    digit = u32_i64(array_get(digits, i // 32))
+    return i64_shr_u(digit, i64(i % 32)) & i64(1) != i64(0)
 
 
-def low_zeros(digits: Array[int]) -> int:
+def low_zeros(digits: Array[I32]) -> I64:
     """The number of bits of 0 below the first bit of 1 of the number of `digits`, which is not
     0."""
-    count = 0
-    while bit_at(digits, count) == 0:
-        count += 1
-    return count
+    i = 0
+    while array_get(digits, i) == i32(0):
+        i += 1
+    digit = u32_i64(array_get(digits, i))
+    # A number and its opposite have only the lowest bit of 1 in common.
+    return (i64(i) << i64(5)) + i64(63) - i64_clz(digit & negated(digit))
 
 
-def shift_digits(xs: Array[int], count: int, bits: int) -> Array[int]:
-    """`count` digits of 0 and the ones of `xs` times 2 to the `bits`, which is below 15. The last
-    one may be 0."""
-    scaled = times_digit(xs, 1 << bits)
-    if count == 0:
-        return scaled
-    n = array_len(scaled)
-    digits = zeros(count + n)
-    array_copy(digits, count, scaled, 0, n)
+def shifted_left(xs: Array[I32], count: I64) -> Array[I32]:
+    """The digits of the number of `xs` times 2 to the `count`, which is below 2^32. The last one
+    may be 0."""
+    zero_digits = i64_int(i64_shr_u(count, i64(5)))
+    bits = count & i64(31)
+    n = array_len(xs)
+    digits = zeros(zero_digits + n + 1)
+    carry = i64(0)
+    i = 0
+    at = zero_digits
+    while i < n:
+        value = (u32_i64(array_get(xs, i)) << bits) + carry
+        array_set(digits, at, i64_i32(value))
+        carry = i64_shr_u(value, i64(32))
+        i += 1
+        at += 1
+    array_set(digits, at, i64_i32(carry))
     return digits
 
 
-def trimmed(digits: Array[int]) -> Array[int]:
+def shifted_right(xs: Array[I32], count: I64) -> Array[I32]:
+    """The digits of the number of `xs` without its low `count` bits, which are fewer than the
+    ones of the digits. The last one may be 0."""
+    dropped = i64_int(i64_shr_u(count, i64(5)))
+    bits = count & i64(31)
+    n = array_len(xs) - dropped
+    digits: Array[I32] = array_new(n)
+    high = i64(0)
+    i = n
+    while i > 0:
+        i -= 1
+        value = (high << i64(32)) + u32_i64(array_get(xs, i + dropped))
+        array_set(digits, i, i64_i32(i64_shr_u(value, bits)))
+        high = value & i64(4294967295)
+    return digits
+
+
+def trimmed(digits: Array[I32]) -> Array[I32]:
     """`digits` without the last ones that are 0."""
     n = array_len(digits)
-    while n > 0 and array_get(digits, n - 1) == 0:
+    while n > 0 and array_get(digits, n - 1) == i32(0):
         n -= 1
     if n == array_len(digits):
         return digits
     return resized(digits, n)
-
-
-def low_float(digits: Array[int]) -> float:
-    """The `float` nearest to the number of the first four of `digits`, a tie to the even. Both
-    sides of the sum are exact, so it rounds once."""
-    n = array_len(digits)
-    n = min(n, 4)
-    high = 0
-    low = 0
-    while n > 2:
-        n -= 1
-        high = high * 32768 + array_get(digits, n)
-    while n > 0:
-        n -= 1
-        low = low * 32768 + array_get(digits, n)
-    return float(high) * 1073741824.0 + float(low)
 
 
 def float_of(x: Integer) -> float:
@@ -896,6 +880,8 @@ def float_of(x: Integer) -> float:
 
 def big_float(x: BigInt) -> float:
     """The `float` nearest to `x`, a tie to the even."""
+    if i64(1024) < bit_count(x.digits):
+        int_too_large()
     top, k = scaled(x.digits)
     value = times_power(top, k)
     if value > 1.7976931348623157e308:
@@ -905,20 +891,24 @@ def big_float(x: BigInt) -> float:
     return value
 
 
-def scaled(digits: Array[int]) -> tuple[float, int]:
+def scaled(digits: Array[I32]) -> tuple[float, int]:
     """The number of `digits` with the bits of a `float`, a tie to the even, as a `float` times 2 to
-    an `int`. The `float` goes from 2^54 to 2^55 when the `int` is not 0."""
-    bits = bit_count(digits)
-    if bits <= 60:
-        return low_float(digits), 0
-    # The first 55 bits, two more than a `float`. The last one is 1 when the bits after it are
-    # not all 0.
-    k = bits - 55
-    top = big_of(right_shift(BigInt(False, digits), k)).digits
-    last = array_get(top, 0)
-    if last % 2 == 0 and low_zeros(digits) < k:
-        array_set(top, 0, last + 1)
-    return low_float(top), k
+    an `int`. The `float` goes from 2^63 to 2^64 when the `int` is not 0."""
+    n = array_len(digits)
+    if n < 3:
+        return u64_float(low(digits)), 0
+    # The first 64 bits. The last one is 1 when the bits after them are not all 0.
+    last = u32_i64(array_get(digits, n - 1))
+    bits = i64_clz(last)
+    top = (
+        (last << bits)
+        + (u32_i64(array_get(digits, n - 2)) << (bits - i64(32)))
+        + i64_shr_u(u32_i64(array_get(digits, n - 3)), i64(64) - bits)
+    )
+    k = bit_count(digits) - i64(64)
+    if low_zeros(digits) < k:
+        top = top - (top & i64(1)) + i64(1)
+    return u64_float(top), i64_int(k)
 
 
 def int_too_large() -> NoReturn:
@@ -926,58 +916,55 @@ def int_too_large() -> NoReturn:
 
 
 def int_of_float(x: float) -> Integer:
-    """`int(x)`, which drops the fraction. Each step on `x` is a product by a power of 2 or drops
-    the digit at the top, so it is exact."""
-    if -1073741825.0 < x < 1073741824.0:
-        return int(x)
+    """`int(x)`, which drops the fraction."""
+    if -9223372036854775808.0 <= x < 9223372036854775808.0:
+        return int_of_i64(float_i64(x))
     if x != x:  # noqa: PLR0124 -- only NaN differs from itself, and math is not imported
         raise ValueError("cannot convert float NaN to integer")
     if x - x != 0.0:
         raise OverflowError("cannot convert float infinity to integer")
-    rest = abs(x)
-    count = 1
-    scale = 1.0
-    while rest / scale >= 32768.0:
-        scale *= 32768.0
+    # Each division by 2^32 is exact, and it stops from 2^31 to 2^63, where the bits of a `float`
+    # reach one digit more below the unit.
+    top = abs(x)
+    count = 0
+    while top >= 9223372036854775808.0:
+        top /= 4294967296.0
         count += 1
-    digits: Array[int] = array_new(count)
-    while count > 0:
-        count -= 1
-        digit = int(rest / scale)
-        array_set(digits, count, digit)
-        rest -= float(digit) * scale
-        scale /= 32768.0
-    return BigInt(x < 0.0, digits)
+    digits = zeros(count + 2)
+    high = float_i64(top)
+    below = float_i64((top - i64_float(high)) * 4294967296.0)
+    array_set(digits, count - 1, i64_i32(below))
+    array_set(digits, count, i64_i32(high))
+    array_set(digits, count + 1, i64_i32(i64_shr_u(high, i64(32))))
+    return normal(x < 0.0, digits)
 
 
-def divide_digits(xs: Array[int], ys: Array[int]) -> float:
+def divide_digits(xs: Array[I32], ys: Array[I32]) -> float:
     """The `float` nearest to the quotient of `xs` by `ys`, whose last digits are not 0."""
-    difference_of_bits = bit_count(xs) - bit_count(ys)
-    if difference_of_bits > 1024:
+    more_bits = bit_count(xs) - bit_count(ys)
+    if i64(1024) < more_bits:
         quotient_too_large()
     # The quotient by 2^k has 55 or 56 bits, two more than a `float`, and fewer below the least
     # normal `float`. The last one is 1 when the bits after it are not all 0.
     k = -1076
-    if difference_of_bits > -1021:
-        k = difference_of_bits - 55
+    if i64(-1021) < more_bits:
+        k = i64_int(more_bits) - 55
     if k > 0:
-        ys = trimmed(shift_digits(ys, k // 15, k % 15))
+        ys = trimmed(shifted_left(ys, i64(k)))
     else:
-        xs = trimmed(shift_digits(xs, -k // 15, -k % 15))
-    quotient = new_quotient(xs, ys)
-    rest = divide_into(quotient, xs, ys)
-    last = array_get(quotient, 0)
-    if last % 2 == 0 and not is_zero(rest):
-        last += 1
-        array_set(quotient, 0, last)
-    value = low_float(quotient)
-    if k == -1076 and value < 36028797018963968.0:
+        xs = trimmed(shifted_left(xs, i64(-k)))
+    digits = new_quotient(xs, ys)
+    rest = divide_into(digits, xs, ys)
+    quotient = low(digits)
+    if quotient & i64(1) == i64(0) and not is_zero(rest):
+        quotient = quotient + i64(1)
+    if k == -1076 and quotient < i64(36028797018963968):
         # The least `float` above 0 is 2^-1074, so the value has to be a multiple of 4.
-        array_set(quotient, 0, last - last % 4)
-        value = low_float(quotient)
-        if last % 8 == 3 or last % 8 >= 6:
-            value += 4.0
-    value = times_power(value, k)
+        last = i64_int(quotient & i64(7))
+        quotient = quotient - (quotient & i64(3))
+        if last == 3 or last >= 6:
+            quotient = quotient + i64(4)
+    value = times_power(i64_float(quotient), k)
     if value > 1.7976931348623157e308:
         quotient_too_large()
     return value
@@ -1005,30 +992,39 @@ def times_power(x: float, k: int) -> float:
 
 
 def text(a: BigInt) -> str:
-    """The `str` of `a`, by the digits of `a` in the base 10000."""
-    n = array_len(a.digits)
-    # 10^4300 is below 2^14285.
-    if (n - 1) * 15 >= 14285:
+    """The `str` of `a`, by the digits of `a` in the base 10^9."""
+    # 10^4300 has 14285 bits.
+    if i64(14285) < bit_count(a.digits):
         too_many_digits()
-    # 15 bits have fewer than 4.52 decimal digits.
-    parts: Array[int] = array_new(n * 113 // 100 + 1)
+    n = array_len(a.digits)
+    rests = resized(a.digits, n)
+    # Two parts of 9 decimal digits have 59 bits, and each pass gives two parts.
+    parts: Array[int] = array_new(n * 64 // 59 + 3)
     count = 0
-    i = n - 1
-    while i >= 0:
-        carry = array_get(a.digits, i)
-        i -= 1
-        j = 0
-        while j < count:
-            value = array_get(parts, j) * 32768 + carry
-            array_set(parts, j, value % 10000)
-            carry = value // 10000
-            j += 1
-        while carry > 0:
-            array_set(parts, count, carry % 10000)
-            carry = carry // 10000
-            count += 1
+    billion = i64(1000000000)
+    while n > 0:
+        # Two divisions in one pass, the second one of the quotient of the first.
+        first = i64(0)
+        second = i64(0)
+        i = n
+        while i > 0:
+            i -= 1
+            value = (first << i64(32)) + u32_i64(array_get(rests, i))
+            q = i64_div_u(value, billion)
+            first = value - q * billion
+            value = (second << i64(32)) + q
+            q = i64_div_u(value, billion)
+            second = value - q * billion
+            array_set(rests, i, i64_i32(q))
+        array_set(parts, count, i64_int(first))
+        array_set(parts, count + 1, i64_int(second))
+        count += 2
+        while n > 0 and array_get(rests, n - 1) == i32(0):
+            n -= 1
+    if array_get(parts, count - 1) == 0:
+        count -= 1
     top = str(array_get(parts, count - 1))
-    length = len(top) + (count - 1) * 4
+    length = len(top) + (count - 1) * 9
     if length > 4300:
         too_many_digits()
     start = 0
@@ -1042,9 +1038,10 @@ def text(a: BigInt) -> str:
     while j < count:
         part = array_get(parts, j)
         k = 0
-        while k < 4 and i >= start:
-            out[i] = 48 + part % 10
-            part = part // 10
+        while k < 9 and i >= start:
+            above = part // 10
+            out[i] = 48 + part - above * 10
+            part = above
             i -= 1
             k += 1
         j += 1

@@ -32,6 +32,7 @@ from __spython_prelude__.intrinsics import (
     as_str,
     code_point,
     hash_of,
+    i64,
     kind_of,
     number_by,
     type_name,
@@ -316,7 +317,7 @@ class Percent:
             self.ljust = True
             width = -max(width, -1073741823)
         self.wide = isinstance(n, BigInt) or n == -1073741824
-        if isinstance(n, BigInt) and bit_count(n.digits) > 63:
+        if isinstance(n, BigInt) and i64(63) < bit_count(n.digits):
             # The opposite of -2^63 is -2^63 itself in C, which pads nothing.
             width = 0
         self.width = width

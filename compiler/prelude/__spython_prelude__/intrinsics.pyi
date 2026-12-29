@@ -318,7 +318,8 @@ class Array[T]:
     prelude sets them."""
 
 def array_new[T](length: int) -> Array[T]:
-    """A new array of `length` items. The type of the target of the call gives `T`."""
+    """A new array of `length` items. The type of the target of the call gives `T`. An `I32` or an
+    `I64` of the array is 0 until the code writes it."""
 
 def array_len[T](a: Array[T]) -> int:
     """The number of items of `a`."""
