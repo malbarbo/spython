@@ -1894,14 +1894,19 @@ fn a_range_near_the_int_limit_gives_its_items() {
 }
 
 #[test]
-fn enumerate_from_the_int_limit_gives_its_first_item() {
+fn enumerate_takes_a_start_of_any_size() {
     same_as_cpython(
-        "enumerate_from_the_int_limit_gives_its_first_item",
+        "enumerate_takes_a_start_of_any_size",
         indoc! {"
             names: list[str] = ['a']
             for i, x in enumerate(names, 1073741823):
                 print(i, x)
             print(list(enumerate(['b', 'c'], 1073741822)))
+            for start in [1073741822, -1073741826, 2**63 - 2, 10**30, True]:
+                for i, x in enumerate(['b', 'c', 'd'], start=start):
+                    print(i, x)
+                it = enumerate(['b', 'c', 'd'], start)
+                print(next(it), next(it))
         "},
     );
 }

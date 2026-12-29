@@ -936,12 +936,13 @@ impl<'a> Lowering<'a, '_> {
             .ok_or_else(|| unsupported(call, "this call of enumerate"))?;
         let mut args = vec![IteratorArg::Iterable(iterable)];
         if let Some(start) = start {
-            args.push(IteratorArg::Value(self.int_operand(start)?));
+            let value = self.integer_value(self.expr(start)?, start)?;
+            args.push(IteratorArg::Value(self.uniform(value)));
         }
         let mut stmts = Vec::new();
         let mut args = self.iterator_args(&mut stmts, args)?;
         if start.is_none() {
-            args.push(Expr::Int(0));
+            args.push(self.uniform(Expr::Int(0)));
         }
         self.new_iterator(call, class, stmts, args)
     }

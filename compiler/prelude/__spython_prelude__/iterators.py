@@ -5,7 +5,9 @@ default calls `__next__`, which raises `StopIteration` past the last item."""
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable, NoReturn
 
+from __spython_prelude__.big import Integer
 from __spython_prelude__.format import default_repr
+from __spython_prelude__.integer import plus
 from __spython_prelude__.intrinsics import identity, same, stop_unsupported, unset
 from __spython_prelude__.operators import not_iterable
 
@@ -92,38 +94,34 @@ class StrRevIter(Iter[str]):
         return True, self.s[i]
 
 
-class Enumerate[T](Iter[tuple[int, T]]):
+class Enumerate[T](Iter[tuple[Integer, T]]):
     """The object of `enumerate`, which gives each item of `it` after its count."""
 
     it: Iter[T]
-    # The count of the last item. Once `counted` is `True`, the next item adds 1 to the count.
-    # The count after the last item may not fit in an `int`.
-    n: int
-    counted: bool
+    # The count of the next item.
+    n: Integer
 
-    def __init__(self, it: Iter[T], start: int) -> None:
+    def __init__(self, it: Iter[T], start: Integer) -> None:
         self.it = it
         self.n = start
-        self.counted = False
 
     def type_name(self) -> str:
         return "enumerate"
 
-    def next(self) -> tuple[bool, tuple[int, T]]:
+    def next(self) -> tuple[bool, tuple[Integer, T]]:
         found, x = self.it.next()
         if not found:
             return False, unset()
-        if self.counted:
-            self.n += 1
-        self.counted = True
-        return True, (self.n, x)
+        return True, (self.count(), x)
 
-    def __next__(self) -> tuple[int, T]:
+    def __next__(self) -> tuple[Integer, T]:
         x = self.it.__next__()
-        if self.counted:
-            self.n += 1
-        self.counted = True
-        return self.n, x
+        return self.count(), x
+
+    def count(self) -> Integer:
+        n = self.n
+        self.n = plus(n, 1)
+        return n
 
 
 def next_item[T](it: Iter[T]) -> T:
