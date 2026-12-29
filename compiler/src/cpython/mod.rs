@@ -137,10 +137,6 @@ pub(crate) const FMA_INVALID: Message = Message::new(Class::ValueError, "invalid
 pub(crate) const FMA_OVERFLOW: Message = Message::new(Class::OverflowError, "overflow in fma");
 pub(crate) const NEGATIVE_TOLERANCE: Message =
     Message::new(Class::ValueError, "tolerances must be non-negative");
-pub(crate) const NEGATIVE_N: Message =
-    Message::new(Class::ValueError, "n must be a non-negative integer");
-pub(crate) const NEGATIVE_K: Message =
-    Message::new(Class::ValueError, "k must be a non-negative integer");
 pub(crate) const ROUNDED_TOO_LARGE: Message =
     Message::new(Class::OverflowError, "rounded value too large to represent");
 /// The `OverflowError` of `errno` `ERANGE`, with the `strerror` of glibc.

@@ -159,8 +159,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("match_sequence", Unsupported, "this statement"),
     ("match_str", Unsupported, "this statement"),
     ("match_union_class", Unsupported, "this statement"),
-    // An OverflowError, where CPython has no limit.
-    ("math_fact_big", Differs, ""),
     ("math_function_value", Unsupported, "this name of math"),
     (
         "method_value_default",

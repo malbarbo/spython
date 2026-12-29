@@ -1059,33 +1059,12 @@ pub(crate) enum Expr {
         i: Box<Expr>,
         site: Site,
     },
-    /// `math.gcd` of any number of `int`s. A result that does not fit in an
-    /// `int` stops the program at the site.
-    IntGcd {
-        args: Vec<Expr>,
-        site: Site,
-    },
-    /// `math.lcm` of any number of `int`s. A result that does not fit in an
-    /// `int` stops the program at the site.
-    IntLcm {
-        args: Vec<Expr>,
-        site: Site,
-    },
     /// `a * b % m` of three `int`s, with an `m` that is not 0. The product
     /// does not leave 64 bits, and the rest fits in 31 bits.
     MulMod {
         a: Box<Expr>,
         b: Box<Expr>,
         m: Box<Expr>,
-    },
-    /// `math.comb(n, k)` or `math.perm(n, k)` of two `int`s, by `choice`.
-    /// A negative `int` raises `ValueError` at the site, and a result that
-    /// does not fit in an `int` stops the program there.
-    IntChoose {
-        choice: Choice,
-        n: Box<Expr>,
-        k: Box<Expr>,
-        site: Site,
     },
     /// `math.isclose(a, b)` of two `float`s, as a `bool`, with the
     /// tolerances that the call gives in the order of the call. A negative
@@ -1638,22 +1617,6 @@ impl FloatFunc2 {
     }
 }
 
-/// The ways of `math.comb` and `math.perm` to choose `k` of `n` things.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Choice {
-    Comb,
-    Perm,
-}
-
-impl Choice {
-    pub fn name(self) -> &'static str {
-        match self {
-            Choice::Comb => "comb",
-            Choice::Perm => "perm",
-        }
-    }
-}
-
 /// A tolerance of `math.isclose`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tolerance {
@@ -2094,9 +2057,6 @@ impl Expr {
             | Expr::BoolAsInt(_)
             | Expr::Arith { .. }
             | Expr::IntAbs { .. }
-            | Expr::IntGcd { .. }
-            | Expr::IntLcm { .. }
-            | Expr::IntChoose { .. }
             | Expr::MulMod { .. }
             | Expr::FloatAsInt(_)
             | Expr::CodePoint { .. }
@@ -2525,9 +2485,6 @@ impl Expr {
             | Expr::Ldexp {
                 x: left, i: right, ..
             }
-            | Expr::IntChoose {
-                n: left, k: right, ..
-            }
             | Expr::FloatRoundDigits {
                 operand: left,
                 digits: right,
@@ -2584,8 +2541,6 @@ impl Expr {
             Expr::Call { args: values, .. }
             | Expr::New { fields: values, .. }
             | Expr::Array { items: values, .. }
-            | Expr::IntGcd { args: values, .. }
-            | Expr::IntLcm { args: values, .. }
             | Expr::Join { parts: values, .. } => {
                 for value in values {
                     v.expr(value);

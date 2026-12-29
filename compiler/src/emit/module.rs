@@ -1012,7 +1012,6 @@ impl<'a> Ins<'a> {
         i64_extend_i32_s();
         i64_extend_i32_u();
         i64_ge_u();
-        i64_gt_s();
         i64_gt_u();
         i64_lt_s();
         i64_lt_u();

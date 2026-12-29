@@ -10,7 +10,7 @@ use super::prelude_class::PreludeClass;
 use super::shapes::expr_shape;
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{Choice, DivOp, Expr, FloatFunc2, MathFunc, MathFunc2, Rep, Site, Stmt, Tolerance};
+use crate::ir::{DivOp, Expr, FloatFunc2, MathFunc, MathFunc2, Rep, Site, Stmt, Tolerance};
 
 impl<'a> Lowering<'a, '_> {
     /// The value of `member`, a constant of `math`, through `imported`.
@@ -48,20 +48,7 @@ impl<'a> Lowering<'a, '_> {
                 y: Box::new(self.math_float(y)?),
                 site: self.site(call.range()),
             },
-            ("gcd", args, []) => Expr::IntGcd {
-                args: args
-                    .iter()
-                    .map(|arg| self.math_int(arg))
-                    .collect::<Result<_, _>>()?,
-                site: self.site(call.range()),
-            },
-            ("lcm", args, []) => Expr::IntLcm {
-                args: args
-                    .iter()
-                    .map(|arg| self.math_int(arg))
-                    .collect::<Result<_, _>>()?,
-                site: self.site(call.range()),
-            },
+            ("gcd" | "lcm", args, []) => self.math_fold(call, member, args)?,
             // CPython converts `rel_tol` before `abs_tol` in any order of the
             // call.
             ("isclose", [a, b], keywords) => {
@@ -112,24 +99,18 @@ impl<'a> Lowering<'a, '_> {
             ("prod", [arg], keywords) => self.prod(call, arg, keywords)?,
             ("sumprod", [p, q], []) => self.sumprod(call, p, q)?,
             ("dist", [p, q], []) => self.dist(call, p, q)?,
-            ("isqrt", [n], []) => {
+            ("isqrt" | "factorial", [n], []) => {
                 let args = vec![self.math_int(n)?];
                 self.prelude_call(call, ("math", member), args)?
             }
-            ("comb" | "perm", [n, k], []) => Expr::IntChoose {
-                choice: if member == "comb" {
-                    Choice::Comb
-                } else {
-                    Choice::Perm
-                },
-                n: Box::new(self.math_int(n)?),
-                k: Box::new(self.math_int(k)?),
-                site: self.site(call.range()),
-            },
             // CPython takes `perm(n)` to `factorial(n)`, with its errors.
-            ("factorial" | "perm", [n], []) => {
+            ("perm", [n] | [n, ast::Expr::NoneLiteral(_)], []) => {
                 let args = vec![self.math_int(n)?];
                 self.prelude_call(call, ("math", "factorial"), args)?
+            }
+            ("comb" | "perm", [n, k], []) => {
+                let args = vec![self.math_int(n)?, self.math_int(k)?];
+                self.prelude_call(call, ("math", member), args)?
             }
             // CPython takes the logarithm of `x` before it converts `base`.
             ("log", [x, base], []) => self.held_math(call, &[x, base], |stmts| {
@@ -155,6 +136,23 @@ impl<'a> Lowering<'a, '_> {
             _ => return Err(unsupported(call, "this call of a function of math")),
         };
         self.after_known_read(read, value)
+    }
+
+    /// `math.gcd(*args)` or `math.lcm(*args)` by `member`, whose function in
+    /// the prelude takes two `int`s, the result so far and the next one.
+    fn math_fold(
+        &self,
+        call: &ast::ExprCall,
+        member: &str,
+        args: &[ast::Expr],
+    ) -> Result<Expr, Error> {
+        // The `gcd` of 0 and a number, and the `lcm` of 1 and a number, is
+        // the number without its sign.
+        let start = Expr::Int(if member == "gcd" { 0 } else { 1 });
+        args.iter().try_fold(start, |result, arg| {
+            let args = vec![result, self.math_int(arg)?];
+            self.prelude_call(call, ("math", member), args)
+        })
     }
 
     /// What `lower` gives for `call`, a call of a function of `math`, after
@@ -375,8 +373,8 @@ impl<'a> Lowering<'a, '_> {
     fn math_int(&self, arg: &ast::Expr) -> Result<Expr, Error> {
         let operand = self.expr(arg)?;
         match operand.rep() {
-            Rep::Int | Rep::Integer | Rep::Bool | Rep::Uniform => self.int_value(operand, arg),
-            rep if self.indexes(rep) => self.int_value(operand, arg),
+            Rep::Int | Rep::Integer | Rep::Bool | Rep::Uniform => self.integer_value(operand, arg),
+            rep if self.indexes(rep) => self.integer_value(operand, arg),
             Rep::Float
             | Rep::Str
             | Rep::None

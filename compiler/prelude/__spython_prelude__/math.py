@@ -1,8 +1,19 @@
 """The functions of `math` that need no instruction of their own."""
 
-from __spython_prelude__.big import BigInt, stop_big
-from __spython_prelude__.intrinsics import Number, fma, sqrt, type_name
+from __spython_prelude__.big import BigInt, Integer, absolute, left_shift, stop_big
+from __spython_prelude__.int import bit_length
+from __spython_prelude__.integer import (
+    below,
+    minus,
+    plus,
+    quotient,
+    rest,
+    same_int,
+    times,
+)
+from __spython_prelude__.intrinsics import Number, as_int, fma, sqrt, type_name
 from __spython_prelude__.iterators import Iter
+from __spython_prelude__.sizes import is_long
 
 
 def isnan(x: float) -> bool:
@@ -27,32 +38,111 @@ def radians(x: float) -> float:
     return x * 0.017453292519943295
 
 
-def isqrt(n: int) -> int:
-    if n < 0:
+def isqrt(n: Integer) -> Integer:
+    if below(n, 0):
         raise ValueError("isqrt() argument must be nonnegative")
-    if n == 0:
-        return 0
-    # The method of Newton, which goes down to the root from a value that
-    # is not below it.
-    x = n // 2 + 1
-    y = (x + n // x) // 2
-    while y < x:
+    if isinstance(n, int):
+        # A `float` holds `n` and tells its root apart from the next whole number.
+        return int(sqrt(float(n)))
+    # The method of Newton, which goes down to the root from a value that is not below it.
+    x = left_shift(1, (bit_length(n) + 1) // 2)
+    y = quotient(plus(x, quotient(n, x)), 2)
+    while below(y, x):
         x = y
-        y = (x + n // x) // 2
+        y = quotient(plus(x, quotient(n, x)), 2)
     return x
 
 
-def factorial(n: int) -> int:
-    if n < 0:
+def gcd(a: Integer, b: Integer) -> Integer:
+    """The greatest divisor of `a` and `b`, by the algorithm of Euclid."""
+    while isinstance(a, BigInt) or isinstance(b, BigInt):
+        if same_int(b, 0):
+            return absolute(a)
+        r = rest(a, b)
+        a = b
+        b = r
+    return absolute(small_gcd(as_int(a), as_int(b)))
+
+
+def small_gcd(a: int, b: int) -> int:
+    """`gcd` of two small `int`s, or its opposite."""
+    while b != 0:
+        r = a % b
+        a = b
+        b = r
+    return a
+
+
+def lcm(a: Integer, b: Integer) -> Integer:
+    """The least number that `a` and `b` divide."""
+    if same_int(a, 0) or same_int(b, 0):
+        return 0
+    return absolute(times(quotient(a, gcd(a, b)), b))
+
+
+def factorial(n: Integer) -> Integer:
+    if below(n, 0):
         raise ValueError("factorial() not defined for negative values")
-    # CPython raises this error for an `n` above `2^63 - 1`. The greatest
-    # factorial that fits in an `int` of spython is `12!`.
-    if n > 12:
-        raise OverflowError("factorial() argument should not exceed 12")
-    result = 1
-    while n > 1:
-        result = result * n
-        n = n - 1
+    if not is_long(n):
+        raise OverflowError(
+            "factorial() argument should not exceed 9223372036854775807"
+        )
+    return falling(n, small_count(n))
+
+
+def perm(n: Integer, k: Integer) -> Integer:
+    check_natural(n, k)
+    if below(n, k):
+        return 0
+    if not is_long(k):
+        raise OverflowError("k must not exceed 9223372036854775807")
+    return falling(n, small_count(k))
+
+
+def comb(n: Integer, k: Integer) -> Integer:
+    check_natural(n, k)
+    other = minus(n, k)
+    if below(other, 0):
+        return 0
+    if below(other, k):
+        k = other
+    if not is_long(k):
+        raise OverflowError("min(n - k, k) must not exceed 9223372036854775807")
+    count = small_count(k)
+    result: Integer = 1
+    i = 0
+    while i < count:
+        # `comb(n, i + 1)`, so the division has no rest.
+        result = quotient(times(result, minus(n, i)), i + 1)
+        i += 1
+    return result
+
+
+def check_natural(n: Integer, k: Integer) -> None:
+    if below(n, 0):
+        raise ValueError("n must be a non-negative integer")
+    if below(k, 0):
+        raise ValueError("k must be a non-negative integer")
+
+
+def small_count(k: Integer) -> int:
+    """`k`, a count of factors. The product of 2^30 factors or more does not fit in the memory."""
+    if isinstance(k, int):
+        return k
+    raise MemoryError()
+
+
+def falling(n: Integer, k: int) -> Integer:
+    """The product of the `k` numbers from `n` down, by the products of two halves, so that the
+    large products are few."""
+    if k > 8:
+        half = k // 2
+        return times(falling(n, half), falling(minus(n, half), k - half))
+    result: Integer = 1
+    i = 0
+    while i < k:
+        result = times(result, minus(n, i))
+        i += 1
     return result
 
 

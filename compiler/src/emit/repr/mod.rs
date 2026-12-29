@@ -22,10 +22,9 @@ use super::runtime::exc::{Exceptions, Raisable, SystemExit, Try};
 use super::runtime::host::{Capture, Host};
 use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_OUT_OF_RANGE};
 use crate::ir::{
-    ArithOp, ArrayId, ArrayType, BitOp, Capture as CaptureOf, Case, Choice, ClassId, CmpOp,
-    CodePointSet, DivOp, FieldId, FloatFunc2, FloatOp, FuncId, FuncType, FuncTypeId, Identity,
-    IntegerOp, Literal, MEMBER_VALUE, MathFunc, MathFunc2, Raising, Rep, SiteFrame, UserClass,
-    ValueKind,
+    ArithOp, ArrayId, ArrayType, BitOp, Capture as CaptureOf, Case, ClassId, CmpOp, CodePointSet,
+    DivOp, FieldId, FloatFunc2, FloatOp, FuncId, FuncType, FuncTypeId, Identity, IntegerOp,
+    Literal, MEMBER_VALUE, MathFunc, MathFunc2, Raising, Rep, SiteFrame, UserClass, ValueKind,
 };
 use array::ArrayRepr;
 use dynamic::{add_is_one_of, get_field};
@@ -1142,50 +1141,10 @@ impl Reprs {
         self.int.abs(f);
     }
 
-    /// Pushes the `gcd` of no `int`, which [`Reprs::gcd_step`] takes with
-    /// one `int` more, and [`Reprs::gcd_end`] gives as an `int`.
-    pub fn gcd_start(&self, f: &mut FuncState) {
-        self.int.gcd_start(f);
-    }
-
-    /// Pops a `gcd` and an `int`, and pushes the `gcd` of both.
-    pub fn gcd_step(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        self.int.gcd_step(m, f);
-    }
-
-    /// Pops a `gcd` and pushes it as an `int`, which stops the program when
-    /// it does not fit.
-    pub fn gcd_end(&self, f: &mut FuncState) {
-        self.int.gcd_end(f);
-    }
-
-    /// Pushes the `lcm` of no `int`, before the steps of `math.lcm`.
-    pub fn lcm_start(&self, f: &mut FuncState) {
-        self.int.lcm_start(f);
-    }
-
-    /// Pops an `lcm` and an `int` and pushes the `lcm` of both.
-    pub fn lcm_step(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        self.int.lcm_step(m, f);
-    }
-
-    /// Pops an `lcm` and pushes it as an `int`, which stops the program when
-    /// it does not fit.
-    pub fn lcm_end(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        self.int.lcm_end(m, f, &mut self.str, &self.exc);
-    }
-
     /// Pops `a`, `b` and `m`, three `int`s with an `m` that is not 0, and
     /// pushes `a * b % m`.
     pub fn int_mul_mod(&self, f: &mut FuncState) {
         self.int.mul_mod(f);
-    }
-
-    /// Pops `n` and `k` and pushes `math.comb(n, k)` or `math.perm(n, k)`,
-    /// by `choice`, or raises the error of a negative `int` or of a result
-    /// that does not fit.
-    pub fn choose(&mut self, m: &mut ModuleState, f: &mut FuncState, choice: Choice) {
-        self.int.choose(m, f, &mut self.str, &self.exc, choice);
     }
 
     /// Pops an `int` and pushes it as a `float`.

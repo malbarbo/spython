@@ -1649,3 +1649,63 @@ fn percent_takes_an_int_of_any_size() {
         ),
     );
 }
+
+/// The functions of `math` on `int`s, around the limits of 31 and of 64
+/// bits.
+#[test]
+fn the_int_functions_of_math_take_an_int_of_any_size() {
+    same_as_cpython(
+        "the_int_functions_of_math_take_an_int_of_any_size",
+        indoc! {"
+            import math
+            from enum import IntEnum
+
+            class N(IntEnum):
+                A = 6
+
+            class I:
+                def __index__(self) -> int:
+                    print('index')
+                    return 2**80
+
+            def show(name: str, a: int, b: int) -> None:
+                try:
+                    if name == 'comb':
+                        print(name, a, b, math.comb(a, b))
+                    elif name == 'perm':
+                        print(name, a, b, math.perm(a, b))
+                    elif name == 'isqrt':
+                        print(name, a, math.isqrt(a))
+                    else:
+                        print(name, a, math.factorial(a))
+                except (ValueError, OverflowError) as error:
+                    print(name, type(error).__name__, error)
+
+            edges = [0, 1, 6, 2**15, 46341, 2**30 - 1, 2**30, 2**63 - 1, 2**64, 10**30, 10**400, 3**700]
+            edges += [-n for n in edges]
+            for a in edges:
+                for b in edges:
+                    print(math.gcd(a, b), math.lcm(a, b))
+                for d in [-1, 0, 1]:
+                    show('isqrt', a + d, 0)
+                    show('isqrt', a * a + d, 0)
+                for k in [-(2**70), -1, 0, 1, 2, 3, 9, 40]:
+                    show('comb', a, k)
+                    show('perm', a, k)
+                    show('comb', a, a - k)
+            for n in [*range(-1, 30), 500, -(2**80), 2**63, 2**80]:
+                show('factorial', n, 0)
+            for k in range(35):
+                show('comb', 34, k)
+                show('perm', 34, k)
+            for k in [2**63, 2**80, 2**80 + 1, 2**79, 2**63 + 1, 2**80 - 2]:
+                show('comb', 2**80, k)
+                if k == 2**63 or k >= 2**80:
+                    show('perm', 2**80, k)
+            print(math.gcd(), math.gcd(-(2**70)), math.gcd(2**70, 6 * 2**60, I()), math.gcd(True, N.A))
+            print(math.lcm(), math.lcm(-(2**70)), math.lcm(2**70, 6, I()), math.lcm(True, N.A))
+            print(math.isqrt(I()), math.factorial(N.A), math.perm(40), math.comb(I(), N.A))
+            print(math.gcd(-1073741824, 0), math.lcm(65536, 65535, 65533, 7))
+        "},
+    );
+}

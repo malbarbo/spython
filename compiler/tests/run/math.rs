@@ -3,7 +3,7 @@
 use indoc::{formatdoc, indoc};
 
 use super::{
-    path, run, same_as_cpython, stops_at_the_int_limit, stops_with_limit, succeeds_as_cpython,
+    same_as_cpython, stops_at_the_int_limit, succeeds_as_cpython,
     unsupported,
 };
 
@@ -228,23 +228,6 @@ fn gcd_follows_python() {
     );
 }
 
-/// The `gcd` of the least `int` and 0 is one past the greatest `int`.
-#[test]
-fn gcd_that_does_not_fit_stops_the_program() {
-    stops_at_the_int_limit(
-        "gcd_that_does_not_fit_stops_the_program",
-        indoc! {"
-            import math
-
-            print(math.gcd(-1073741824, 0))
-        "},
-        "",
-        3,
-        "    print(math.gcd(-1073741824, 0))\n          ~~~~~~~~^^^^^^^^^^^^^^^^\n",
-        "1073741824",
-    );
-}
-
 #[test]
 fn factorial_follows_python() {
     same_as_cpython(
@@ -268,41 +251,6 @@ fn factorial_of_a_negative_int_raises_value_error() {
             print(math.factorial(-1))
         "},
     );
-}
-
-/// `13!` is the least factorial that does not fit in an `int`. CPython
-/// takes `perm(n)` to `factorial(n)`.
-#[test]
-fn factorial_that_does_not_fit_raises_overflow_error() {
-    for (func, n) in [
-        ("factorial", "13"),
-        ("factorial", "1073741823"),
-        ("perm", "13"),
-    ] {
-        let name = format!("{func}_of_{n}_raises_overflow_error");
-        let output = run(
-            &name,
-            &formatdoc! {"
-                import math
-
-                print(math.{func}({n}))
-            "},
-        );
-        let tildes = "~".repeat(func.len() + 5);
-        let carets = "^".repeat(n.len() + 2);
-        assert_eq!(
-            String::from_utf8_lossy(&output.stderr),
-            format!(
-                "Traceback (most recent call last):\n  \
-                 File \"{}\", line 3, in <module>\n    \
-                 print(math.{func}({n}))\n          {tildes}{carets}\n\
-                 OverflowError: factorial() argument should not exceed 12\n",
-                path(&name, "py").display(),
-            ),
-            "stderr"
-        );
-        assert_eq!(output.status.code(), Some(1), "exit code");
-    }
 }
 
 #[test]
@@ -866,37 +814,6 @@ fn lcm_follows_python() {
 }
 
 #[test]
-fn lcm_that_does_not_fit_stops_the_program() {
-    for (case, args) in [
-        ("two", "32768, 32769"),
-        ("four", "65536, 65535, 65533, 7"),
-        ("the_least_int", "-1073741824, 1"),
-    ] {
-        let name = format!("lcm_of_{case}_stops_the_program");
-        let output = run(
-            &name,
-            &formatdoc! {"
-                import math
-
-                print(math.lcm({args}))
-            "},
-        );
-        let carets = "^".repeat(args.len() + 2);
-        stops_with_limit(
-            &output,
-            "",
-            &format!(
-                "Traceback (most recent call last):\n  \
-                 File \"{}\", line 3, in <module>\n    \
-                 print(math.lcm({args}))\n          ~~~~~~~~{carets}\n",
-                path(&name, "py").display()
-            ),
-            "the result of lcm does not fit in an int, which goes from -1073741824 to 1073741823",
-        );
-    }
-}
-
-#[test]
 fn comb_and_perm_follow_python() {
     same_as_cpython(
         "comb_and_perm_follow_python",
@@ -940,40 +857,6 @@ fn comb_and_perm_raise_as_in_python() {
 
                 print({call})
             "},
-        );
-    }
-}
-
-#[test]
-fn comb_and_perm_that_do_not_fit_stop_the_program() {
-    for (case, func, args) in [
-        ("comb_of_33", "comb", "33, 16"),
-        ("comb_of_the_greatest_int", "comb", "1073741823, 2"),
-        ("perm_of_13", "perm", "13, 12"),
-        ("perm_of_32769", "perm", "32769, 2"),
-    ] {
-        let name = format!("{case}_stops_the_program");
-        let output = run(
-            &name,
-            &formatdoc! {"
-                import math
-
-                print(math.{func}({args}))
-            "},
-        );
-        let carets = "^".repeat(args.len() + 2);
-        stops_with_limit(
-            &output,
-            "",
-            &format!(
-                "Traceback (most recent call last):\n  \
-                 File \"{}\", line 3, in <module>\n    \
-                 print(math.{func}({args}))\n          ~~~~~~~~~{carets}\n",
-                path(&name, "py").display()
-            ),
-            &format!(
-                "the result of {func} does not fit in an int, which goes from -1073741824 to 1073741823"
-            ),
         );
     }
 }

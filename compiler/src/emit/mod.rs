@@ -2080,32 +2080,11 @@ impl<'a> Emitter<'a> {
                 self.expr(f, i);
                 self.at(f, *site, |e, f| e.reprs.ldexp(&mut e.m, f));
             }
-            Expr::IntGcd { args, site } => {
-                self.reprs.gcd_start(f);
-                for arg in args {
-                    self.expr(f, arg);
-                    self.reprs.gcd_step(&mut self.m, f);
-                }
-                self.at(f, *site, |e, f| e.reprs.gcd_end(f));
-            }
-            Expr::IntLcm { args, site } => {
-                self.reprs.lcm_start(f);
-                for arg in args {
-                    self.expr(f, arg);
-                    self.reprs.lcm_step(&mut self.m, f);
-                }
-                self.at(f, *site, |e, f| e.reprs.lcm_end(&mut e.m, f));
-            }
             Expr::MulMod { a, b, m } => {
                 self.expr(f, a);
                 self.expr(f, b);
                 self.expr(f, m);
                 self.reprs.int_mul_mod(f);
-            }
-            Expr::IntChoose { choice, n, k, site } => {
-                self.expr(f, n);
-                self.expr(f, k);
-                self.at(f, *site, |e, f| e.reprs.choose(&mut e.m, f, *choice));
             }
             Expr::IsClose {
                 a,

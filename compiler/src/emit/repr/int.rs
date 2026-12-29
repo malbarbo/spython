@@ -1,16 +1,12 @@
 //! The representations of `int`.
 
-use std::collections::BTreeMap;
-
 use wasm_encoder::{BlockType, ConstExpr, ValType};
 
 use super::str::StrRepr;
-use crate::cpython::{
-    Class, DIVISION_BY_ZERO, MODULO_BY_ZERO, Message, NEGATIVE_K, NEGATIVE_N, NEGATIVE_SHIFT,
-};
+use crate::cpython::{Class, DIVISION_BY_ZERO, MODULO_BY_ZERO, Message, NEGATIVE_SHIFT};
 use crate::emit::module::{FuncIdx, FuncState, Ins, ModuleState};
 use crate::emit::runtime::exc::Exceptions;
-use crate::ir::{ArithOp, BitOp, Choice, CmpOp, INT_MAX, INT_MIN};
+use crate::ir::{ArithOp, BitOp, CmpOp, INT_MAX, INT_MIN};
 
 pub(super) enum IntRepr {
     /// An `i32` that holds 31 bits. A result outside 31 bits raises an
@@ -26,23 +22,6 @@ pub(super) enum IntRepr {
         /// `(func (param i64) (result i32))`, which raises an error when
         /// the value does not fit in 31 bits.
         check: FuncIdx,
-        /// `(func (param i64 i32) (result i64))` for a step of `math.gcd`,
-        /// which the module gets at the first use. The `gcd` of the least
-        /// `int` and 0 does not fit in 31 bits, so it is an `i64` until the
-        /// last step.
-        gcd: Option<FuncIdx>,
-        /// `(func (param i64 i32) (result i64))` for a step of `math.lcm`,
-        /// which the module gets at the first use. An `lcm` that does not
-        /// fit in 31 bits stays above `INT_MAX`, but not at its value, so
-        /// that it fits in an `i64`.
-        lcm: Option<FuncIdx>,
-        /// `(func (param i64) (result i32))` for the end of `math.lcm`.
-        lcm_end: Option<FuncIdx>,
-        /// `(func (param i32 i32) (result i32))` for `math.comb` and
-        /// `math.perm`, which the module gets at the first use.
-        chooses: BTreeMap<Choice, FuncIdx>,
-        /// `(func (param i32 i32) (result i32))` for `**`, which the module
-        /// gets at the first use.
         /// `(func (param i32 i32) (result i32))` for `<<` and `>>`, which
         /// the module gets at the first use.
         lshift: Option<FuncIdx>,
@@ -67,10 +46,6 @@ impl IntRepr {
             floor_div: add_floor_div(m, str, exc, check),
             modulo: add_modulo(m, str, exc),
             check,
-            gcd: None,
-            lcm: None,
-            lcm_end: None,
-            chooses: BTreeMap::new(),
             lshift: None,
             rshift: None,
         }
@@ -280,82 +255,6 @@ impl IntRepr {
         }
     }
 
-    pub fn gcd_start(&self, f: &mut FuncState) {
-        match self {
-            IntRepr::I31 { .. } => {
-                f.ins().i64_const(0);
-            }
-        }
-    }
-
-    pub fn gcd_step(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        match self {
-            IntRepr::I31 { gcd, .. } => {
-                let func = *gcd.get_or_insert_with(|| add_gcd(m));
-                f.ins().call(func);
-            }
-        }
-    }
-
-    pub fn gcd_end(&self, f: &mut FuncState) {
-        match self {
-            IntRepr::I31 { check, .. } => {
-                f.ins().call(*check);
-            }
-        }
-    }
-
-    pub fn lcm_start(&self, f: &mut FuncState) {
-        match self {
-            IntRepr::I31 { .. } => {
-                f.ins().i64_const(1);
-            }
-        }
-    }
-
-    pub fn lcm_step(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        match self {
-            IntRepr::I31 { gcd, lcm, .. } => {
-                let gcd = *gcd.get_or_insert_with(|| add_gcd(m));
-                let func = *lcm.get_or_insert_with(|| add_lcm(m, gcd));
-                f.ins().call(func);
-            }
-        }
-    }
-
-    pub fn lcm_end(
-        &mut self,
-        m: &mut ModuleState,
-        f: &mut FuncState,
-        str: &mut StrRepr,
-        exc: &Exceptions,
-    ) {
-        match self {
-            IntRepr::I31 { lcm_end, .. } => {
-                let func = *lcm_end.get_or_insert_with(|| add_lcm_end(m, str, exc));
-                f.ins().call(func);
-            }
-        }
-    }
-
-    pub fn choose(
-        &mut self,
-        m: &mut ModuleState,
-        f: &mut FuncState,
-        str: &mut StrRepr,
-        exc: &Exceptions,
-        choice: Choice,
-    ) {
-        match self {
-            IntRepr::I31 { chooses, .. } => {
-                let func = *chooses
-                    .entry(choice)
-                    .or_insert_with(|| add_choose(m, str, exc, choice));
-                f.ins().call(func);
-            }
-        }
-    }
-
     /// Pops two `int`s and pushes the `bool` of `op`.
     pub fn compare(&self, f: &mut FuncState, op: CmpOp) {
         match self {
@@ -500,90 +399,6 @@ fn add_modulo(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions) -> FuncI
     m.add_func(ty, f.finish())
 }
 
-/// The function of a step of `math.gcd`, which takes the `gcd` so far, a
-/// number at least 0, and an `int`, and gives the `gcd` of both by the
-/// algorithm of Euclid.
-fn add_gcd(m: &mut ModuleState) -> FuncIdx {
-    let ty = m.func_type(&[ValType::I64, ValType::I32], &[ValType::I64]);
-    let mut f = FuncState::new(2);
-    let (a, x) = (f.param(0), f.param(1));
-    let (b, t) = (f.local(ValType::I64), f.local(ValType::I64));
-    f.ins()
-        .local_get(x)
-        .i64_extend_i32_s()
-        .local_tee(b)
-        .i64_const(0)
-        .i64_lt_s();
-    f.if_(BlockType::Empty);
-    f.ins().i64_const(0).local_get(b).i64_sub().local_set(b);
-    f.end();
-    let done = f.block(BlockType::Empty);
-    let again = f.loop_(BlockType::Empty);
-    f.ins().local_get(b).i64_eqz();
-    f.br_if(done);
-    f.ins()
-        .local_get(a)
-        .local_get(b)
-        .i64_rem_u()
-        .local_set(t)
-        .local_get(b)
-        .local_set(a)
-        .local_get(t)
-        .local_set(b);
-    f.br(again);
-    f.end();
-    f.end();
-    f.ins().local_get(a);
-    m.add_func(ty, f.finish())
-}
-
-/// The function of a step of `math.lcm`, which takes the `lcm` so far, a
-/// number from 0 to `INT_MAX + 1`, and an `int`, and gives the `lcm` of
-/// both. A result above `INT_MAX + 1` becomes `INT_MAX + 1`, which keeps the
-/// product of the next step within an `i64`. Any result above `INT_MAX`
-/// stops the program at the end, unless a later 0 makes the `lcm` 0.
-fn add_lcm(m: &mut ModuleState, gcd: FuncIdx) -> FuncIdx {
-    let ty = m.func_type(&[ValType::I64, ValType::I32], &[ValType::I64]);
-    let mut f = FuncState::new(2);
-    let (a, x) = (f.param(0), f.param(1));
-    let (b, r) = (f.local(ValType::I64), f.local(ValType::I64));
-    f.ins()
-        .local_get(x)
-        .i64_extend_i32_s()
-        .local_tee(b)
-        .i64_const(0)
-        .i64_lt_s();
-    f.if_(BlockType::Empty);
-    f.ins().i64_const(0).local_get(b).i64_sub().local_set(b);
-    f.end();
-    f.ins()
-        .local_get(a)
-        .i64_eqz()
-        .local_get(b)
-        .i64_eqz()
-        .i32_or();
-    f.if_(BlockType::Empty);
-    f.ins().i64_const(0).return_();
-    f.end();
-    f.ins()
-        .local_get(a)
-        .local_get(a)
-        .local_get(x)
-        .call(gcd)
-        .i64_div_u()
-        .local_get(b)
-        .i64_mul()
-        .local_set(r);
-    f.ins()
-        .i64_const(INT_MAX + 1)
-        .local_get(r)
-        .local_get(r)
-        .i64_const(INT_MAX + 1)
-        .i64_gt_u()
-        .select();
-    m.add_func(ty, f.finish())
-}
-
 /// Pops an `i64` and pushes two, of which the first is below the second,
 /// without sign, when the one popped is in the range of an `int`.
 pub(super) fn against_the_range(ins: &mut Ins) {
@@ -596,82 +411,6 @@ pub(super) fn against_the_range(ins: &mut Ins) {
 /// `int`.
 fn does_not_fit() -> String {
     format!(" does not fit in an int, which goes from {INT_MIN} to {INT_MAX}")
-}
-
-/// The text of the error of a result of `func` that does not fit in an
-/// `int`. The text does not give the result, which may not fit in an `i64`.
-fn too_large(func: &str) -> String {
-    format!("the result of {func}{}", does_not_fit())
-}
-
-/// The function of `math.comb(n, k)` or `math.perm(n, k)`, which raises as
-/// `math_comb_impl` and `math_perm_impl` of CPython do. With `k <= n`, the
-/// result is the product of the `k` steps `r * (n - i)`, divided by `i + 1`
-/// for `comb`, with `i` from 0. Each step keeps `r` exact. `perm` grows at
-/// each step, and so does `comb` with `k` at most `n / 2`, so a step whose
-/// `r` does not fit stops the program.
-fn add_choose(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions, choice: Choice) -> FuncIdx {
-    let ty = m.func_type(&[ValType::I32, ValType::I32], &[ValType::I32]);
-    let mut f = FuncState::new(2);
-    let (n, k) = (f.param(0), f.param(1));
-    let (i, r) = (f.local(ValType::I32), f.local(ValType::I64));
-    for (arg, message) in [(n, NEGATIVE_N), (k, NEGATIVE_K)] {
-        f.ins().local_get(arg).i32_const(0).i32_lt_s();
-        f.if_(BlockType::Empty);
-        exc.raise(m, str, &mut f, &message);
-        f.end();
-    }
-    f.ins().local_get(k).local_get(n).i32_gt_s();
-    f.if_(BlockType::Empty);
-    f.ins().i32_const(0).return_();
-    f.end();
-    if choice == Choice::Comb {
-        // `comb(n, k)` is `comb(n, n - k)`.
-        f.ins()
-            .local_get(n)
-            .local_get(k)
-            .i32_sub()
-            .local_get(k)
-            .local_get(n)
-            .local_get(k)
-            .i32_sub()
-            .local_get(k)
-            .i32_lt_s()
-            .select()
-            .local_set(k);
-    }
-    f.ins().i64_const(1).local_set(r);
-    let done = f.block(BlockType::Empty);
-    let again = f.loop_(BlockType::Empty);
-    f.ins().local_get(i).local_get(k).i32_ge_s();
-    f.br_if(done);
-    f.ins()
-        .local_get(r)
-        .local_get(n)
-        .local_get(i)
-        .i32_sub()
-        .i64_extend_i32_s()
-        .i64_mul()
-        .local_set(r);
-    f.ins().local_get(i).i32_const(1).i32_add().local_set(i);
-    if choice == Choice::Comb {
-        f.ins()
-            .local_get(r)
-            .local_get(i)
-            .i64_extend_i32_s()
-            .i64_div_u()
-            .local_set(r);
-    }
-    f.ins().local_get(r).i64_const(INT_MAX).i64_gt_s();
-    f.if_(BlockType::Empty);
-    let text = too_large(choice.name());
-    exc.raise(m, str, &mut f, &Message::new(Class::Limit, &text));
-    f.end();
-    f.br(again);
-    f.end();
-    f.end();
-    f.ins().local_get(r).i32_wrap_i64();
-    m.add_func(ty, f.finish())
 }
 
 /// Raises `ValueError` when the count of a shift, the second parameter,
@@ -713,7 +452,7 @@ fn add_lshift(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions) -> FuncI
         m,
         str,
         &mut f,
-        &Message::new(Class::Limit, &too_large("<<")),
+        &Message::new(Class::Limit, &format!("the result of <<{}", does_not_fit())),
     );
     f.end();
     f.ins().local_get(v).i32_wrap_i64();
@@ -737,21 +476,6 @@ fn add_rshift(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions) -> FuncI
         .i32_lt_u()
         .select()
         .i32_shr_s();
-    m.add_func(ty, f.finish())
-}
-
-/// The function of the end of `math.lcm`, which gives the `lcm` as an
-/// `int`, or stops the program when it is above `INT_MAX`.
-fn add_lcm_end(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions) -> FuncIdx {
-    let ty = m.func_type(&[ValType::I64], &[ValType::I32]);
-    let mut f = FuncState::new(1);
-    let v = f.param(0);
-    f.ins().local_get(v).i64_const(INT_MAX).i64_gt_u();
-    f.if_(BlockType::Empty);
-    let text = too_large("lcm");
-    exc.raise(m, str, &mut f, &Message::new(Class::Limit, &text));
-    f.end();
-    f.ins().local_get(v).i32_wrap_i64();
     m.add_func(ty, f.finish())
 }
 
