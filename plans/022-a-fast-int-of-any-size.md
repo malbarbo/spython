@@ -1,6 +1,7 @@
 # Plan: a fast int of any size
 
-Status: reviewed. Two subagents reviewed it on 2026-12-29.
+Status: in progress, from f74dbf07. The user approved it on 2026-12-29, with
+Karatsuba. Two subagents reviewed it on the same day.
 
 One read the representation and the steps against the compiler. It found that
 the empty array needs nothing new, that limits of `**`, `<<`, the text and the
