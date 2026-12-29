@@ -4,6 +4,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
 use super::build::read;
+use super::number::before_integer;
 use super::prelude_class::PreludeClass;
 use super::shapes::{ClassId as CheckerClass, expr_shape};
 use super::structural::{Kind, Method, Structure};
@@ -61,8 +62,8 @@ impl<'a> Lowering<'a, '_> {
             return Err(self.unsupported_type(&*sub.value, "a subscript of this type"));
         };
         let bounds = match self.is_prelude_class(class, PreludeClass::Range) {
-            true => self.integer_slice_bounds(slice)?,
-            false => self.list_slice_bounds(slice)?,
+            true => self.slice_bounds(slice, "range")?,
+            false => self.slice_bounds(slice, "slices")?,
         };
         let args = std::iter::once(value).chain(bounds).collect();
         self.prelude_call_at(sub, (module, name), args, self.site(sub.range()))
@@ -80,7 +81,7 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         let site = self.site(sub.range());
         if let ast::Expr::Slice(slice) = &*sub.slice {
-            let mut bounds = self.integer_slice_bounds(slice)?;
+            let mut bounds = self.slice_bounds(slice, "range")?;
             bounds.resize_with(3, || Expr::None);
             let bounds = bounds
                 .into_iter()
@@ -99,29 +100,14 @@ impl<'a> Lowering<'a, '_> {
         self.narrowed_place(expr, item, "the item", sub.range())
     }
 
-    /// The bounds of `slice`, a slice of a list, with the step when the
-    /// slice has one. A bound that the slice leaves out, or that is `None`,
-    /// goes to the prelude as `None`.
-    fn list_slice_bounds(&self, slice: &ast::ExprSlice) -> Result<Vec<Expr>, Error> {
-        self.slice_bounds(slice, "slices", &|value, part| self.int_value(value, part))
-    }
-
-    /// [`Self::list_slice_bounds`] of a slice of a `range`, whose bounds may
-    /// have any size.
-    fn integer_slice_bounds(&self, slice: &ast::ExprSlice) -> Result<Vec<Expr>, Error> {
-        self.slice_bounds(slice, "range", &|value, part| {
-            self.integer_value(value, part).map(|int| self.uniform(int))
-        })
-    }
-
-    /// The bounds of `slice`, each as the `int` that `int` gives, with the
-    /// test of the step by the function `step_of` of `module`.
-    fn slice_bounds(
-        &self,
-        slice: &ast::ExprSlice,
-        module: &str,
-        int_of: &dyn Fn(Expr, &ast::Expr) -> Result<Expr, Error>,
-    ) -> Result<Vec<Expr>, Error> {
+    /// The bounds of `slice`, each an `int` of any size, with the step when
+    /// the slice has one. A bound that the slice leaves out, or that is
+    /// `None`, goes to the prelude as `None`. The function `step_of` of
+    /// `module` tests the step.
+    fn slice_bounds(&self, slice: &ast::ExprSlice, module: &str) -> Result<Vec<Expr>, Error> {
+        let int_of = |value, part: &ast::Expr| {
+            (self.integer_value(value, part)).map(|int| self.uniform(before_integer(int)))
+        };
         let parts = match &slice.step {
             Some(_) => vec![&slice.lower, &slice.upper, &slice.step],
             None => vec![&slice.lower, &slice.upper],
@@ -234,13 +220,14 @@ impl<'a> Lowering<'a, '_> {
             // `None` stands for a bound that the slice leaves out.
             let bound = |bound: &Option<Box<ast::Expr>>| match bound.as_deref() {
                 None | Some(ast::Expr::NoneLiteral(_)) => Ok(None),
-                Some(bound) => self.int_operand(bound).map(Box::new).map(Some),
+                Some(bound) => {
+                    let value = self.small_value(self.expr(bound)?, bound, "bound")?;
+                    Ok(Some(Box::new(value)))
+                }
             };
             if slice.step.is_some() {
-                let args = (self.list_slice_bounds(slice)?.into_iter())
-                    .map(|part| self.uniform(part))
-                    .collect::<Vec<_>>();
-                let args = std::iter::once(value).chain(args).collect();
+                let bounds = self.slice_bounds(slice, "slices")?;
+                let args = std::iter::once(value).chain(bounds).collect();
                 return self.prelude_call(sub, ("str", "slice_step"), args);
             }
             return Ok(Expr::Slice {
@@ -318,7 +305,7 @@ impl<'a> Lowering<'a, '_> {
                 None => "del_slice",
             };
             let args = std::iter::once(object)
-                .chain(self.list_slice_bounds(slice)?)
+                .chain(self.slice_bounds(slice, "slices")?)
                 .collect();
             return self
                 .prelude_call(target, ("list", name), args)
@@ -430,7 +417,7 @@ impl<'a> Lowering<'a, '_> {
         };
         let args = [items, container]
             .into_iter()
-            .chain(self.list_slice_bounds(slice)?)
+            .chain(self.slice_bounds(slice, "slices")?)
             .collect();
         self.prelude_call(target, ("list", name), args)
             .map(Stmt::Expr)
@@ -505,7 +492,7 @@ impl<'a> Lowering<'a, '_> {
         let container = self.hold(&mut stmts, container);
         // A bound of `None` stays a constant, which no variable holds.
         let bounds: Vec<Option<(Place, Rep)>> = self
-            .list_slice_bounds(slice)?
+            .slice_bounds(slice, "slices")?
             .into_iter()
             .map(|bound| match bound {
                 Expr::None => None,

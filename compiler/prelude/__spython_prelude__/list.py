@@ -2,6 +2,7 @@
 program, and the functions that the compiler calls for the operators of a `list`."""
 
 from __spython_prelude__.arrays import resized, reverse_items
+from __spython_prelude__.big import Integer
 from __spython_prelude__.intrinsics import (
     Array,
     Comparable,
@@ -18,6 +19,7 @@ from __spython_prelude__.intrinsics import (
     unset,
 )
 from __spython_prelude__.iterators import Iter
+from __spython_prelude__.sizes import bound
 from __spython_prelude__.slices import (
     slice_end,
     slice_start,
@@ -200,7 +202,9 @@ class List[T]:
             self.append(x)
             found, x = it.next()
 
-    def index(self, x: T, start: int | None = None, stop: int | None = None) -> int:
+    def index(
+        self, x: T, start: Integer | None = None, stop: Integer | None = None
+    ) -> int:
         """The index of the first item equal to `x`, between `start` and `stop`, which go from the
         end when they are negative."""
         i = find_item(self, x, start, stop)
@@ -215,7 +219,9 @@ class List[T]:
         """`x in self`, for an `x` outside the type of the items, which a `Sequence` gives."""
         return find_item(self, x, None, None) >= 0
 
-    def index_object(self, x: object, start: int | None, stop: int | None) -> int:
+    def index_object(
+        self, x: object, start: Integer | None, stop: Integer | None
+    ) -> int:
         """`index`, for an `x` outside the type of the items, which a `Sequence` gives."""
         i = find_item(self, x, start, stop)
         if i < 0:
@@ -265,14 +271,18 @@ def concat_into[T, U](zs: List[T | U], xs: List[T], ys: List[U]) -> None:
     zs.length = n + m
 
 
-def find_item[T, U](xs: List[T], x: U, start: int | None, stop: int | None) -> int:
+def find_item[T, U](
+    xs: List[T], x: U, start: Integer | None, stop: Integer | None
+) -> int:
     """The index of the first item of `xs` equal to `x`, from `start` up to `stop`, which go from
     the end when they are negative, or -1. The comparison has the item on the left. One that
     shortens `xs` ends the search sooner, and the search goes on over the items that one puts in
     `xs`, so a `stop` after the end stays there."""
     n = xs.length
     i = slice_start(start, n)
-    last = 1073741823 if stop is None else stop + n if stop < 0 else stop
+    last = 1073741823 if stop is None else bound(stop)
+    if last < 0:
+        last += n
     while i < last and i < xs.length:
         y = array_get(xs.items, i)
         if same(y, x) or y == x:
@@ -293,7 +303,7 @@ def count_item[T, U](xs: List[T], x: U) -> int:
     return n
 
 
-def slice_of[T](xs: List[T], start: int | None, stop: int | None) -> List[T]:
+def slice_of[T](xs: List[T], start: Integer | None, stop: Integer | None) -> List[T]:
     """`xs[start:stop]`, a new list with the items of `xs` from `start` up to `stop`."""
     n = xs.length
     first = slice_start(start, n)
@@ -307,7 +317,7 @@ def slice_of[T](xs: List[T], start: int | None, stop: int | None) -> List[T]:
 
 
 def slice_step[T](
-    xs: List[T], start: int | None, stop: int | None, step: int | None
+    xs: List[T], start: Integer | None, stop: Integer | None, step: Integer | None
 ) -> List[T]:
     """`xs[start:stop:step]`, with the bounds that CPython adjusts to the step."""
     n = xs.length
@@ -355,7 +365,9 @@ def repeat_items[T](items: Array[T], m: int, count: int) -> None:
         done += k
 
 
-def set_slice[T](ys: List[T], xs: List[T], start: int | None, stop: int | None) -> None:
+def set_slice[T](
+    ys: List[T], xs: List[T], start: Integer | None, stop: Integer | None
+) -> None:
     """`xs[start:stop] = ys`, which puts the items of `ys` in place of the items of the slice.
     `xs[start:stop] = xs` takes a copy of the items first, as in CPython."""
     n = xs.length
@@ -374,7 +386,11 @@ def set_slice[T](ys: List[T], xs: List[T], start: int | None, stop: int | None) 
 
 
 def set_slice_step[T](
-    ys: List[T], xs: List[T], start: int | None, stop: int | None, step: int | None
+    ys: List[T],
+    xs: List[T],
+    start: Integer | None,
+    stop: Integer | None,
+    step: Integer | None,
 ) -> None:
     """`xs[start:stop:step] = ys`, which needs as many items in `ys` as in the slice, unless the
     step is 1."""
@@ -398,7 +414,7 @@ def set_slice_step[T](
         array_set(xs.items, first + i * k, array_get(src, i))
 
 
-def del_slice[T](xs: List[T], start: int | None, stop: int | None) -> None:
+def del_slice[T](xs: List[T], start: Integer | None, stop: Integer | None) -> None:
     """`del xs[start:stop]`, which moves the items after the slice to its place."""
     n = xs.length
     lo = min(slice_start(start, n), n)
@@ -410,7 +426,7 @@ def del_slice[T](xs: List[T], start: int | None, stop: int | None) -> None:
 
 
 def del_slice_step[T](
-    xs: List[T], start: int | None, stop: int | None, step: int | None
+    xs: List[T], start: Integer | None, stop: Integer | None, step: Integer | None
 ) -> None:
     """`del xs[start:stop:step]`, which moves the items between the removed ones to the left,
     as `list_ass_subscript` does."""

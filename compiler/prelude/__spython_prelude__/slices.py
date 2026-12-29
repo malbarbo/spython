@@ -1,30 +1,35 @@
 """The bounds of a slice of a `str` or of a list, as CPython adjusts them."""
 
+from __spython_prelude__.big import Integer
+from __spython_prelude__.sizes import bound as small_bound
 
-def slice_start(start: int | None, n: int) -> int:
+
+def slice_start(start: Integer | None, n: int) -> int:
     """The first index of a slice of a sequence of length `n`, as CPython adjusts it."""
     if start is None:
         return 0
-    if start < 0:
-        return max(start + n, 0)
-    return start
+    i = small_bound(start)
+    if i < 0:
+        return max(i + n, 0)
+    return i
 
 
-def slice_end(end: int | None, n: int) -> int:
+def slice_end(end: Integer | None, n: int) -> int:
     """The index after the last of a slice of a sequence of length `n`, as CPython adjusts it."""
-    if end is None or end > n:
+    if end is None:
         return n
-    if end < 0:
-        return max(end + n, 0)
-    return end
+    i = small_bound(end)
+    if i < 0:
+        return max(i + n, 0)
+    return min(i, n)
 
 
-def step_bound(bound: int | None, n: int, negative: bool, missing: int) -> int:
+def step_bound(bound: Integer | None, n: int, negative: bool, missing: int) -> int:
     """A bound of a slice with a step of the sign that `negative` says, in a sequence of length
     `n`."""
     if bound is None:
         return missing
-    i = bound
+    i = small_bound(bound)
     if i < 0:
         i += n
         if i < 0:
@@ -38,21 +43,22 @@ def step_bound(bound: int | None, n: int, negative: bool, missing: int) -> int:
     return i
 
 
-def step_of(step: int | None) -> int:
+def step_of(step: Integer | None) -> int:
     """The step of a slice, 1 when it is missing."""
     if step is None:
         return 1
-    if step == 0:
+    k = small_bound(step)
+    if k == 0:
         raise ValueError("slice step cannot be zero")
-    return step
+    return k
 
 
-def step_start(start: int | None, n: int, k: int) -> int:
+def step_start(start: Integer | None, n: int, k: int) -> int:
     """The first index of a slice with the step `k` of a sequence of length `n`."""
     return step_bound(start, n, k < 0, n - 1 if k < 0 else 0)
 
 
-def step_count(first: int, stop: int | None, n: int, k: int) -> int:
+def step_count(first: int, stop: Integer | None, n: int, k: int) -> int:
     """The number of items of a slice with the step `k` of a sequence of length `n`, from the
     index `first`."""
     if k < 0:

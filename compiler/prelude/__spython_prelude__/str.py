@@ -5,6 +5,7 @@ of its own, and the result is a plain `str`. `partition` and `rpartition` give `
 their tuple, as CPython does.
 """
 
+from __spython_prelude__.big import Integer
 from __spython_prelude__.intrinsics import (
     StrBuilder,
     builder_done,
@@ -154,7 +155,9 @@ def lower(s: str) -> str:
     return builder_done(b)
 
 
-def find(s: str, sub: str, start: int | None = None, end: int | None = None) -> int:
+def find(
+    s: str, sub: str, start: Integer | None = None, end: Integer | None = None
+) -> int:
     n = len(s)
     first = slice_start(start, n)
     last = slice_end(end, n) - len(sub)
@@ -166,7 +169,9 @@ def find(s: str, sub: str, start: int | None = None, end: int | None = None) -> 
     return -1
 
 
-def rfind(s: str, sub: str, start: int | None = None, end: int | None = None) -> int:
+def rfind(
+    s: str, sub: str, start: Integer | None = None, end: Integer | None = None
+) -> int:
     n = len(s)
     first = slice_start(start, n)
     i = slice_end(end, n) - len(sub)
@@ -177,21 +182,27 @@ def rfind(s: str, sub: str, start: int | None = None, end: int | None = None) ->
     return -1
 
 
-def index(s: str, sub: str, start: int | None = None, end: int | None = None) -> int:
+def index(
+    s: str, sub: str, start: Integer | None = None, end: Integer | None = None
+) -> int:
     i = find(s, sub, start, end)
     if i < 0:
         raise ValueError("substring not found")
     return i
 
 
-def rindex(s: str, sub: str, start: int | None = None, end: int | None = None) -> int:
+def rindex(
+    s: str, sub: str, start: Integer | None = None, end: Integer | None = None
+) -> int:
     i = rfind(s, sub, start, end)
     if i < 0:
         raise ValueError("substring not found")
     return i
 
 
-def count(s: str, sub: str, start: int | None = None, end: int | None = None) -> int:
+def count(
+    s: str, sub: str, start: Integer | None = None, end: Integer | None = None
+) -> int:
     n = len(s)
     first = slice_start(start, n)
     last = slice_end(end, n)
@@ -214,8 +225,8 @@ def count(s: str, sub: str, start: int | None = None, end: int | None = None) ->
 def startswith(
     s: str,
     prefix: str | tuple[str, ...],
-    start: int | None = None,
-    end: int | None = None,
+    start: Integer | None = None,
+    end: Integer | None = None,
 ) -> bool:
     """Returns `True` if `s[start:end]` starts with `prefix`, or with an item of `prefix` when it
     is a tuple, `False` otherwise."""
@@ -233,8 +244,8 @@ def startswith(
 def endswith(
     s: str,
     suffix: str | tuple[str, ...],
-    start: int | None = None,
-    end: int | None = None,
+    start: Integer | None = None,
+    end: Integer | None = None,
 ) -> bool:
     """Returns `True` if `s[start:end]` ends with `suffix`, or with an item of `suffix` when it is
     a tuple, `False` otherwise."""
@@ -876,7 +887,9 @@ def is_in(sub: str, s: str) -> bool:
     return find(s, sub, None, None) >= 0
 
 
-def slice_step(s: str, start: int | None, stop: int | None, step: int | None) -> str:
+def slice_step(
+    s: str, start: Integer | None, stop: Integer | None, step: Integer | None
+) -> str:
     """`s[start:stop:step]`, with the bounds that CPython adjusts to the step."""
     n = len(s)
     k = step_of(step)

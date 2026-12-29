@@ -3,6 +3,7 @@ a `tuple[T, ...]` of the program, and the functions that the compiler calls for 
 such a tuple. A tuple of a fixed length is a class that the compiler makes."""
 
 from __spython_prelude__.arrays import resized
+from __spython_prelude__.big import Integer
 from __spython_prelude__.intrinsics import (
     I64,
     Array,
@@ -116,7 +117,9 @@ class Tuple[T]:
             return "(...)"
         return during_repr(self, items_repr(self))
 
-    def index(self, x: T, start: int | None = None, stop: int | None = None) -> int:
+    def index(
+        self, x: T, start: Integer | None = None, stop: Integer | None = None
+    ) -> int:
         """The index of the first item equal to `x`, between `start` and `stop`, which go from the
         end when they are negative."""
         n = array_len(self.items)
@@ -132,7 +135,9 @@ class Tuple[T]:
         """`x in self`, for an `x` outside the type of the items, which a `Sequence` gives."""
         return find_item(self, x, 0, array_len(self.items)) >= 0
 
-    def index_object(self, x: object, start: int | None, stop: int | None) -> int:
+    def index_object(
+        self, x: object, start: Integer | None, stop: Integer | None
+    ) -> int:
         """`index`, for an `x` outside the type of the items, which a `Sequence` gives."""
         n = array_len(self.items)
         i = find_item(self, x, slice_start(start, n), slice_end(stop, n))
@@ -189,7 +194,7 @@ def count_item[T, U](xs: Tuple[T], x: U) -> int:
     return n
 
 
-def slice_of[T](xs: Tuple[T], start: int | None, stop: int | None) -> Tuple[T]:
+def slice_of[T](xs: Tuple[T], start: Integer | None, stop: Integer | None) -> Tuple[T]:
     """`xs[start:stop]`, a new tuple with the items of `xs` from `start` up to `stop`."""
     n = array_len(xs.items)
     first = slice_start(start, n)
@@ -202,7 +207,7 @@ def slice_of[T](xs: Tuple[T], start: int | None, stop: int | None) -> Tuple[T]:
 
 
 def slice_step[T](
-    xs: Tuple[T], start: int | None, stop: int | None, step: int | None
+    xs: Tuple[T], start: Integer | None, stop: Integer | None, step: Integer | None
 ) -> Tuple[T]:
     """`xs[start:stop:step]`, with the bounds that CPython adjusts to the step."""
     n = array_len(xs.items)

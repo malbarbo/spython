@@ -56,5 +56,12 @@ def index_by(n: Integer, x: object) -> int:
     return index(n)
 
 
+def bound(n: Integer) -> int:
+    """`n`, a bound of a slice, which has no error."""
+    if isinstance(n, BigInt):
+        return near(n)
+    return as_int(n)
+
+
 def index_error(name: str) -> NoReturn:
     raise IndexError("cannot fit '" + name + "' into an index-sized integer")

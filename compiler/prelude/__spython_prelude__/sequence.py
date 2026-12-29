@@ -6,6 +6,7 @@ it without the comparison. The classes of the prelude have such methods of their
 
 from collections.abc import Sequence
 
+from __spython_prelude__.big import Integer
 from __spython_prelude__.intrinsics import same, type_name
 from __spython_prelude__.slices import slice_end, slice_start
 from __spython_prelude__.str import count as str_count, index as str_index, is_in
@@ -29,7 +30,7 @@ def count_object(xs: Sequence[object], x: object) -> int:
 
 
 def index_object(
-    xs: Sequence[object], x: object, start: int | None, stop: int | None
+    xs: Sequence[object], x: object, start: Integer | None, stop: Integer | None
 ) -> int:
     """`index` of a tuple, the index of the first item of `xs` equal to `x` between `start` and
     `stop`, which go from the end when they are negative."""
@@ -66,7 +67,7 @@ def str_contains(s: str, x: object) -> bool:
     )
 
 
-def str_index_of(s: str, x: object, start: int | None, stop: int | None) -> int:
+def str_index_of(s: str, x: object, start: Integer | None, stop: Integer | None) -> int:
     """`s.index(x, start, stop)`, which looks for a substring."""
     if isinstance(x, str):
         return str_index(s, x, start, stop)

@@ -391,9 +391,9 @@ impl Lowering<'_, '_> {
 
     /// `lowered`, the value of `operand`, as the `int` of 31 bits that the
     /// function `name` of the module `sizes` of the prelude gives for an
-    /// `int` of any size, which raises for one outside the type of C. The
-    /// function of an object with `__index__` takes the object too, since
-    /// the message may have the name of its class.
+    /// `int` of any size. When its message has the name of the class of an
+    /// object with `__index__`, another function, as `index_by` for `index`,
+    /// takes the object too.
     pub(super) fn small_value(
         &self,
         lowered: Expr,
@@ -408,13 +408,13 @@ impl Lowering<'_, '_> {
             || lowered.rep() == Rep::Uniform
                 && !self.is_int_only(operand)
                 && self.index_protocol(operand).is_some();
-        if is_object {
+        let by = format!("{name}_by");
+        if is_object && self.prelude_named("sizes", &by)?.is_some() {
             let mut stmts = Vec::new();
             let object = self.hold(&mut stmts, lowered);
             let int = self.integer_value(read(object), operand)?;
             let args = vec![self.uniform(int), self.uniform(read(object))];
-            let name = format!("{name}_by");
-            let small = self.prelude_call_exact_at(("sizes", &name), args, site)?;
+            let small = self.prelude_call_exact_at(("sizes", &by), args, site)?;
             return Ok(Expr::block(stmts, small));
         }
         let int = self.integer_value(lowered, operand)?;
@@ -557,7 +557,12 @@ impl Lowering<'_, '_> {
         node: &impl Ranged,
     ) -> Option<Expr> {
         if takes_int && self.indexes(value.rep()) {
-            return self.coerce(self.index_of(value, self.site(node.range())), rep);
+            let int = match rep {
+                Rep::Int => Rep::Int,
+                _ => Rep::Integer,
+            };
+            let site = self.site(node.range());
+            return self.coerce(self.number_of(value, &["__index__"], int, site)?, rep);
         }
         let is_int = value.rep() == Rep::Integer || int_only && value.rep() == Rep::Uniform;
         if is_int && rep == Rep::Int {

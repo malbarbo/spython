@@ -199,7 +199,7 @@ impl Lowering<'_, '_> {
                 && !is_literal(part)
                 && !part.is_none_literal_expr()
             {
-                stmts.push(Stmt::Expr(self.int_operand(part)?));
+                stmts.push(Stmt::Expr(self.integer_value(self.expr(part)?, part)?));
             }
         }
         let rep = self

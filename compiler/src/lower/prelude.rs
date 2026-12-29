@@ -11,6 +11,7 @@ use ty_python_semantic::Db;
 
 use super::modules::Known;
 use super::params::{Fill, ParamKind, Sig, params_of};
+use super::prelude_class::PreludeClass;
 use super::reps::TypeArg;
 use super::shapes::{ClassId as CheckerClass, DefId, Shape, function_info};
 use super::{CopyArgs, Loaded, Lowering, Op, PreludeParams, Unit, unsupported};
@@ -657,16 +658,18 @@ fn has_number_member(shape: &Shape) -> bool {
 }
 
 /// Returns `true` if `shape`, the declared type of a parameter of the
-/// prelude, is `int` or a union of `int` with `bool` or `None`, `false`
-/// otherwise.
+/// prelude, is `int` or a union of `int` with `BigInt`, `bool` or `None`,
+/// `false` otherwise.
 fn takes_int(shape: &Shape) -> bool {
+    let may_be_there = |shape: &Shape| match shape {
+        Shape::Bool | Shape::None => true,
+        Shape::Instance(class, _) => class.name == PreludeClass::BigInt.name(),
+        shape => takes_int(shape),
+    };
     match shape {
         Shape::Int => true,
-        Shape::Union(shapes) => {
-            shapes.contains(&Shape::Int)
-                && (shapes.iter())
-                    .all(|shape| matches!(shape, Shape::Int | Shape::Bool | Shape::None))
-        }
+        // The union of an alias, as `Integer`, is a member of another one.
+        Shape::Union(shapes) => shapes.iter().any(takes_int) && shapes.iter().all(may_be_there),
         _ => false,
     }
 }

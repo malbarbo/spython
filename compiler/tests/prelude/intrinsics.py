@@ -285,3 +285,7 @@ parse_float = None
 fold_at = is_case_ignorable = is_cased = None
 is_lowercase = is_printable = is_uppercase = is_xid_continue = is_xid_start = None
 member_repr = plain = title_at = None
+
+
+def type_name(x):
+    return type(x).__name__

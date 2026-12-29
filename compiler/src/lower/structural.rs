@@ -394,7 +394,7 @@ impl Lowering<'_, '_> {
         let mut args = Vec::new();
         for (i, arg) in given.iter().enumerate() {
             args.push(match (method, i) {
-                (Method::Index, 1..) => self.int_operand(arg)?,
+                (Method::Index, 1..) => self.integer_value(self.expr(arg)?, arg)?,
                 _ => self.expr(arg)?,
             });
         }

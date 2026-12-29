@@ -1205,3 +1205,68 @@ fn a_subscript_takes_an_index_of_any_size() {
             "},
     );
 }
+
+#[test]
+fn a_bound_takes_an_int_of_any_size() {
+    same_at_the_limits(
+        "a_bound_takes_an_int_of_any_size",
+        "from typing import Callable, Sequence",
+        indoc! {"
+            def replaced(n: int, m: int, k: int) -> list[int]:
+                xs = [1, 2, 3, 4]
+                xs[n:m] = [8, 9]
+                xs[2::k] = xs[2::k]
+                return xs
+
+            def deleted(n: int, k: int) -> list[int]:
+                xs = [1, 2, 3, 4, 5, 6, 7]
+                del xs[n:]
+                xs += [8, 9, 10]
+                del xs[1::k]
+                del xs[N(n)::2]
+                return xs
+
+            def augmented(n: int, k: int) -> list[int]:
+                xs = [1, 2, 3]
+                xs[n:] += [4]
+                xs[:n:k] += []
+                return xs
+
+            def index_in(xs: Sequence[object], x: object, n: int, m: int) -> int:
+                return xs.index(x, n, m)
+
+            def slice_of(xs: Sequence[object], n: int, k: int) -> object:
+                return xs[n:], xs[:n], xs[::k], xs[n:n:k]
+
+            s = 'abcabc'
+            xs = [1, 2, 3, 1, 2]
+            t = tuple(xs)
+            for n in LIMITS + [1, -1]:
+                print(n)
+                print(s[n:], s[:n], s[n:n], s[::n], s[2::n], s[n::2], s[:n:-2])
+                print(xs[n:], xs[:n], xs[n:n], xs[::n], xs[2::n], xs[n::2], xs[:n:-2])
+                print(t[n:], t[:n], t[n:n], t[::n], t[2::n], t[n::2], t[:n:-2])
+                print(s[N(n):N(n)], s[:N(n)], s[N(n)::N(n)], xs[:N(n)], t[::N(n)], xs[N(n):])
+                print(replaced(n, n, 1), replaced(0, n, 1), deleted(n, n), augmented(n, 1))
+                print(slice_of(s, n, n), slice_of(xs, n, n), slice_of(t, n, n), slice_of(range(9), n, n))
+                print(s.find('b', n), s.find('b', 0, n), s.rfind('b', n), s.rfind('b', 0, n))
+                print(s.count('b', n), s.count('b', 0, n), s.find('b', N(n)), s.find('b', None, N(n)))
+                print(s.startswith('a', n), s.startswith('a', 0, n), s.startswith(('x', 'a'), N(n)))
+                print(s.endswith('c', n), s.endswith('c', 0, n), s.endswith(('x', 'c'), N(n)))
+                show('index', lambda: s.index('b', n))
+                show('index', lambda: s.index('b', 0, n))
+                show('rindex', lambda: s.rindex('b', n))
+                show('rindex', lambda: s.rindex('b', 0, n))
+                show('list', lambda: xs.index(2, n))
+                show('list', lambda: xs.index(2, 0, n))
+                show('list by', lambda: xs.index(2, N(n), N(n)))
+                show('tuple', lambda: t.index(2, n))
+                show('tuple', lambda: t.index(2, 0, n))
+                show('pair', lambda: (1, 2).index(2, 0, n))
+                show('sequence', lambda: index_in(s, 'b', 0, n))
+                show('sequence', lambda: index_in(xs, 2, n, n))
+                show('sequence', lambda: index_in(t, 2, 0, n))
+            print((1, 2, 3)[: 2**40], (1, 2, 3)[-(2**70) :: 2**30])
+            "},
+    );
+}
