@@ -30,7 +30,7 @@ from __spython_prelude__.intrinsics import (
     title_at,
     upper_at,
 )
-from __spython_prelude__.sizes import size
+from __spython_prelude__.sizes import c_int, size
 from __spython_prelude__.slices import (
     slice_end,
     slice_start,
@@ -794,13 +794,13 @@ def zfill(s: str, width: Integer) -> str:
     return builder_done(b)
 
 
-def expandtabs(s: str, tabsize: int | None = None) -> str:
-    size = 8
+def expandtabs(s: str, tabsize: Integer | None = None) -> str:
+    width = 8
     if tabsize is not None:
-        size = tabsize
-    total = expanded(s, size, None)
+        width = c_int(tabsize)
+    total = expanded(s, width, None)
     b = builder_new(total)
-    expanded(s, size, b)
+    expanded(s, width, b)
     return builder_done(b)
 
 

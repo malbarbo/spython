@@ -6,7 +6,14 @@ of the template is its code point here."""
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable, NoReturn
 
-from __spython_prelude__.big import BigInt, Integer, bit_count, int_of_float, stop_big
+from __spython_prelude__.big import (
+    BigInt,
+    Integer,
+    add,
+    bit_count,
+    int_of_float,
+    stop_big,
+)
 from __spython_prelude__.builtins import ascii_of, in_base
 from __spython_prelude__.dict import Dict
 from __spython_prelude__.format import (
@@ -14,7 +21,6 @@ from __spython_prelude__.format import (
     count_value,
     no_memory,
     short,
-    stop_float_precision,
 )
 from __spython_prelude__.int import is_ascii_digit
 from __spython_prelude__.intrinsics import (
@@ -27,12 +33,11 @@ from __spython_prelude__.intrinsics import (
     hash_of,
     kind_of,
     number_by,
-    stop,
     type_name,
 )
 from __spython_prelude__.list import List
 from __spython_prelude__.range import Range
-from __spython_prelude__.sizes import size
+from __spython_prelude__.sizes import c_int, fits, size
 from __spython_prelude__.str import chr_of, upper
 from __spython_prelude__.tuple import Tuple
 
@@ -301,7 +306,7 @@ class Percent:
         if self.wanted == _WIDTH:
             self.star_width(n)
         else:
-            self.precision = max(n, 0)
+            self.star_precision(n)
 
     def star_width(self, n: Integer) -> None:
         """Takes `n` as the width of `*`. A width that does not fit in 31 bits is `wide`."""
@@ -314,6 +319,15 @@ class Percent:
             # The opposite of -2^63 is -2^63 itself in C, which pads nothing.
             width = 0
         self.width = width
+
+    def star_precision(self, n: Integer) -> None:
+        """Takes `n` as the precision of `*`."""
+        self.precision = max(c_int(n), 0)
+        if isinstance(n, BigInt) and not n.negative:
+            self.precision_excess = 1
+            most = add(n, 3)
+            if isinstance(most, BigInt) and not fits(most, 31):
+                self.precision_excess = 2
 
     def end(self) -> str:
         """The `str` that the template gives, once the arguments run out."""
@@ -417,6 +431,8 @@ def give[T](p: Percent, x: T) -> None:
     kind = kind_of(x)
     if p.wanted == _WIDTH and isinstance(x, BigInt):
         p.star_width(x)
+    elif p.wanted == _PRECISION and isinstance(x, BigInt):
+        p.star_precision(x)
     elif kind == 1:  # bool
         give_bool(p, as_bool(x))
     elif kind == 2 and p.wanted == _VALUE and (p.ch == 114 or p.ch == 97):  # r, a
@@ -576,10 +592,7 @@ def int_text(p: Percent, n: int) -> str:
         prefix = ""
     if p.precision > len(digits):
         if p.precision_excess != 0:
-            stop(
-                "the precision of a format does not fit in an int, which goes up to "
-                + "1073741823"
-            )
+            no_memory()
         digits = "0" * (p.precision - len(digits)) + digits
     text = sign + prefix + digits
     if c == 88:  # X
@@ -596,7 +609,7 @@ def float_text(p: Percent, x: float) -> str:
     # A precision that does not fit gives zeros past what an `int` holds, except for `g`, which
     # drops them.
     if p.precision_excess != 0 and (p.alternate or (c != 103 and c != 71)):
-        stop_float_precision()
+        no_memory()
     return short(x, c, precision, p.alternate, False, False)
 
 

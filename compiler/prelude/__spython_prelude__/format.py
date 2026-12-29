@@ -12,7 +12,6 @@ from __spython_prelude__.intrinsics import (
     decimal_value,
     float_digits,
     plain,
-    stop,
     type_name,
 )
 from __spython_prelude__.str import chr_of, upper
@@ -352,7 +351,7 @@ def float_with(x: float, spec: Spec) -> str:
     # A precision of an `int` of C that does not fit gives zeros past what an `int` holds, except
     # for `g`, which drops them.
     if spec.long_precision == 1 and (spec.alternate or (k != 103 and k != 71)):
-        stop_float_precision()
+        no_memory()
     text = short(x, k, precision, spec.alternate, spec.no_neg_0, dot_0)
     if percent:
         text = text + "%"
@@ -511,14 +510,8 @@ def format_object(name: str, text: str) -> None:
 
 
 def no_memory() -> None:
-    """The error of a `str` with a width that does not fit in an `int`."""
+    """The error of a `str` with a width or a precision that does not fit in an `int`."""
     raise MemoryError()
-
-
-def stop_float_precision() -> None:
-    stop(
-        "the precision of the format of a float does not fit in an int, which goes up to 1073741823"
-    )
 
 
 def padded(spec: Spec, s: str, n: int) -> str:

@@ -87,5 +87,12 @@ def size(n: Integer) -> int:
     return bound(n)
 
 
+def c_int(n: Integer) -> int:
+    """`n`, an argument of the type `int` of C."""
+    if isinstance(n, BigInt) and not fits(n, 31):
+        raise OverflowError("Python int too large to convert to C int")
+    return bound(n)
+
+
 def index_error(name: str) -> NoReturn:
     raise IndexError("cannot fit '" + name + "' into an index-sized integer")

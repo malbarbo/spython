@@ -1394,3 +1394,29 @@ fn a_size_takes_an_int_of_any_size() {
             "},
     );
 }
+
+/// A precision that needs a `str` of more than 2^30 code points is left
+/// out, since CPython may have the memory for it.
+#[test]
+fn an_int_of_c_takes_an_int_of_any_size() {
+    same_at_the_limits(
+        "an_int_of_c_takes_an_int_of_any_size",
+        "from typing import Callable",
+        indoc! {"
+            for n in LIMITS + [0, 1, -1]:
+                print(n)
+                show('expandtabs', lambda: 'ab'.expandtabs(n))
+                show('expandtabs by', lambda: 'ab'.expandtabs(N(n)))
+                show('expandtabs', lambda: 'ab'.expandtabs(tabsize=n))
+                show('text', lambda: '%.*s|%.*r' % (n, 'abc', n, 'abc'))
+                show('general', lambda: '%.*g' % (n, 1.5))
+                if n < 9:
+                    show('tab', lambda: 'a\\tb'.expandtabs(n))
+                if n < 9 or n > 2**31 - 3:
+                    show('int', lambda: '%.*d' % (n, 5))
+                if n < 9 or n > 2**31 - 1:
+                    show('float', lambda: '%.*f' % (n, 1.5))
+            show('int', lambda: '%.*d' % (2**31 - 3, 5))
+            "},
+    );
+}
