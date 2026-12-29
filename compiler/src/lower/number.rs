@@ -354,6 +354,9 @@ impl Lowering<'_, '_> {
         operand: &(impl HasType + Ranged),
         rep: Rep,
     ) -> Result<Expr, Error> {
+        if !matches!(lowered.rep(), Rep::Int | Rep::Bool) {
+            self.assert_narrows(rep);
+        }
         if lowered.rep() == Rep::Uniform && self.is_int_only(operand) {
             return Ok(Expr::Narrow {
                 value: Box::new(lowered),
@@ -379,6 +382,17 @@ impl Lowering<'_, '_> {
             );
         }
         self.index_or(lowered, operand, rep)
+    }
+
+    /// Checks that an `int` of any size does not narrow to `rep` in the
+    /// program, where a large one would stop it. A function of `sizes` says
+    /// what the large one means there, as [`Self::small_value`] does.
+    #[track_caller]
+    fn assert_narrows(&self, rep: Rep) {
+        debug_assert!(
+            rep != Rep::Int || self.in_prelude(),
+            "an int of the program narrows to 31 bits"
+        );
     }
 
     /// `value`, the value of `operand`, as an `int`, by `__index__` for an
@@ -556,6 +570,10 @@ impl Lowering<'_, '_> {
         int_only: bool,
         node: &impl Ranged,
     ) -> Option<Expr> {
+        let is_int = value.rep() == Rep::Integer || int_only && value.rep() == Rep::Uniform;
+        if is_int || takes_int && self.indexes(value.rep()) {
+            self.assert_narrows(rep);
+        }
         if takes_int && self.indexes(value.rep()) {
             let int = match rep {
                 Rep::Int => Rep::Int,
@@ -564,7 +582,6 @@ impl Lowering<'_, '_> {
             let site = self.site(node.range());
             return self.coerce(self.number_of(value, &["__index__"], int, site)?, rep);
         }
-        let is_int = value.rep() == Rep::Integer || int_only && value.rep() == Rep::Uniform;
         if is_int && rep == Rep::Int {
             return Some(Expr::Narrow {
                 value: Box::new(value),
