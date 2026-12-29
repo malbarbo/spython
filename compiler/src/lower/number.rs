@@ -17,19 +17,21 @@ use super::{Error, Lowering, unsupported};
 use crate::cpython::constants::folds_to_constant;
 use crate::ir::{Expr, Rep, Site, Stmt};
 
+/// What takes an `int` of any size as one of 31 bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Small {
+    /// The index of an item, whose error has the name of the class of an
+    /// object with `__index__`.
+    Index,
+    /// A number for which a large one is as good as the nearest limit.
+    Bound,
+}
+
 impl Lowering<'_, '_> {
     /// Returns `true` if a value of `rep` is an object of a class with
     /// `__index__`, `false` otherwise.
     pub(super) fn indexes(&self, rep: Rep) -> bool {
         matches!(rep, Rep::Object(class) if self.method(class, "__index__").is_some())
-    }
-
-    /// `value`, an object of a class with `__index__`, as an `int`, by the
-    /// `__index__` of the exact class of the object, which raises at
-    /// `site`.
-    pub(super) fn index_of(&self, value: Expr, site: Site) -> Expr {
-        self.number_of(value, &["__index__"], Rep::Int, site)
-            .expect("a class with __index__")
     }
 
     /// `value`, the value of `operand`, an object, as a `float` by the
@@ -331,11 +333,6 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// The operand of an operator of `int`, which may be a `bool`.
-    pub(super) fn int_operand(&self, operand: &ast::Expr) -> Result<Expr, Error> {
-        self.int_value(self.expr(operand)?, operand)
-    }
-
     /// `lowered`, the value of `operand`, as an `int` of any size, by
     /// `__index__` for an object. 0 or 1 for a `bool`, and the value of a
     /// member of an `IntEnum`.
@@ -344,35 +341,58 @@ impl Lowering<'_, '_> {
         lowered: Expr,
         operand: &(impl HasType + Ranged),
     ) -> Result<Expr, Error> {
-        if self.indexes(lowered.rep()) {
-            let site = self.conversion_site(operand);
-            return Ok(
-                (self.number_of(lowered, &["__index__"], Rep::Integer, site))
-                    .expect("a class with __index__"),
+        self.int_as(lowered, operand, Rep::Integer)
+    }
+
+    /// `lowered`, the value of `operand`, as an `int` of `rep`. A uniform
+    /// value of `int` or `bool` alone gives its `int`, which is 0 or 1 for a
+    /// `bool`, and a value of a protocol that declares `__index__` gives the
+    /// `int` of the type of the value.
+    fn int_as(
+        &self,
+        lowered: Expr,
+        operand: &(impl HasType + Ranged),
+        rep: Rep,
+    ) -> Result<Expr, Error> {
+        if lowered.rep() == Rep::Uniform && self.is_int_only(operand) {
+            return Ok(Expr::Narrow {
+                value: Box::new(lowered),
+                rep,
+            });
+        }
+        if lowered.rep() == Rep::Uniform
+            && let Some(protocol) = self.index_protocol(operand)
+        {
+            let method = (&protocol, "__index__");
+            let value = (lowered, rep);
+            return self.protocol_unary(
+                &operand.range(),
+                method,
+                value,
+                move |this, range, value| {
+                    let int = this.index_or(value, range, rep)?;
+                    Ok(match rep {
+                        Rep::Integer if int.rep() != rep => this.as_integer(int),
+                        _ => int,
+                    })
+                },
             );
         }
-        match lowered.rep() {
-            Rep::Integer => Ok(lowered),
-            Rep::Uniform if self.is_int_only(operand) => Ok(Expr::Narrow {
-                value: Box::new(lowered),
-                rep: Rep::Integer,
-            }),
-            Rep::Uniform if let Some(protocol) = self.index_protocol(operand) => {
-                let value = (lowered, Rep::Integer);
-                let method = (&protocol, "__index__");
-                self.protocol_unary(&operand.range(), method, value, |this, range, value| {
-                    if this.indexes(value.rep()) {
-                        let site = this.conversion_site(range);
-                        return Ok((this.number_of(value, &["__index__"], Rep::Integer, site))
-                            .expect("a class with __index__"));
-                    }
-                    match value.rep() {
-                        Rep::Integer => Ok(value),
-                        _ => number_as_int(value, range).map(|int| this.as_integer(int)),
-                    }
-                })
-            }
-            _ => self.int_value(lowered, operand),
+        self.index_or(lowered, operand, rep)
+    }
+
+    /// `value`, the value of `operand`, as an `int`, by `__index__` for an
+    /// object, which gives one of `rep`.
+    fn index_or(&self, value: Expr, operand: &impl Ranged, rep: Rep) -> Result<Expr, Error> {
+        if self.indexes(value.rep()) {
+            let site = self.conversion_site(operand);
+            return Ok(
+                (self.number_of(value, &["__index__"], rep, site)).expect("a class with __index__")
+            );
+        }
+        match value.rep() == rep {
+            true => Ok(value),
+            false => number_as_int(value, operand),
         }
     }
 
@@ -383,16 +403,13 @@ impl Lowering<'_, '_> {
             .filter(|protocol| self.declares(protocol, "__index__"))
     }
 
-    /// `lowered`, the value of `operand`, as the `int` of 31 bits that the
-    /// function `name` of the module `sizes` of the prelude gives for an
-    /// `int` of any size. When its message has the name of the class of an
-    /// object with `__index__`, another function, as `index_by` for `index`,
-    /// takes the object too.
+    /// `lowered`, the value of `operand`, an `int` of any size, as the `int`
+    /// of 31 bits that `small` takes.
     pub(super) fn small_value(
         &self,
         lowered: Expr,
         operand: &(impl HasType + Ranged),
-        name: &str,
+        small: Small,
     ) -> Result<Expr, Error> {
         if self.in_prelude() {
             return self.int_value(lowered, operand);
@@ -402,19 +419,22 @@ impl Lowering<'_, '_> {
             || lowered.rep() == Rep::Uniform
                 && !self.is_int_only(operand)
                 && self.index_protocol(operand).is_some();
-        let by = format!("{name}_by");
-        if is_object && self.prelude_named("sizes", &by)?.is_some() {
+        if small == Small::Index && is_object {
             let mut stmts = Vec::new();
             let object = self.hold(&mut stmts, lowered);
             let int = self.integer_value(read(object), operand)?;
             let args = vec![self.uniform(int), self.uniform(read(object))];
-            let small = self.prelude_call_exact_at(("sizes", &by), args, site)?;
-            return Ok(Expr::block(stmts, small));
+            let index = self.prelude_call_exact_at(("sizes", "index_by"), args, site)?;
+            return Ok(Expr::block(stmts, index));
         }
         let int = self.integer_value(lowered, operand)?;
         if int.rep() == Rep::Int {
             return Ok(int);
         }
+        let name = match small {
+            Small::Index => "index",
+            Small::Bound => "bound",
+        };
         let args = vec![self.uniform(before_integer(int))];
         self.prelude_call_exact_at(("sizes", name), args, site)
     }
@@ -483,42 +503,15 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// `lowered`, the value of `operand`, as an `int`. A uniform value of
-    /// `int` or `bool` alone gives its `int`, which is 0 or 1 for a `bool`,
-    /// and a value of a protocol that declares `__index__` gives the `int`
-    /// of the type of the value.
+    /// `lowered`, the value of `operand`, as the `int` of 31 bits of the
+    /// prelude. An `int` of the program goes through [`Self::small_value`],
+    /// which says what a large one means.
     pub(super) fn int_value(
         &self,
         lowered: Expr,
         operand: &(impl HasType + Ranged),
     ) -> Result<Expr, Error> {
-        if lowered.rep() == Rep::Uniform && self.is_int_only(operand) {
-            return Ok(Expr::Narrow {
-                value: Box::new(lowered),
-                rep: Rep::Int,
-            });
-        }
-        if lowered.rep() == Rep::Uniform
-            && let Some(protocol) = self.index_protocol(operand)
-        {
-            let value = (lowered, Rep::Int);
-            return self.protocol_unary(
-                &operand.range(),
-                (&protocol, "__index__"),
-                value,
-                |this, range, value| this.index_or_int(value, range),
-            );
-        }
-        self.index_or_int(lowered, operand)
-    }
-
-    /// `value`, the value of `operand`, as an `int`, by `__index__` for an
-    /// object.
-    fn index_or_int(&self, value: Expr, operand: &impl Ranged) -> Result<Expr, Error> {
-        if self.indexes(value.rep()) {
-            return Ok(self.index_of(value, self.conversion_site(operand)));
-        }
-        number_as_int(value, operand)
+        self.int_as(lowered, operand, Rep::Int)
     }
 
     /// Returns `true` if the checker gives `node` the type `int`, `bool` or

@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 use super::build::read;
 use super::consumer::start_keyword;
 use super::imported::KnownRead;
-use super::number::{before_integer, number_as_int};
+use super::number::{Small, before_integer, number_as_int};
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape};
 use super::{Lowering, unsupported};
@@ -107,7 +107,7 @@ impl<'a> Lowering<'a, '_> {
             ("ldexp", [x, i], []) => self.converting_math(call, &[x, i], || {
                 Ok(Expr::Ldexp {
                     x: Box::new(self.math_float(x)?),
-                    i: Box::new(self.small_value(self.expr(i)?, i, "bound")?),
+                    i: Box::new(self.small_value(self.expr(i)?, i, Small::Bound)?),
                     site: self.site(call.range()),
                 })
             })?,

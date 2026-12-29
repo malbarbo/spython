@@ -773,9 +773,9 @@ impl Lowering<'_, '_> {
         }
         let (class, object) = self.as_tuple_of(object)?;
         // An index of a `range` may have any size.
-        let index = match self.is_prelude_class(class, PreludeClass::Range) {
-            true => self.uniform(index),
-            false => self.small_index(index),
+        let index = match self.takes_small(Rep::Object(class), "__getitem__") {
+            true => self.small_index(index),
+            false => self.uniform(index),
         };
         self.try_own_call(class, "__getitem__", object, vec![index])
     }

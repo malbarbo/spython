@@ -11,7 +11,7 @@ use super::call_args::CallArgs;
 use super::class::MethodKind;
 use super::class::attribute::Access;
 use super::class_test::{primitive_attributes, primitive_name};
-use super::number::before_integer;
+use super::number::{Small, before_integer};
 use super::params::{Param, params_of};
 use super::prelude::{ArgKind, arg_values, builtin_module, literal};
 use super::prelude_class::PreludeClass;
@@ -809,12 +809,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         given: Vec<Expr>,
         args: &[ast::Expr],
     ) -> Result<Vec<Expr>, Error> {
-        let index = matches!(name, "__getitem__" | "__setitem__" | "__delitem__");
-        let count = matches!(name, "__mul__" | "__rmul__" | "__imul__");
+        let index = match name {
+            "__getitem__" | "__setitem__" | "__delitem__" => true,
+            "__mul__" | "__rmul__" | "__imul__" => false,
+            _ => return Ok(given),
+        };
         let receiver = given.first().expect("the receiver").rep();
-        let small = (index || count)
-            && (self.list_only(receiver).is_some() || self.any_tuple_or_none(receiver).is_some());
-        let (true, Some(node)) = (small, args.first()) else {
+        let (true, Some(node)) = (self.takes_small(receiver, name), args.first()) else {
             return Ok(given);
         };
         let mut stmts = Vec::new();
@@ -830,7 +831,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let small = self.converting(call, || {
             if index {
-                return self.small_value(read(number), node, "index");
+                return self.small_value(read(number), node, Small::Index);
             }
             let int = before_integer(self.integer_value(read(number), node)?);
             self.small_count(int, (number, sequence), self.site(call.range()))

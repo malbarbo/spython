@@ -7,7 +7,7 @@ use super::build::{generated_call, read};
 use super::call::{named_param, one_arg};
 use super::call_args::RestItems;
 use super::modules::Known;
-use super::number::number_as_integer;
+use super::number::{Small, number_as_integer};
 use super::params::{Sig, bound_params_of};
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape, is_builtins, is_site_builtins};
@@ -538,7 +538,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             (Rep::Float, Some(digits)) => {
                 let digits = self.digits(digits)?;
-                let digits = self.small_value(digits, call, "bound")?;
+                let digits = self.small_value(digits, call, Small::Bound)?;
                 Ok(Expr::FloatRoundDigits {
                     operand: Box::new(operand),
                     digits: Box::new(digits),
@@ -850,7 +850,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if lowered.rep() != Rep::Str {
             return Err(self.unsupported_type(arg, "int with a base of this type"));
         }
-        let base = self.small_value(self.expr(base)?, base, "bound")?;
+        let base = self.small_value(self.expr(base)?, base, Small::Bound)?;
         self.int_of_str(call, lowered, base)
     }
 
@@ -876,7 +876,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `chr` of an `int`, which the prelude defines.
     pub(super) fn chr(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let arg = one_arg(call, "this call of chr")?;
-        let code = self.small_value(self.expr(arg)?, arg, "bound")?;
+        let code = self.small_value(self.expr(arg)?, arg, Small::Bound)?;
         self.prelude_call(call, ("str", "chr_of"), vec![code])
     }
 

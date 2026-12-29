@@ -10,7 +10,7 @@ use ruff_text_size::Ranged;
 use super::build::{generated_call, param, quiet_call, read, switch};
 use super::class::Kind;
 use super::expr::is_literal;
-use super::number::number_as_int;
+use super::number::{Small, number_as_int};
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape};
 use super::special::order_methods;
@@ -550,7 +550,7 @@ impl Lowering<'_, '_> {
             _ => None,
         };
         let Some(index) = known else {
-            let index = self.small_value(self.expr(&sub.slice)?, &*sub.slice, "index")?;
+            let index = self.small_value(self.expr(&sub.slice)?, &*sub.slice, Small::Index)?;
             return self.tuple_index(sub, class, value, index, site);
         };
         let mut stmts = Vec::new();
@@ -559,7 +559,9 @@ impl Lowering<'_, '_> {
         } else {
             // The tuple runs before the index.
             let held = read(self.hold(&mut stmts, value));
-            stmts.push(Stmt::Expr(self.int_operand(&sub.slice)?));
+            stmts.push(Stmt::Expr(
+                self.integer_value(self.expr(&sub.slice)?, &*sub.slice)?,
+            ));
             held
         };
         let field = if index < 0 {

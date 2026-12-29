@@ -4,7 +4,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
 use super::build::read;
-use super::number::before_integer;
+use super::number::{Small, before_integer};
 use super::prelude_class::PreludeClass;
 use super::shapes::{ClassId as CheckerClass, expr_shape};
 use super::structural::{Kind, Method, Structure};
@@ -157,7 +157,13 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if `value`, the bound `node` of a slice, is an `int`
     /// or `None`, `false` otherwise.
     fn is_optional_bound(&self, value: &Expr, node: &ast::Expr) -> bool {
-        value.rep() == Rep::Uniform && !self.is_int_only(node) && self.is_optional_int(node)
+        value.rep() == Rep::Uniform && self.is_int_or_none(node)
+    }
+
+    /// Returns `true` if the checker gives `node` a union of `int` and
+    /// `None`, `false` otherwise.
+    fn is_int_or_none(&self, node: &ast::Expr) -> bool {
+        !self.is_int_only(node) && self.is_optional_int(node)
     }
 
     /// `expr`, the subscript `sub` of `value`, the lowered `sub.value`.
@@ -230,11 +236,7 @@ impl<'a> Lowering<'a, '_> {
             let optional = [&slice.lower, &slice.upper]
                 .into_iter()
                 .filter_map(|bound| bound.as_deref())
-                .any(|bound| {
-                    !bound.is_none_literal_expr()
-                        && !self.is_int_only(bound)
-                        && self.is_optional_int(bound)
-                });
+                .any(|bound| !bound.is_none_literal_expr() && self.is_int_or_none(bound));
             let name = match slice.step {
                 Some(_) => Some("slice_step"),
                 None => optional.then_some("slice_of"),
@@ -248,7 +250,7 @@ impl<'a> Lowering<'a, '_> {
             let bound = |bound: &Option<Box<ast::Expr>>| match bound.as_deref() {
                 None | Some(ast::Expr::NoneLiteral(_)) => Ok(None),
                 Some(bound) => {
-                    let value = self.small_value(self.expr(bound)?, bound, "bound")?;
+                    let value = self.small_value(self.expr(bound)?, bound, Small::Bound)?;
                     Ok(Some(Box::new(value)))
                 }
             };
@@ -259,7 +261,7 @@ impl<'a> Lowering<'a, '_> {
                 site: self.site(sub.range()),
             });
         }
-        let index = self.small_value(self.expr(&sub.slice)?, &*sub.slice, "index")?;
+        let index = self.small_value(self.expr(&sub.slice)?, &*sub.slice, Small::Index)?;
         Ok(Expr::Index {
             value: Box::new(value),
             index: Box::new(index),
@@ -342,11 +344,28 @@ impl<'a> Lowering<'a, '_> {
         self.special_delitem(target, object, index).map(Stmt::Expr)
     }
 
-    /// `index`, the value of `node`, as the index of an item of `container`.
-    /// A list and a tuple of any length take an `int` of 31 bits.
-    fn item_index(&self, container: Rep, index: Expr, node: &ast::Expr) -> Result<Expr, Error> {
-        if self.list_only(container).is_some() || self.any_tuple_or_none(container).is_some() {
-            return self.small_value(index, node, "index");
+    /// Returns `true` if the method `name` of `object`, an object of a class
+    /// of the prelude, takes its first argument as an `int` of 31 bits,
+    /// `false` otherwise.
+    pub(super) fn takes_small(&self, object: Rep, name: &str) -> bool {
+        (object.class())
+            .filter(|class| self.prelude_file(*class).is_some())
+            .and_then(|class| self.method(class, name))
+            .is_some_and(|method| {
+                self.funcs.borrow().get(method.func()).params.get(1) == Some(&Rep::Int)
+            })
+    }
+
+    /// `index`, the value of `node`, as the argument of the method `name` of
+    /// `container`, which takes the index of an item.
+    fn item_index(
+        &self,
+        (container, name): (Rep, &str),
+        index: Expr,
+        node: &ast::Expr,
+    ) -> Result<Expr, Error> {
+        if self.takes_small(container, name) {
+            return self.small_value(index, node, Small::Index);
         }
         Ok(index)
     }
@@ -553,7 +572,7 @@ impl<'a> Lowering<'a, '_> {
         object: Expr,
         index: Expr,
     ) -> Result<Expr, Error> {
-        let index = self.item_index(object.rep(), index, &sub.slice)?;
+        let index = self.item_index((object.rep(), "__getitem__"), index, &sub.slice)?;
         let ints = [false, self.is_int_only(&*sub.slice)];
         self.call_special(sub, "__getitem__", vec![object, index], (&[0, 1], &ints))
     }
@@ -566,7 +585,7 @@ impl<'a> Lowering<'a, '_> {
         object: Expr,
         index: Expr,
     ) -> Result<Expr, Error> {
-        let index = self.item_index(object.rep(), index, &target.slice)?;
+        let index = self.item_index((object.rep(), "__delitem__"), index, &target.slice)?;
         let ints = [false, self.is_int_only(&*target.slice)];
         self.call_special(target, "__delitem__", vec![object, index], (&[0, 1], &ints))
     }
@@ -581,7 +600,7 @@ impl<'a> Lowering<'a, '_> {
         object: Expr,
         index: Expr,
     ) -> Result<Expr, Error> {
-        let index = self.item_index(object.rep(), index, &target.slice)?;
+        let index = self.item_index((object.rep(), "__setitem__"), index, &target.slice)?;
         let ints = [false, false, self.is_int_only(&*target.slice)];
         self.call_special(
             target,
