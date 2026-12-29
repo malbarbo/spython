@@ -564,6 +564,30 @@ Each step is a commit or a few, with its tests against CPython.
     returns the `hash` of a tuple runs, which closes its line of `PENDING.md`.
     The values of `Enum`, `IntEnum`, `Flag` and `IntFlag`, with `auto()`, have
     any size.
+
+    As landed: `int_of_i64` and `method_hash` of `big.py` give the two results of
+    `hash`, and `id` multiplies the identity by 16 at any size. The value of a
+    member is an `int` of the program, and a large one is an object with a
+    constant array of digits, since `_start` makes the members before the globals
+    of the large literals. V8 takes at most 10000 items in that array, so a
+    member with more digits, a literal of over 37500 digits in hex, is refused.
+    In the prelude a member with a large value passes `isinstance(x, BigInt)` and
+    gives its number, as a small one does with `int`. The errors of an index and
+    of a repetition too large name the class of the member. `flags` of a
+    `re.Pattern` outside 31 bits stays in `PENDING.md`.
+
+    Measured on 2026-12-29 as in step 3, against 1f51dcf9, the least of 7 runs on
+    a busy machine. The operators of a flag have the masks of any size now, about
+    23 ns more for each one:
+
+    | Program | before | after |
+    | --- | --- | --- |
+    | `hash(i) == hash(i + 1)`, 3 * 10^7 iterations | 231 ms | 360 ms |
+    | `hash((i, 'a')) == hash((i + 1, 'a'))`, 3 * 10^6 iterations | stops | 190 ms |
+    | `total ^= id(a)`, 2 * 10^7 iterations | 107 ms | 118 ms |
+    | `total += k; k > K.A` of an `IntEnum`, 10^7 iterations | 436 ms | 459 ms |
+    | five operators of an `IntFlag`, 2 * 10^6 iterations | 153 ms | 383 ms |
+    | the corpus, 80 files | 1801157 bytes | 1819381 bytes |
 12. **The end.** Each `Narrow` that still stops is found and gets its use. The
     lines of the official tests that were out for the limit come back. The docs
     and `PENDING.md` say what is true. The text "does not fit in an int" stays
