@@ -266,6 +266,9 @@ standard library meets it, or after plan 014.
   run [...] a_new_type_gives_back_its_argument.wasm [...] ran for more than
   10s", and the test alone passes in 0.31 seconds. `make coverage`, whose tests
   are slower, failed so twice with a load of 60 to 130, in 1 and in 3 tests.
+- `n ** i` with a member of an `IntEnum` or an `IntFlag` on a side is refused by
+  the lint `dynamic-type`: the checker gives it `Any`, where it gives `int |
+  float` for two `int`s. A parameter of the type `int` takes the member.
 
 ## The compiler, left for later
 
