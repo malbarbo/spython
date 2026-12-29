@@ -466,6 +466,26 @@ Each step is a commit or a few, with its tests against CPython.
    2^63 up is `OverflowError: cannot fit 'int' into an index-sized integer`, for
    `bool(x)` too, and any negative one is the `ValueError` of today. `sys.exit`
    takes `n % 256` inside 64 bits, and 255 outside.
+
+   As landed: `sizes.py` of the prelude has a function for each row. A subscript,
+   the slice of a `str` and a repetition convert at the caller, and a method or a
+   function converts the parameter itself, an `Integer`, so the errors come in
+   the order of CPython. A `str` with a width or a precision past 31 bits raises
+   `MemoryError`, which a program catches, where a format stopped the program. A
+   repetition does the same. `list(x)` raises it too for a `__len__` from 2^60
+   up, as CPython does. `flags` of a `re.Pattern` outside 31 bits is a limit, in
+   `PENDING.md`. A bound of a slice may have the type `int | None`, which was
+   refused before.
+
+   Measured on 2026-12-29 as in step 3, against 04dc532e, the least of 7 runs
+   on a busy machine:
+
+   | Program | before | after |
+   | --- | --- | --- |
+   | `s = xs[i % 1000] - s`, 6 * 10^7 iterations | 1210 ms | 1260 ms |
+   | a pass of a bubble sort over 1000 items, 2 * 10^4 times | 590 ms | 670 ms |
+   | `s[i] == 'e'` over 260 characters and a slice, 2 * 10^5 times | 520 ms | 590 ms |
+   | the corpus, 80 files | 1768670 bytes | 1790451 bytes |
 9. **The text of a number**: `format`, the f-strings, `%`, `hex`, `oct` and
    `bin`, with `,` and `_`. `e`, `f`, `g` and `%` go by `float`, with the error
    of step 6. The limit of 4300 digits holds for `d`, `n` and `,`, and not for
