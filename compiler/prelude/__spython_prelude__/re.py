@@ -16,6 +16,8 @@ from __spython_prelude__.big import (
     bit_and,
     floor_divide,
 )
+from __spython_prelude__.builtins import hex
+from __spython_prelude__.integer import plus, same_int, times
 from __spython_prelude__.intrinsics import (
     I32,
     Array,
@@ -211,8 +213,8 @@ def compile(pattern: str | Pattern[str], flags: Integer = 0) -> Pattern[str]:
     return _compile(pattern, flags)
 
 
-# The keys are the text and the flags, in the two parts that a pattern keeps, without the type of the pattern of CPython, since a pattern
-# is always a `str`.
+# The keys are the text and the flags, in the two parts that a pattern keeps, without the type of
+# the pattern of CPython, since a pattern is always a `str`.
 _cache: dict[tuple[str, int, int], Pattern[str]] = {}  # LRU
 _cache2: dict[tuple[str, int, int], Pattern[str]] = {}  # FIFO
 _MAXCACHE = 512
@@ -562,13 +564,10 @@ class Pattern[T: str = str]:
             if flags & value:
                 names.append(name)
                 flags &= ~value
-        # C prints 32 bits without a sign, and `%` here takes 31 bits at most.
-        high = self._high & 131071
-        low = flags + (high & 1) * 32768
-        if high > 1:
-            names.append("0x%x%04x" % (high >> 1, low))
-        elif low:
-            names.append("0x%x" % low)
+        # C prints 32 bits without a sign.
+        unknown = plus(times(self._high & 131071, 32768), flags)
+        if not same_int(unknown, 0):
+            names.append(hex(unknown))
         text = repr(self._pattern)[:200]
         if names:
             return "re.compile(" + text + ", " + "|".join(names) + ")"
