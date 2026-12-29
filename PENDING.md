@@ -39,6 +39,9 @@ against the tree on 2026-12-27, at the commit that edits this line.
   6.9 ms in a debug build with 6 modules, and grows with each one. A
   `build.rs` of `compiler/library` could make the texts once, with the parser
   of ruff as a build dependency (the /simplify of wave C of plan 016).
+- **A product of two large `int`s with two digits in a pass**: `(a + i) * (a -
+  i)` of 1000 bits takes 1.5 to 1.7 times the time of CPython, where the goal
+  was 1.5 ("What landed" of `plans/done/022-a-fast-int-of-any-size.md`).
 - **The functions of a module that nothing calls**: the compiler emits all the
   functions of each module that a program imports. `import heapq; print(1)`
   gives 99.5 KB, of which 45.4 KB can be reached. A pass over `ir::Program`

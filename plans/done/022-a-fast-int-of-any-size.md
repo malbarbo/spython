@@ -1,7 +1,7 @@
 # Plan: a fast int of any size
 
-Status: in progress, from f74dbf07. The user approved it on 2026-12-29, with
-Karatsuba. Two subagents reviewed it on the same day.
+Status: done on 2026-12-29, from f74dbf07 to f4b7d195. The user approved it on
+the same day, with Karatsuba, after two subagents reviewed it.
 
 One read the representation and the steps against the compiler. It found that
 the empty array needs nothing new, that limits of `**`, `<<`, the text and the
@@ -116,6 +116,12 @@ digits in the prototype and at 40 to 48 in the checked one. For the square it is
    more and less 1, with both signs, and on digits of 0, 1, 2^31, 2^32 - 1 and
    random ones. Random digits almost never reach the step of algorithm D that
    adds back, so the tests count that they reach it.
+
+In V8 the function around an inner loop has to be small. V8 inlines calls up to
+a budget of about 4.5 times the size of the function, and each sum of indexes
+with the test of 31 bits is a call. When `product` had the code of Karatsuba and
+of the square inside, calls of the inner loop were left out, and each `pow` took
+25% more time. `--trace-wasm-inlining` shows it.
 
 These choices hold for an engine without the compiler of V8. In iwasm 2.4.3 of
 WAMR, with `--interp`, a step of the product took about 15 ns, 25 times the one
@@ -423,3 +429,36 @@ would stay at about 2 and 4. A line that stays above its goal is explained in
 
 - `int.to_bytes` and `int.from_bytes`, which wait for `bytes`.
 - The change of the compiler of Gleam, which gets a plan in its repository.
+
+## What landed
+
+The eight steps. The time of one iteration, by `scripts/measure_int.py`.
+"Before" is the table of step 1, by the clock, and "after" is the user time, the
+least of 8 runs with three times the iterations:
+
+| Program | Before | After | CPython | Ratio | Goal |
+| --- | --- | --- | --- | --- | --- |
+| add | 55 ns | 20 ns | 30 ns | 0.7 | 1 |
+| mul | 396 ns | 88 ns | 79 ns | 1.1 | 2 |
+| div | 9.0 us | 1.2 us | 1.3 us | 0.9 | 1.5 |
+| mul1k | 6.4 us | 0.96 us | 0.61 us | 1.6 | 1.5 |
+| str | 1.7 ms | 0.18 ms | 0.18 ms | 1.0 | 1.5 |
+| pow | 29 ms | 2.3 ms | 2.2 ms | 1.1 | 1.5 |
+| mul10k | 539 us | 41 us | 26 us | 1.6 | 2 |
+| mul100k | 53 ms | 1.5 ms | 1.2 ms | 1.3 | 2 |
+
+`mul1k` is the one line above its goal, from 1.5 to 1.7 in different runs. An
+iteration has two sums of 1000 bits beside the product, and the product takes
+one digit of an operand in each pass. Two digits in a pass is the next thing to
+try, and it is in `PENDING.md`.
+
+`/code-review medium` found nothing. `/simplify` gave seven commits: the loops
+over digits are written once, in `digits.py`, a sum and an opposite make no
+copy, `BigLiteral` holds an `IntValue`, and `product` is small, as "The
+strategy" says. It left three things. A division makes both the quotient and the
+rest, and `pow` prepares the same divisor for each product, in lines that meet
+their goals. The instruction `i64_rem_u` of step 2 has no use yet.
+
+The corpus has 80 programs and went from 1811901 to 1835245 bytes. `make check`,
+`make test`, `make coverage` (96.08% of the lines) and `make test-pygments`
+passed.
