@@ -52,11 +52,12 @@ def product(xs: Array[I32], ys: Array[I32]) -> Array[I32]:
     i = 0
     while n - i >= m:
         put_karatsuba(part, 0, xs, i, ys, 0, m, work, 0)
-        add_part(digits, i, part)
+        # The whole product has the digits of `digits`, so no sum has a last carry.
+        add_part(digits, i, part, 0, m + m)
         i += m
     last: Array[I32] = array_new(n - i)
     array_copy(last, 0, xs, i, n - i)
-    add_part(digits, i, product(last, ys))
+    add_part(digits, i, product(last, ys), 0, n - i + m)
     return digits
 
 
@@ -71,16 +72,18 @@ def square(xs: Array[I32]) -> Array[I32]:
     return digits
 
 
-def add_part(digits: Array[I32], at: int, part: Array[I32]) -> None:
-    """Adds `part` to the digits of `digits` from `at` on, whose sum has no digit more."""
+def add_part(digits: Array[I32], at: int, part: Array[I32], p: int, n: int) -> I64:
+    """Adds the `n` digits of `part` at `p` to the `n` of `digits` at `at`. Returns the last
+    carry."""
     carry = i64(0)
-    i = 0
-    while i < array_len(part):
-        carry = u32_i64(array_get(digits, at)) + u32_i64(array_get(part, i)) + carry
+    end = at + n
+    while at < end:
+        carry = u32_i64(array_get(digits, at)) + u32_i64(array_get(part, p)) + carry
         array_set(digits, at, i64_i32(carry))
         carry = i64_shr_u(carry, i64(32))
-        i += 1
         at += 1
+        p += 1
+    return carry
 
 
 def put_product(
@@ -270,21 +273,8 @@ def add_middle(
         array_set(work, middle + i, i64_i32(value))
         carry = value >> i64(32)
         i += 1
-    last = carry
-    carry = i64(0)
-    at += low
-    i = 0
-    while i < n:
-        carry = (
-            u32_i64(array_get(digits, at))
-            + u32_i64(array_get(work, middle + i))
-            + carry
-        )
-        array_set(digits, at, i64_i32(carry))
-        carry = i64_shr_u(carry, i64(32))
-        at += 1
-        i += 1
-    carry = carry + last
+    carry = carry + add_part(digits, at + low, work, middle, n)
+    at += low + n
     while carry != i64(0):
         carry = u32_i64(array_get(digits, at)) + carry
         array_set(digits, at, i64_i32(carry))

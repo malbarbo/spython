@@ -321,15 +321,15 @@ def main():
 
     machine_checks(check)
     # Random digits almost never reach this step of the division.
-    add_back = big.add_back
+    add_part = big.add_part
     reached = 0
 
     def counted(*args):
         nonlocal reached
         reached += 1
-        add_back(*args)
+        return add_part(*args)
 
-    vars(big)["add_back"] = counted
+    vars(big)["add_part"] = counted
     table = edges() + randoms()
     count = 0
     for n in table:

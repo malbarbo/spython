@@ -3,7 +3,7 @@ fits, and only then, and a `BigInt` otherwise, so one value has one form."""
 
 from typing import NoReturn, final
 
-from __spython_prelude__.arrays import resized
+from __spython_prelude__.arrays import copied, resized
 from __spython_prelude__.intrinsics import (
     I32,
     I64,
@@ -37,7 +37,7 @@ from __spython_prelude__.intrinsics import (
     u32_i64,
     u64_float,
 )
-from __spython_prelude__.products import add_row, product, zeros
+from __spython_prelude__.products import add_part, add_row, product, zeros
 
 type Integer = int | BigInt
 """An `int` of the program."""
@@ -604,9 +604,7 @@ def plain_int(x: object) -> Integer:
 
 def normal(negative: bool, digits: Array[I32]) -> Integer:
     """The `int` of the program with the sign and the `digits`, whose last ones may be 0."""
-    n = array_len(digits)
-    while n > 0 and array_get(digits, n - 1) == i32(0):
-        n -= 1
+    n = used(digits, array_len(digits))
     if n < 3:
         value = low(digits)
         if negative:
@@ -766,12 +764,7 @@ class Division:
 
 
 def is_zero(digits: Array[I32]) -> bool:
-    i = array_len(digits)
-    while i > 0:
-        i -= 1
-        if array_get(digits, i) != i32(0):
-            return False
-    return True
+    return used(digits, array_len(digits)) == 0
 
 
 def new_quotient(xs: Array[I32], ys: Array[I32]) -> Array[I32]:
@@ -813,7 +806,8 @@ def divide_into(quotient: Array[I32], xs: Array[I32], ys: Array[I32]) -> Array[I
         array_set(u, j + n, i64_i32(top))
         if top < i64(0):
             q = q - i64(1)
-            add_back(u, v, j, n)
+            # The last digit of `v` is 0, and what the sum carries out of it is dropped.
+            add_part(u, j, v, 0, n + 1)
         array_set(quotient, j, i64_i32(q))
         j -= 1
     return resized(shifted_right(u, bits), n)
@@ -833,19 +827,6 @@ def guess(u: Array[I32], top: I64, at: int, v1: I64, v2: I64) -> I64:
         q = q - i64(1)
         rest = rest + v1
     return q
-
-
-def add_back(u: Array[I32], v: Array[I32], j: int, n: int) -> None:
-    """Adds the first `n` digits of `v` to the digits of `u` from `j` on, without the last
-    carry."""
-    carry = i64(0)
-    i = 0
-    while i < n:
-        value = u32_i64(array_get(u, i + j)) + u32_i64(array_get(v, i)) + carry
-        array_set(u, i + j, i64_i32(value))
-        carry = i64_shr_u(value, i64(32))
-        i += 1
-    array_set(u, j + n, i64_i32(u32_i64(array_get(u, j + n)) + carry))
 
 
 def divide_by_digit(quotient: Array[I32], xs: Array[I32], y: I64) -> I64:
@@ -923,11 +904,16 @@ def shifted_right(xs: Array[I32], count: I64) -> Array[I32]:
     return digits
 
 
-def trimmed(digits: Array[I32]) -> Array[I32]:
-    """`digits` without the last ones that are 0."""
-    n = array_len(digits)
+def used(digits: Array[I32], n: int) -> int:
+    """The number of the first `n` of `digits` without the last ones that are 0."""
     while n > 0 and array_get(digits, n - 1) == i32(0):
         n -= 1
+    return n
+
+
+def trimmed(digits: Array[I32]) -> Array[I32]:
+    """`digits` without the last ones that are 0."""
+    n = used(digits, array_len(digits))
     if n == array_len(digits):
         return digits
     return resized(digits, n)
@@ -1063,7 +1049,7 @@ def text(a: BigInt) -> str:
     if i64(14285) < bit_count(digits):
         too_many_digits()
     n = array_len(digits)
-    rests = resized(digits, n)
+    rests = copied(digits)
     # Two parts of 9 decimal digits have 59 bits, and each pass gives two parts.
     parts: Array[int] = array_new(n * 64 // 59 + 3)
     count = 0
@@ -1085,8 +1071,7 @@ def text(a: BigInt) -> str:
         array_set(parts, count, i64_int(first))
         array_set(parts, count + 1, i64_int(second))
         count += 2
-        while n > 0 and array_get(rests, n - 1) == i32(0):
-            n -= 1
+        n = used(rests, n)
     if array_get(parts, count - 1) == 0:
         count -= 1
     top = str(array_get(parts, count - 1))
