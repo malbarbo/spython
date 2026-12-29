@@ -1501,3 +1501,53 @@ fn a_length_of_an_object_has_any_size() {
             "},
     );
 }
+
+/// A bound of the type `int | None` is `None` or the `int` as the program
+/// runs.
+#[test]
+fn a_bound_of_a_slice_may_be_none() {
+    same_as_cpython(
+        "a_bound_of_a_slice_may_be_none",
+        indoc! {"
+            from enum import IntEnum
+
+            class E(IntEnum):
+                A = 1
+
+            def f(o: int | None, p: int | None, b: bool | None) -> None:
+                xs = [1, 2, 3, 4]
+                s = 'abcd'
+                t: tuple[int, ...] = (1, 2, 3, 4)
+                r = range(10)
+                print(xs[o:], xs[:o], xs[o:p], xs[p:o], xs[b:], xs[::o or 1], xs[o:p:2])
+                print(s[o:], s[:o], s[o:p], s[p:o], s[b:], s[::p], s[o:p:-1], s[1:p])
+                print(t[o:], t[:o], t[o:p], t[::p], r[o:], r[:p], r[o:p:2], r[::p])
+                ys = xs[:]
+                ys[o:p] = [9]
+                print(ys)
+                ys[p:] += [8]
+                print(ys)
+                del ys[:o]
+                print(ys)
+
+            for o in (None, 0, 2, -1, 2**40, -(2**70), E.A):
+                for p in (None, 1, -2, 2**70):
+                    f(o, p, None if o is None else o > 1)
+            def zero(z: int | None) -> None:
+                try:
+                    print('abc'[::z])
+                except ValueError as e:
+                    print(e)
+
+            zero(0)
+            zero(None)
+
+            def g(q: str | None, o: int | None) -> None:
+                print(q[o:] if q else q)
+                m = 'x-y'
+                print(m[m.find('-') :], m[(None if o is None else o + 1) :])
+            g('abc', 2)
+            g('abc', None)
+        "},
+    );
+}

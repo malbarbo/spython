@@ -899,6 +899,12 @@ def is_in(sub: str, s: str) -> bool:
     return find(s, sub, None, None) >= 0
 
 
+def slice_of(s: str, start: Integer | None, stop: Integer | None) -> str:
+    """`s[start:stop]`, where a bound may be `None`."""
+    n = len(s)
+    return s[slice_start(start, n) : slice_end(stop, n)]
+
+
 def slice_step(
     s: str, start: Integer | None, stop: Integer | None, step: Integer | None
 ) -> str:

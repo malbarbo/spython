@@ -531,11 +531,24 @@ impl Lowering<'_, '_> {
     /// their union, whose value is an `int` to an operation that takes an
     /// `int`, `false` otherwise.
     pub(super) fn is_int_only(&self, node: &(impl HasType + Ranged)) -> bool {
+        self.is_int_or(node, |_| false)
+    }
+
+    /// Returns `true` if the checker gives `node` a type of
+    /// [`Self::is_int_only`] or `None`, `false` otherwise.
+    pub(super) fn is_optional_int(&self, node: &(impl HasType + Ranged)) -> bool {
+        self.is_int_or(node, |shape| *shape == Shape::None)
+    }
+
+    /// Returns `true` if the checker gives `node` the type `int`, `bool` or
+    /// a union of them and of the types that `other` takes, `false`
+    /// otherwise.
+    fn is_int_or(&self, node: &(impl HasType + Ranged), other: fn(&Shape) -> bool) -> bool {
         let int = |shape: &Shape| {
             matches!(
                 shape,
                 Shape::Int | Shape::IntLit(_) | Shape::Bool | Shape::BoolLit(_)
-            )
+            ) || other(shape)
         };
         match expr_shape(self.model(), node).map(|shape| self.primitive_shape(shape)) {
             Some(Shape::Union(shapes)) => shapes.iter().all(int),

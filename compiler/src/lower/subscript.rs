@@ -102,10 +102,14 @@ impl<'a> Lowering<'a, '_> {
 
     /// The bounds of `slice`, each an `int` of any size, with the step when
     /// the slice has one. A bound that the slice leaves out, or that is
-    /// `None`, goes to the prelude as `None`. The function `step_of` of
+    /// `None`, goes to the prelude as `None`, and one that may be `None`
+    /// goes as it is. The function `step_of` of
     /// `module` tests the step.
     fn slice_bounds(&self, slice: &ast::ExprSlice, module: &str) -> Result<Vec<Expr>, Error> {
-        let int_of = |value, part: &ast::Expr| {
+        let int_of = |value: Expr, part: &ast::Expr| {
+            if self.is_optional_bound(&value, part) {
+                return Ok(value);
+            }
             (self.integer_value(value, part)).map(|int| self.uniform(before_integer(int)))
         };
         let parts = match &slice.step {
@@ -148,6 +152,12 @@ impl<'a> Lowering<'a, '_> {
             value: Box::new(std::mem::replace(first, Expr::None)),
         };
         Ok(ints)
+    }
+
+    /// Returns `true` if `value`, the bound `node` of a slice, is an `int`
+    /// or `None`, `false` otherwise.
+    fn is_optional_bound(&self, value: &Expr, node: &ast::Expr) -> bool {
+        value.rep() == Rep::Uniform && !self.is_int_only(node) && self.is_optional_int(node)
     }
 
     /// `expr`, the subscript `sub` of `value`, the lowered `sub.value`.
@@ -217,6 +227,23 @@ impl<'a> Lowering<'a, '_> {
             return Err(self.unsupported_type(&*sub.value, "a subscript of this type"));
         }
         if let ast::Expr::Slice(slice) = &*sub.slice {
+            let optional = [&slice.lower, &slice.upper]
+                .into_iter()
+                .filter_map(|bound| bound.as_deref())
+                .any(|bound| {
+                    !bound.is_none_literal_expr()
+                        && !self.is_int_only(bound)
+                        && self.is_optional_int(bound)
+                });
+            let name = match slice.step {
+                Some(_) => Some("slice_step"),
+                None => optional.then_some("slice_of"),
+            };
+            if let Some(name) = name {
+                let bounds = self.slice_bounds(slice, "slices")?;
+                let args = std::iter::once(value).chain(bounds).collect();
+                return self.prelude_call(sub, ("str", name), args);
+            }
             // `None` stands for a bound that the slice leaves out.
             let bound = |bound: &Option<Box<ast::Expr>>| match bound.as_deref() {
                 None | Some(ast::Expr::NoneLiteral(_)) => Ok(None),
@@ -225,11 +252,6 @@ impl<'a> Lowering<'a, '_> {
                     Ok(Some(Box::new(value)))
                 }
             };
-            if slice.step.is_some() {
-                let bounds = self.slice_bounds(slice, "slices")?;
-                let args = std::iter::once(value).chain(bounds).collect();
-                return self.prelude_call(sub, ("str", "slice_step"), args);
-            }
             return Ok(Expr::Slice {
                 value: Box::new(value),
                 start: bound(&slice.lower)?,
