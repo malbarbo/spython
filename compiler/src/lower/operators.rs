@@ -911,7 +911,7 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// `left op right` of `node`, two `int`s or `bool`s of the program.
-    fn integer_arith(
+    pub(super) fn integer_arith(
         &self,
         node: &impl Ranged,
         op: IntegerOp,

@@ -10,7 +10,7 @@ use super::class_test::primitive_tests;
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape};
 use super::{Error, Lowering, unsupported};
-use crate::ir::{ArithOp, ClassId, Expr, FuncId, LogicOp, Rep, Site, Stmt};
+use crate::ir::{ArithOp, ClassId, Expr, FuncId, IntegerOp, LogicOp, Rep, Site, Stmt};
 
 /// The address of an object in CPython on Linux is a multiple of 16, and
 /// the `id` of an object is 16 times its identity.
@@ -28,12 +28,13 @@ impl Lowering<'_, '_> {
             return Err(self.unsupported_type(arg, "id of this type"));
         }
         let site = self.site(call.range());
-        Ok(Expr::Arith {
-            op: ArithOp::Mul,
-            left: Box::new(self.identity(object, site)),
-            right: Box::new(Expr::Int(ALIGN)),
-            site,
-        })
+        let identity = self.identity(object, site);
+        self.integer_arith(
+            call,
+            IntegerOp::Arith(ArithOp::Mul),
+            identity,
+            Expr::Int(ALIGN),
+        )
     }
 
     /// The identity of `object`, an object or a uniform value that holds
