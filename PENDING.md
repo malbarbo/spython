@@ -440,6 +440,11 @@ standard library meets it, or after plan 014.
   `re.compile("a", 2**30).flags`. The checker takes the type of the property
   from `re.py` of the prelude, where an `int` of any size is `Integer`. A
   message of the checker on a function of `re` shows that name too.
+- `math.cbrt` and `math.atan2` differ from CPython on Linux by the last bit for
+  some values: `math.cbrt(2)` is 1.2599210498948734 there and
+  1.2599210498948732 here, and `math.atan2(2.5, 3)` is 0.6947382761967031 there
+  and 0.6947382761967033 here. The builtins are the ones of the crate `libm`,
+  and CPython calls glibc. The other functions of the crate need the same look.
 - `cached_exception` takes the name of an exception as a `str`, and
   `exception_class` as a value of `Class`. An enum of `lower/` can name all of
   them.
