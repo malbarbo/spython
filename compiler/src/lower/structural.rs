@@ -12,6 +12,7 @@ use ty_module_resolver::KnownModule;
 use super::build::{generated_call, param, switch, widen};
 use super::class::MethodKind;
 use super::class::enum_members::VALUE;
+use super::number::before_integer;
 use super::prelude_class::PreludeClass;
 use super::reps::TypeArg;
 use super::shapes::{Builtin, ClassId as CheckerClass, Shape, expr_shape, is_module};
@@ -781,11 +782,11 @@ impl Lowering<'_, '_> {
 
     /// `index`, the key of a subscript, as one of 31 bits when it is an
     /// `int`.
-    fn small_index(&self, index: Expr) -> Expr {
+    pub(super) fn small_index(&self, index: Expr) -> Expr {
         if index.rep() != Rep::Integer {
             return index;
         }
-        let args = vec![self.uniform(index)];
+        let args = vec![self.uniform(before_integer(index))];
         self.prelude_call_exact_at(("sizes", "index"), args, Site::Caller)
             .expect("a function of the prelude")
     }

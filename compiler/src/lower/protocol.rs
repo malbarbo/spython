@@ -677,15 +677,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         index: &ast::Expr,
         held: &[HeldNode],
     ) -> (Vec<Stmt>, Vec<HeldNode>) {
-        let sequence = match self.builtin_type(object) {
-            Some(BuiltinType::Str) => true,
-            Some(BuiltinType::Copy(kind)) => {
-                matches!(kind, CopyKind::List | CopyKind::Tuple | CopyKind::Range)
-            }
-            _ => false,
+        // An index of a `range` may have any size.
+        let small = match self.builtin_type(object) {
+            Some(BuiltinType::Str | BuiltinType::Copy(CopyKind::List | CopyKind::Tuple)) => true,
+            Some(BuiltinType::Copy(CopyKind::Range)) => false,
+            _ => return (Vec::new(), held.to_vec()),
         };
         // A node of `int` has a conversion of its own.
-        if !sequence || self.is_int_only(index) {
+        if self.is_int_only(index) {
             return (Vec::new(), held.to_vec());
         }
         let mut stmts = Vec::new();
@@ -697,7 +696,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let value = self.uniform(read_held(held));
                 let text = "the compiler does not take an index of this type".to_owned();
                 let value = self.expect_numbers(value, vec![Rep::Integer], text, self.site(range));
-                let value = self.narrow(value, Rep::Int, Site::Caller);
+                let value = self.narrow(value, Rep::Integer, Site::Caller);
+                let value = match small {
+                    true => self.small_index(value),
+                    false => value,
+                };
                 (range, self.hold_value(&mut stmts, value))
             })
             .collect();

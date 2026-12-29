@@ -1973,3 +1973,69 @@ fn the_classes_of_a_program_take_an_int_of_any_size() {
         "},
     );
 }
+
+/// An index of a type variable, which a list, a tuple and a `str` take as an
+/// index of 31 bits, a `range` as it is and a `dict` as a key.
+#[test]
+fn a_generic_protocol_takes_an_index_of_any_size() {
+    same_as_cpython(
+        "a_generic_protocol_takes_an_index_of_any_size",
+        indoc! {"
+            from typing import Protocol
+
+
+            class Get[K, V](Protocol):
+                def __getitem__(self, k: K, /) -> V: ...
+
+
+            class Set[K, V](Protocol):
+                def __setitem__(self, k: K, v: V, /) -> None: ...
+
+
+            class Del[K](Protocol):
+                def __delitem__(self, k: K, /) -> None: ...
+
+
+            def g[K, V](x: Get[K, V], k: K) -> None:
+                try:
+                    print(x[k])
+                except Exception as e:
+                    print(type(e).__name__, e)
+
+
+            def s[K, V](x: Set[K, V], k: K, v: V) -> None:
+                try:
+                    x[k] = v
+                    print(\"set\")
+                except Exception as e:
+                    print(type(e).__name__, e)
+
+
+            def d[K](x: Del[K], k: K) -> None:
+                try:
+                    del x[k]
+                    print(\"del\")
+                except Exception as e:
+                    print(type(e).__name__, e)
+
+
+            for n in [1, -1, 5, 2**30, 2**31, -(2**31), 2**63, 2**70, -(2**70)]:
+                xs = [1, 2]
+                u: tuple[int, ...] = (1, 2, 3)
+                g(xs, n)
+                g(u, n)
+                g(\"ab\", n)
+                g(range(10), n)
+                g(range(2**80), n)
+                g({n: 3}, n)
+                s(xs, n, 4)
+                s({n: 3}, n, 5)
+                d(xs, n)
+                d({n: 3}, n)
+                print(xs)
+
+
+            g([1, 2], True)
+        "},
+    );
+}
