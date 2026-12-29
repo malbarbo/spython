@@ -821,8 +821,9 @@ impl<'a> Lowering<'a, '_> {
         }
         if op == ast::Operator::Div {
             if !floats && self.has_integers(&left, &right) {
-                let operands = vec![number_as_integer(left), number_as_integer(right)];
-                return self.prelude_call(node, ("big", "true_divide"), operands);
+                // The function takes a `bool` and a member of an `IntEnum`.
+                let operands = [left, right].map(|n| self.uniform(before_integer(n)));
+                return self.prelude_call(node, ("big", "true_divide"), operands.into());
             }
             let site = self.site(node.range());
             let (stmts, [left, right]) =
@@ -885,7 +886,8 @@ impl<'a> Lowering<'a, '_> {
         }
         if self.has_integers(&left, &right) {
             let (left, right) = (number_as_integer(left), number_as_integer(right));
-            return self.integer_arith(node, IntegerOp::Arith(op), left, right);
+            let op = (IntegerOp::Arith(op), Rep::Integer);
+            return self.integer_arith(node, op, left, right);
         }
         Ok(Expr::Arith {
             op,
@@ -916,21 +918,19 @@ impl<'a> Lowering<'a, '_> {
             narrowed || value.rep() == Rep::Bool
         };
         let bools = may_be_bool(&left) && may_be_bool(&right);
-        let value = self.integer_arith(node, IntegerOp::Bits(op), left, right)?;
-        if bools {
-            return Ok(value);
-        }
-        Ok(Expr::Narrow {
-            value: Box::new(value),
-            rep: Rep::Integer,
-        })
+        let rep = match bools {
+            true => Rep::Uniform,
+            false => Rep::Integer,
+        };
+        self.integer_arith(node, (IntegerOp::Bits(op), rep), left, right)
     }
 
-    /// `left op right` of `node`, two `int`s or `bool`s of the program.
+    /// `left op right` of `node`, two `int`s or `bool`s of the program, as a
+    /// value of `rep`, which is [`Rep::Uniform`] when it may not be an `int`.
     pub(super) fn integer_arith(
         &self,
         node: &impl Ranged,
-        op: IntegerOp,
+        (op, rep): (IntegerOp, Rep),
         left: Expr,
         right: Expr,
     ) -> Result<Expr, Error> {
@@ -943,6 +943,7 @@ impl<'a> Lowering<'a, '_> {
             slow,
             left: Box::new(operand(left)),
             right: Box::new(operand(right)),
+            rep,
             site: self.call_site(slow, node),
         })
     }
@@ -1009,15 +1010,17 @@ impl<'a> Lowering<'a, '_> {
             }
             shape => shape.as_ref().and_then(sign),
         };
-        let value = self.integer_arith(node, IntegerOp::Pow, left, right)?;
         let rep = match negative {
-            Some(true) => Rep::Float,
             Some(false) => Rep::Integer,
-            None => return Ok(value),
+            Some(true) | None => Rep::Uniform,
         };
-        Ok(Expr::Narrow {
-            value: Box::new(value),
-            rep,
+        let value = self.integer_arith(node, (IntegerOp::Pow, rep), left, right)?;
+        Ok(match negative {
+            Some(true) => Expr::Narrow {
+                value: Box::new(value),
+                rep: Rep::Float,
+            },
+            Some(false) | None => value,
         })
     }
 

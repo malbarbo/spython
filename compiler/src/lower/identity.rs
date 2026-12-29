@@ -31,7 +31,7 @@ impl Lowering<'_, '_> {
         let identity = self.identity(object, site);
         self.integer_arith(
             call,
-            IntegerOp::Arith(ArithOp::Mul),
+            (IntegerOp::Arith(ArithOp::Mul), Rep::Integer),
             identity,
             Expr::Int(ALIGN),
         )

@@ -7,7 +7,7 @@ use super::build::{generated_call, read};
 use super::call::{named_param, one_arg};
 use super::call_args::RestItems;
 use super::modules::Known;
-use super::number::{Small, number_as_integer};
+use super::number::{Small, before_integer, number_as_integer};
 use super::params::{Sig, bound_params_of};
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape, is_builtins, is_site_builtins};
@@ -501,8 +501,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let number = |rep| int(rep) || rep == Rep::Float;
         match (left.rep(), right.rep()) {
             (l, r) if int(l) && int(r) => {
-                let args = vec![number_as_integer(left), number_as_integer(right)];
-                self.prelude_call(call, ("big", "divmod_of"), args)
+                // The function takes a `bool` and a member of an `IntEnum`.
+                let args = [left, right].map(|n| self.uniform(before_integer(n)));
+                self.prelude_call(call, ("big", "divmod_of"), args.into())
             }
             (l, r) if number(l) && number(r) => {
                 let site = self.site(call.range());

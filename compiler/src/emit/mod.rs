@@ -1958,6 +1958,7 @@ impl<'a> Emitter<'a> {
                 slow,
                 left,
                 right,
+                rep: _,
                 site,
             } => {
                 self.expr(f, left);

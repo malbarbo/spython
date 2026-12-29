@@ -842,9 +842,9 @@ pub(crate) enum Expr {
         site: Site,
     },
     /// An operator on two `int`s of the program, each a [`Rep::Integer`] or a
-    /// [`Rep::Uniform`] that is a `bool` or an `int`, which gives a
-    /// [`Rep::Integer`], or a [`Rep::Uniform`] for an [`IntegerOp::Bits`]
-    /// or an [`IntegerOp::Pow`].
+    /// [`Rep::Uniform`] that is a `bool` or an `int`, which gives a value of
+    /// `rep`: a [`Rep::Integer`], or a [`Rep::Uniform`] when `op` may give a
+    /// `bool` or a `float` for the types of the operands.
     IntegerArith {
         op: IntegerOp,
         /// The function of `big.py` for the operands or the result that do
@@ -852,6 +852,7 @@ pub(crate) enum Expr {
         slow: FuncId,
         left: Box<Expr>,
         right: Box<Expr>,
+        rep: Rep,
         site: Site,
     },
     /// `&`, `|` or `^` on two `int`s, or on two `bool`s when `rep` is
@@ -2154,10 +2155,7 @@ impl Expr {
             | Expr::Generator(class) => Rep::Object(*class),
             Expr::Array { array, .. } | Expr::ArrayNew { array, .. } => Rep::Array(*array),
             Expr::Closure { ty, .. } => Rep::Func(*ty),
-            Expr::IntegerArith { op, .. } => match op {
-                IntegerOp::Arith(_) => Rep::Integer,
-                IntegerOp::Bits(_) | IntegerOp::Pow => Rep::Uniform,
-            },
+            Expr::IntegerArith { rep, .. } => *rep,
             Expr::ChainLeft(rep) | Expr::ChainRight(rep) | Expr::LogicLeft(rep) => *rep,
             Expr::Logic { value, .. } => value.rep(),
             Expr::IfElse { then, .. } => then.rep(),
