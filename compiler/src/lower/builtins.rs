@@ -367,7 +367,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let operand = self.expr(arg)?;
         match operand.rep() {
             Rep::Float => Ok(Expr::FloatAbs(Box::new(operand))),
-            Rep::Int | Rep::Bool => Ok(Expr::IntAbs {
+            Rep::Int | Rep::Integer | Rep::Bool => Ok(Expr::IntAbs {
                 operand: Box::new(self.int_value(operand, arg)?),
                 site: self.site(call.range()),
             }),
@@ -438,8 +438,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut rest = (rest.iter().map(|arg| self.expr(arg))).collect::<Result<Vec<_>, _>>()?;
         // The prelude compares the values that are not numbers or `str`s,
         // and values of two types.
-        if !matches!(rep, Rep::Int | Rep::Bool | Rep::Float | Rep::Str)
-            || rest.iter().any(|arg| arg.rep() != rep)
+        if !matches!(
+            rep,
+            Rep::Int | Rep::Integer | Rep::Bool | Rep::Float | Rep::Str
+        ) || rest.iter().any(|arg| arg.rep() != rep)
         {
             rest.insert(0, first);
             return self.min_max_values(call, op, rest);
@@ -490,7 +492,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (left, a): (Expr, &ast::Expr),
         (right, b): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
-        let int = |rep| matches!(rep, Rep::Int | Rep::Bool);
+        let int = |rep| matches!(rep, Rep::Int | Rep::Integer | Rep::Bool);
         let number = |rep| int(rep) || rep == Rep::Float;
         let (module, args) = match (left.rep(), right.rep()) {
             (l, r) if int(l) && int(r) => (
@@ -519,8 +521,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let site = self.site(call.range());
         match (operand.rep(), digits) {
             (Rep::Object(_), digits) => self.special_round(call, operand, digits),
-            (Rep::Int | Rep::Bool, None) => self.int_value(operand, arg),
-            (Rep::Int | Rep::Bool, Some(digits)) => Ok(Expr::IntRound {
+            (Rep::Int | Rep::Integer | Rep::Bool, None) => self.int_value(operand, arg),
+            (Rep::Int | Rep::Integer | Rep::Bool, Some(digits)) => Ok(Expr::IntRound {
                 operand: Box::new(self.int_value(operand, arg)?),
                 digits: Box::new(self.digits(digits)?),
                 site,
@@ -573,7 +575,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut args = vec![object];
         if let Some(digits) = digits {
             let value = self.expr(digits)?;
-            if !matches!(value.rep(), Rep::Int | Rep::Bool) && !self.is_int_only(digits) {
+            if !matches!(value.rep(), Rep::Int | Rep::Integer | Rep::Bool)
+                && !self.is_int_only(digits)
+            {
                 return Err(unsupported(digits, "round to this number of digits"));
             }
             args.push(value);
@@ -589,7 +593,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn digits(&self, digits: &ast::Expr) -> Result<Expr, Error> {
         let lowered = self.expr(digits)?;
         match lowered.rep() {
-            Rep::Int | Rep::Bool => self.int_value(lowered, digits),
+            Rep::Int | Rep::Integer | Rep::Bool => self.int_value(lowered, digits),
             Rep::Uniform if self.is_int_only(digits) || self.protocol_of(digits).is_some() => {
                 self.int_value(lowered, digits)
             }
@@ -625,7 +629,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ([arg], []) => {
                 let lowered = self.expr(arg)?;
                 match lowered.rep() {
-                    Rep::Int | Rep::Bool | Rep::Float => number_as_float(lowered, arg),
+                    Rep::Int | Rep::Integer | Rep::Bool | Rep::Float => {
+                        number_as_float(lowered, arg)
+                    }
                     Rep::Str => self.prelude_call(call, ("float", "float_of_str"), vec![lowered]),
                     Rep::Uniform if self.is_number_union(arg) => {
                         self.prelude_call(call, ("number", "as_float"), vec![lowered])
@@ -767,7 +773,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // finds the function of the builtins that a place holds. CPython
             // writes another function with its address, which changes from
             // one run to the next, so it stops the program.
-            Rep::Uniform | Rep::Func(_) => {
+            Rep::Uniform | Rep::Integer | Rep::Func(_) => {
                 self.uniform_repr.set(true);
                 Expr::UniformRepr {
                     value: Box::new(self.coerce(value, Rep::Uniform).expect("a uniform value")),
@@ -788,7 +794,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ([arg], []) => {
                 let lowered = self.expr(arg)?;
                 match lowered.rep() {
-                    Rep::Int | Rep::Bool => self.int_value(lowered, arg),
+                    Rep::Int | Rep::Integer | Rep::Bool => self.int_value(lowered, arg),
                     Rep::Float => Ok(Expr::FloatAsInt {
                         operand: Box::new(lowered),
                         site: self.site(call.range()),

@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, stops_at_the_int_limit, stops_with_limit, unsupported};
+use super::{same_as_cpython, stops_at_the_int_limit, stops_with_limit};
 
 #[test]
 fn print_writes_an_int() {
@@ -221,20 +221,6 @@ fn the_negation_of_the_least_int_stops_the_program() {
         "    print(-(-1073741823 - 1))\n          ^^^^^^^^^^^^^^^^^^\n",
         "1073741824",
     );
-}
-
-#[test]
-fn an_int_literal_outside_31_bits_is_unsupported() {
-    for source in [
-        indoc! {"
-        print(1073741824)
-    "},
-        indoc! {"
-        print(-1073741825)
-    "},
-    ] {
-        assert_eq!(unsupported(source), "an int that does not fit in 31 bits");
-    }
 }
 
 #[test]

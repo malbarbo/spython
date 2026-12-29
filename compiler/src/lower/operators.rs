@@ -6,7 +6,6 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::HasType;
 
 use super::build::{read, read_held, widen};
-use super::expr::int_literal;
 use super::intrinsics::{machine_binary, machine_compare};
 use super::number::{number_as_float, number_as_int};
 use super::shapes::{Shape, expr_shape};
@@ -516,7 +515,10 @@ impl<'a> Lowering<'a, '_> {
         // A union compares by the types of its values, which the module
         // tests when it runs.
         let union = |(lowered, _): &(Expr, _)| {
-            matches!(lowered.rep(), Rep::None | Rep::StrOrNone | Rep::Uniform)
+            matches!(
+                lowered.rep(),
+                Rep::None | Rep::StrOrNone | Rep::Uniform | Rep::Integer
+            )
         };
         // The order of two uniform values knows no object, and calls no
         // method of its class, so a chain of orders with such a value has
@@ -899,14 +901,14 @@ impl<'a> Lowering<'a, '_> {
 
     pub(super) fn unary(&self, u: &ast::ExprUnaryOp) -> Result<Expr, Error> {
         match (u.op, &*u.operand) {
-            // The literal alone may not fit, as in `-1073741824`.
+            // The literal alone may not fit in 31 bits, as in `-1073741824`.
             (
                 ast::UnaryOp::USub,
                 ast::Expr::NumberLiteral(ast::ExprNumberLiteral {
                     value: ast::Number::Int(i),
                     ..
                 }),
-            ) => int_literal(u, i.as_i64().map(|i| -i)),
+            ) => self.int_literal(u, i, true),
             (ast::UnaryOp::Not, _) => Ok(Expr::Not(Box::new(self.value_truth(&u.operand, u)?))),
             _ => {
                 let lowered = self.expr(&u.operand)?;

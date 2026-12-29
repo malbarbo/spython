@@ -83,9 +83,9 @@ impl Lowering<'_, '_> {
                 let func = self.generated(vec![rep], Rep::I64, body);
                 Ok(generated_call(func, vec![value], Rep::I64, site))
             }
-            Rep::Uniform => Ok(generated_call(
+            Rep::Uniform | Rep::Integer => Ok(generated_call(
                 self.uniform_hash(),
-                vec![value],
+                vec![self.uniform(value)],
                 Rep::I64,
                 site,
             )),
@@ -129,7 +129,15 @@ impl Lowering<'_, '_> {
             _ => {}
         }
         match self.rep_of(Some(shape.clone())) {
-            Some(Rep::Int | Rep::Bool | Rep::Float | Rep::None | Rep::Str | Rep::StrOrNone) => true,
+            Some(
+                Rep::Int
+                | Rep::Integer
+                | Rep::Bool
+                | Rep::Float
+                | Rep::None
+                | Rep::Str
+                | Rep::StrOrNone,
+            ) => true,
             Some(Rep::Uniform | Rep::Object(_) | Rep::ObjectOrNone(_)) => self
                 .classes_in(Some(shape.clone()))
                 .into_iter()
@@ -173,6 +181,7 @@ impl Lowering<'_, '_> {
     fn rep_hashable(&self, rep: Rep, seen: &mut HashSet<ClassId>) -> bool {
         match rep {
             Rep::Int
+            | Rep::Integer
             | Rep::Bool
             | Rep::Float
             | Rep::None
@@ -407,6 +416,7 @@ impl Lowering<'_, '_> {
 fn has_hash(rep: Rep) -> bool {
     match rep {
         Rep::Int
+        | Rep::Integer
         | Rep::Bool
         | Rep::Float
         | Rep::None

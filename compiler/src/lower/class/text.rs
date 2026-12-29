@@ -488,7 +488,13 @@ impl<'a> Lowering<'a, '_> {
             let primitive = self.field_reps(class).iter().all(|rep| {
                 matches!(
                     rep,
-                    Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::None | Rep::StrOrNone
+                    Rep::Int
+                        | Rep::Integer
+                        | Rep::Float
+                        | Rep::Bool
+                        | Rep::Str
+                        | Rep::None
+                        | Rep::StrOrNone
                 )
             });
             if primitive {

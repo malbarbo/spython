@@ -498,7 +498,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let class = match receiver.rep() {
             Rep::Str => "str",
-            Rep::Int | Rep::Bool => "int",
+            Rep::Int | Rep::Integer | Rep::Bool => "int",
             Rep::Float => "float",
             _ => "",
         };

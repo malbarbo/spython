@@ -593,7 +593,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// class of the program or a uniform value.
     fn builtin_type(&self, rep: Rep) -> Option<BuiltinType> {
         match rep {
-            Rep::Bool | Rep::Int => Some(BuiltinType::Integral),
+            Rep::Bool | Rep::Int | Rep::Integer => Some(BuiltinType::Integral),
             Rep::Float => Some(BuiltinType::Float),
             Rep::Str => Some(BuiltinType::Str),
             Rep::Object(class) => self.copy_kind(class).map(BuiltinType::Copy),
@@ -696,7 +696,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
                 let value = self.uniform(read_held(held));
                 let text = "the compiler does not take an index of this type".to_owned();
-                let value = self.expect_numbers(value, vec![Rep::Int], text, self.site(range));
+                let value = self.expect_numbers(value, vec![Rep::Integer], text, self.site(range));
                 let value = self.narrow(value, Rep::Int, Site::Caller);
                 (range, self.hold_value(&mut stmts, value))
             })
@@ -957,7 +957,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for &builtin in builtins {
             let rep = match builtin {
                 Builtin::Bool => Rep::Bool,
-                Builtin::Int => Rep::Int,
+                Builtin::Int => Rep::Integer,
                 Builtin::Float => Rep::Float,
                 Builtin::Str => Rep::Str,
                 Builtin::Function => continue,

@@ -2,12 +2,14 @@
 
 from typing import LiteralString, NoReturn, Protocol, Self
 
+from __spython_prelude__.big import BigInt
+
 class StrBuilder:
     """A `str` that the prelude still writes, one code point at a time."""
 
     def __setitem__(self, index: int, code_point: int) -> None: ...
 
-type Number = int | float
+type Number = int | BigInt | float
 """An `int` or a `float` in the uniform value, where the annotation `float` is an f64."""
 
 class Ordered(Protocol):

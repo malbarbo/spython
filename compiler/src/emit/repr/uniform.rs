@@ -112,10 +112,13 @@ impl UniformRepr {
             .struct_get(float, 0);
     }
 
-    /// Pops a boxed `bool` and pushes it as an `i32`.
+    /// Pops a boxed `bool` and pushes it as an `i32`. Any other value stops
+    /// the program.
     pub fn unbox_bool(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        let true_ = self.bools(m).true_;
-        f.ins().global_get(true_).ref_eq();
+        let bool = self.bool_type(m);
+        f.ins()
+            .ref_cast(bool.heap_type(), false)
+            .struct_get(bool, 0);
     }
 
     /// Pops a `bool` and pushes it boxed.

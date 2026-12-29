@@ -294,6 +294,14 @@ Each step is a commit or a few, with its tests against CPython.
    today goes by `f64`. `Rep::Integer`, the stop of `Narrow` and the arms
    that call `stop` come here, before the literal. `Enum` goes on refusing a
    large value until step 11, since `literal_of` panics on another node.
+
+   As landed: a large literal is a global of its own, one for each value, that
+   the program fills before any other code, so the IR has no node for it. A
+   decimal literal of more than 4300 digits, a `SyntaxError` in CPython, is
+   refused. In the prelude, `isinstance(x, int)` comes before the test of
+   `BigInt`: without the `BigInt`, the rest of `int | BigInt | float` is the
+   `float` of an annotation, which is an `f64`. Until its step comes, an
+   operation on a large `int` stops the program, some without the line.
 2. **`+`, `-`, `*`, the unary `-`, `+` and `~`, and `abs`**, with the fast
    functions. The module of each program changes here, so the step measures
    the corpus, the three programs of the measures and the loop above.

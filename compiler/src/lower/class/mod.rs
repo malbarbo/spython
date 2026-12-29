@@ -1689,15 +1689,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// The module of the prelude that defines `class` when it is a generic
-    /// class of the prelude, and `None` otherwise.
-    pub(super) fn generic_unit(&self, class: &CheckerClass) -> Option<&'a Unit<'a, 'db>> {
+    /// The module of the prelude that defines `class`, when the class has
+    /// copies: a generic class of the prelude, or any other one that the code
+    /// of the prelude names. `None` otherwise.
+    pub(super) fn copied_unit(&self, class: &CheckerClass) -> Option<&'a Unit<'a, 'db>> {
         let unit = self.prelude.iter().find(|unit| unit.file == class.file)?;
-        unit.classes
-            .get(class.name.as_str())?
-            .type_params
-            .as_ref()?;
-        Some(unit)
+        let def = unit.classes.get(class.name.as_str())?;
+        (def.type_params.is_some() || self.in_prelude()).then_some(unit)
     }
 
     /// The classes that a uniform value of `shape` may be and that `keep`

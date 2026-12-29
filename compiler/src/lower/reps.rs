@@ -436,6 +436,7 @@ impl Lowering<'_, '_> {
             (Rep::ObjectOrNone(_), Rep::None) => true,
             (Rep::StrOrNone, _) => matches!(value, Rep::Str | Rep::None | Rep::StrOrNone),
             (Rep::Uniform, _) => self.in_uniform(value),
+            (Rep::Integer, _) => matches!(value, Rep::Int | Rep::Integer),
             _ => rep == value,
         }
     }

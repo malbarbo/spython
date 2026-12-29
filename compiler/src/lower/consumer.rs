@@ -53,7 +53,9 @@ impl Lowering<'_, '_> {
                 let value = self.prelude_call(call, ("consumers", "sum_str"), vec![start])?;
                 return Ok(Expr::block(stmts, value));
             }
-            (Some(_), Rep::Int | Rep::Float | Rep::Uniform) if numbers() => "sum_numbers",
+            (Some(_), Rep::Int | Rep::Integer | Rep::Float | Rep::Uniform) if numbers() => {
+                "sum_numbers"
+            }
             (_, Rep::Bool) => return Err(unsupported(call, "sum with a start of bool")),
             // The checker says that the uniform items are lists.
             (Some(_), start) if self.list_or_none(start).is_some() => "sum_lists",
@@ -446,7 +448,13 @@ impl Lowering<'_, '_> {
             // runs.
             None => matches!(
                 rep,
-                Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::Object(_) | Rep::Uniform
+                Rep::Int
+                    | Rep::Integer
+                    | Rep::Float
+                    | Rep::Bool
+                    | Rep::Str
+                    | Rep::Object(_)
+                    | Rep::Uniform
             ),
         }
     }

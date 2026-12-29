@@ -169,6 +169,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 with_str = classes;
                 worked = true;
             }
+            worked |= self.declare_big_int()?;
             worked |= self.resolve_slots()?;
             worked |= self.declare_copy_eqs();
             worked |= self.declare_tuple_eqs()?;

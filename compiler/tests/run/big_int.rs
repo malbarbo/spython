@@ -1,0 +1,287 @@
+//! The `int`s that do not fit in 31 bits: the literals, the compares, the `hash`, the truth, the
+//! tests of the type and the text.
+
+use indoc::{formatdoc, indoc};
+
+use super::{prelude_script_passes, run, same_as_cpython, stops_with_limit, unsupported};
+
+#[test]
+fn the_module_big_of_the_prelude_follows_python() {
+    prelude_script_passes("big", "big.py");
+}
+
+/// The powers of 2 at the edges of a digit, of 31 bits, of the bits of a
+/// `float`, of the prime of `hash`, of 64 bits and of the range of a
+/// `float`, each with its neighbors, in both signs.
+fn edges() -> String {
+    let mut literals = Vec::new();
+    for bit in [15, 30, 31, 45, 53, 54, 60, 61, 62, 63, 64, 122, 1023, 1024] {
+        let (zeros, top) = (bit / 4, 1 << (bit % 4));
+        let below = match top {
+            1 => String::new(),
+            top => format!("{:x}", top - 1),
+        };
+        literals.push(format!("0x{below}{}", "f".repeat(zeros)));
+        literals.push(format!("0x{top}{}", "0".repeat(zeros)));
+        literals.push(format!("0x{top}{}1", "0".repeat(zeros - 1)));
+    }
+    let negative: Vec<_> = literals.iter().map(|text| format!("-{text}")).collect();
+    literals.extend(negative);
+    literals.join(", ")
+}
+
+#[test]
+fn an_int_literal_of_any_size_prints_as_in_python() {
+    let source = formatdoc! {"
+        print(1073741823, 1073741824, -1073741824, -1073741825, 4294967296)
+        print(0XFFFF_FFFF_FFFF, 0o7777777777777777, -0B1000000000000000000000000000000000)
+        print(1{zeros}, -1{zeros}, {nines})
+        print({edges})
+        ",
+        zeros = "0".repeat(400),
+        nines = "9".repeat(4300),
+        edges = edges(),
+    };
+    same_as_cpython("an_int_literal_of_any_size_prints_as_in_python", &source);
+}
+
+// The parser of CPython raises SyntaxError.
+#[test]
+fn a_decimal_literal_of_more_than_4300_digits_is_unsupported() {
+    assert_eq!(
+        unsupported(&format!("print({})\n", "9".repeat(4301))),
+        "an int literal of more than 4300 digits"
+    );
+}
+
+#[test]
+fn the_text_of_an_int_of_more_than_4300_digits_raises_value_error() {
+    let source = formatdoc! {"
+        x = 0x{ones}
+        print(x > 0)
+        for make in [lambda: str(x), lambda: repr(x), lambda: f'{{x}}', lambda: str([x])]:
+            try:
+                print(make())
+            except ValueError as e:
+                print(e)
+        print(x)
+        ",
+        ones = "f".repeat(3600),
+    };
+    same_as_cpython(
+        "the_text_of_an_int_of_more_than_4300_digits_raises_value_error",
+        &source,
+    );
+}
+
+#[test]
+fn the_compares_of_ints_of_any_size_follow_python() {
+    let source = formatdoc! {"
+        xs = [0, 1, -1, {edges}]
+        for x in xs:
+            for y in xs:
+                print(x == y, x != y, x < y, x <= y, x > y, x >= y)
+        print(sorted(xs), min(xs), max(xs))
+        ",
+        edges = edges(),
+    };
+    same_as_cpython("the_compares_of_ints_of_any_size_follow_python", &source);
+}
+
+#[test]
+fn the_compares_of_a_large_int_and_a_float_are_exact() {
+    let source = formatdoc! {"
+        xs = [{edges}]
+        ys = [0.0, 0.5, -0.5, 1073741824.0, 1073741824.5, -1073741824.5, 9007199254740992.0,
+              9007199254740994.0, 2305843009213693952.0, 9.223372036854775807e18,
+              -9.223372036854775808e18, 1.8446744073709552e19, 5.316911983139664e36,
+              8.98846567431158e307, 1.7976931348623157e308, -1.7976931348623157e308,
+              float('inf'), float('-inf'), float('nan'), 5e-324]
+        for x in xs:
+            for y in ys:
+                print(x == y, x != y, x < y, x <= y, x > y, x >= y)
+                print(y == x, y != x, y < x, y <= x, y > x, y >= x)
+        ",
+        edges = edges(),
+    };
+    same_as_cpython("the_compares_of_a_large_int_and_a_float_are_exact", &source);
+}
+
+#[test]
+fn a_large_int_differs_from_a_value_of_another_type() {
+    same_as_cpython(
+        "a_large_int_differs_from_a_value_of_another_type",
+        indoc! {"
+            def same(x: object, y: object) -> bool:
+                return x == y
+
+            big = 1073741824
+            for y in [True, 'a', None, (big,), [big], big, 1073741824.0]:
+                print(same(big, y), same(y, big))
+            print((1, big) == (1, 1073741824), (1, big) < (1, 1073741825), [big] == [big])
+            print(True < big, big > False)
+        "},
+    );
+}
+
+// A `hash` that does not fit in an `int` still stops the program, so the
+// numbers here are near a multiple of the prime of the `hash`.
+#[test]
+fn the_hash_of_a_large_int_follows_python() {
+    same_as_cpython(
+        "the_hash_of_a_large_int_follows_python",
+        indoc! {"
+            print(hash(2305843009213693951))
+            print(hash(2305843009213693952), hash(2305843009213693953), hash(4611686018427387909))
+            print(hash(-2305843009213693951), hash(-2305843009213693952))
+            print(hash(-2305843009213693953), hash(-4611686018427387902))
+            print(hash(0x3ffffffffffffffe0000000000000001), hash(0x3ffffffffffffffe0000000000000008))
+        "},
+    );
+}
+
+#[test]
+fn a_large_int_is_a_key_equal_to_its_float() {
+    let source = formatdoc! {"
+        xs = [{edges}]
+        d = {{x: i for i, x in enumerate(xs)}}
+        print(len(d), len(set(xs)), all(d[x] == i for i, x in enumerate(xs)))
+        floats = {{1073741824.0, 9007199254740992.0, -1.8446744073709552e19, 8.98846567431158e307}}
+        print([x in floats for x in xs])
+        print({{1073741824: 'a', 1073741824.0: 'b'}}, 7 in d)
+        ",
+        edges = edges(),
+    };
+    same_as_cpython("a_large_int_is_a_key_equal_to_its_float", &source);
+}
+
+#[test]
+fn a_large_int_is_true() {
+    same_as_cpython(
+        "a_large_int_is_true",
+        indoc! {"
+            big = 1073741824
+            if big:
+                print('yes')
+            print(not big, bool(big), bool(-1073741825), big and 2, big or 2, 0 or big)
+            print(all([big, 1]), any([0, big]), 1 if big else 2)
+        "},
+    );
+}
+
+#[test]
+fn a_large_int_has_the_type_int() {
+    same_as_cpython(
+        "a_large_int_has_the_type_int",
+        indoc! {"
+            def kind(x: object) -> str:
+                if isinstance(x, bool):
+                    return 'bool'
+                if isinstance(x, int):
+                    return f'int {x}'
+                if isinstance(x, float):
+                    return 'float'
+                return 'other'
+
+            def number(x: int | str) -> int:
+                if isinstance(x, int):
+                    return x
+                return 0
+
+            for x in [1, 1073741824, -1073741825, True, 2.5, 'a', None]:
+                print(kind(x), type(x), type(x) == int)
+            print(number(1073741824), number('a'), type(1073741824).__name__)
+        "},
+    );
+}
+
+#[test]
+fn a_large_int_goes_through_the_places_of_a_value() {
+    same_as_cpython(
+        "a_large_int_goes_through_the_places_of_a_value",
+        indoc! {"
+            from dataclasses import dataclass
+
+            @dataclass(frozen=True)
+            class Point:
+                x: int
+                y: float
+
+            def default(n: int = 1073741824, *rest: int, **named: int) -> None:
+                print(n, rest, named)
+
+            print(Point(1073741824, 1073741824), Point(1, 1073741824) == Point(1, 1073741824.0))
+            print(len({Point(1099511627776, 1.0), Point(1099511627776, 1)}))
+            default()
+            default(1, 1073741824, z=-1073741825)
+            x: float = 99999999999999999999999
+            print(x, x == 1e23, isinstance(x, float))
+            print([1, 1073741824].index(1073741824), (1073741824,).count(1073741824))
+            print({1: 1073741824}.get(1), {1: 2}.get(1073741824))
+            print(str(1073741824), repr(1073741824), f'{1073741824} {1073741824!r}')
+        "},
+    );
+}
+
+#[test]
+fn str_translate_refuses_a_large_int() {
+    same_as_cpython(
+        "str_translate_refuses_a_large_int",
+        indoc! {"
+            print('abc'.translate({97: 1073741824}))
+        "},
+    );
+}
+
+#[test]
+fn a_sum_with_a_large_int_stops_the_program() {
+    for (i, call) in [
+        "sum([1, 1073741824])",
+        "sum([1], 1073741824)",
+        "math.prod([1, 1073741824])",
+        "math.prod([1], start=1073741824)",
+        "math.sumprod([1, 1073741824], [1, 1])",
+        "math.sumprod([1.5, 1073741824], [1, 1.5])",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("a_sum_with_a_large_int_stops_the_program_{i}");
+        let output = run(&name, &format!("import math\nprint({call})\n"));
+        let limit = "this operation takes an int from -1073741824 to 1073741823 alone";
+        stops_with_limit(&output, "", "", limit);
+    }
+}
+
+#[test]
+fn an_exit_with_a_large_int_stops_the_program() {
+    let output = run(
+        "an_exit_with_a_large_int_stops_the_program",
+        indoc! {"
+            raise SystemExit(1073741824)
+        "},
+    );
+    let limit = "this operation takes an int from -1073741824 to 1073741823 alone";
+    stops_with_limit(&output, "", "", limit);
+}
+
+#[test]
+fn a_large_int_meets_a_member_and_none() {
+    same_as_cpython(
+        "a_large_int_meets_a_member_and_none",
+        indoc! {"
+            from enum import IntEnum
+
+            class N(IntEnum):
+                A = 1
+
+            def same(x: object, y: object) -> bool:
+                return x == y
+
+            print(N.A == 1073741824, N.A < 1073741824, 1073741824 > N.A, same(1073741824, N.A))
+            print(sorted([1073741824, N.A]))
+            xs: list[int | None] = [None, 1073741824]
+            print(xs, xs[1] is None, xs[1] == 1073741824, xs.count(1073741824))
+        "},
+    );
+}

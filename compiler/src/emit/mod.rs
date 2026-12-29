@@ -68,6 +68,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             closures: &closures,
             cells: &cells,
             int_member: program.int_member,
+            big_int: program.big_int.map(|big| big.class),
             identity: &program.identity,
             func_identity: program.func_identity,
             raisable: program.raising.root,
@@ -163,6 +164,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
         func_repr: program.func_repr.map(index),
         copy_eqs: eqs(|class| class.copy_eq),
         tuple_eqs: eqs(|class| class.tuple_eq),
+        big_compare: program.big_int.map(|big| index(big.compare)),
     };
     reprs.link(&mut m, &host, linked, &program.raising, index);
     // The flag of each name that an import binds, as the flag of a `def`.
@@ -2725,7 +2727,10 @@ impl<'a> Emitter<'a> {
         self.expr(f, value);
         let rep = value.rep();
         // The write of an object calls the `str` of its class.
-        if matches!(rep, Rep::Uniform | Rep::Object(_) | Rep::ObjectOrNone(_)) {
+        if matches!(
+            rep,
+            Rep::Uniform | Rep::Integer | Rep::Object(_) | Rep::ObjectOrNone(_)
+        ) {
             self.at(f, site, |e, f| e.reprs.write(&mut e.m, f, rep));
         } else {
             self.reprs.write(&mut self.m, f, rep);

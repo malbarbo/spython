@@ -285,10 +285,28 @@ impl Lowering<'_, '_> {
         }
         let float = members.contains(&Shape::Float);
         Some(if float {
-            vec![Rep::Int, Rep::Float]
+            vec![self.int_rep(), Rep::Float]
         } else {
-            vec![Rep::Int]
+            vec![self.int_rep()]
         })
+    }
+
+    /// The rep of an `int` that a test of the type of a uniform value finds.
+    /// The one of the prelude fits in 31 bits.
+    pub(super) fn int_rep(&self) -> Rep {
+        match self.in_prelude() {
+            true => Rep::Int,
+            false => Rep::Integer,
+        }
+    }
+
+    /// `value`, where an `int` of any size becomes one that fits in 31 bits,
+    /// or stops the program.
+    pub(super) fn as_small(&self, value: Expr) -> Expr {
+        match value.rep() {
+            Rep::Integer => self.as_rep(value, Rep::Int),
+            _ => value,
+        }
     }
 
     /// Returns `true` if the checker gives `operand` a type of numbers,
@@ -389,7 +407,8 @@ impl Lowering<'_, '_> {
         if takes_int && self.indexes(value.rep()) {
             return self.coerce(self.index_of(value, self.site(node.range())), rep);
         }
-        if int_only && value.rep() == Rep::Uniform && rep == Rep::Int {
+        let is_int = value.rep() == Rep::Integer || int_only && value.rep() == Rep::Uniform;
+        if is_int && rep == Rep::Int {
             return Some(Expr::Narrow {
                 value: Box::new(value),
                 rep,
@@ -399,10 +418,15 @@ impl Lowering<'_, '_> {
     }
 }
 
-/// `lowered`, the value of `operand`, an `int` or a `bool`, as an `int`.
+/// `lowered`, the value of `operand`, an `int` or a `bool`, as an `int` that
+/// fits in 31 bits. Another one stops the program.
 pub(super) fn number_as_int(lowered: Expr, operand: &impl Ranged) -> Result<Expr, Error> {
     match lowered.rep() {
         Rep::Int => Ok(lowered),
+        Rep::Integer => Ok(Expr::Narrow {
+            value: Box::new(lowered),
+            rep: Rep::Int,
+        }),
         Rep::Bool => Ok(Expr::BoolAsInt(Box::new(lowered))),
         Rep::Float
         | Rep::Str
@@ -425,7 +449,7 @@ pub(super) fn number_as_int(lowered: Expr, operand: &impl Ranged) -> Result<Expr
 pub(super) fn number_as_float(lowered: Expr, operand: &impl Ranged) -> Result<Expr, Error> {
     match lowered.rep() {
         Rep::Float => Ok(lowered),
-        Rep::Int => Ok(Expr::IntAsFloat(Box::new(lowered))),
+        Rep::Int | Rep::Integer => Ok(Expr::IntAsFloat(Box::new(number_as_int(lowered, operand)?))),
         Rep::Bool => Ok(Expr::IntAsFloat(Box::new(Expr::BoolAsInt(Box::new(
             lowered,
         ))))),

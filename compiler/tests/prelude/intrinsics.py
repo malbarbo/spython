@@ -1,6 +1,6 @@
-"""The intrinsics that the regular expressions of the prelude call, for CPython. An `I32` is an
-`int` of 32 bits with the arithmetic of WASM, and a value or a call that the compiled code does
-not allow stops the test."""
+"""The intrinsics that the prelude calls in the tests of the regular expressions and of `big.py`, for
+CPython. An `I32` is an `int` of 32 bits and an `I64` one of 64, with the arithmetic of WASM, and a
+value or a call that the compiled code does not allow stops the test."""
 
 
 class Stopped(Exception):
@@ -80,6 +80,93 @@ def i32_int(x):
 
 def i32_lt_u(x, y):
     return _i32(x).value & 0xFFFFFFFF < _i32(y).value & 0xFFFFFFFF
+
+
+class I64:
+    """The value is the one without a sign, from 0 to 2^64 - 1."""
+
+    __slots__ = ("bits",)
+
+    def __init__(self, bits):
+        self.bits = bits & 0xFFFFFFFFFFFFFFFF
+
+    @property
+    def value(self):
+        return self.bits - (1 << 64) if self.bits >= 1 << 63 else self.bits
+
+    def __add__(self, other):
+        return I64(self.bits + _i64(other).bits)
+
+    def __and__(self, other):
+        return I64(self.bits & _i64(other).bits)
+
+    def __xor__(self, other):
+        return I64(self.bits ^ _i64(other).bits)
+
+    def __lshift__(self, other):
+        return I64(self.bits << _count64(other))
+
+    def __eq__(self, other):
+        return self.bits == _i64(other).bits
+
+    __hash__ = None
+
+
+def _i64(x):
+    if type(x) is not I64:
+        raise TypeError(f"an I64 with a {type(x).__name__}")
+    return x
+
+
+def _count64(shift):
+    count = _i64(shift).bits
+    if not 0 <= count < 64:
+        raise ValueError(f"a shift of an I64 by {count}")
+    return count
+
+
+def i64(n):
+    if not isinstance(n, int) or not -(1 << 63) <= n < 1 << 64:
+        raise ValueError(f"i64 of {n!r}")
+    return I64(n)
+
+
+def i64_shr_u(x, k):
+    return I64(_i64(x).bits >> _count64(k))
+
+
+def kind_of(x):
+    """A `BigInt` is an `int` in the compiled program."""
+    if type(x).__name__ == "BigInt":
+        return 2
+    for kind, of in enumerate([bool, int, float, str], 1):
+        if isinstance(x, of):
+            return kind
+    return 0
+
+
+def as_float(x):
+    assert type(x) is float
+    return x
+
+
+class StrBuilder:
+    """A builder checks that each code point is written before `builder_done`."""
+
+    def __init__(self, length):
+        self.points = [None] * length
+
+    def __setitem__(self, index, code_point):
+        assert 0 <= index < len(self.points), index
+        self.points[index] = code_point
+
+
+def builder_new(length):
+    return StrBuilder(length)
+
+
+def builder_done(builder):
+    return "".join(map(chr, builder.points))
 
 
 class Array[T]:
@@ -169,7 +256,7 @@ def is_numeric(c):
 
 
 # The other intrinsics that `str.py` and `int.py` import, which the regular expressions do not call.
-Number = decimal_value = kind_of = mul_mod = natural_power = None
-StrBuilder = builder_done = builder_new = fold_at = is_case_ignorable = is_cased = None
+Number = decimal_value = mul_mod = natural_power = None
+fold_at = is_case_ignorable = is_cased = None
 is_lowercase = is_printable = is_uppercase = is_xid_continue = is_xid_start = None
 member_repr = plain = title_at = None

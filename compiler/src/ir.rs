@@ -41,6 +41,9 @@ pub(crate) struct Program {
     /// The base of each `IntEnum`, whose objects are `int`s of the uniform
     /// value with the value of their field `value`.
     pub int_member: Option<ClassId>,
+    /// The class of the `int`s that do not fit in 31 bits, when the program
+    /// may make one.
+    pub big_int: Option<BigInt>,
     /// The objects that have a field for their identity, which the program
     /// asks for.
     pub identity: Identity,
@@ -80,6 +83,17 @@ pub(crate) struct Wasi {
     pub args: bool,
     /// Whether the program reads the standard input.
     pub stdin: bool,
+}
+
+/// The class `BigInt` of `big.py`, with the function that the emitter
+/// calls for its objects.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BigInt {
+    pub class: ClassId,
+    /// `compare(a: object, b: object) -> int`, which gives -1, 0 or 1 for
+    /// the order of two values and 2 for two values without one, where one
+    /// of them at least is an object of the class.
+    pub compare: FuncId,
 }
 
 /// The class `Generator` of `iterators.py`, with the indices of the fields
@@ -1838,7 +1852,12 @@ pub(crate) enum CmpOp {
 /// The shape of a value, which knows nothing of wasm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Rep {
+    /// An `int` that fits in 31 bits, as every `int` of the prelude does.
     Int,
+    /// An `int` of the program of any size, as a small `int` in a box or an
+    /// object of `BigInt`. It is never a `bool` nor a member of an
+    /// `IntEnum`.
+    Integer,
     Float,
     Bool,
     Str,

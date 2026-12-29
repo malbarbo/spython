@@ -339,6 +339,8 @@ impl Lowering<'_, '_> {
         let anywhere = TextRange::default();
         let (ours, theirs) = match (ours.rep(), theirs.rep()) {
             (Rep::Str, Rep::Str) => (ours, theirs),
+            // The compare of two uniform values takes an `int` of any size.
+            (Rep::Integer, _) | (_, Rep::Integer) => (self.uniform(ours), self.uniform(theirs)),
             (Rep::Float, _) | (_, Rep::Float) => (
                 number_as_float(ours, &anywhere)?,
                 number_as_float(theirs, &anywhere)?,
@@ -471,6 +473,6 @@ impl Lowering<'_, '_> {
 /// Returns `true` if items of `a` and `b` are two numbers or two `str`,
 /// which `primitive_compare` compares, `false` otherwise.
 fn primitive_pair(a: Rep, b: Rep) -> bool {
-    let number = |rep| matches!(rep, Rep::Int | Rep::Bool | Rep::Float);
+    let number = |rep| matches!(rep, Rep::Int | Rep::Integer | Rep::Bool | Rep::Float);
     (number(a) && number(b)) || (a == Rep::Str && b == Rep::Str)
 }

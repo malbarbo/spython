@@ -78,6 +78,9 @@ enum Helper {
     /// the function that a chain of adapters calls, as
     /// [`Reprs::add_unwrap`] says.
     Unwrap,
+    /// `(func (param (ref null eq)) (result (ref null eq)))`, which gives
+    /// the `int` that a value is, as [`Reprs::add_integer`] says.
+    Integer,
 }
 
 pub(crate) struct Reprs {
@@ -127,6 +130,9 @@ pub(crate) struct Reprs {
     /// The base of each `IntEnum`, whose objects are `int`s of the uniform
     /// value.
     int_member: Option<ClassId>,
+    /// The class of the `int`s that do not fit in 31 bits, when the program
+    /// may make one.
+    big_int: Option<ClassId>,
     /// Whether the value of a function has a field for its identity.
     func_identity: bool,
     /// The type without defaults of each type of function.
@@ -155,6 +161,9 @@ pub(crate) struct LinkedFuncs {
     /// The function that tells whether a tuple of each class of a tuple is
     /// equal to a uniform value.
     pub tuple_eqs: Vec<(ClassId, FuncIdx)>,
+    /// [`BigInt::compare`](crate::ir::BigInt::compare), when the program may
+    /// make a large `int`.
+    pub big_compare: Option<FuncIdx>,
 }
 
 /// The place in `funcs` of the type of a function of `funcs` with another
@@ -182,6 +191,8 @@ pub(crate) struct Types<'p> {
     pub cells: &'p [Rep],
     /// The base of each `IntEnum`.
     pub int_member: Option<ClassId>,
+    /// The class of the `int`s that do not fit in 31 bits.
+    pub big_int: Option<ClassId>,
     /// The objects that have a field for their identity.
     pub identity: &'p Identity,
     /// Whether the value of a function has a field for its identity.
@@ -203,6 +214,7 @@ impl Reprs {
             closures,
             cells,
             int_member,
+            big_int,
             identity,
             func_identity,
             raisable,
@@ -255,6 +267,7 @@ impl Reprs {
             repr_stack: None,
             cells: cells.to_vec(),
             int_member,
+            big_int,
             func_identity,
             func_roots: Vec::new(),
             func_defaults: Vec::new(),
@@ -466,6 +479,7 @@ impl Reprs {
                 self.add_func_eq(m, unwrap)
             }
             Helper::Unwrap => self.add_unwrap(m),
+            Helper::Integer => self.add_integer(m),
         };
         self.helpers.insert(which, func);
         func
@@ -566,7 +580,7 @@ impl Reprs {
             // `False` and `True` are the `i32` 0 and 1.
             Rep::Bool => Some(ValType::I32),
             Rep::Str | Rep::StrOrNone => Some(self.str.val_type(true)),
-            Rep::Uniform => Some(UNIFORM),
+            Rep::Uniform | Rep::Integer => Some(UNIFORM),
             Rep::Object(class) | Rep::ObjectOrNone(class) => Some(self.class(class).ref_to(true)),
             Rep::Array(array) => Some(self.array_type(array).ref_to(true)),
             Rep::I64 => Some(ValType::I64),
@@ -725,10 +739,13 @@ impl Reprs {
     /// holds the values of `from`.
     pub fn widen(&mut self, m: &mut ModuleState, f: &mut FuncState, from: Rep, to: Rep) {
         match (from, to) {
-            (Rep::Int, Rep::Uniform) => {
+            (Rep::Int, Rep::Uniform | Rep::Integer) => {
                 self.int.as_i32(f);
                 self.uniform.box_int(&mut f.ins());
             }
+            // An `int` of any size is in the form of a uniform value.
+            (Rep::Integer, Rep::Uniform) => {}
+            (Rep::Object(class), Rep::Integer) if self.big_int == Some(class) => {}
             (Rep::Float, Rep::Uniform) => self.uniform.box_float(m, f),
             (Rep::Bool, Rep::Uniform) => self.uniform.box_bool(m, f),
             (Rep::None, Rep::Uniform) => self.uniform.none(f),
@@ -811,6 +828,16 @@ impl Reprs {
                     self.int.small_as_int(f);
                 }
             },
+            // An `int` that does not fit in 31 bits stops the program.
+            (Rep::Integer, Rep::Int) => {
+                let i31 = self.uniform.box_type(m, Rep::Int);
+                f.ins().ref_cast(i31, false).i31_get_s();
+                self.int.small_as_int(f);
+            }
+            (Rep::Uniform, Rep::Integer) => {
+                let func = self.helper(m, Helper::Integer);
+                f.ins().call(func);
+            }
             (Rep::Uniform, Rep::Float) => self.uniform.unbox_float(m, f),
             (Rep::Uniform, Rep::Bool) => self.uniform.unbox_bool(m, f),
             (Rep::Uniform, Rep::Func(ty)) => {
@@ -831,7 +858,7 @@ impl Reprs {
             (Rep::StrOrNone | Rep::Uniform | Rep::ObjectOrNone(_), Rep::None) => {
                 f.ins().ref_is_null();
             }
-            (Rep::Uniform, Rep::Int | Rep::Float | Rep::Bool) => {
+            (Rep::Uniform, Rep::Int | Rep::Integer | Rep::Float | Rep::Bool) => {
                 let value = f.temp(UNIFORM);
                 f.ins().local_set(value);
                 self.test_box(m, f, value, to);
@@ -865,7 +892,7 @@ impl Reprs {
     /// a `bool` is an `int`.
     pub fn is_instance(&mut self, m: &mut ModuleState, f: &mut FuncState, from: Rep, to: Rep) {
         match (from, to) {
-            (Rep::Uniform, Rep::Int) => {
+            (Rep::Uniform, Rep::Int | Rep::Integer) => {
                 let bool = self.uniform.box_type(m, Rep::Bool);
                 let value = f.temp(UNIFORM);
                 f.ins().local_tee(value);
@@ -892,6 +919,7 @@ impl Reprs {
                 f.ins().ref_is_null();
             }
             Rep::Int
+            | Rep::Integer
             | Rep::Float
             | Rep::Bool
             | Rep::Str
@@ -1020,7 +1048,7 @@ impl Reprs {
                 f.end();
                 f.free(value);
             }
-            Rep::Uniform => {
+            Rep::Uniform | Rep::Integer => {
                 let func = self.helper(m, Helper::Truth);
                 f.ins().call(func);
             }
@@ -1049,6 +1077,7 @@ impl Reprs {
             | Rep::None
             | Rep::StrOrNone
             | Rep::Uniform
+            | Rep::Integer
             | Rep::Object(_)
             | Rep::ObjectOrNone(_)
             | Rep::Array(_)
@@ -1724,7 +1753,7 @@ impl Reprs {
                     _ => unreachable!("an order of objects"),
                 };
             }
-            Rep::None | Rep::StrOrNone | Rep::Array(_) | Rep::I64 | Rep::I32 => {
+            Rep::Integer | Rep::None | Rep::StrOrNone | Rep::Array(_) | Rep::I64 | Rep::I32 => {
                 unreachable!("a comparison of {rep:?}")
             }
         }
@@ -1758,7 +1787,7 @@ impl Reprs {
                 f.end();
                 f.free(value);
             }
-            Rep::Uniform => {
+            Rep::Uniform | Rep::Integer => {
                 let write = self.helper(m, Helper::Write);
                 f.ins().call(write);
             }

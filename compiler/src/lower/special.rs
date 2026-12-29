@@ -212,7 +212,7 @@ impl Lowering<'_, '_> {
         match item {
             // A uniform item finds its order by its class when the program
             // runs, and `richcompare` raises `TypeError` without one.
-            Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::Uniform => true,
+            Rep::Int | Rep::Integer | Rep::Float | Rep::Bool | Rep::Str | Rep::Uniform => true,
             Rep::Object(class) if self.is_fixed_tuple(class) => self
                 .field_reps(class)
                 .into_iter()
@@ -460,7 +460,7 @@ impl Lowering<'_, '_> {
     fn is_builtin(&self, rep: Rep) -> bool {
         match rep {
             Rep::Object(class) => self.prelude_file(class).is_some() || self.is_fixed_tuple(class),
-            Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::None => true,
+            Rep::Int | Rep::Integer | Rep::Float | Rep::Bool | Rep::Str | Rep::None => true,
             _ => false,
         }
     }
@@ -615,8 +615,8 @@ impl Lowering<'_, '_> {
             return Ok(Vec::new());
         };
         let kinds = |rep: Rep| match rep {
-            Rep::Uniform => vec![Rep::Int, Rep::Float, Rep::Str],
-            Rep::Int | Rep::Bool => vec![Rep::Int],
+            Rep::Uniform => vec![Rep::Integer, Rep::Float, Rep::Str],
+            Rep::Int | Rep::Integer | Rep::Bool => vec![Rep::Integer],
             Rep::Float | Rep::Str => vec![rep],
             _ => Vec::new(),
         };
@@ -646,8 +646,8 @@ impl Lowering<'_, '_> {
         let mut arms = Vec::new();
         for kind in kinds(reps[0]) {
             let takes: &[Rep] = match kind {
-                Rep::Int => &[Rep::Int],
-                Rep::Float => &[Rep::Int, Rep::Float],
+                Rep::Integer => &[Rep::Integer],
+                Rep::Float => &[Rep::Integer, Rep::Float],
                 _ => &[Rep::Str],
             };
             let mut then = Vec::new();
@@ -819,7 +819,7 @@ impl Lowering<'_, '_> {
                 Rep::Int => (
                     Expr::IsInstance {
                         value: Box::new(other()),
-                        rep: Some(Rep::Int),
+                        rep: Some(Rep::Integer),
                         check: None,
                     },
                     as_int(value),
@@ -1376,6 +1376,7 @@ impl Lowering<'_, '_> {
             (Rep::Bool, Rep::Int) if self.is_builtin(object.rep()) => {
                 Expr::BoolAsInt(Box::new(other))
             }
+            (Rep::Integer, Rep::Int) => as_int(other),
             _ => other,
         };
         let other = self
@@ -1524,11 +1525,11 @@ fn operand_param(reps: [Rep; 2], i: usize) -> Expr {
     }
 }
 
-/// `value`, an `int` that may be a uniform value, as an `int`. A `bool`
-/// gives 0 or 1.
+/// `value`, an `int` that may be a uniform value, as an `int` that fits in
+/// 31 bits. A `bool` gives 0 or 1, and another `int` stops the program.
 pub(super) fn as_int(value: Expr) -> Expr {
     match value.rep() {
-        Rep::Uniform => Expr::Narrow {
+        Rep::Uniform | Rep::Integer => Expr::Narrow {
             value: Box::new(value),
             rep: Rep::Int,
         },

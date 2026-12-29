@@ -1,6 +1,7 @@
 //! From the syntax tree and the types of the checker to the IR.
 
 mod around;
+mod big_int;
 mod binding;
 mod build;
 mod builtin_value;
@@ -86,8 +87,8 @@ use ty_python_semantic::{Db, HasType, SemanticModel};
 use crate::cpython::names;
 use crate::cpython::traceback::FileLines;
 use crate::ir::{
-    ArrayType, ClassId, Expr, Func, FuncCode, FuncId, FuncTypeId, Identity, Import, ModuleId,
-    Place, Program, Raising, Rep, Role, Site, SiteFrame, Stmt, ValueKind, VarId, Wasi,
+    ArrayType, BigInt, ClassId, Expr, Func, FuncCode, FuncId, FuncTypeId, Identity, Import,
+    ModuleId, Place, Program, Raising, Rep, Role, Site, SiteFrame, Stmt, ValueKind, VarId, Wasi,
 };
 use crate::{Error, MainFile, Options, Unsupported};
 use build::{read, read_held};
@@ -219,6 +220,8 @@ fn lower_program(
         object_str: Cell::new(false),
         any_args: Cell::new(false),
         uniform_hash: Cell::new(None),
+        big_literals: RefCell::default(),
+        big_int: Cell::new(None),
         late: RefCell::new(Vec::new()),
         reads_classes: Cell::new(false),
         program_iterators: Cell::new(false),
@@ -248,6 +251,7 @@ fn lower_program(
     let calls = (loads.into_iter())
         .map(|func| Stmt::Expr(build::generated_call(func, Vec::new(), Rep::None, site)));
     body.splice(0..0, calls);
+    body.splice(0..0, lowering.take_big_literals());
     let func_repr = lowering.builtin_func_repr.get();
     let generator = lowering.generator_class(&funcs);
     let int_member = lowering.classes.borrow().int_member;
@@ -294,6 +298,7 @@ fn lower_program(
         str_repr,
         func_repr,
         int_member,
+        big_int: lowering.big_int.get(),
         identity: lowering.identity.into_inner(),
         func_identity,
         raising: Raising {
@@ -636,6 +641,9 @@ impl<'a, 'db> Context<'a, 'db> {
 
 struct Lowering<'a, 'db> {
     context: Context<'a, 'db>,
+    big_literals: RefCell<big_int::BigLiterals>,
+    /// The class of the large `int`s, once the program may make one.
+    big_int: Cell<Option<BigInt>>,
     /// How the program loads each module that an import reaches.
     loads: RefCell<HashMap<ModuleId, modules::Load>>,
     /// The modules of the program by their [`ModuleId`], the main one first.

@@ -7,11 +7,12 @@ use ty_python_semantic::types::KnownClass;
 use super::form::is_filler;
 use super::{Classes, Declared, Field, Kind, Method};
 use crate::Error;
-use crate::ir::{ClassId, Expr, Literal, Number, Rep};
+use crate::ir::{ClassId, Expr, INT_MAX, Literal, Number, Rep};
 pub(in crate::lower) use crate::ir::{
     MEMBER_NAME as NAME, MEMBER_OWN as OWN, MEMBER_VALUE as VALUE,
 };
-use crate::lower::expr::{int_literal, is_literal};
+use crate::lower::big_int::small_literal;
+use crate::lower::expr::is_literal;
 use crate::lower::init::enum_init_unset;
 use crate::lower::shapes::{ClassId as CheckerClass, ClassInfo, Shape, expr_shape};
 use crate::lower::special_form::{is_conversion, is_special};
@@ -248,6 +249,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if target.id.as_str() == "mro" {
                 return Err(unsupported(stmt, "a member of an Enum with the name mro"));
             }
+            if let Some(literal) = large_literal(value) {
+                return Err(unsupported(literal, "an int that does not fit in 31 bits"));
+            }
             let value = match &**value {
                 ast::Expr::Call(call)
                     if call.arguments.is_empty()
@@ -376,8 +380,11 @@ fn auto_value(
             .filter(|next| *next > 0),
         (Some(greatest), false) => greatest.checked_add(1),
     };
-    let next = next.ok_or_else(|| unsupported(call, "an int that does not fit in 31 bits"))?;
-    int_literal(call, Some(i64::from(next)))
+    let next = next.filter(|next| i64::from(*next) <= INT_MAX);
+    match next {
+        Some(next) => Ok(Expr::Int(next)),
+        None => Err(unsupported(call, "an int that does not fit in 31 bits")),
+    }
 }
 
 /// `value`, the lowered value of a member of an `Enum`, a literal or a
@@ -429,19 +436,36 @@ fn agrees(shape: &Shape, value: &Literal) -> bool {
 /// Returns `true` if `expr` is an `int` literal, or the minus of one,
 /// `false` otherwise.
 fn is_int_literal(expr: &ast::Expr) -> bool {
-    let expr = match expr {
+    signed_literal(expr).is_some()
+}
+
+/// The `int` literal of `expr`, or of its minus, and `true` for a minus.
+fn signed_literal(expr: &ast::Expr) -> Option<(&ast::Int, bool)> {
+    match expr {
         ast::Expr::UnaryOp(ast::ExprUnaryOp {
             op: ast::UnaryOp::USub,
             operand,
             ..
-        }) => operand,
-        expr => expr,
-    };
-    matches!(
-        expr,
+        }) => match signed_literal(operand)? {
+            (value, false) => Some((value, true)),
+            _ => None,
+        },
         ast::Expr::NumberLiteral(ast::ExprNumberLiteral {
-            value: ast::Number::Int(_),
+            value: ast::Number::Int(value),
             ..
-        })
-    )
+        }) => Some((value, false)),
+        _ => None,
+    }
+}
+
+/// The first `int` literal of `value`, the value of a member or a tuple,
+/// that does not fit in 31 bits.
+fn large_literal(value: &ast::Expr) -> Option<&ast::Expr> {
+    match value {
+        ast::Expr::Tuple(tuple) => tuple.elts.iter().find_map(large_literal),
+        value => {
+            let (int, negative) = signed_literal(value)?;
+            small_literal(int, negative).is_none().then_some(value)
+        }
+    }
 }

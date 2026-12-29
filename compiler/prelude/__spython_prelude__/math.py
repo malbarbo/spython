@@ -1,5 +1,6 @@
 """The functions of `math` that need no instruction of their own."""
 
+from __spython_prelude__.big import BigInt, stop_big
 from __spython_prelude__.intrinsics import Number, fma, sqrt, type_name
 from __spython_prelude__.iterators import Iter
 
@@ -219,6 +220,8 @@ def prod(it: Iter[object], start: Number) -> Number:
     if isinstance(start, int):
         n = start
         exact = True
+    elif isinstance(start, BigInt):
+        stop_big()
     else:
         total = start
         exact = False
@@ -234,6 +237,8 @@ def prod(it: Iter[object], start: Number) -> Number:
                 n = n * x
             else:
                 total *= x
+        elif isinstance(x, BigInt):
+            stop_big()
         found, x = it.next()
     if exact:
         return n
@@ -344,6 +349,8 @@ def int_or_raise(x: object) -> int:
         raise TypeError("must be an int, not float")
     if isinstance(x, int):
         return x
+    if isinstance(x, BigInt):
+        stop_big()
     raise TypeError("must be an int, not " + type_name(x))
 
 
@@ -443,4 +450,6 @@ def float_or_raise(x: object) -> float:
         return x
     if isinstance(x, int):
         return float(x)
+    if isinstance(x, BigInt):
+        stop_big()
     raise TypeError("must be real number, not " + type_name(x))

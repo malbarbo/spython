@@ -15,7 +15,7 @@ use crate::ir::{Binding, Check, ClassId, Expr, LogicOp, Rep, Site, Stmt};
 
 /// The reps of the primitive types, in the order that tells them apart in a
 /// uniform value. A `bool` is an `int` too, so its test comes first.
-pub(super) const PRIMITIVES: [Rep; 4] = [Rep::Bool, Rep::Int, Rep::Float, Rep::Str];
+pub(super) const PRIMITIVES: [Rep; 4] = [Rep::Bool, Rep::Integer, Rep::Float, Rep::Str];
 
 /// What a test of the class of a value gives.
 #[derive(Clone, Copy)]
@@ -123,7 +123,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ));
         }
         let fixed = match rep {
-            Rep::Int => Some("int"),
+            Rep::Int | Rep::Integer => Some("int"),
             Rep::Float => Some("float"),
             Rep::Bool => Some("bool"),
             Rep::None => Some("NoneType"),
@@ -282,7 +282,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn kind_of(&self, value: Expr) -> Expr {
         let rep = value.rep();
         let mut body = Vec::new();
-        if PRIMITIVES.contains(&rep) {
+        if rep == Rep::Int || PRIMITIVES.contains(&rep) {
             return Expr::after(value, Expr::Int(primitive_kind(rep)));
         }
         match rep {
@@ -465,7 +465,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "int" if self.is_object_shape(value) => {
                     return Err(unsupported(call, "isinstance of an object with int"));
                 }
-                "int" => instance_of(from, Rep::Int, &[Rep::Bool]),
+                "int" => instance_of(from, self.int_rep(), &[Rep::Bool, Rep::Int, Rep::Integer]),
                 "float" => instance_of(from, Rep::Float, &[]),
                 "bool" => instance_of(from, Rep::Bool, &[]),
                 "str" => instance_of(from, Rep::Str, &[]),
@@ -485,7 +485,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 _ => return Err(unsupported(class, "isinstance with this class")),
             };
             (rep, None)
-        } else if let Some(unit) = self.generic_unit(&id) {
+        } else if let Some(unit) = self.copied_unit(&id) {
             (self.copy_instance_rep(from, unit, &id.name), None)
         } else {
             let target = match class {
@@ -602,7 +602,7 @@ pub(super) fn primitive_tests(
 pub(super) fn primitive_name(rep: Rep) -> &'static str {
     match rep {
         Rep::Bool => "bool",
-        Rep::Int => "int",
+        Rep::Int | Rep::Integer => "int",
         Rep::Float => "float",
         Rep::Str => "str",
         _ => unreachable!("a primitive rep"),
@@ -614,7 +614,7 @@ pub(super) fn primitive_name(rep: Rep) -> &'static str {
 pub(super) fn primitive_attributes(rep: Rep) -> Option<&'static [&'static str]> {
     match rep {
         Rep::Bool => Some(names::BOOL_ATTRIBUTES),
-        Rep::Int => Some(names::INT_ATTRIBUTES),
+        Rep::Int | Rep::Integer => Some(names::INT_ATTRIBUTES),
         Rep::Float => Some(names::FLOAT_ATTRIBUTES),
         Rep::Str => Some(names::STR_ATTRIBUTES),
         _ => None,
@@ -625,7 +625,7 @@ pub(super) fn primitive_attributes(rep: Rep) -> Option<&'static [&'static str]> 
 fn primitive_kind(rep: Rep) -> i32 {
     match rep {
         Rep::Bool => 1,
-        Rep::Int => 2,
+        Rep::Int | Rep::Integer => 2,
         Rep::Float => 3,
         Rep::Str => 4,
         _ => unreachable!("a primitive rep"),

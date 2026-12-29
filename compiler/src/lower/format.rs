@@ -49,7 +49,8 @@ impl Lowering<'_, '_> {
         }
         let site = self.site(range);
         if let Some(name) = primitive_format(rep) {
-            return self.prelude_call_exact_at(("format", name), vec![lowered, spec], site);
+            let value = self.as_small(lowered);
+            return self.prelude_call_exact_at(("format", name), vec![value, spec], site);
         }
         match rep {
             Rep::None => Ok(Expr::after(lowered, self.none_format(spec, site)?)),
@@ -167,7 +168,7 @@ impl Lowering<'_, '_> {
                     let name = primitive_format(primitive).expect("a builtin type");
                     texts.push(self.prelude_call_exact_at(
                         ("format", name),
-                        vec![narrowed, spec()],
+                        vec![self.as_small(narrowed), spec()],
                         site,
                     )?);
                 }
@@ -310,13 +311,13 @@ impl Lowering<'_, '_> {
                 Err(unsupported(node, "str of a function"))
             }
             Rep::Func(_) => self.repr_at(lowered, self.site(range)),
-            Rep::Uniform => {
+            Rep::Uniform | Rep::Integer => {
                 let shape = self.uniform_shape(node, range)?;
                 for class in self.str_classes_in(shape) {
                     self.class_str_or_repr(class, false);
                 }
                 Ok(Expr::UniformStr {
-                    value: Box::new(lowered),
+                    value: Box::new(self.uniform(lowered)),
                     site: self.site(range),
                 })
             }
@@ -597,7 +598,7 @@ fn field_arg<'n>(
 /// type, and `None` for the other reps.
 fn primitive_format(rep: Rep) -> Option<&'static str> {
     match rep {
-        Rep::Int => Some("format_int"),
+        Rep::Int | Rep::Integer => Some("format_int"),
         Rep::Float => Some("format_float"),
         Rep::Bool => Some("format_bool"),
         Rep::Str => Some("format_str"),

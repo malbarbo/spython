@@ -7,6 +7,7 @@ use wasm_encoder::{BlockType, ConstExpr, ValType};
 
 use super::str::Text;
 use super::{Helper, Reprs, UNIFORM, non_null, uniform, zero};
+use crate::emit::dispatch;
 use crate::emit::layout::HeaderField;
 use crate::emit::module::{FuncIdx, FuncState, GlobalIdx, Ins, Label, ModuleState, TypeIdx};
 use crate::emit::runtime::exc::{STRUCT, close_guard};
@@ -35,7 +36,7 @@ pub(in crate::emit) fn absence(rep: Rep) -> Absence {
         Rep::Str | Rep::Object(_) => Absence::Null,
         Rep::Int => Absence::Int,
         Rep::Bool => Absence::Bool,
-        Rep::StrOrNone | Rep::Uniform | Rep::ObjectOrNone(_) => Absence::Sentinel,
+        Rep::StrOrNone | Rep::Integer | Rep::Uniform | Rep::ObjectOrNone(_) => Absence::Sentinel,
         Rep::None => unreachable!("an optional field of None"),
     }
 }
@@ -100,7 +101,7 @@ impl Reprs {
                 ins.array_new_fixed(str, 0);
             }
             // No class has the id -1.
-            Rep::Uniform => {
+            Rep::Uniform | Rep::Integer => {
                 self.header(&mut ins, None);
                 ins.struct_new(self.layout.root());
             }
@@ -549,5 +550,11 @@ impl Reprs {
     /// object of `class`, the base of each `IntEnum`.
     pub(super) fn is_int_member(&self, f: &mut FuncState, class: ClassId) {
         f.ins().ref_test(self.class(class).heap_type());
+    }
+
+    /// Pops a uniform value and pushes the `bool` of whether it is an
+    /// object of `class`, the class of the large `int`s.
+    pub(super) fn is_big_int(&self, f: &mut FuncState, class: ClassId) {
+        dispatch::test_class(f, &self.layout, class, Rep::Uniform, false);
     }
 }

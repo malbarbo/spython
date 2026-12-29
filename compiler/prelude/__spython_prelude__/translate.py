@@ -1,6 +1,7 @@
 """`str.translate`. It is out of the module `str`, which the tests run in CPython and which imports
 no class of the prelude."""
 
+from __spython_prelude__.big import BigInt
 from __spython_prelude__.dict import Dict
 from __spython_prelude__.intrinsics import (
     builder_done,
@@ -42,6 +43,9 @@ def translate[K, V](s: str, table: Dict[K, V]) -> str:
                     "str.translate gives a surrogate, which a str of spython does not hold"
                 )
             points.append(x)
+        elif isinstance(x, BigInt):
+            # CPython raises `ValueError` for any `int` out of the range.
+            raise ValueError("character mapping must be in range(0x110000)")  # noqa: TRY004
         else:
             raise TypeError("character mapping must return integer, None or str")
     b = builder_new(len(points))

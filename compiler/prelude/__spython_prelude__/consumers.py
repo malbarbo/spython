@@ -4,6 +4,7 @@ the items from an iterator as it needs them, as CPython does."""
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable
 
+from __spython_prelude__.big import BigInt, stop_big
 from __spython_prelude__.intrinsics import Number, Ordered
 from __spython_prelude__.iterators import Iter
 from __spython_prelude__.math import isfinite
@@ -14,19 +15,21 @@ def sum_numbers(it: Iter[object], start: Number) -> Number:
     are `int` or `bool`. The first `float` turns it into a `float`, and from there each `float`
     goes in with the compensation of Neumaier, and each `int` goes in without it. The items are
     `object`, since `Iter[Number]` gives items of type `float` alone."""
+    found, x = it.next()
+    # CPython gives back `start` itself, which may be a member of an `IntEnum`.
+    if not found:
+        return start
     n = 0
     total = 0.0
     if isinstance(start, int):
         n = start
         exact = True
+    elif isinstance(start, BigInt):
+        stop_big()
     else:
         total = start
         exact = False
     c = 0.0
-    found, x = it.next()
-    # CPython gives back `start` itself, which may be a member of an `IntEnum`.
-    if not found:
-        return start
     while found:
         if isinstance(x, float):
             if exact:
@@ -44,6 +47,8 @@ def sum_numbers(it: Iter[object], start: Number) -> Number:
                 n = n + x
             else:
                 total += x
+        elif isinstance(x, BigInt):
+            stop_big()
         found, x = it.next()
     if exact:
         return n

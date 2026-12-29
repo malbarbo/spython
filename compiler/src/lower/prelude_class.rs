@@ -56,6 +56,8 @@ pub(super) enum PreludeClass {
     EnumType,
     /// A `Flag` or an `IntFlag` as a value.
     FlagType,
+    /// An `int` that does not fit in 31 bits.
+    BigInt,
 }
 
 impl PreludeClass {
@@ -131,6 +133,7 @@ impl PreludeClass {
             Self::Traceback => "exceptions",
             Self::Type | Self::Builtins | Self::Object | Self::TypedDictType => "type",
             Self::EnumType | Self::FlagType => "enum",
+            Self::BigInt => "big",
         }
     }
 
@@ -175,6 +178,7 @@ impl PreludeClass {
             Self::TypedDictType => "TypedDictType",
             Self::EnumType => "EnumType",
             Self::FlagType => "FlagType",
+            Self::BigInt => "BigInt",
         }
     }
 }

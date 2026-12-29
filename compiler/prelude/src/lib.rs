@@ -18,6 +18,7 @@ macro_rules! module {
 pub const FILES: &[(&str, &str)] = &[
     module!("__init__.py"),
     module!("arrays.py"),
+    module!("big.py"),
     module!("builtins.py"),
     module!("calls.py"),
     module!("consumers.py"),

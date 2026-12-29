@@ -357,7 +357,7 @@ impl<'a> Lowering<'a, '_> {
     /// gives it for a value of a type other than a protocol.
     fn math_number_lowered(&self, operand: Expr, arg: &ast::Expr) -> Result<Expr, Error> {
         match operand.rep() {
-            Rep::Int | Rep::Bool | Rep::Float => Ok(operand),
+            Rep::Int | Rep::Integer | Rep::Bool | Rep::Float => Ok(self.as_small(operand)),
             Rep::Uniform if self.is_number_union(arg) => Ok(operand),
             Rep::Object(_) => (self.float_by_method(operand, arg))
                 .ok_or_else(|| self.unsupported_type(arg, "a function of math of this type")),
@@ -378,7 +378,7 @@ impl<'a> Lowering<'a, '_> {
     fn math_int(&self, arg: &ast::Expr) -> Result<Expr, Error> {
         let operand = self.expr(arg)?;
         match operand.rep() {
-            Rep::Int | Rep::Bool | Rep::Uniform => self.int_value(operand, arg),
+            Rep::Int | Rep::Integer | Rep::Bool | Rep::Uniform => self.int_value(operand, arg),
             rep if self.indexes(rep) => self.int_value(operand, arg),
             Rep::Float
             | Rep::Str

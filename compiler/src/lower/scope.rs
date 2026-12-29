@@ -617,7 +617,7 @@ pub(super) fn check_params(
     let converts = |rep: Rep| match rep {
         Rep::Bool => true,
         // Its value in wasm is one of a uniform value.
-        Rep::Int | Rep::Float | Rep::Uniform => false,
+        Rep::Int | Rep::Integer | Rep::Float | Rep::Uniform => false,
         // A call of a value of a function gives the exact type.
         _ => inner,
     };

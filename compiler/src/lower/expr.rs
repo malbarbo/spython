@@ -13,7 +13,7 @@ use super::structural::{Kind, Method};
 use super::subscript::index_nodes;
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{ClassId, Expr, INT_MAX, INT_MIN, LogicOp, Rep, Site, Stmt};
+use crate::ir::{ClassId, Expr, LogicOp, Rep, Site, Stmt};
 
 impl<'a> Lowering<'a, '_> {
     /// The truth of `expr` as a `bool`, where only the truth matters, as
@@ -205,7 +205,7 @@ impl<'a> Lowering<'a, '_> {
             }
             ast::Expr::FString(f) => self.fstring(f),
             ast::Expr::NumberLiteral(n) => match &n.value {
-                ast::Number::Int(i) => int_literal(expr, i.as_i64()),
+                ast::Number::Int(i) => self.int_literal(expr, i, false),
                 ast::Number::Float(x) => Ok(Expr::Float(*x)),
                 _ => Err(unsupported(expr, "this number")),
             },
@@ -284,7 +284,7 @@ impl<'a> Lowering<'a, '_> {
                             let object = self.expr(value)?;
                             self.object_attribute(expr, attr, object, class)
                         }
-                        Some(Rep::Int | Rep::Float) => {
+                        Some(Rep::Int | Rep::Integer | Rep::Float) => {
                             self.number_property(expr, attr, self.expr(value)?)
                         }
                         Some(Rep::Uniform)
@@ -518,7 +518,7 @@ impl<'a> Lowering<'a, '_> {
         for shape in types.into_iter().map(|shape| self.primitive_shape(shape)) {
             // A member that is a number has the rep of its class.
             let rep = match shape {
-                Shape::Int | Shape::IntLit(_) => Some(Rep::Int),
+                Shape::Int | Shape::IntLit(_) => Some(self.int_rep()),
                 Shape::Float => Some(Rep::Float),
                 Shape::Tuple(_) | Shape::TupleOf(_) => Some(Rep::Object(self.object_tuple_class())),
                 shape => self.value_rep(Some(shape)),
@@ -667,16 +667,6 @@ pub(super) fn plain_truth(lowered: Expr, node: &impl Ranged) -> Result<Expr, Err
         // and an object or `None` is true when it is an object. A list or
         // `None` is true when it is a list with items.
         _ => Ok(Expr::Truth(Box::new(lowered))),
-    }
-}
-
-/// The `int` of a literal, which has to fit in 31 bits.
-pub(super) fn int_literal(node: &impl Ranged, value: Option<i64>) -> Result<Expr, Error> {
-    match value {
-        Some(v) if (INT_MIN..=INT_MAX).contains(&v) => {
-            Ok(Expr::Int(i32::try_from(v).expect("31 bits fit in an i32")))
-        }
-        _ => Err(unsupported(node, "an int that does not fit in 31 bits")),
     }
 }
 

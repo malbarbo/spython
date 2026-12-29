@@ -485,6 +485,6 @@ pub(super) fn check_self(name: &str, rep: Rep, node: &impl Ranged) -> Result<(),
             Err(unsupported(node, "a variable self of this type"))
         }
         Rep::Func(_) => Err(unsupported(node, "a variable self of a function")),
-        Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::None => Ok(()),
+        Rep::Int | Rep::Integer | Rep::Float | Rep::Bool | Rep::Str | Rep::None => Ok(()),
     }
 }

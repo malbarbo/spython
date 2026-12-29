@@ -147,7 +147,8 @@ impl Reprs {
 
     /// Pushes the `bool` of whether the uniform value in `value` is a value
     /// of `rep`, an `int`, a `float` or a `bool`. A member of an `IntEnum`
-    /// is an `int`, and a `bool` is not.
+    /// is an `int`, and a `bool` is not. Only `Rep::Integer` finds an `int`
+    /// that does not fit in 31 bits.
     pub(super) fn test_box(
         &mut self,
         m: &mut ModuleState,
@@ -155,15 +156,46 @@ impl Reprs {
         value: LocalIdx,
         rep: Rep,
     ) {
-        let ty = self.uniform.box_type(m, rep);
+        let boxed = match rep {
+            Rep::Integer => Rep::Int,
+            rep => rep,
+        };
+        let ty = self.uniform.box_type(m, boxed);
         f.ins().local_get(value).ref_test(ty);
         if let Some(class) = self.int_member
-            && rep == Rep::Int
+            && boxed == Rep::Int
         {
             f.ins().local_get(value);
             self.is_int_member(f, class);
             f.ins().i32_or();
         }
+        if rep == Rep::Integer
+            && let Some(class) = self.big_int
+        {
+            f.ins().local_get(value);
+            self.is_big_int(f, class);
+            f.ins().i32_or();
+        }
+    }
+
+    /// Defines the function that gives the `int` that a uniform value is: 0
+    /// or 1 for a `bool`, the value of a member of an `IntEnum`, and any
+    /// other `int` as it is. A value that is no `int` stops the program.
+    pub(super) fn add_integer(&mut self, m: &mut ModuleState) -> FuncIdx {
+        let ty = m.func_type(&[UNIFORM], &[UNIFORM]);
+        let mut f = FuncState::new(1);
+        let value = f.param(0);
+        if let Some(class) = self.big_int {
+            f.ins().local_get(value);
+            self.is_big_int(&mut f, class);
+            f.if_(BlockType::Empty);
+            f.ins().local_get(value).return_();
+            f.end();
+        }
+        f.ins().local_get(value);
+        self.narrow(m, &mut f, Rep::Uniform, Rep::Int);
+        self.widen(m, &mut f, Rep::Int, Rep::Integer);
+        m.add_func(ty, f.finish())
     }
 
     /// Pops a function and pushes the `bool` of whether it is a bound
@@ -418,7 +450,8 @@ impl Reprs {
 
     /// Defines the function that compares two values of a union. It gives
     /// -1, 0 or 1 as the first value comes before, with or after the
-    /// second, and 2 when they have no order. Two numbers compare as
+    /// second, and 2 when they have no order. An `int` that does not fit in
+    /// 31 bits goes to the function of `big.py`. Two other numbers compare as
     /// `float`s, which is exact for an `int` of 31 bits, and a NaN has no
     /// order. Two `str`s compare by their code points. `None` is equal to
     /// `None` alone, and a number and a `str` have no order. Two objects of
@@ -451,6 +484,18 @@ impl Reprs {
             .i32_mul()
             .return_();
         f.end();
+        if let (Some(class), Some(compare)) = (self.big_int, self.funcs().big_compare) {
+            for value in [a, b] {
+                f.ins().local_get(value);
+                self.is_big_int(&mut f, class);
+            }
+            f.ins().i32_or();
+            f.if_(BlockType::Empty);
+            f.ins().local_get(a).local_get(b).call(compare);
+            self.int.as_i32(&mut f);
+            f.ins().return_();
+            f.end();
+        }
         let str = self.str.type_index().heap_type();
         f.ins().local_get(a).ref_test(str);
         f.ins().local_get(b).ref_test(str);
