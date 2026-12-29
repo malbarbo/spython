@@ -4,7 +4,8 @@ of the program does."""
 
 from typing import NoReturn
 
-from __spython_prelude__.big import BigInt, Integer, digits_bits, digits_of, is_negative
+from __spython_prelude__.big import BigInt, Integer, digits_of, is_negative
+from __spython_prelude__.digits import digits_bits
 from __spython_prelude__.intrinsics import (
     array_get,
     array_len,

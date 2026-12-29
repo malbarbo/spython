@@ -1,9 +1,9 @@
 """The product and the square of the digits of a large `int`, which have 32 bits each, the least
 first. A range of digits is an array, its first index and its number of digits."""
 
+from __spython_prelude__.digits import add_part, add_row, zeros
 from __spython_prelude__.intrinsics import (
     I32,
-    I64,
     Array,
     array_copy,
     array_get,
@@ -17,13 +17,6 @@ from __spython_prelude__.intrinsics import (
     same,
     u32_i64,
 )
-
-
-def zeros(count: int) -> Array[I32]:
-    """`count` digits of 0, which is what a new array of `I32` holds."""
-    digits: Array[I32] = array_new(count)
-    return digits
-
 
 # The digits from which the algorithm of Karatsuba takes less time than the one of school, for a
 # product and for a square.
@@ -81,20 +74,6 @@ def square(xs: Array[I32]) -> Array[I32]:
     return digits
 
 
-def add_part(digits: Array[I32], at: int, part: Array[I32], p: int, n: int) -> I64:
-    """Adds the `n` digits of `part` at `p` to the `n` of `digits` at `at`. Returns the last
-    carry."""
-    carry = i64(0)
-    end = at + n
-    while at < end:
-        carry = u32_i64(array_get(digits, at)) + u32_i64(array_get(part, p)) + carry
-        array_set(digits, at, i64_i32(carry))
-        carry = i64_shr_u(carry, i64(32))
-        at += 1
-        p += 1
-    return carry
-
-
 def put_product(
     digits: Array[I32],
     at: int,
@@ -113,30 +92,6 @@ def put_product(
         carry = add_row(digits, at + i, ys, y, m, factor, i64(0))
         array_set(digits, at + i + m, i64_i32(carry))
         i += 1
-
-
-def add_row(
-    digits: Array[I32],
-    at: int,
-    ys: Array[I32],
-    y: int,
-    m: int,
-    factor: I64,
-    carry: I64,
-) -> I64:
-    """Adds the `m` digits of `ys` at `y` times `factor`, and `carry`, to the `m` of `digits` at
-    `at`. Returns the last carry, which is a digit. `factor` is a digit and `carry` is up to
-    2^32."""
-    end = y + m
-    while y < end:
-        value = (
-            u32_i64(array_get(ys, y)) * factor + u32_i64(array_get(digits, at)) + carry
-        )
-        array_set(digits, at, i64_i32(value))
-        carry = i64_shr_u(value, i64(32))
-        y += 1
-        at += 1
-    return carry
 
 
 def put_square(digits: Array[I32], at: int, xs: Array[I32], x: int, n: int) -> None:

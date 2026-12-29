@@ -14,6 +14,7 @@ from __spython_prelude__.big import (
     normal,
     plain_int,
 )
+from __spython_prelude__.digits import zeros
 from __spython_prelude__.intrinsics import (
     I32,
     I64,
@@ -34,7 +35,6 @@ from __spython_prelude__.intrinsics import (
     stop,
     u32_i64,
 )
-from __spython_prelude__.products import zeros
 from __spython_prelude__.str import is_space, repr_of
 
 

@@ -15,19 +15,19 @@ from prelude import install, report
 
 install(sys.argv[1], sys.argv[2])
 
-from __spython_prelude__ import products
+from __spython_prelude__ import digits
 
 
 def zeros(count):
-    """`zeros` of `products.py`. The array of the model does not know the type of its items."""
+    """`zeros` of `digits.py`. The array of the model does not know the type of its items."""
     array = intrinsics.array_new(count)
     array.items[:] = [intrinsics.i32(0)] * count
     return array
 
 
-vars(products)["zeros"] = zeros
+vars(digits)["zeros"] = zeros
 
-from __spython_prelude__ import big, float as float_module, int as int_module
+from __spython_prelude__ import big, float as float_module, int as int_module, products
 
 SMALL = 1 << 30
 # The largest digit.
@@ -321,7 +321,7 @@ def main():
 
     machine_checks(check)
     # Random digits almost never reach this step of the division.
-    add_part = big.add_part
+    add_part = digits.add_part
     reached = 0
 
     def counted(*args):
@@ -329,7 +329,7 @@ def main():
         reached += 1
         return add_part(*args)
 
-    vars(big)["add_part"] = counted
+    vars(digits)["add_part"] = counted
     table = edges() + randoms()
     count = 0
     for n in table:

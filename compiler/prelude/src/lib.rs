@@ -23,6 +23,7 @@ pub const FILES: &[(&str, &str)] = &[
     module!("calls.py"),
     module!("consumers.py"),
     module!("dict.py"),
+    module!("digits.py"),
     module!("doctest.py"),
     module!("enum.py"),
     module!("exceptions.py"),
