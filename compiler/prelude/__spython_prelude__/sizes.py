@@ -80,5 +80,12 @@ def repeat(n: Integer, x: object, s: object) -> int:
     return as_int(n)
 
 
+def size(n: Integer) -> int:
+    """`n`, an argument of the type `Py_ssize_t`."""
+    if isinstance(n, BigInt) and not fits(n, 63):
+        raise OverflowError("Python int too large to convert to C ssize_t")
+    return bound(n)
+
+
 def index_error(name: str) -> NoReturn:
     raise IndexError("cannot fit '" + name + "' into an index-sized integer")

@@ -10,6 +10,7 @@ from enum import IntFlag, global_enum
 # The checker of spython takes `Callable` and `Iterator` from `typing` alone.
 from typing import Callable, Iterator, Literal, overload
 
+from __spython_prelude__.big import Integer
 from __spython_prelude__.intrinsics import (
     I32,
     Array,
@@ -41,6 +42,7 @@ from __spython_prelude__.re_engine import (
     spans,
 )
 from __spython_prelude__.re_parser import parse_template
+from __spython_prelude__.sizes import size
 
 
 @global_enum
@@ -116,7 +118,7 @@ def sub(
     repl: str | Callable[[Match[str]], str],
     string: str,
     *,
-    count: int = 0,
+    count: Integer = 0,
     flags: int = 0,
 ) -> str:
     """Return the string obtained by replacing the leftmost non-overlapping occurrences of the
@@ -131,7 +133,7 @@ def subn(
     repl: str | Callable[[Match[str]], str],
     string: str,
     *,
-    count: int = 0,
+    count: Integer = 0,
     flags: int = 0,
 ) -> tuple[str, int]:
     """Return a 2-tuple containing (new_string, number). new_string is the string obtained by
@@ -143,7 +145,7 @@ def subn(
 
 
 def split(
-    pattern: str | Pattern[str], string: str, *, maxsplit: int = 0, flags: int = 0
+    pattern: str | Pattern[str], string: str, *, maxsplit: Integer = 0, flags: int = 0
 ) -> list[str | None]:
     """Split the source string by the occurrences of the pattern, returning a list containing the
     resulting substrings. If capturing parentheses are used in pattern, then the text of all
@@ -363,7 +365,7 @@ class Pattern[T: str = str]:
     # The default of `endpos` here and below is the largest `int`, as `sys.maxsize` in CPython. The
     # compiler takes only a literal there.
     def match(
-        self, string: str, pos: int = 0, endpos: int = 1073741823
+        self, string: str, pos: Integer = 0, endpos: Integer = 1073741823
     ) -> Match[T] | None:
         """Matches zero or more characters at the beginning of the string."""
         state = self._state(string, pos, endpos)
@@ -372,7 +374,7 @@ class Pattern[T: str = str]:
         return Match(self, string, state)
 
     def fullmatch(
-        self, string: str, pos: int = 0, endpos: int = 1073741823
+        self, string: str, pos: Integer = 0, endpos: Integer = 1073741823
     ) -> Match[T] | None:
         """Matches against all of the string."""
         state = self._state(string, pos, endpos)
@@ -382,7 +384,7 @@ class Pattern[T: str = str]:
         return Match(self, string, state)
 
     def search(
-        self, string: str, pos: int = 0, endpos: int = 1073741823
+        self, string: str, pos: Integer = 0, endpos: Integer = 1073741823
     ) -> Match[T] | None:
         """Scan through string looking for a match, and return a corresponding match object
         instance. Return None if no position in the string matches."""
@@ -391,7 +393,9 @@ class Pattern[T: str = str]:
             return None
         return Match(self, string, state)
 
-    def findall(self, string: str, pos: int = 0, endpos: int = 1073741823) -> list[str]:
+    def findall(
+        self, string: str, pos: Integer = 0, endpos: Integer = 1073741823
+    ) -> list[str]:
         """Return a list of all non-overlapping matches of pattern in string. A pattern with more
         than one group stops the program, since CPython gives a tuple for each match."""
         groups = self._groups
@@ -409,22 +413,23 @@ class Pattern[T: str = str]:
         return found
 
     def finditer(
-        self, string: str, pos: int = 0, endpos: int = 1073741823
+        self, string: str, pos: Integer = 0, endpos: Integer = 1073741823
     ) -> Iterator[Match[T]]:
         """Return an iterator over all non-overlapping matches for the RE pattern in string. For
         each match, the iterator returns a match object."""
         return _Matches(self, self._state(string, pos, endpos))
 
-    def split(self, string: str, maxsplit: int = 0) -> list[str | None]:
+    def split(self, string: str, maxsplit: Integer = 0) -> list[str | None]:
         """Split string by the occurrences of pattern."""
-        if maxsplit < 0:
+        most = size(maxsplit)
+        if most < 0:
             return [string]
         groups = self._groups
         state = self._state(string, 0, 1073741823)
         parts: list[str | None] = []
         n = 0
         last = state.start
-        while maxsplit == 0 or n < maxsplit:
+        while most == 0 or n < most:
             if not _search_next(state):
                 break
             parts.append(string[last : state.start])
@@ -438,25 +443,26 @@ class Pattern[T: str = str]:
         return parts
 
     def sub(
-        self, repl: str | Callable[[Match[str]], str], string: str, count: int = 0
+        self, repl: str | Callable[[Match[str]], str], string: str, count: Integer = 0
     ) -> str:
         """Return the string obtained by replacing the leftmost non-overlapping occurrences of
         pattern in string by the replacement repl."""
         return self._subx(repl, string, count)[0]
 
     def subn(
-        self, repl: str | Callable[[Match[str]], str], string: str, count: int = 0
+        self, repl: str | Callable[[Match[str]], str], string: str, count: Integer = 0
     ) -> tuple[str, int]:
         """Return the tuple (new_string, number_of_subs_made) found by replacing the leftmost
         non-overlapping occurrences of pattern with the replacement repl."""
         return self._subx(repl, string, count)
 
     def _subx(
-        self, repl: str | Callable[[Match[str]], str], string: str, count: int
+        self, repl: str | Callable[[Match[str]], str], string: str, count: Integer
     ) -> tuple[str, int]:
         """`pattern_subx` of `sre.c`. A `str` without a backslash is the replacement as it is,
         and any other `str` is a template, which the search compiles first. A template without
         a group is a literal, which needs no match."""
+        most = size(count)
         template: list[str | int] = []
         literal: str | None = None
         if isinstance(repl, str):
@@ -468,7 +474,7 @@ class Pattern[T: str = str]:
         parts: list[str] = []
         n = 0
         last = 0
-        while count == 0 or n < count:
+        while most == 0 or n < most:
             if not _search_next(state):
                 break
             parts.append(string[last : state.start])
@@ -484,8 +490,8 @@ class Pattern[T: str = str]:
         parts.append(string[last : state.endpos])
         return "".join(parts), n
 
-    def _state(self, string: str, pos: int, endpos: int) -> State:
-        return State(self._code, self._groups + 1, string, pos, endpos)
+    def _state(self, string: str, pos: Integer, endpos: Integer) -> State:
+        return State(self._code, self._groups + 1, string, size(pos), size(endpos))
 
     def __copy__(self) -> Pattern[T]:
         return self

@@ -19,7 +19,7 @@ from __spython_prelude__.intrinsics import (
     unset,
 )
 from __spython_prelude__.iterators import Iter
-from __spython_prelude__.sizes import bound
+from __spython_prelude__.sizes import bound, size
 from __spython_prelude__.slices import (
     slice_end,
     slice_start,
@@ -150,13 +150,13 @@ class List[T]:
         array_set(self.items, n, x)
         self.length = n + 1
 
-    def pop(self, i: int | None = None) -> T:
+    def pop(self, i: Integer | None = None) -> T:
         """Removes the item at `i`, from the end when `i` is negative, and gives it. The last item
         goes without `i`. An empty list raises before the test of `i`, as in CPython."""
+        j = -1 if i is None else size(i)
         n = self.length
         if n == 0:
             raise IndexError("pop from empty list")
-        j = n - 1 if i is None else i
         if j < 0:
             j += n
         if j < 0 or j >= n:
@@ -172,15 +172,15 @@ class List[T]:
         array_clear(self.items, n - 1, 1)
         self.length = n - 1
 
-    def insert(self, i: int, x: T) -> None:
+    def insert(self, i: Integer, x: T) -> None:
         """Puts `x` before the item at `i`, which goes from the end when it is negative. An index
         out of range puts `x` at the start or at the end, as a slice does."""
         n = self.length
-        i = slice_end(i, n)
+        at = slice_end(size(i), n)
         if n == array_len(self.items):
             grow(self, n + 1)
-        array_copy(self.items, i + 1, self.items, i, n - i)
-        array_set(self.items, i, x)
+        array_copy(self.items, at + 1, self.items, at, n - at)
+        array_set(self.items, at, x)
         self.length = n + 1
 
     def extend(self, ys: List[T]) -> None:

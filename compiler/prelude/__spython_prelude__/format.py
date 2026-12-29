@@ -510,8 +510,9 @@ def format_object(name: str, text: str) -> None:
         raise TypeError("unsupported format string passed to " + name + ".__format__")
 
 
-def stop_width() -> None:
-    stop("the width of a format does not fit in an int, which goes up to 1073741823")
+def no_memory() -> None:
+    """The error of a `str` with a width that does not fit in an `int`."""
+    raise MemoryError()
 
 
 def stop_float_precision() -> None:
@@ -526,7 +527,7 @@ def padded(spec: Spec, s: str, n: int) -> str:
     if spec.width <= n:
         return s
     if spec.wide:
-        stop_width()
+        no_memory()
     fill = chr_of(spec.fill)
     total = spec.width - n
     left = 0
@@ -555,7 +556,7 @@ def number(
         fixed += 1
     width = spec.width
     if spec.wide:
-        stop_width()
+        no_memory()
     least = 0
     if spec.fill == 48 and spec.align == 61:
         least = width - fixed

@@ -3,7 +3,7 @@
 use indoc::indoc;
 
 use super::doctests::same_as_the_runner;
-use super::{path, run, same_as_cpython, stops_with_limit, succeeds_as_cpython, unsupported};
+use super::{path, raises_memory_error, run, same_as_cpython, succeeds_as_cpython, unsupported};
 
 #[test]
 fn a_tuple_gives_the_arguments() {
@@ -392,9 +392,9 @@ fn a_wrong_percent_template_raises() {
 }
 
 /// A width or a precision past an `int` that CPython takes writes more
-/// than a `str` of spython holds, so the program stops.
+/// than a `str` of spython holds, so there is no memory for it.
 #[test]
-fn a_width_past_an_int_stops_the_program() {
+fn a_width_past_an_int_raises_memory_error() {
     let name = "percent_width_past_an_int";
     let output = run(
         name,
@@ -403,7 +403,7 @@ fn a_width_past_an_int_stops_the_program() {
             print('%1500000000d' % 5)
         "},
     );
-    stops_with_limit(
+    raises_memory_error(
         &output,
         "1.5|ab\n",
         &format!(
@@ -413,7 +413,6 @@ fn a_width_past_an_int_stops_the_program() {
              ~~~~~~~~~~~~~~~^~~\n",
             file = path(name, "py").display()
         ),
-        "the width of a format does not fit in an int, which goes up to 1073741823",
     );
 }
 

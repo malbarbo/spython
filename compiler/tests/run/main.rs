@@ -790,6 +790,15 @@ fn stops_with_limit(output: &Output, stdout: &str, traceback: &str, limit: &str)
     assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
+/// Asserts that a program whose output is `output` printed `stdout`, then
+/// raised a `MemoryError` with `traceback`.
+fn raises_memory_error(output: &Output, stdout: &str, traceback: &str) {
+    assert_eq!(String::from_utf8_lossy(&output.stdout), stdout, "stdout");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(stderr, format!("{traceback}MemoryError\n"), "stderr");
+    assert_eq!(output.status.code(), Some(1), "exit code");
+}
+
 /// Asserts that the compiled `source` prints `stdout`, then stops with the
 /// error of an `int` outside 31 bits at `line`, with `lines` under the
 /// `File` line of the traceback.

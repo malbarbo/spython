@@ -6,15 +6,15 @@ of the template is its code point here."""
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable, NoReturn
 
-from __spython_prelude__.big import BigInt, int_of_float, stop_big
+from __spython_prelude__.big import BigInt, Integer, bit_count, int_of_float, stop_big
 from __spython_prelude__.builtins import ascii_of, in_base
 from __spython_prelude__.dict import Dict
 from __spython_prelude__.format import (
     above,
     count_value,
+    no_memory,
     short,
     stop_float_precision,
-    stop_width,
 )
 from __spython_prelude__.int import is_ascii_digit
 from __spython_prelude__.intrinsics import (
@@ -32,6 +32,7 @@ from __spython_prelude__.intrinsics import (
 )
 from __spython_prelude__.list import List
 from __spython_prelude__.range import Range
+from __spython_prelude__.sizes import size
 from __spython_prelude__.str import chr_of, upper
 from __spython_prelude__.tuple import Tuple
 
@@ -298,15 +299,21 @@ class Percent:
     def star(self, n: int) -> None:
         """Takes `n` as the width or the precision of `*`."""
         if self.wanted == _WIDTH:
-            if n < 0:
-                self.ljust = True
-                if n < -1073741823:
-                    self.wide = True
-                    n = -1073741823
-                n = -n
-            self.width = n
+            self.star_width(n)
         else:
             self.precision = max(n, 0)
+
+    def star_width(self, n: Integer) -> None:
+        """Takes `n` as the width of `*`. A width that does not fit in 31 bits is `wide`."""
+        width = size(n)
+        if width < 0:
+            self.ljust = True
+            width = -max(width, -1073741823)
+        self.wide = isinstance(n, BigInt) or n == -1073741824
+        if isinstance(n, BigInt) and bit_count(n.digits) > 63:
+            # The opposite of -2^63 is -2^63 itself in C, which pads nothing.
+            width = 0
+        self.width = width
 
     def end(self) -> str:
         """The `str` that the template gives, once the arguments run out."""
@@ -349,7 +356,7 @@ class Percent:
                 number = False
         width = max(self.width, n)
         if width > n and self.wide:
-            stop_width()
+            no_memory()
         out = ""
         prefixed = self.alternate and is_index(c)
         if number:
@@ -408,7 +415,9 @@ def number_of(digits: str) -> int:
 def give[T](p: Percent, x: T) -> None:
     """Writes `x` where the last `need` of `p` asked for an argument."""
     kind = kind_of(x)
-    if kind == 1:  # bool
+    if p.wanted == _WIDTH and isinstance(x, BigInt):
+        p.star_width(x)
+    elif kind == 1:  # bool
         give_bool(p, as_bool(x))
     elif kind == 2 and p.wanted == _VALUE and (p.ch == 114 or p.ch == 97):  # r, a
         # The `repr` of a member of an `IntEnum` is not the one of its `int`.

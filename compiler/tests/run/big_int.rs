@@ -1334,3 +1334,63 @@ fn a_repetition_takes_a_count_of_any_size() {
             "},
     );
 }
+
+#[test]
+fn a_size_takes_an_int_of_any_size() {
+    same_at_the_limits(
+        "a_size_takes_an_int_of_any_size",
+        "import re\nfrom typing import Callable",
+        indoc! {"
+            def insert(n: int, by: bool) -> list[int]:
+                xs = [1, 2]
+                if by:
+                    xs.insert(N(n), 9)
+                else:
+                    xs.insert(n, 9)
+                return xs
+
+            e: list[int] = []
+            s = 'a b c'
+            a = re.compile('a')
+            for n in LIMITS + [0, 1, -1]:
+                print(n)
+                show('pop', lambda: [1, 2].pop(n))
+                show('pop', lambda: e.pop(n))
+                show('pop by', lambda: [1, 2].pop(N(n)))
+                show('insert', lambda: insert(n, False))
+                show('insert by', lambda: insert(n, True))
+                show('split', lambda: s.split(None, n))
+                show('split', lambda: s.split(' ', n))
+                show('split', lambda: s.split('', n))
+                show('split', lambda: s.split(maxsplit=n))
+                show('split by', lambda: s.split(' ', N(n)))
+                show('rsplit', lambda: s.rsplit(None, n))
+                show('rsplit', lambda: s.rsplit(' ', n))
+                show('rsplit by', lambda: s.rsplit(None, N(n)))
+                show('replace', lambda: s.replace(' ', '-', n))
+                show('replace by', lambda: s.replace('', '-', N(n)))
+                show('findall', lambda: a.findall('aaa', n))
+                show('findall', lambda: a.findall('aaa', 0, n))
+                show('search', lambda: a.search('baa', n))
+                show('match', lambda: a.match('aaa', n))
+                show('fullmatch', lambda: a.fullmatch('a', 0, n))
+                show('finditer', lambda: [m.start() for m in a.finditer('aaa', n)])
+                show('split', lambda: re.split('a', 'xaxax', maxsplit=n))
+                show('split', lambda: a.split('xaxax', n))
+                show('sub', lambda: re.sub('a', 'b', 'aaa', count=n))
+                show('sub', lambda: a.sub('b', 'aaa', n))
+                show('subn', lambda: a.subn('b', 'aaa', n))
+                if n < 9 or n > 2**60:
+                    show('ljust', lambda: s.ljust(n))
+                    show('ljust', lambda: s.ljust(n, 'ab'))
+                    show('ljust by', lambda: s.ljust(N(n), '*'))
+                    show('rjust', lambda: s.rjust(n))
+                    show('center', lambda: s.center(n))
+                    show('zfill', lambda: s.zfill(n))
+                if n < -(2**60) or n > 2**60:
+                    show('percent', lambda: '%*d' % (n, 5))
+                    show('percent', lambda: '%-*s' % (n, s))
+            print(re.split('a', 'xax', maxsplit=2**70))
+            "},
+    );
+}

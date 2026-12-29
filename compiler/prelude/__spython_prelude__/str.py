@@ -30,6 +30,7 @@ from __spython_prelude__.intrinsics import (
     title_at,
     upper_at,
 )
+from __spython_prelude__.sizes import size
 from __spython_prelude__.slices import (
     slice_end,
     slice_start,
@@ -297,13 +298,15 @@ def rpartition(s: str, sep: str) -> tuple[str, str, str]:
     return (s[:i], sep, s[i + len(sep) :])
 
 
-def replace(s: str, old: str, new: str, count: int | None = None) -> str:
+def replace(s: str, old: str, new: str, count: Integer | None = None) -> str:
     n = len(s)
     m = len(old)
     # An empty `old` is before each code point and at the end.
     limit = n + 1
-    if count is not None and count >= 0:
-        limit = count
+    if count is not None:
+        most = size(count)
+        if most >= 0:
+            limit = most
     k = 0
     if m == 0:
         k = min(limit, n + 1)
@@ -336,16 +339,17 @@ def replace(s: str, old: str, new: str, count: int | None = None) -> str:
     return builder_done(b)
 
 
-def split(s: str, sep: str | None = None, maxsplit: int = -1) -> list[str]:
+def split(s: str, sep: str | None = None, maxsplit: Integer = -1) -> list[str]:
     """The parts of `s` between the occurrences of `sep`, from the left, with
     at most `maxsplit` splits when it is not negative."""
+    most = size(maxsplit)
     if sep is None:
-        return split_space(s, maxsplit)
+        return split_space(s, most)
     m = len(sep)
     if m == 0:
         raise ValueError("empty separator")
     n = len(s)
-    limit = split_limit(n, maxsplit)
+    limit = split_limit(n, most)
     parts: list[str] = []
     start = 0
     i = 0
@@ -384,15 +388,16 @@ def split_space(s: str, maxsplit: int) -> list[str]:
     return parts
 
 
-def rsplit(s: str, sep: str | None = None, maxsplit: int = -1) -> list[str]:
+def rsplit(s: str, sep: str | None = None, maxsplit: Integer = -1) -> list[str]:
     """The parts of `s` between the occurrences of `sep`, from the right,
     with at most `maxsplit` splits when it is not negative."""
+    most = size(maxsplit)
     if sep is None:
-        return rsplit_space(s, maxsplit)
+        return rsplit_space(s, most)
     m = len(sep)
     if m == 0:
         raise ValueError("empty separator")
-    limit = split_limit(len(s), maxsplit)
+    limit = split_limit(len(s), most)
     parts: list[str] = []
     end = len(s)
     i = end - m
@@ -750,29 +755,33 @@ def is_space(c: int) -> bool:
     )
 
 
-def center(s: str, width: int, fillchar: str | None = None) -> str:
+def center(s: str, width: Integer, fillchar: str | None = None) -> str:
+    count = size(width)
     fill = fill_code_point(fillchar)
-    margin = missing(s, width)
-    left = margin // 2 + (margin & width & 1)
+    margin = missing(s, count)
+    left = margin // 2 + (margin & count & 1)
     return pad(s, left, margin - left, fill)
 
 
-def ljust(s: str, width: int, fillchar: str | None = None) -> str:
+def ljust(s: str, width: Integer, fillchar: str | None = None) -> str:
+    count = size(width)
     fill = fill_code_point(fillchar)
-    return pad(s, 0, missing(s, width), fill)
+    return pad(s, 0, missing(s, count), fill)
 
 
-def rjust(s: str, width: int, fillchar: str | None = None) -> str:
+def rjust(s: str, width: Integer, fillchar: str | None = None) -> str:
+    count = size(width)
     fill = fill_code_point(fillchar)
-    return pad(s, missing(s, width), 0, fill)
+    return pad(s, missing(s, count), 0, fill)
 
 
-def zfill(s: str, width: int) -> str:
+def zfill(s: str, width: Integer) -> str:
+    count = size(width)
     n = len(s)
-    if n >= width:
+    zeros = missing(s, count)
+    if zeros == 0:
         return plain(s)
-    zeros = width - n
-    b = builder_new(width)
+    b = builder_new(count)
     i = 0
     while i < zeros:
         b[i] = 48
@@ -836,7 +845,10 @@ def fill_code_point(fillchar: str | None) -> int:
 
 
 def missing(s: str, width: int) -> int:
-    """How many code points `s` needs to reach `width`."""
+    """How many code points `s` needs to reach `width`. The greatest `int` stands for a larger one
+    too, and there is no memory for it."""
+    if width == 1073741823:
+        raise MemoryError()
     return max(width, len(s)) - len(s)
 
 

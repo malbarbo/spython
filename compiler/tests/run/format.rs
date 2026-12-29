@@ -4,7 +4,7 @@
 use indoc::indoc;
 
 use super::doctests::same_as_the_runner;
-use super::{path, run, same_as_cpython, stops_with_limit, unsupported};
+use super::{path, raises_memory_error, run, same_as_cpython, unsupported};
 
 #[test]
 fn an_int_takes_a_format() {
@@ -411,12 +411,11 @@ fn a_format_that_raises_has_the_frame_of_the_line() {
     }
 }
 
-/// A width or a precision past an `int` gives a `str` that does not fit,
-/// so the program stops, except for the precision of `g`, which drops the
-/// zeros at the end.
+/// A width past an `int` gives a `str` that does not fit in memory. The
+/// precision of `g` drops the zeros at the end.
 #[test]
-fn a_width_past_an_int_stops_the_program() {
-    let name = "a_width_past_an_int_stops_the_program";
+fn a_width_past_an_int_raises_memory_error() {
+    let name = "a_width_past_an_int_raises_memory_error";
     let output = run(
         name,
         indoc! {"
@@ -424,7 +423,7 @@ fn a_width_past_an_int_stops_the_program() {
             print(f'{5:1500000000}')
         "},
     );
-    stops_with_limit(
+    raises_memory_error(
         &output,
         "1.5|1.5|ab\n",
         &format!(
@@ -434,7 +433,6 @@ fn a_width_past_an_int_stops_the_program() {
              ^^^^^^^^^^^^^^\n",
             file = path(name, "py").display()
         ),
-        "the width of a format does not fit in an int, which goes up to 1073741823",
     );
 }
 

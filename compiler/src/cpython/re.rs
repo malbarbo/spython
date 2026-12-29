@@ -25,8 +25,8 @@ const fn raised(name: &'static str, line: usize, code: &'static str) -> PreludeF
 
 /// The functions of `re.py` of the prelude that a traceback shows as the
 /// function of the same name of `re/__init__.py`. The public functions raise
-/// through their call of `_compile`, and `sub` and `subn` also through the
-/// call of the method of the pattern, which has other marks. `_compile`
+/// through their call of `_compile`, and `sub`, `subn` and `split` also
+/// through the call of the method of the pattern, which has other marks. `_compile`
 /// raises at its line, and a stop of the compiler of the pattern goes through
 /// the call of `Pattern`, which stands for the `_compiler.compile` of
 /// CPython. `_compile_template` raises only through its call of
@@ -92,14 +92,24 @@ pub(crate) const FRAMES: [PreludeFunction; 11] = [
             ),
         )
     },
-    raised(
-        "split",
-        267,
-        concat!(
-            "    return _compile(pattern, flags).split(string, maxsplit)\n",
-            "           ~~~~~~~~^^^^^^^^^^^^^^^^\n",
-        ),
-    ),
+    PreludeFunction {
+        call: Some(LibraryCall {
+            text: "_compile(pattern, flags).split(string, maxsplit)",
+            line: 267,
+            code: concat!(
+                "    return _compile(pattern, flags).split(string, maxsplit)\n",
+                "           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^\n",
+            ),
+        }),
+        ..raised(
+            "split",
+            267,
+            concat!(
+                "    return _compile(pattern, flags).split(string, maxsplit)\n",
+                "           ~~~~~~~~^^^^^^^^^^^^^^^^\n",
+            ),
+        )
+    },
     raised(
         "findall",
         278,
