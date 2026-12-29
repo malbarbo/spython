@@ -436,6 +436,10 @@ standard library meets it, or after plan 014.
   the classes that `may_reach` leaves out, so a wrong answer there is a trap. A
   limit with the type of the value, as the end of `protocol_body` has, would say
   what happened, for more bytes.
+- `flags` of a `re.Pattern` stops the program for flags outside 31 bits, as in
+  `re.compile("a", 2**30).flags`. The checker takes the type of the property
+  from `re.py` of the prelude, where an `int` of any size is `Integer`. A
+  message of the checker on a function of `re` shows that name too.
 - `cached_exception` takes the name of an exception as a `str`, and
   `exception_class` as a value of `Class`. An enum of `lower/` can name all of
   them.

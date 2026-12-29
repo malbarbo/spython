@@ -10,13 +10,20 @@ from enum import IntFlag, global_enum
 # The checker of spython takes `Callable` and `Iterator` from `typing` alone.
 from typing import Callable, Iterator, Literal, overload
 
-from __spython_prelude__.big import Integer
+from __spython_prelude__.big import (
+    BigInt,
+    Integer,
+    bit_and,
+    floor_divide,
+)
 from __spython_prelude__.intrinsics import (
     I32,
     Array,
     array_get,
+    as_int,
     exact,
     i32_int,
+    stop,
     stop_unsupported,
     unset,
 )
@@ -42,7 +49,7 @@ from __spython_prelude__.re_engine import (
     spans,
 )
 from __spython_prelude__.re_parser import parse_template
-from __spython_prelude__.sizes import bound, size
+from __spython_prelude__.sizes import bound, c_int, size
 
 
 @global_enum
@@ -90,7 +97,7 @@ DEBUG = RegexFlag.DEBUG
 
 
 def match(
-    pattern: str | Pattern[str], string: str, flags: int = 0
+    pattern: str | Pattern[str], string: str, flags: Integer = 0
 ) -> Match[str] | None:
     """Try to apply the pattern at the start of the string, returning a Match object, or None if
     no match was found."""
@@ -98,7 +105,7 @@ def match(
 
 
 def fullmatch(
-    pattern: str | Pattern[str], string: str, flags: int = 0
+    pattern: str | Pattern[str], string: str, flags: Integer = 0
 ) -> Match[str] | None:
     """Try to apply the pattern to all of the string, returning a Match object, or None if no
     match was found."""
@@ -106,7 +113,7 @@ def fullmatch(
 
 
 def search(
-    pattern: str | Pattern[str], string: str, flags: int = 0
+    pattern: str | Pattern[str], string: str, flags: Integer = 0
 ) -> Match[str] | None:
     """Scan through string looking for a match to the pattern, returning a Match object, or None
     if no match was found."""
@@ -119,7 +126,7 @@ def sub(
     string: str,
     *,
     count: Integer = 0,
-    flags: int = 0,
+    flags: Integer = 0,
 ) -> str:
     """Return the string obtained by replacing the leftmost non-overlapping occurrences of the
     pattern in string by the replacement repl. repl can be either a string or a callable; if a
@@ -134,7 +141,7 @@ def subn(
     string: str,
     *,
     count: Integer = 0,
-    flags: int = 0,
+    flags: Integer = 0,
 ) -> tuple[str, int]:
     """Return a 2-tuple containing (new_string, number). new_string is the string obtained by
     replacing the leftmost non-overlapping occurrences of the pattern in the source string by the
@@ -145,7 +152,11 @@ def subn(
 
 
 def split(
-    pattern: str | Pattern[str], string: str, *, maxsplit: Integer = 0, flags: int = 0
+    pattern: str | Pattern[str],
+    string: str,
+    *,
+    maxsplit: Integer = 0,
+    flags: Integer = 0,
 ) -> list[str | None]:
     """Split the source string by the occurrences of the pattern, returning a list containing the
     resulting substrings. If capturing parentheses are used in pattern, then the text of all
@@ -155,7 +166,7 @@ def split(
     return _compile(pattern, flags).split(string, maxsplit)
 
 
-def findall(pattern: str | Pattern[str], string: str, flags: int = 0) -> list[str]:
+def findall(pattern: str | Pattern[str], string: str, flags: Integer = 0) -> list[str]:
     """Return a list of all non-overlapping matches in the string.
 
     If one or more capturing groups are present in the pattern, return a list of groups; this will
@@ -166,7 +177,7 @@ def findall(pattern: str | Pattern[str], string: str, flags: int = 0) -> list[st
 
 
 def finditer(
-    pattern: str | Pattern[str], string: str, flags: int = 0
+    pattern: str | Pattern[str], string: str, flags: Integer = 0
 ) -> Iterator[Match[str]]:
     """Return an iterator over all non-overlapping matches in the string. For each match, the
     iterator returns a Match object.
@@ -195,28 +206,39 @@ def escape(pattern: str) -> str:
     return "".join(parts)
 
 
-def compile(pattern: str | Pattern[str], flags: int = 0) -> Pattern[str]:
+def compile(pattern: str | Pattern[str], flags: Integer = 0) -> Pattern[str]:
     "Compile a regular expression pattern, returning a Pattern object."
     return _compile(pattern, flags)
 
 
-# The keys are the text and the flags, without the type of the pattern of CPython, since a pattern
+# The keys are the text and the flags, in the two parts that a pattern keeps, without the type of the pattern of CPython, since a pattern
 # is always a `str`.
-_cache: dict[tuple[str, int], Pattern[str]] = {}  # LRU
-_cache2: dict[tuple[str, int], Pattern[str]] = {}  # FIFO
+_cache: dict[tuple[str, int, int], Pattern[str]] = {}  # LRU
+_cache2: dict[tuple[str, int, int], Pattern[str]] = {}  # FIFO
 _MAXCACHE = 512
 _MAXCACHE2 = 256
 
 
-def _compile(pattern: str | Pattern[str], flags: int) -> Pattern[str]:
+def _low_flags(flags: Integer) -> int:
+    """The low 15 bits of `flags`, which have all the flags that `re` knows."""
+    return as_int(bit_and(flags, 32767))
+
+
+def _high_flags(flags: Integer) -> int:
+    """The bits of `flags` above the ones of `_low_flags`, or a limit of 31 bits for flags outside
+    the `int` of C, which no pattern has."""
+    return bound(floor_divide(flags, 32768))
+
+
+def _compile(pattern: str | Pattern[str], flags: Integer) -> Pattern[str]:
     # internal: compile pattern
     # A pattern never enters the caches, so the lookups that CPython makes before this test find
     # nothing.
     if isinstance(pattern, Pattern):
-        if flags:
+        if isinstance(flags, BigInt) or as_int(flags) != 0:
             raise ValueError("cannot process flags argument with a compiled pattern")
         return pattern
-    key = (pattern, flags)
+    key = (pattern, _low_flags(flags), _high_flags(flags))
     found = _cache2.get(key)
     if found is not None:
         return found
@@ -325,7 +347,9 @@ class Pattern[T: str = str]:
     largest `int` of the prelude, in place of `sys.maxsize`."""
 
     _pattern: str
+    # The low 15 bits of the flags, and the others, which mean nothing and show in the `repr`.
     _flags: int
+    _high: int
     _groups: int
     _code: Array[I32]
     _codesize: int
@@ -333,10 +357,12 @@ class Pattern[T: str = str]:
     _indexgroup: list[str | None]
     _templates: dict[str, list[str | int]]
 
-    def __init__(self, pattern: str, flags: int) -> None:
-        compiled = _compiled(pattern, flags)
+    def __init__(self, pattern: str, flags: Integer) -> None:
+        compiled = _compiled(pattern, _low_flags(flags))
+        c_int(flags)
         self._pattern = pattern
         self._flags = compiled.flags
+        self._high = _high_flags(flags)
         self._groups = compiled.groups
         self._code = compiled.code.words
         self._codesize = len(compiled.code)
@@ -355,7 +381,10 @@ class Pattern[T: str = str]:
     @property
     def flags(self) -> int:
         """The regex matching flags."""
-        return self._flags
+        # The checker of a program takes the type of the property from here, so it is `int`.
+        if not -32768 <= self._high <= 32767:
+            stop("the flags of a pattern do not fit in 31 bits")
+        return self._high * 32768 + self._flags
 
     @property
     def groups(self) -> int:
@@ -507,7 +536,11 @@ class Pattern[T: str = str]:
             return False
         if self is o:
             return True
-        if self._flags != o._flags or self._codesize != o._codesize:
+        if (
+            self._flags != o._flags
+            or self._high != o._high
+            or self._codesize != o._codesize
+        ):
             return False
         for i in range(self._codesize):
             if i32_int(array_get(self._code, i)) != i32_int(array_get(o._code, i)):
@@ -529,8 +562,13 @@ class Pattern[T: str = str]:
             if flags & value:
                 names.append(name)
                 flags &= ~value
-        if flags:
-            names.append("0x%x" % flags)
+        # C prints 32 bits without a sign, and `%` here takes 31 bits at most.
+        high = self._high & 131071
+        low = flags + (high & 1) * 32768
+        if high > 1:
+            names.append("0x%x%04x" % (high >> 1, low))
+        elif low:
+            names.append("0x%x" % low)
         text = repr(self._pattern)[:200]
         if names:
             return "re.compile(" + text + ", " + "|".join(names) + ")"

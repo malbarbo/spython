@@ -470,7 +470,7 @@ fn a_use_of_a_function_of_re_outside_what_the_compiler_covers_is_unsupported() {
         ("print(re.escape)", "print of a function"),
         (
             "from typing import Callable\n\n\ndef app(f: Callable[[str], re.Pattern[str]], s: str) -> None:\n    print(f(s).pattern)\n\n\napp(re.compile, 'x')",
-            "an argument of this type: def compile(pattern: str | Pattern[str], flags: int = 0) -> Pattern[str]",
+            "an argument of this type: def compile(pattern: str | Pattern[str], flags: Integer = 0) -> Pattern[str]",
         ),
     ] {
         let file = path("re_function_value_unsupported", "py");
@@ -560,4 +560,62 @@ fn the_compiled_engine_matches_random_patterns_as_cpython() {
     );
     let module = compile_file(&program).expect("the program to compile");
     same_as(python_command(&program), name, &module, Input::default());
+}
+
+/// The bits of the flags that mean nothing go to the `repr` of the pattern.
+/// The error of flags outside the `int` of C comes after the ones of the
+/// pattern and of its flags.
+#[test]
+fn the_flags_of_a_pattern_take_an_int_of_any_size() {
+    same_as_cpython(
+        "the_flags_of_a_pattern_take_an_int_of_any_size",
+        indoc! {"
+            import re
+            from typing import Callable
+
+            def show(f: Callable[[], object]) -> None:
+                try:
+                    print(repr(f()))
+                except Exception as e:
+                    print(type(e).__name__, e)
+
+            for bit in (14, 15, 16, 29, 30, 31, 32, 63, 70):
+                for n in (2**bit, -(2**bit), -(2**bit) - 1, 2**bit + 2, 2**bit + 4, 2**bit - 8):
+                    print(n)
+                    show(lambda: re.compile('a', n))
+                    show(lambda: re.compile('(', n))
+                    show(lambda: re.compile(re.compile('a'), n))
+                    show(lambda: re.findall('a', 'A', n))
+                    show(lambda: re.compile('b', n) is re.compile('b', n))
+                    show(lambda: re.compile('b', n) == re.compile('b', 2))
+            for n in (2**15, 2**20 + 2, 2**29, -(2**15), -(2**20), -(2**30)):
+                print(re.compile('a', n).flags)
+        "},
+    );
+}
+
+#[test]
+fn the_flags_of_a_pattern_outside_31_bits_stop_the_program() {
+    let name = "the_flags_of_a_pattern_outside_31_bits_stop_the_program";
+    let output = run(
+        name,
+        indoc! {"
+            import re
+            print(re.compile('a', 2**30).flags)
+        "},
+    );
+    stops_with_limit(
+        &output,
+        "",
+        &formatdoc!(
+            "
+            Traceback (most recent call last):
+              File \"{path}\", line 2, in <module>
+                print(re.compile('a', 2**30).flags)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            ",
+            path = path(name, "py").display()
+        ),
+        "the flags of a pattern do not fit in 31 bits",
+    );
 }
