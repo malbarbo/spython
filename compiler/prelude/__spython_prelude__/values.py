@@ -16,6 +16,7 @@ from __spython_prelude__.intrinsics import Number, type_name
 from __spython_prelude__.list import List
 from __spython_prelude__.number import absolute, as_float, truncated
 from __spython_prelude__.set import Set
+from __spython_prelude__.sizes import bound
 from __spython_prelude__.tuple import Tuple
 
 
@@ -87,8 +88,8 @@ def ord_of_str_value(x: str) -> int:
     return ord(x)
 
 
-def chr_of_int_value(x: int) -> str:
-    return chr(x)
+def chr_of_int_value(x: Integer) -> str:
+    return chr(bound(x))
 
 
 def no_len(x: object) -> int:

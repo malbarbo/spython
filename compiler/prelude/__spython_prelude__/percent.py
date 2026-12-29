@@ -433,6 +433,8 @@ def give[T](p: Percent, x: T) -> None:
         p.star_width(x)
     elif p.wanted == _PRECISION and isinstance(x, BigInt):
         p.star_precision(x)
+    elif p.wanted == _VALUE and p.ch == 99 and isinstance(x, BigInt):  # c
+        char_error()
     elif kind == 1:  # bool
         give_bool(p, as_bool(x))
     elif kind == 2 and p.wanted == _VALUE and (p.ch == 114 or p.ch == 97):  # r, a
@@ -498,10 +500,14 @@ def give_int(p: Percent, n: int) -> None:
         p.write(float_text(p, float(n)), True)
     elif c == 99:  # c
         if n < 0 or n > 0x10FFFF:
-            raise OverflowError("%c arg not in range(0x110000)")
+            char_error()
         p.write(chr_of(n), False)
     else:
         p.write(int_text(p, n), True)
+
+
+def char_error() -> NoReturn:
+    raise OverflowError("%c arg not in range(0x110000)")
 
 
 def give_bool(p: Percent, b: bool) -> None:

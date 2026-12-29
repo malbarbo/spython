@@ -13,6 +13,7 @@ from __spython_prelude__.big import (
     stop_big,
 )
 from __spython_prelude__.intrinsics import Number
+from __spython_prelude__.sizes import bound
 
 
 def as_float(x: Number) -> float:
@@ -62,6 +63,4 @@ def rounded_to(x: Number, digits: Integer) -> Number:
         return round_to(x, digits)
     if isinstance(x, BigInt):
         return round_to(x, digits)
-    if isinstance(digits, BigInt):
-        stop_big()
-    return round(x, digits)
+    return round(x, bound(digits))

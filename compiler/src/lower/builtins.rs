@@ -11,7 +11,6 @@ use super::number::number_as_integer;
 use super::params::{Sig, bound_params_of};
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape, is_builtins, is_site_builtins};
-use super::special::as_int;
 use super::structural::Method;
 use super::{Lowering, unsupported};
 use crate::Error;
@@ -539,11 +538,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let args = vec![number_as_integer(operand), self.digits(digits)?];
                 self.prelude_call(call, ("big", "round_to"), args)
             }
-            (Rep::Float, Some(digits)) => Ok(Expr::FloatRoundDigits {
-                operand: Box::new(operand),
-                digits: Box::new(as_int(self.digits(digits)?)),
-                site,
-            }),
+            (Rep::Float, Some(digits)) => {
+                let digits = self.digits(digits)?;
+                let digits = self.small_value(digits, call, "bound")?;
+                Ok(Expr::FloatRoundDigits {
+                    operand: Box::new(operand),
+                    digits: Box::new(digits),
+                    site,
+                })
+            }
             (Rep::Float, None) => self.prelude_call(call, ("big", "round_float"), vec![operand]),
             (Rep::Uniform, None) if self.is_number_union(arg) => {
                 self.prelude_call(call, ("number", "rounded"), vec![operand])
@@ -849,7 +852,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if lowered.rep() != Rep::Str {
             return Err(self.unsupported_type(arg, "int with a base of this type"));
         }
-        let base = self.int_operand(base)?;
+        let base = self.small_value(self.expr(base)?, base, "bound")?;
         self.int_of_str(call, lowered, base)
     }
 
@@ -875,8 +878,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `chr` of an `int`, which the prelude defines.
     pub(super) fn chr(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let arg = one_arg(call, "this call of chr")?;
-        let lowered = self.int_operand(arg)?;
-        self.prelude_call(call, ("str", "chr_of"), vec![lowered])
+        let code = self.small_value(self.expr(arg)?, arg, "bound")?;
+        self.prelude_call(call, ("str", "chr_of"), vec![code])
     }
 
     /// The name of the function or the class of the builtins that `func`

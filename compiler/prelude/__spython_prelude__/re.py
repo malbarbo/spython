@@ -42,7 +42,7 @@ from __spython_prelude__.re_engine import (
     spans,
 )
 from __spython_prelude__.re_parser import parse_template
-from __spython_prelude__.sizes import size
+from __spython_prelude__.sizes import bound, size
 
 
 @global_enum
@@ -600,12 +600,12 @@ class Match[T: str = str]:
             regs.append((self._marks[2 * i], self._marks[2 * i + 1]))
         return tuple(regs)
 
-    def _index(self, group: int | str) -> int:
+    def _index(self, group: Integer | str) -> int:
         """`match_getindex`: The number of `group`, which raises `IndexError` for a group that
         the pattern does not have."""
         i = -1
-        if isinstance(group, int):
-            i = group
+        if not isinstance(group, str):
+            i = bound(group)
         else:
             found = self._re._groupindex.get(group)
             if found is not None:
@@ -624,8 +624,8 @@ class Match[T: str = str]:
     @overload
     def group(self, group: Literal[0] = 0, /) -> str: ...
     @overload
-    def group(self, group: str | int, /) -> str | None: ...
-    def group(self, group: str | int = 0, /) -> str | None:
+    def group(self, group: str | Integer, /) -> str | None: ...
+    def group(self, group: str | Integer = 0, /) -> str | None:
         """Return subgroup(s) of the match by indices or names. For 0 returns the entire
         match."""
         return self._slice(self._index(group))
@@ -633,8 +633,8 @@ class Match[T: str = str]:
     @overload
     def __getitem__(self, key: Literal[0], /) -> str: ...
     @overload
-    def __getitem__(self, key: int | str, /) -> str | None: ...
-    def __getitem__(self, key: int | str, /) -> str | None:
+    def __getitem__(self, key: Integer | str, /) -> str | None: ...
+    def __getitem__(self, key: Integer | str, /) -> str | None:
         """Return self[key]."""
         return self._slice(self._index(key))
 
@@ -665,15 +665,15 @@ class Match[T: str = str]:
             result[name] = default if text is None else text
         return result
 
-    def start(self, group: int | str = 0, /) -> int:
+    def start(self, group: Integer | str = 0, /) -> int:
         """Return index of the start of the substring matched by group."""
         return self._marks[2 * self._index(group)]
 
-    def end(self, group: int | str = 0, /) -> int:
+    def end(self, group: Integer | str = 0, /) -> int:
         """Return index of the end of the substring matched by group."""
         return self._marks[2 * self._index(group) + 1]
 
-    def span(self, group: int | str = 0, /) -> tuple[int, int]:
+    def span(self, group: Integer | str = 0, /) -> tuple[int, int]:
         """For match object m, return the 2-tuple (m.start(group), m.end(group))."""
         i = self._index(group)
         return (self._marks[2 * i], self._marks[2 * i + 1])

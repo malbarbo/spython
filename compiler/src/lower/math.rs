@@ -105,7 +105,7 @@ impl<'a> Lowering<'a, '_> {
             },
             ("ldexp", [x, i], []) => Expr::Ldexp {
                 x: Box::new(self.math_float(x)?),
-                i: Box::new(self.math_int(i)?),
+                i: Box::new(self.small_value(self.expr(i)?, i, "bound")?),
                 site: self.site(call.range()),
             },
             ("fsum", [arg], []) => self.fsum(call, arg)?,

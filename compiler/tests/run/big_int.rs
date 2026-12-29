@@ -1420,3 +1420,43 @@ fn an_int_of_c_takes_an_int_of_any_size() {
             "},
     );
 }
+
+#[test]
+fn a_number_with_a_range_of_its_own_takes_an_int_of_any_size() {
+    same_at_the_limits(
+        "a_number_with_a_range_of_its_own_takes_an_int_of_any_size",
+        "import math\nimport re\nfrom typing import Callable",
+        indoc! {"
+            def match() -> re.Match[str]:
+                m = re.match('(?P<x>a)(b)?', 'a')
+                assert m is not None
+                return m
+
+            def number(x: int | float) -> int | float:
+                return x
+
+            m = match()
+            for n in LIMITS + [0, 1, -1, 97]:
+                print(n)
+                show('chr', lambda: chr(n))
+                show('chr by', lambda: chr(N(n)))
+                show('chr of map', lambda: list(map(chr, [n])))
+                show('%c', lambda: '%c' % n)
+                show('int', lambda: int('11', n))
+                show('int by', lambda: int('11', N(n)))
+                show('int', lambda: int('11', base=n))
+                show('group', lambda: m.group(n))
+                show('item', lambda: m[n])
+                show('start', lambda: m.start(n))
+                show('end', lambda: m.end(n))
+                show('span', lambda: m.span(n))
+                show('expand', lambda: m.expand('<\\\\1>'))
+                show('translate', lambda: 'abc'.translate({97: n}))
+                show('round', lambda: round(1.25, n))
+                show('round by', lambda: round(-1.25, N(n)))
+                show('round of a union', lambda: round(number(2.5), n))
+                show('ldexp', lambda: math.ldexp(1.5, n))
+                show('ldexp', lambda: math.ldexp(-0.0, n))
+            "},
+    );
+}
