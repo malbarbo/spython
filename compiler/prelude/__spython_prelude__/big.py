@@ -443,6 +443,10 @@ def round_float(x: float) -> Integer:
 def round_to(n: Integer, digits: Integer) -> Integer:
     """`round(n, digits)`, which is `n`, or the multiple of `10 ** -digits` nearest to `n`, a tie to
     the even one, for a `digits` below 0."""
+    # The multiple above another `n` of 31 bits may not fit.
+    small = isinstance(n, int) and -536870912 <= n < 536870912
+    if small and isinstance(digits, int) and -9 < digits < 0:
+        return round_small(n, digits)
     count = big_of(digits)
     if not count.negative:
         return n
@@ -458,6 +462,19 @@ def round_to(n: Integer, digits: Integer) -> Integer:
     if order > 0 or (order == 0 and modulo(division.quotient(), 2) == 1):
         return add(down, scale)
     return down
+
+
+def round_small(n: int, digits: int) -> int:
+    """`round_to` for an `n` of 30 bits and a `digits` from -8 to -1."""
+    scale = 1
+    while digits < 0:
+        scale *= 10
+        digits += 1
+    q = n // scale
+    rest = n % scale
+    if rest > scale - rest or (rest == scale - rest and q % 2 == 1):
+        q += 1
+    return q * scale
 
 
 def absolute(a: object) -> Integer:

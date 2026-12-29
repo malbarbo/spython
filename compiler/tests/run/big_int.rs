@@ -2112,3 +2112,19 @@ fn a_call_of_a_special_method_takes_an_int_of_any_size() {
         "},
     );
 }
+
+/// A number of 30 bits rounds in 31 bits, and one next to it does not.
+#[test]
+fn round_of_a_small_int_to_a_power_of_10_follows_python() {
+    same_as_cpython(
+        "round_of_a_small_int_to_a_power_of_10_follows_python",
+        indoc! {"
+            for n in [0, 5, 15, 25, 50, 149, 150, 250, 350, 450000000, 550000000, True]:
+                for m in [n, -n]:
+                    print(m, [round(m, digits) for digits in range(-12, 3)])
+            for n in [2**29 - 1, 2**29, 2**30 - 1, 2**30, 2**70]:
+                for m in [n, -n, -n - 1]:
+                    print(m, [round(m, digits) for digits in range(-12, 3)])
+        "},
+    );
+}
