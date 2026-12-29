@@ -158,6 +158,30 @@ def quotients():
     return [(n * random.choice([1, -1]), x * random.choice([1, -1])) for n, x in pairs]
 
 
+def long_products():
+    """Pairs that the algorithm of Karatsuba multiplies, of the same size and of others, with long
+    runs of digits of 0 and 2^32 - 1, where the two halves are equal or one digit is short."""
+    cut, square_cut = products.CUT, products.SQUARE_CUT
+
+    def number(count):
+        n = 0
+        while count > 0:
+            run = random.randint(1, count)
+            count -= run
+            some = random.getrandbits(32 * run)
+            n = n << 32 * run | random.choice([0, (1 << 32 * run) - 1, some, some])
+        return n
+
+    pairs = []
+    for n in [cut - 1, cut, cut + 1, 2 * cut - 1, square_cut, square_cut + 1, 200]:
+        for m in [n, n, n, cut, n + 1, 2 * n, 2 * n + cut - 1, 3 * n + cut]:
+            pairs.append((number(n), -number(m)))
+        same_halves = number(n // 2)
+        pairs.append((same_halves << 32 * (n // 2) | same_halves, number(n)))
+        pairs.append(((1 << 32 * n) - 1, (1 << 32 * n) - 1))
+    return pairs
+
+
 def shifts():
     """Counts of a shift: the ones around the ends of a digit, the ones whose result does not fit in
     the memory, around the largest one that CPython counts, and the ones below 0."""
@@ -379,6 +403,10 @@ def main():
             ]:
                 found = result(getattr(big, name), a, b, plain)
                 check(name, (n, x), found, result(of_int, n, x))
+    for n, x in long_products():
+        check("multiply", (n, x), plain(big.multiply(to_big(n), to_big(x))), n * x)
+        a = to_big(n)
+        check("multiply", (n, "itself"), plain(big.multiply(a, a)), n * n)
     ties = [((1 << 53) + d) << k for d in (1, 3) for k in (7, 8, 20, 970)]
     for n in table + [s * (n + d) for n in ties for s in (1, -1) for d in (-1, 0, 1)]:
         found = result(lambda a, b: big.big_float(a), to_big(n), None)

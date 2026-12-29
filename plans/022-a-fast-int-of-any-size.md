@@ -392,6 +392,11 @@ the lines of the table that it changes, before and after.
    of its own, near 96. It enters each program with a `*` of two `int`s, so the
    step also gives the bytes that it adds: it was 2.1 KB in the prototype, and
    2.5 KB with a second function for the square.
+
+   As landed: one function does the product and the square, with the sizes 48
+   and 96, which a run with 32, 48, 64 and none confirmed. The 80 files of the
+   corpus go from 1813829 to 1838634 bytes. A product of 10 thousand bits went
+   from 72 to 41 us, and one of 100 thousand from 7.1 to 1.3 ms.
 8. **The end**: the table again, the size of the corpus, which was 1811901 bytes
    at the end of plan 021, `make test`, `make coverage`, `/code-review medium`
    and `/simplify`.
