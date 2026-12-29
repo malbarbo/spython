@@ -32,7 +32,7 @@ def sum_numbers(it: Iter[object], start: Number) -> Number:
         n = start
     elif isinstance(start, BigInt):
         n = start
-        in_c = is_long(start)
+        in_c = in_c and is_long(start)
     else:
         total = start
         exact = False
@@ -61,7 +61,7 @@ def sum_numbers(it: Iter[object], start: Number) -> Number:
         elif isinstance(x, BigInt):
             if exact:
                 n = plus(n, x)
-                in_c = in_c and is_long(x) and is_long(n)
+                in_c = in_c and is_long(x) and is_long(n) and not member
             else:
                 if in_c and not is_long(x):
                     in_c = False

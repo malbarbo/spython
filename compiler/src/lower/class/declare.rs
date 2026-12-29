@@ -100,7 +100,7 @@ impl<'a> Lowering<'a, '_> {
                 self.enum_members(def, &info.mro, info.enum_members.as_deref())?;
             let value = members
                 .first()
-                .map_or(Rep::Int, |member| member.value.rep());
+                .map_or(Rep::Integer, |member| member.value.rep());
             // A pseudo-member of a flag without the bits of a member has
             // no name, and an `IntEnum` shares its base with `IntFlag`.
             let name = match known {

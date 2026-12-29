@@ -386,7 +386,7 @@ impl Lowering<'_, '_> {
                     let args = vec![
                         self.uniform(*like),
                         self.coerce(*name, Rep::StrOrNone).expect("a str or None"),
-                        *value,
+                        self.narrow(*value, Rep::Integer, Site::Never),
                     ];
                     generated_call(
                         self.new_member(),

@@ -7,11 +7,11 @@ use ty_python_semantic::types::KnownClass;
 use super::form::is_filler;
 use super::{Classes, Declared, Field, Kind, Method};
 use crate::Error;
-use crate::ir::{ClassId, Expr, INT_MAX, Literal, Number, Rep};
+use crate::ir::{BIG_LITERAL_MAX, ClassId, Expr, Literal, Number, Place, Rep};
 pub(in crate::lower) use crate::ir::{
     MEMBER_NAME as NAME, MEMBER_OWN as OWN, MEMBER_VALUE as VALUE,
 };
-use crate::lower::big_int::small_literal;
+use crate::lower::big_int::IntValue;
 use crate::lower::expr::is_literal;
 use crate::lower::init::enum_init_unset;
 use crate::lower::shapes::{ClassId as CheckerClass, ClassInfo, Shape, expr_shape};
@@ -111,7 +111,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// declares. It has the fields of a member of an `IntEnum`, and no
     /// object of its own. A pseudo-member of an `IntFlag` may have no name.
     pub(super) fn int_member(&self) -> ClassId {
-        let fields = member_fields(Rep::StrOrNone, Rep::Int, false);
+        let fields = member_fields(Rep::StrOrNone, Rep::Integer, false);
         self.member_base(|classes| &mut classes.int_member, fields)
     }
 
@@ -211,7 +211,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let str = known == KnownClass::StrEnum;
         let mut members: Vec<Member> = Vec::new();
         let mut methods = Vec::new();
-        let mut greatest: Option<i32> = None;
+        let mut greatest: Option<IntValue> = None;
         for (i, stmt) in def.body.iter().enumerate() {
             let (target, value) = match stmt {
                 ast::Stmt::FunctionDef(method) if self.is_overload(method) => continue,
@@ -249,15 +249,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if target.id.as_str() == "mro" {
                 return Err(unsupported(stmt, "a member of an Enum with the name mro"));
             }
-            if let Some(literal) = large_literal(value) {
-                return Err(unsupported(literal, "an int that does not fit in 31 bits"));
-            }
             let value = match &**value {
                 ast::Expr::Call(call)
                     if call.arguments.is_empty()
                         && self.names_known(def, &call.func, KnownClass::Auto) =>
                 {
-                    auto_value(call, target.id.as_str(), (str, flag), greatest)?
+                    if str {
+                        Expr::Str(target.id.to_lowercase())
+                    } else {
+                        self.int_of(auto_value(flag, greatest.as_ref()))
+                    }
                 }
                 // `self.expr` folds the minus of a literal. `StrEnum` takes
                 // only a `str`.
@@ -292,14 +293,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
                 _ => return Err(unsupported(&**value, "a member of an Enum with this value")),
             };
-            let value = literal_of(value);
-            if let Literal::Int(n) = value {
-                greatest = Some(greatest.map_or(n, |greatest| greatest.max(n)));
+            let Some(value) = self.literal_of(value) else {
+                return Err(unsupported(stmt, "a member of an Enum with this value"));
+            };
+            if let Some(int) = IntValue::of_literal(&value) {
                 // The masks of `enum.py` take a negative member as an
                 // endless run of bits.
-                if flag && n < 0 {
+                if flag && int.is_negative() {
                     return Err(unsupported(stmt, "a negative member of a Flag"));
                 }
+                greatest = greatest.max(Some(int));
             }
             if let Some(first) = members.first()
                 && first.value.rep() != value.rep()
@@ -343,11 +346,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if flag {
             let bits = |single: bool| {
                 (members.iter())
-                    .filter_map(|member| match member.value {
-                        Literal::Int(n) if !single || n.count_ones() == 1 => Some(n),
-                        _ => None,
-                    })
-                    .fold(0, |mask, n| mask | n)
+                    .filter_map(|member| IntValue::of_literal(&member.value))
+                    .filter(|value| !single || value.has_one_bit())
+                    .fold(IntValue::of_small(0), |mask, value| mask.union(&value))
             };
             if bits(false) != bits(true) {
                 return Err(unsupported(
@@ -358,58 +359,53 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         Ok((members, methods, known))
     }
+
+    /// `value`, the lowered value of a member of an `Enum`, a literal or a
+    /// tuple of literals, as a [`Literal`], and `None` for an `int` with more
+    /// than [`BIG_LITERAL_MAX`] digits.
+    fn literal_of(&self, value: Expr) -> Option<Literal> {
+        Some(match value {
+            Expr::Int(n) => Literal::Int(n),
+            Expr::Load {
+                place: Place::Global(var),
+                ..
+            } => {
+                let literal = self.literal_in(var).expect("the global of a large int");
+                return Some(literal).filter(|literal| match literal {
+                    Literal::BigInt(value) => value.digits.len() <= BIG_LITERAL_MAX,
+                    _ => true,
+                });
+            }
+            Expr::Float(x) => Literal::Float(x),
+            Expr::FloatNeg(x) => match *x {
+                Expr::Float(x) => Literal::Float(-x),
+                _ => unreachable!("the minus of a float literal"),
+            },
+            Expr::Bool(b) => Literal::Bool(b),
+            Expr::Str(text) => Literal::Str(text),
+            // A `str` and an `int` are uniform values as they are.
+            Expr::Widen { value, .. } => match self.literal_of(*value)? {
+                Literal::Float(x) => Literal::Boxed(Number::Float(x)),
+                Literal::Bool(b) => Literal::Boxed(Number::Bool(b)),
+                literal => literal,
+            },
+            Expr::New { class, fields } => {
+                let items = fields.into_iter().map(|field| self.literal_of(field));
+                Literal::Tuple(class, items.collect::<Option<_>>()?)
+            }
+            _ => unreachable!("a literal or a tuple of literals"),
+        })
+    }
 }
 
-/// The value that `call`, an `auto()` of the member `target`, gives after
-/// the members whose greatest value is `greatest`. `StrEnum` gives the name
-/// in lower case when `str` is `true`, a `Flag` gives the power of 2 above
-/// `greatest` when `flag` is `true`, and `Enum` gives `greatest` plus 1.
-fn auto_value(
-    call: &ast::ExprCall,
-    target: &str,
-    (str, flag): (bool, bool),
-    greatest: Option<i32>,
-) -> Result<Expr, Error> {
-    if str {
-        return Ok(Expr::Str(target.to_lowercase()));
-    }
-    let next = match (greatest, flag) {
-        (None, _) => Some(1),
-        (Some(greatest), true) => 1i32
-            .checked_shl(greatest.unsigned_abs().bit_width())
-            .filter(|next| *next > 0),
-        (Some(greatest), false) => greatest.checked_add(1),
-    };
-    let next = next.filter(|next| i64::from(*next) <= INT_MAX);
-    match next {
-        Some(next) => Ok(Expr::Int(next)),
-        None => Err(unsupported(call, "an int that does not fit in 31 bits")),
-    }
-}
-
-/// `value`, the lowered value of a member of an `Enum`, a literal or a
-/// tuple of literals, as a [`Literal`].
-fn literal_of(value: Expr) -> Literal {
-    match value {
-        Expr::Int(n) => Literal::Int(n),
-        Expr::Float(x) => Literal::Float(x),
-        Expr::FloatNeg(x) => match *x {
-            Expr::Float(x) => Literal::Float(-x),
-            _ => unreachable!("the minus of a float literal"),
-        },
-        Expr::Bool(b) => Literal::Bool(b),
-        Expr::Str(text) => Literal::Str(text),
-        // A `str` is a uniform value as it is.
-        Expr::Widen { value, .. } => match literal_of(*value) {
-            Literal::Int(n) => Literal::Boxed(Number::Int(n)),
-            Literal::Float(x) => Literal::Boxed(Number::Float(x)),
-            Literal::Bool(b) => Literal::Boxed(Number::Bool(b)),
-            literal => literal,
-        },
-        Expr::New { class, fields } => {
-            Literal::Tuple(class, fields.into_iter().map(literal_of).collect())
-        }
-        _ => unreachable!("a literal or a tuple of literals"),
+/// The value that an `auto()` gives after the members whose greatest value
+/// is `greatest`. A `Flag` gives the power of 2 above `greatest` when `flag`
+/// is `true`, and `Enum` gives `greatest` plus 1.
+fn auto_value(flag: bool, greatest: Option<&IntValue>) -> IntValue {
+    match greatest {
+        None => IntValue::of_small(1),
+        Some(greatest) if flag => IntValue::power_of_2(greatest.bit_length()),
+        Some(greatest) => greatest.successor(),
     }
 }
 
@@ -418,7 +414,13 @@ fn literal_of(value: Expr) -> Literal {
 fn agrees(shape: &Shape, value: &Literal) -> bool {
     match (shape, value) {
         (shape, Literal::Boxed(number)) => agrees(shape, &number.literal()),
-        (Shape::IntLit(a), Literal::Int(b)) => *a == i64::from(*b),
+        (Shape::IntLit(a), Literal::Int(_) | Literal::BigInt(_)) => {
+            IntValue::of_literal(value).and_then(|value| value.as_i64()) == Some(*a)
+        }
+        // The checker has no literal type for an `int` outside 64 bits.
+        (Shape::Int, Literal::BigInt(_)) => {
+            IntValue::of_literal(value).is_some_and(|value| value.as_i64().is_none())
+        }
         (Shape::StrLit(a), Literal::Str(b)) => a == b,
         (Shape::BoolLit(a), Literal::Bool(b)) => a == b,
         (Shape::Float, Literal::Float(_)) => true,
@@ -436,36 +438,9 @@ fn agrees(shape: &Shape, value: &Literal) -> bool {
 /// Returns `true` if `expr` is an `int` literal, or the minus of one,
 /// `false` otherwise.
 fn is_int_literal(expr: &ast::Expr) -> bool {
-    signed_literal(expr).is_some()
-}
-
-/// The `int` literal of `expr`, or of its minus, and `true` for a minus.
-fn signed_literal(expr: &ast::Expr) -> Option<(&ast::Int, bool)> {
-    match expr {
-        ast::Expr::UnaryOp(ast::ExprUnaryOp {
-            op: ast::UnaryOp::USub,
-            operand,
-            ..
-        }) => match signed_literal(operand)? {
-            (value, false) => Some((value, true)),
-            _ => None,
-        },
-        ast::Expr::NumberLiteral(ast::ExprNumberLiteral {
-            value: ast::Number::Int(value),
-            ..
-        }) => Some((value, false)),
-        _ => None,
-    }
-}
-
-/// The first `int` literal of `value`, the value of a member or a tuple,
-/// that does not fit in 31 bits.
-fn large_literal(value: &ast::Expr) -> Option<&ast::Expr> {
-    match value {
-        ast::Expr::Tuple(tuple) => tuple.elts.iter().find_map(large_literal),
-        value => {
-            let (int, negative) = signed_literal(value)?;
-            small_literal(int, negative).is_none().then_some(value)
-        }
-    }
+    let operand = match expr {
+        ast::Expr::UnaryOp(unary) if unary.op == ast::UnaryOp::USub => &*unary.operand,
+        expr => expr,
+    };
+    matches!(operand, ast::Expr::NumberLiteral(number) if number.value.is_int())
 }

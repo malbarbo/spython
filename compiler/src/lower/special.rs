@@ -1198,7 +1198,7 @@ impl Lowering<'_, '_> {
             None if self.classes.borrow().int_member == Some(owner)
                 || self.classes.borrow().get(owner).flag().is_some() =>
             {
-                Expr::compare(self.own_field(owner, VALUE), CmpOp::Ne, Expr::Int(0))
+                Expr::Truth(Box::new(self.own_field(owner, VALUE)))
             }
             None => Expr::Bool(!self.is_empty_tuple(owner)),
         };

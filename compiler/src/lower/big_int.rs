@@ -1,6 +1,8 @@
 //! The `int`s that do not fit in 31 bits: their literals, and the class `BigInt` of
 //! `big.py` in the program that may make one.
 
+use std::cmp::Ordering;
+
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
@@ -8,7 +10,7 @@ use super::build::load_global;
 use super::prelude_class::PreludeClass;
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{BigInt, Expr, Place, Rep, Stmt, VarId};
+use crate::ir::{ArrayId, BigInt, BigLiteral, ClassId, Expr, Literal, Place, Rep, Stmt, VarId};
 
 /// The base of the digits of a `BigInt`.
 const BASE: u32 = 1 << 15;
@@ -17,19 +19,164 @@ const BASE: u32 = 1 << 15;
 /// `sys.get_int_max_str_digits`.
 const MAX_DECIMAL_DIGITS: usize = 4300;
 
-/// A literal that does not fit in 31 bits, as a `BigInt` holds it.
+/// The bits of a digit.
+const DIGIT_BITS: usize = 15;
+
+/// An `int` of any size, as a `BigInt` holds it.
 #[derive(Clone, PartialEq, Eq)]
-struct Literal {
+pub(super) struct IntValue {
+    /// `false` for 0.
     negative: bool,
-    /// The digits in the base [`BASE`], the least first.
+    /// The digits in the base [`BASE`], the least first. The last one is
+    /// not 0.
     digits: Vec<i32>,
+}
+
+impl IntValue {
+    pub(super) fn of_small(value: i32) -> Self {
+        let mut rest = value.unsigned_abs();
+        let mut digits = Vec::new();
+        while rest > 0 {
+            digits.push((rest % BASE).cast_signed());
+            rest /= BASE;
+        }
+        IntValue {
+            negative: value < 0,
+            digits,
+        }
+    }
+
+    /// The `int` of `literal`, a value of a member of an `Enum`, and `None`
+    /// for one that is no `int`.
+    pub(super) fn of_literal(literal: &Literal) -> Option<Self> {
+        match literal {
+            Literal::Int(value) => Some(Self::of_small(*value)),
+            Literal::BigInt(value) => Some(IntValue {
+                negative: value.negative,
+                digits: value.digits.clone(),
+            }),
+            _ => None,
+        }
+    }
+
+    pub(super) fn power_of_2(exp: usize) -> Self {
+        let mut digits = vec![0; exp / DIGIT_BITS];
+        digits.push(1 << (exp % DIGIT_BITS));
+        IntValue {
+            negative: false,
+            digits,
+        }
+    }
+
+    pub(super) fn is_negative(&self) -> bool {
+        self.negative
+    }
+
+    /// The value as an `i64`, and `None` when it does not fit there.
+    pub(super) fn as_i64(&self) -> Option<i64> {
+        let value = (self.digits.iter().rev()).try_fold(0i128, |value, digit| {
+            value
+                .checked_mul(i128::from(BASE))?
+                .checked_add(i128::from(*digit))
+        })?;
+        i64::try_from(if self.negative { -value } else { value }).ok()
+    }
+
+    fn as_small(&self) -> Option<i32> {
+        small(self.as_i64()?)
+    }
+
+    /// The number of bits of the absolute value.
+    pub(super) fn bit_length(&self) -> usize {
+        match self.digits.split_last() {
+            Some((last, rest)) => {
+                let bits = i32::BITS - last.leading_zeros();
+                rest.len() * DIGIT_BITS + usize::try_from(bits).expect("the bits of a digit")
+            }
+            None => 0,
+        }
+    }
+
+    /// Returns `true` if the absolute value has a single bit, `false`
+    /// otherwise.
+    pub(super) fn has_one_bit(&self) -> bool {
+        self.digits
+            .iter()
+            .map(|digit| digit.count_ones())
+            .sum::<u32>()
+            == 1
+    }
+
+    /// The value plus 1.
+    pub(super) fn successor(&self) -> Self {
+        let mut digits = self.digits.clone();
+        // The absolute value of a negative number goes down.
+        let (step, full, wrapped) = if self.negative {
+            (-1, 0, BASE.cast_signed() - 1)
+        } else {
+            (1, BASE.cast_signed() - 1, 0)
+        };
+        match digits.iter().position(|digit| *digit != full) {
+            Some(at) => {
+                for (i, digit) in digits.iter_mut().enumerate().take(at + 1) {
+                    *digit = if i < at { wrapped } else { *digit + step };
+                }
+            }
+            None => {
+                digits.fill(wrapped);
+                digits.push(1);
+            }
+        }
+        if digits.last() == Some(&0) {
+            digits.pop();
+        }
+        IntValue {
+            negative: self.negative && !digits.is_empty(),
+            digits,
+        }
+    }
+
+    /// `self | other` of two values that are not negative.
+    pub(super) fn union(&self, other: &Self) -> Self {
+        let count = self.digits.len().max(other.digits.len());
+        let digit = |value: &Self, i| value.digits.get(i).copied().unwrap_or(0);
+        IntValue {
+            negative: false,
+            digits: (0..count)
+                .map(|i| digit(self, i) | digit(other, i))
+                .collect(),
+        }
+    }
+}
+
+impl Ord for IntValue {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let absolute = |value: &Self| {
+            (
+                value.digits.len(),
+                value.digits.iter().rev().copied().collect::<Vec<_>>(),
+            )
+        };
+        match (self.negative, other.negative) {
+            (false, true) => Ordering::Greater,
+            (true, false) => Ordering::Less,
+            (false, false) => absolute(self).cmp(&absolute(other)),
+            (true, true) => absolute(other).cmp(&absolute(self)),
+        }
+    }
+}
+
+impl PartialOrd for IntValue {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 /// The large literals of the program, each with the global that holds its
 /// object, and the assignment of the global.
 #[derive(Default)]
 pub(super) struct BigLiterals {
-    list: Vec<(Literal, VarId)>,
+    list: Vec<(IntValue, VarId)>,
     stmts: Vec<Stmt>,
 }
 
@@ -45,22 +192,29 @@ impl Lowering<'_, '_> {
         if let Some(small) = small_literal(value, negative) {
             return Ok(Expr::Int(small));
         }
-        if self.in_prelude() {
-            return Err(unsupported(node, "an int that does not fit in 31 bits"));
-        }
+        assert!(!self.in_prelude(), "a large int literal in the prelude");
         let digits = digits_of(&value.to_string())
             .ok_or_else(|| unsupported(node, "an int literal of more than 4300 digits"))?;
-        let literal = Literal { negative, digits };
-        let known = (self.big_literals.borrow().list.iter())
-            .find(|(other, _)| *other == literal)
-            .map(|(_, var)| *var);
-        let var = known.unwrap_or_else(|| self.big_literal(literal));
-        Ok(load_global(var, Rep::Integer))
+        Ok(self.int_of(IntValue { negative, digits }))
     }
 
-    /// A new global with the object of `literal`, which the program makes
-    /// before any other code.
-    fn big_literal(&self, literal: Literal) -> VarId {
+    /// `value` as an `int` of the program. One that does not fit in 31 bits
+    /// is in a global.
+    pub(super) fn int_of(&self, value: IntValue) -> Expr {
+        if let Some(small) = value.as_small() {
+            return Expr::Int(small);
+        }
+        let known = (self.big_literals.borrow().list.iter())
+            .find(|(other, _)| *other == value)
+            .map(|(_, var)| *var);
+        load_global(
+            known.unwrap_or_else(|| self.big_literal(value)),
+            Rep::Integer,
+        )
+    }
+
+    /// The class `BigInt` and the type of its digits.
+    fn big_int_class(&self) -> (ClassId, ArrayId) {
         let class = self.prelude_class(PreludeClass::BigInt);
         let digits = (self.classes.borrow().get(class).fields.iter())
             .find_map(|field| match field.rep {
@@ -68,17 +222,40 @@ impl Lowering<'_, '_> {
                 _ => None,
             })
             .expect("the digits of a BigInt");
+        (class, digits)
+    }
+
+    /// The value of `var`, a global of [`Self::int_of`], in a member of an
+    /// `Enum`, which the program makes before it fills `var`. `None` for
+    /// another global.
+    pub(super) fn literal_in(&self, var: VarId) -> Option<Literal> {
+        let value = (self.big_literals.borrow().list.iter())
+            .find(|(_, other)| *other == var)
+            .map(|(value, _)| value.clone())?;
+        let (class, array) = self.big_int_class();
+        Some(Literal::BigInt(BigLiteral {
+            class,
+            array,
+            negative: value.negative,
+            digits: value.digits,
+        }))
+    }
+
+    /// A new global with the object of `value`, which the program makes
+    /// before any other code.
+    fn big_literal(&self, value: IntValue) -> VarId {
+        let (class, array) = self.big_int_class();
         let args = vec![
-            Expr::Bool(literal.negative),
+            Expr::Bool(value.negative),
             Expr::Array {
-                array: digits,
-                items: literal.digits.iter().copied().map(Expr::Int).collect(),
+                array,
+                items: value.digits.iter().copied().map(Expr::Int).collect(),
             },
         ];
         let object = self.new_copy(class, args, self.hidden_site());
         let var = self.vars.borrow_mut().add_unnamed(Rep::Integer);
         let mut literals = self.big_literals.borrow_mut();
-        literals.list.push((literal, var));
+        literals.list.push((value, var));
         literals.stmts.push(Stmt::Assign {
             targets: vec![Place::Global(var)],
             value: Expr::Widen {
@@ -118,9 +295,13 @@ impl Lowering<'_, '_> {
 
 /// The value of the literal `value`, or its opposite when `negative` is
 /// `true`, and `None` when it does not fit in 31 bits.
-pub(super) fn small_literal(value: &ast::Int, negative: bool) -> Option<i32> {
+fn small_literal(value: &ast::Int, negative: bool) -> Option<i32> {
     let value = value.as_i64()?;
-    let value = if negative { -value } else { value };
+    small(if negative { -value } else { value })
+}
+
+/// `value` when it fits in 31 bits.
+fn small(value: i64) -> Option<i32> {
     let fits = (crate::ir::INT_MIN..=crate::ir::INT_MAX).contains(&value);
     fits.then(|| i32::try_from(value).expect("31 bits fit in an i32"))
 }
@@ -169,6 +350,46 @@ mod tests {
         assert_eq!(digits_of("0O1_00000_00000_00000"), one_and_zeros(3));
         assert_eq!(digits_of("0b11_000000000000101"), Some(vec![5, 3]));
         assert_eq!(digits_of("0xFfFfFfFfFf"), Some(vec![32767, 32767, 1023]));
+    }
+
+    #[test]
+    fn an_int_value_counts_as_an_int() {
+        let of = |value: i64| IntValue {
+            negative: value < 0,
+            digits: digits_of(&value.unsigned_abs().to_string())
+                .expect("a short literal")
+                .into_iter()
+                .filter(|_| value != 0)
+                .collect(),
+        };
+        let mut values: Vec<i64> = (0..62)
+            .flat_map(|exp| [-2, -1, 0, 1, 2].map(|d| (1i64 << exp) + d))
+            .flat_map(|value| [value, -value])
+            .collect();
+        for &value in &values {
+            let int = of(value);
+            assert_eq!(int.as_i64(), Some(value));
+            assert_eq!(int.successor().as_i64(), Some(value + 1), "{value}");
+            let bits = 64 - value.unsigned_abs().leading_zeros();
+            assert_eq!(int.bit_length(), bits as usize, "{value}");
+            assert_eq!(int.has_one_bit(), value.unsigned_abs().is_power_of_two());
+            for &other in &values {
+                assert_eq!(int.cmp(&of(other)), value.cmp(&other), "{value} {other}");
+                if value >= 0 && other >= 0 {
+                    assert_eq!(int.union(&of(other)).as_i64(), Some(value | other));
+                }
+            }
+        }
+        values.retain(|value| i32::try_from(*value).is_ok());
+        for value in values {
+            let small = i32::try_from(value).expect("32 bits");
+            assert!(IntValue::of_small(small) == of(value), "{value}");
+        }
+        assert_eq!(of(i64::MAX).successor().as_i64(), None);
+        assert_eq!(of(i64::MIN).as_i64(), Some(i64::MIN));
+        assert!(IntValue::power_of_2(200).bit_length() == 201);
+        assert!(IntValue::power_of_2(200) > of(i64::MAX));
+        assert!(IntValue::power_of_2(45) == of(1 << 45));
     }
 
     #[test]

@@ -38,9 +38,11 @@ def is_long(n: Integer) -> bool:
 
 def index(n: Integer) -> int:
     """`n`, the index of a subscript."""
+    # The number of a member of an `IntEnum` takes the place of the member in `n` below.
+    x: object = n
     if isinstance(n, BigInt):
         if not fits(n, 63):
-            index_error("int")
+            index_error(x)
         return near(n)
     return as_int(n)
 
@@ -48,7 +50,7 @@ def index(n: Integer) -> int:
 def index_by(n: Integer, x: object) -> int:
     """`index` of the `n` that the `__index__` of `x` gave."""
     if isinstance(n, BigInt) and not fits(n, 63):
-        index_error(type_name(x))
+        index_error(x)
     return index(n)
 
 
@@ -90,5 +92,7 @@ def c_int(n: Integer) -> int:
     return bound(n)
 
 
-def index_error(name: str) -> NoReturn:
-    raise IndexError("cannot fit '" + name + "' into an index-sized integer")
+def index_error(x: object) -> NoReturn:
+    """Raises the error of `x`, an index too large for `Py_ssize_t`. The name in it is the one of
+    the class of `x`, which may be a member of an `IntEnum`."""
+    raise IndexError("cannot fit '" + type_name(x) + "' into an index-sized integer")

@@ -691,16 +691,21 @@ impl<'a> Lowering<'a, '_> {
                 ));
             }
         }
+        let is_integer = count.rep() == Rep::Integer;
         let mut stmts = Vec::new();
-        let left = self.hold(&mut stmts, left);
-        let right = self.hold(&mut stmts, right);
+        // The error has the name of the class of a member of an `IntEnum`.
+        let left = self.hold(&mut stmts, before_integer(left));
+        let right = self.hold(&mut stmts, before_integer(right));
         let (count, sequence) = match count_left {
             true => ((left, left_node), right),
             false => ((right, right_node), left),
         };
         let small = self.converting(node, || {
-            let int = self.integer_value(read(count.0), count.1)?;
-            let args = [before_integer(int), read(count.0), read(sequence)];
+            let int = match is_integer {
+                true => read(count.0),
+                false => before_integer(self.integer_value(read(count.0), count.1)?),
+            };
+            let args = [int, read(count.0), read(sequence)];
             let args = args.map(|arg| self.uniform(arg)).into();
             self.prelude_call_exact_at(("sizes", "repeat"), args, self.site(node.range()))
         })?;
@@ -888,7 +893,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// `left op right` of `node`, two `int`s or `bool`s of the program and not
     /// two `bool`s. The result is a `bool` only when each of them may be one.
-    fn integer_bits(
+    pub(super) fn integer_bits(
         &self,
         node: &impl Ranged,
         op: BitOp,

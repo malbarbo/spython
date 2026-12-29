@@ -1854,10 +1854,28 @@ pub(crate) enum Rep {
     Func(FuncTypeId),
 }
 
+/// The most digits of a [`BigLiteral`], which one instruction takes. It is
+/// a limit of V8.
+pub(crate) const BIG_LITERAL_MAX: usize = 10000;
+
+/// An `int` that does not fit in 31 bits, as an object of `class`, the
+/// class `BigInt` of the prelude.
+#[derive(Clone, PartialEq)]
+pub(crate) struct BigLiteral {
+    pub class: ClassId,
+    /// The type of the digits.
+    pub array: ArrayId,
+    pub negative: bool,
+    /// As the class has them, at most [`BIG_LITERAL_MAX`].
+    pub digits: Vec<i32>,
+}
+
 /// A literal that a field of a member of an `Enum` holds.
 #[derive(Clone, PartialEq)]
 pub(crate) enum Literal {
+    /// An `int` of the program that fits in 31 bits.
     Int(i32),
+    BigInt(BigLiteral),
     Float(f64),
     Bool(bool),
     Str(String),
@@ -1866,7 +1884,8 @@ pub(crate) enum Literal {
     Own(String),
     /// A tuple of `class` with these items.
     Tuple(ClassId, Vec<Literal>),
-    /// A number as a uniform value.
+    /// A `float` or a `bool` as a uniform value. An `int` of the program and a
+    /// `str` have the form of one.
     Boxed(Number),
     /// A value of the rep that no read sees, as a field that the
     /// `__init__` of an `Enum` assigns has before the call.
@@ -1879,10 +1898,9 @@ pub(crate) enum Literal {
     },
 }
 
-/// A number that a literal gives.
+/// A number of [`Literal::Boxed`].
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Number {
-    Int(i32),
     Float(f64),
     Bool(bool),
 }
@@ -1890,7 +1908,6 @@ pub(crate) enum Number {
 impl Number {
     pub(crate) fn rep(self) -> Rep {
         match self {
-            Number::Int(_) => Rep::Int,
             Number::Float(_) => Rep::Float,
             Number::Bool(_) => Rep::Bool,
         }
@@ -1899,7 +1916,6 @@ impl Number {
     /// The number as a value of its own rep.
     pub(crate) fn literal(self) -> Literal {
         match self {
-            Number::Int(n) => Literal::Int(n),
             Number::Float(x) => Literal::Float(x),
             Number::Bool(b) => Literal::Bool(b),
         }
@@ -1909,7 +1925,8 @@ impl Number {
 impl Literal {
     pub(crate) fn rep(&self) -> Rep {
         match self {
-            Literal::Int(_) | Literal::ClassId { .. } => Rep::Int,
+            Literal::Int(_) | Literal::BigInt(_) => Rep::Integer,
+            Literal::ClassId { .. } => Rep::Int,
             Literal::Float(_) => Rep::Float,
             Literal::Bool(_) => Rep::Bool,
             Literal::Str(_) | Literal::Own(_) => Rep::Str,

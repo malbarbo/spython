@@ -7,7 +7,7 @@ use super::{Helper, NONE_HASH, Reprs, UNIFORM};
 use crate::cpython::Class;
 use crate::emit::dispatch;
 use crate::emit::module::{FuncIdx, FuncState, LocalIdx, ModuleState, TypeIdx};
-use crate::ir::{ClassId, FUNCTION_REPR, FuncTypeId, Rep};
+use crate::ir::{ClassId, FUNCTION_REPR, FuncTypeId, MEMBER_VALUE, Rep};
 
 impl Reprs {
     /// Pops a value of a union and pushes its `repr`, which may raise.
@@ -147,8 +147,8 @@ impl Reprs {
 
     /// Pushes the `bool` of whether the uniform value in `value` is a value
     /// of `rep`, an `int`, a `float` or a `bool`. A member of an `IntEnum`
-    /// is an `int`, and a `bool` is not. Only `Rep::Integer` finds an `int`
-    /// that does not fit in 31 bits.
+    /// is the `int` of its value, and a `bool` is none. Only `Rep::Integer`
+    /// finds an `int` that does not fit in 31 bits.
     pub(super) fn test_box(
         &mut self,
         m: &mut ModuleState,
@@ -167,13 +167,21 @@ impl Reprs {
         {
             f.ins().local_get(value);
             self.is_int_member(f, class);
+            if rep == Rep::Int && self.big_int.is_some() {
+                f.if_(BlockType::Result(ValType::I32));
+                self.member_value(f, value, class);
+                f.ins().ref_test(ty);
+                f.else_();
+                f.ins().i32_const(0);
+                f.end();
+            }
             f.ins().i32_or();
         }
         if rep == Rep::Integer
             && let Some(class) = self.big_int
         {
             f.ins().local_get(value);
-            self.is_big_int(f, class);
+            dispatch::test_class(f, &self.layout, class, Rep::Uniform, false);
             f.ins().i32_or();
         }
     }
@@ -187,14 +195,61 @@ impl Reprs {
         let value = f.param(0);
         if let Some(class) = self.big_int {
             f.ins().local_get(value);
-            self.is_big_int(&mut f, class);
+            dispatch::test_class(&mut f, &self.layout, class, Rep::Uniform, false);
             f.if_(BlockType::Empty);
             f.ins().local_get(value).return_();
             f.end();
+            if let Some(class) = self.int_member {
+                f.ins().local_get(value);
+                self.is_int_member(&mut f, class);
+                f.if_(BlockType::Empty);
+                self.member_value(&mut f, value, class);
+                f.ins().return_();
+                f.end();
+            }
         }
         f.ins().local_get(value);
         self.narrow(m, &mut f, Rep::Uniform, Rep::Int);
         self.widen(m, &mut f, Rep::Int, Rep::Integer);
+        m.add_func(ty, f.finish())
+    }
+
+    /// Pushes the value of the member of `class`, the base of each
+    /// `IntEnum`, in `value`.
+    fn member_value(&self, f: &mut FuncState, value: LocalIdx, class: ClassId) {
+        f.ins().local_get(value);
+        dispatch::cast_class(f, &self.layout, class);
+        self.field(f, class, MEMBER_VALUE, Rep::Integer);
+    }
+
+    /// Pops a uniform value and pushes the `bool` of whether it is an `int`
+    /// that does not fit in 31 bits, an object of `class` or a member of an
+    /// `IntEnum` with such a value.
+    pub(super) fn is_big_int(&mut self, m: &mut ModuleState, f: &mut FuncState, class: ClassId) {
+        if self.int_member.is_some() {
+            let func = self.helper(m, Helper::IsBig);
+            f.ins().call(func);
+        } else {
+            dispatch::test_class(f, &self.layout, class, Rep::Uniform, false);
+        }
+    }
+
+    /// Defines the function of [`Self::is_big_int`] for a program with an
+    /// `IntEnum`.
+    pub(super) fn add_is_big(&mut self, m: &mut ModuleState) -> FuncIdx {
+        let ty = m.func_type(&[UNIFORM], &[ValType::I32]);
+        let mut f = FuncState::new(1);
+        let value = f.param(0);
+        let big = self.big_int.expect("the class of the large ints");
+        let member = self.int_member.expect("the base of the members");
+        f.ins().local_get(value);
+        self.is_int_member(&mut f, member);
+        f.if_(BlockType::Empty);
+        self.member_value(&mut f, value, member);
+        f.ins().local_set(value);
+        f.end();
+        f.ins().local_get(value);
+        dispatch::test_class(&mut f, &self.layout, big, Rep::Uniform, false);
         m.add_func(ty, f.finish())
     }
 
@@ -487,7 +542,7 @@ impl Reprs {
         if let (Some(class), Some(compare)) = (self.big_int, self.funcs().big_compare) {
             for value in [a, b] {
                 f.ins().local_get(value);
-                self.is_big_int(&mut f, class);
+                self.is_big_int(m, &mut f, class);
             }
             f.ins().i32_or();
             f.if_(BlockType::Empty);

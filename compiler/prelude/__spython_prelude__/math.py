@@ -458,7 +458,7 @@ def sumprod(p: Iter[object], q: Iter[object]) -> Number:
 def is_plain_int(x: object) -> bool:
     """Returns `True` if `x` is an `int`, `False` for a `bool`, a member of an `IntEnum` and any
     other value."""
-    return isinstance(x, BigInt) or (kind_of(x) == 2 and not is_int_member(x))
+    return kind_of(x) == 2 and not is_int_member(x)
 
 
 def is_pair_of_float(x: object, y: object) -> bool:

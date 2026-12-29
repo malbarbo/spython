@@ -101,10 +101,7 @@ impl<'a> Lowering<'a, '_> {
         }
         // The `str` of a member of an `IntEnum` is the one of its value.
         let text = if self.is_int_enum(class) {
-            Expr::StrOf {
-                operand: Box::new(self.own_field(class, VALUE)),
-                site: Site::Caller,
-            }
+            self.repr_at(self.own_field(class, VALUE), Site::Caller)?
         } else {
             let named = |member: Expr| Expr::Concat {
                 left: Box::new(Expr::Str(format!("{name}."))),
@@ -185,7 +182,7 @@ impl<'a> Lowering<'a, '_> {
             };
             let value = self.own_field(class, VALUE);
             let text = if global_enum {
-                let args = vec![text, value, spec, name];
+                let args = vec![text, self.uniform(value), spec, name];
                 self.prelude_call_exact_at(("enum", "global_flag_format"), args, Site::Caller)?
             } else {
                 let args = vec![self.uniform(value), spec, name];
@@ -417,7 +414,7 @@ impl<'a> Lowering<'a, '_> {
             Expr::Str(module),
             Expr::Str(name),
             self.own_field(class, NAME),
-            self.own_field(class, VALUE),
+            self.uniform(self.own_field(class, VALUE)),
         ];
         let repr = self.prelude_call_exact_at(("enum", "global_flag_repr"), args, Site::Caller)?;
         let func = self.generated(

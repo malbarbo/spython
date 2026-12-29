@@ -136,8 +136,9 @@ def exact[T](x: T, other: object) -> T | None:
     """`other` as a value of the type of `x`, an object, when the class of `other` is exactly the
     class of `x`, and `None` otherwise. `x` has no effect."""
 
-def new_member[T](like: T, name: str | None, value: int) -> T:
-    """A new pseudo-member of the flag of `like`, a member, with `name` and `value`."""
+def new_member[T](like: T, name: str | None, value: object) -> T:
+    """A new pseudo-member of the flag of `like`, a member, with `name` and `value`, an `int` of the
+    program."""
 
 def class_id(x: object) -> int:
     """The id of the class of `x`, an object, and -1 for a value that is no object, which no class

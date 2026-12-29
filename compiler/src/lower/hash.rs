@@ -381,7 +381,11 @@ impl Lowering<'_, '_> {
             ),
             Source::Name(_) => {
                 let field = if self.is_int_enum(owner) { VALUE } else { NAME };
-                Expr::Hash(Box::new(self.own_field(owner, field)))
+                self.hash_lowered(
+                    self.own_field(owner, field),
+                    &TextRange::default(),
+                    Site::Never,
+                )?
             }
             // A class whose `hash` the compiler cannot write, as a tuple
             // with a function, stops the program only when the program

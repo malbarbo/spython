@@ -82,6 +82,10 @@ enum Helper {
     /// `(func (param (ref null eq)) (result (ref null eq)))`, which gives
     /// the `int` that a value is, as [`Reprs::add_integer`] says.
     Integer,
+    /// `(func (param (ref null eq)) (result i32))`, which tells whether a
+    /// value is an `int` that does not fit in 31 bits, as
+    /// [`Reprs::add_is_big`] says.
+    IsBig,
 }
 
 pub(crate) struct Reprs {
@@ -485,6 +489,7 @@ impl Reprs {
             }
             Helper::Unwrap => self.add_unwrap(m),
             Helper::Integer => self.add_integer(m),
+            Helper::IsBig => self.add_is_big(m),
         };
         self.helpers.insert(which, func);
         func
@@ -795,6 +800,14 @@ impl Reprs {
             {
                 dispatch::cast_class(f, &self.layout, b);
             }
+            // A member of an `IntEnum` with such a value gives the value.
+            (Rep::Uniform, Rep::Object(class))
+                if self.big_int == Some(class) && self.int_member.is_some() =>
+            {
+                let func = self.helper(m, Helper::Integer);
+                f.ins().call(func);
+                dispatch::cast_class(f, &self.layout, class);
+            }
             (Rep::Uniform, Rep::Object(class) | Rep::ObjectOrNone(class)) => {
                 dispatch::cast_class(f, &self.layout, class);
             }
@@ -819,7 +832,8 @@ impl Reprs {
                     f.if_(BlockType::Result(self.int_type()));
                     f.ins().local_get(value);
                     dispatch::cast_class(f, &self.layout, class);
-                    self.field(f, class, MEMBER_VALUE, Rep::Int);
+                    self.field(f, class, MEMBER_VALUE, Rep::Integer);
+                    self.narrow(m, f, Rep::Integer, Rep::Int);
                     f.else_();
                     f.ins().local_get(value);
                     self.uniform.unbox_bool(m, f);
@@ -877,6 +891,9 @@ impl Reprs {
             }
             (Rep::Uniform, Rep::Func(ty)) => {
                 f.ins().ref_test(self.func_value(ty).heap_type());
+            }
+            (Rep::Uniform, Rep::Object(to)) if self.big_int == Some(to) => {
+                self.is_big_int(m, f, to);
             }
             // Each object of `from` is an object of `to`.
             (Rep::ObjectOrNone(from), Rep::Object(to)) if self.layout.descends(from, to) => {

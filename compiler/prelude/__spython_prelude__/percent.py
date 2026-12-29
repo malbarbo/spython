@@ -429,13 +429,13 @@ def number_of(digits: str) -> int:
 def give[T](p: Percent, x: T) -> None:
     """Writes `x` where the last `need` of `p` asked for an argument."""
     kind = kind_of(x)
-    if isinstance(x, BigInt):
+    if kind == 2 and p.wanted == _VALUE and (p.ch == 114 or p.ch == 97):  # r, a
+        # The `repr` of a member of an `IntEnum` is not the one of its `int`.
+        give_repr(p, repr(x), p.ch)
+    elif isinstance(x, BigInt):
         give_int(p, x)
     elif kind == 1:  # bool
         give_bool(p, as_bool(x))
-    elif kind == 2 and p.wanted == _VALUE and (p.ch == 114 or p.ch == 97):  # r, a
-        # The `repr` of a member of an `IntEnum` is not the one of its `int`.
-        give_repr(p, repr(x), p.ch)
     elif kind == 2:  # int
         give_int(p, as_int(x))
     elif kind == 3:  # float

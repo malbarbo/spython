@@ -370,15 +370,6 @@ fn an_enum_outside_the_accepted_form_has_its_own_message() {
                 from enum import Enum
 
                 class Cor(Enum):
-                    A = 1073741824
-            "},
-            "an int that does not fit in 31 bits",
-        ),
-        (
-            indoc! {"
-                from enum import Enum
-
-                class Cor(Enum):
                     A = 1
 
                 x = Cor.__doc__
@@ -2110,4 +2101,425 @@ fn a_member_in_an_int_or_in_a_str_runs_the_method_of_its_class() {
             print(sequence(S.A), sequence(T.Z), sequence('abb'), sequence(['b']))
         "},
     );
+}
+
+/// The members of an `Enum`, their aliases and `auto()`.
+#[test]
+fn an_enum_with_ints_of_any_size_runs_as_cpython() {
+    same_as_cpython(
+        "an_enum_with_ints_of_any_size_runs_as_cpython",
+        indoc! {r"
+            from enum import Enum, auto
+
+
+            class C(Enum):
+                A = 1073741824
+                B = auto()
+                N = -1073741825
+                Z = 18446744073709551616
+                Y = auto()
+                A2 = 0x4000_0000
+
+
+            class T(Enum):
+                P = (1, 1099511627776, 'a')
+                Q = (2, 5, 'b')
+
+
+            class I(Enum):
+                X = 1099511627776
+                W = 3
+
+                def __init__(self, n: int) -> None:
+                    self.half = n // 2
+
+
+            for c in C:
+                print(c, repr(c), c.name, c.value, c.value + 1, hash(c.value))
+            print(C(1073741824), C(2**64 + 1), C(1073741824) is C.A2, C.A.value == 2**30, len(C))
+            for t in T:
+                print(repr(t), t.value, t.value[1] * 2, T(t.value) is t)
+            for h in I:
+                print(repr(h), h.half)
+        "},
+    );
+}
+
+/// The operators, the conversions and the builtins, where a member stands
+/// for its `int`.
+#[test]
+fn an_int_enum_with_ints_of_any_size_runs_as_cpython() {
+    same_as_cpython(
+        "an_int_enum_with_ints_of_any_size_runs_as_cpython",
+        indoc! {r"
+            import math
+            from enum import Enum, IntEnum, auto
+
+
+            class C(Enum):
+                A = 1073741824
+                B = auto()
+                N = -1073741825
+                Z = 18446744073709551616
+                Y = auto()
+                A2 = 0x4000_0000
+
+
+            class E(IntEnum):
+                SMALL = 7
+                BIG = 1099511627776
+                NEG = -1099511627776
+                HUGE = 1000000000000000000000000000000
+                NEXT = auto()
+
+
+            def show(e: E) -> None:
+                n: int = e
+                print(e, repr(e), f'{e} {e!r} {e:,} {e:x} {e:>40}', '%d %s %r %x' % (e, e, e, e))
+                print(e + 1, e - e, e * 2, e // 3, e % 1000, -e, +e, ~e, abs(e), e / 2, e ** 2)
+                print(e & 1023, e | 1, e ^ 1, e >> 3, e << 3, divmod(e, 7), n + 1, hash(e), hash(n), bool(e))
+                print(e == e.value, e.value == e, e < 2**35, e > 2**35, n == e, n < 10, e in E, n in [1, e])
+                print(int(e), float(e), str(e), repr(int(e)), math.sqrt(abs(e)), math.floor(e), round(e, -3))
+                print(sum([e, e, 0.1]), sum([1, e]), sum([0.5, e]), max(e, 8), min([e, 3]), e.bit_length())
+                print({e.value: 2}[e], {e, e.value}, (e, 1) == (e.value, 1), [e, 2.5], [n])
+                print(isinstance(n, int), type(n).__name__, E(e.value) is e, E(n), math.gcd(e, 12), bin(e))
+                print(sorted([e, 5, 2**50]), list(range(e, e + 3)), e in range(e - 9, e + 9, 3), n in range(0, 9))
+                u: int | str | None = e
+                print(u, u == e.value, e.numerator, e.real, math.prod([e, 2, 0.5]), math.sumprod([e], [2]))
+
+
+            for e in E:
+                show(e)
+        "},
+    );
+}
+
+/// The compares, the text and the hash of the members as an `object`.
+#[test]
+fn members_with_large_ints_in_an_object_run_as_cpython() {
+    same_as_cpython(
+        "members_with_large_ints_in_an_object_run_as_cpython",
+        indoc! {r"
+            from enum import Enum, Flag, IntEnum, IntFlag, auto
+
+
+            class C(Enum):
+                A = 1073741824
+                B = auto()
+                N = -1073741825
+                Z = 18446744073709551616
+                Y = auto()
+                A2 = 0x4000_0000
+
+
+            class E(IntEnum):
+                SMALL = 7
+                BIG = 1099511627776
+                NEG = -1099511627776
+                HUGE = 1000000000000000000000000000000
+                NEXT = auto()
+
+
+            class F(Flag):
+                A = 1
+                B = 1073741824
+                C = 1180591620717411303424
+                AC = 1180591620717411303425
+                D = auto()
+
+
+            class G(IntFlag):
+                R = 4
+                W = 1099511627776
+                X = auto()
+                RW = 1099511627780
+
+
+            o: list[object] = [E.BIG, 2**40, E.SMALL, 7, G.W, F.B, C.A, True]
+            for x in o:
+                for y in o:
+                    print(x == y, end=' ')
+                print(x, repr(x), hash(x) == hash(2**40), bool(x), type(x).__name__)
+        "},
+    );
+}
+
+/// The pseudo-members, the operators and the errors of a `Flag`.
+#[test]
+fn a_flag_with_ints_of_any_size_runs_as_cpython() {
+    same_as_cpython(
+        "a_flag_with_ints_of_any_size_runs_as_cpython",
+        indoc! {r"
+            from enum import Enum, Flag, auto
+
+
+            class C(Enum):
+                A = 1073741824
+                B = auto()
+                N = -1073741825
+                Z = 18446744073709551616
+                Y = auto()
+                A2 = 0x4000_0000
+
+
+            class F(Flag):
+                A = 1
+                B = 1073741824
+                C = 1180591620717411303424
+                AC = 1180591620717411303425
+                D = auto()
+
+
+            for v in [0, 1, 2**30, 2**70, 2**70 + 1, 2**71, 2**71 + 2**30, -1, -2, -(2**70), ~1]:
+                try:
+                    f = F(v)
+                    print(v, f, repr(f), f.value, list(f), len(f), ~f, bool(f), F.C in f, f in F.AC)
+                    print(f | F.A, f & F.AC, f ^ F.C, hash(f) == hash(F(v)))
+                except ValueError as error:
+                    print(error)
+        "},
+    );
+}
+
+/// The same for an `IntFlag`, which keeps the unknown bits, and the errors
+/// of a value of no member.
+#[test]
+fn an_int_flag_with_ints_of_any_size_runs_as_cpython() {
+    same_as_cpython(
+        "an_int_flag_with_ints_of_any_size_runs_as_cpython",
+        indoc! {r"
+            from enum import Enum, Flag, IntEnum, IntFlag, auto
+
+
+            class C(Enum):
+                A = 1073741824
+                B = auto()
+                N = -1073741825
+                Z = 18446744073709551616
+                Y = auto()
+                A2 = 0x4000_0000
+
+
+            class E(IntEnum):
+                SMALL = 7
+                BIG = 1099511627776
+                NEG = -1099511627776
+                HUGE = 1000000000000000000000000000000
+                NEXT = auto()
+
+
+            class F(Flag):
+                A = 1
+                B = 1073741824
+                C = 1180591620717411303424
+                AC = 1180591620717411303425
+                D = auto()
+
+
+            class G(IntFlag):
+                R = 4
+                W = 1099511627776
+                X = auto()
+                RW = 1099511627780
+
+
+            for v in [0, 4, 2**40, 2**41 + 1, 2**100, 2**100 + 4, -1, -5, -(2**41), -(2**100), 2**30, 2**42 - 1]:
+                g = G(v)
+                m: int = g
+                print(v, g, repr(g), g.value, list(g), len(g), ~g, bool(g), g == v, hash(g) == hash(v))
+                print(g | 1, repr(g | 2**50), repr(g & G.RW), repr(g ^ G.W), repr(2**33 | g), g + 1, True | g)
+                print(repr(m | 2**45), repr(m & m), repr(~m), repr(m ^ 1), G(v) is g, v in G, G.W in g, g in G)
+            for w in [2**69, 3, 2**80, -(2**80)]:
+                try:
+                    print(repr(F(w)))
+                except ValueError as error:
+                    print(error)
+            try:
+                print(E(5))
+            except ValueError as error:
+                print(error)
+            try:
+                print(E(2**60), C(2**90))
+            except ValueError as error:
+                print(error)
+            for k in F, G:
+                print(k, len(k), list(k))
+        "},
+    );
+}
+
+/// The items, the slices and the errors of members.
+#[test]
+fn large_members_in_containers_and_in_errors_run_as_cpython() {
+    same_as_cpython(
+        "large_members_in_containers_and_in_errors_run_as_cpython",
+        indoc! {r"
+            import math
+            from enum import Flag, IntEnum, auto
+
+
+            class E(IntEnum):
+                BIG = 1099511627776
+                ALIAS = 0x100_0000_0000
+                HUGE = -1000000000000000000000000000000
+                S = 3
+
+
+            class F(Flag):
+                A = 1073741824
+                B = auto()
+
+
+            def index(xs: list[int], e: E) -> None:
+                try:
+                    print(xs[e])
+                except IndexError as error:
+                    print(error)
+                try:
+                    print(chr(e))
+                except (OverflowError, ValueError) as error:
+                    print(type(error).__name__, error)
+                print(xs[:e], xs[e:], xs[-e:])
+
+
+            def name(e: E) -> str:
+                return 'big' if e is E.BIG else 'other'
+
+
+            def kind(x: int | str | float | None) -> str:
+                if isinstance(x, int):
+                    return f'int {x + 1}'
+                if isinstance(x, str):
+                    return 'str'
+                return repr(x)
+
+
+            for e in E:
+                index([1, 2, 3, 4], e)
+                print(name(e), kind(e), kind(e.value), e + 1.5, 1.5 * e, e / 3, e < 1.5, e == 1099511627776.0)
+                print(-e, e.real, e.imag, e.denominator, e.name, max(E), min(E), sorted(E))
+                print('{:d} {} {!r} {:,}'.format(e, e, e, e), '%5d|%-20s|%x' % (e, e, e), hex(e), oct(e))
+            print(E.ALIAS is E.BIG, E.ALIAS, repr(E['ALIAS']), len(E), E.BIG in E, 2**40 in E, 2**41 in E)
+            d = {E.BIG: 'a', E.HUGE: 'b'}
+            print(d, d[E.ALIAS], E.BIG in d)
+            f = F.A
+            f |= F.B
+            print(f, repr(f), ~F.A, F.A in f, f.value, F(0), not F(0), F.A | F.B is f)
+            f &= ~F.A
+            print(f, f.name, f.value, {F.A, F.B} == {F.B, F.A})
+            xs = [E.BIG, E.S]
+            print(xs, sum(xs), xs.index(E.S), xs.count(E.BIG), [x * 2 for x in xs], tuple(xs))
+            n = 0
+            n += E.BIG
+            n -= E.S
+            print(n, abs(E.HUGE), pow(E.BIG, 3, 1000), math.isqrt(E.BIG), math.log2(E.BIG))
+            print(int('5') + E.BIG, float(E.HUGE), str(E.BIG) + 'x', f'{E.HUGE:.3e}')
+        "},
+    );
+}
+
+/// The errors of an index and of a repetition.
+#[test]
+fn a_member_too_large_for_an_index_is_named_by_its_class() {
+    same_as_cpython(
+        "a_member_too_large_for_an_index_is_named_by_its_class",
+        indoc! {r"
+            from enum import IntEnum, IntFlag
+
+
+            class E(IntEnum):
+                BIG = 1000000000000000000000000000000
+                NEG = -1000000000000000000000000000000
+                S = 1
+
+
+            class G(IntFlag):
+                A = 1180591620717411303424
+
+
+            def get(xs: list[int], t: tuple[int, ...], s: str, n: int) -> None:
+                try:
+                    print(xs[n])
+                except IndexError as error:
+                    print(error)
+                try:
+                    print(t[n])
+                except IndexError as error:
+                    print(error)
+                try:
+                    print(s[n])
+                except IndexError as error:
+                    print(error)
+                try:
+                    xs[n] = 1
+                except IndexError as error:
+                    print(error)
+                try:
+                    print(s * n)
+                except OverflowError as error:
+                    print(error)
+                try:
+                    print(range(3)[n])
+                except IndexError as error:
+                    print(error)
+                try:
+                    print(xs.pop(n))
+                except (IndexError, OverflowError) as error:
+                    print(error)
+                try:
+                    print(xs * n)
+                except OverflowError as error:
+                    print(error)
+
+
+            def direct(xs: list[int], t: tuple[int, ...], s: str, n: E) -> None:
+                try:
+                    print(xs[n])
+                except IndexError as error:
+                    print(error)
+                try:
+                    print(t[n])
+                except IndexError as error:
+                    print(error)
+                try:
+                    print(s[n])
+                except IndexError as error:
+                    print(error)
+                try:
+                    xs[n] = 1
+                except IndexError as error:
+                    print(error)
+                try:
+                    print(s * n)
+                except OverflowError as error:
+                    print(error)
+                try:
+                    print(chr(n))
+                except (OverflowError, ValueError) as error:
+                    print(error)
+                try:
+                    print(xs.pop(n))
+                except (IndexError, OverflowError) as error:
+                    print(error)
+
+
+            for n in [E.BIG, E.NEG, E.S, E.BIG.value, 2, G.A]:
+                get([1, 2, 3], (4, 5, 6), 'abc', n)
+            for e in E:
+                direct([1, 2, 3], (4, 5, 6), 'abc', e)
+        "},
+    );
+}
+
+/// One instruction makes the digits of a member, and it has a limit.
+#[test]
+fn a_member_with_too_many_digits_is_refused() {
+    let zeros = "0".repeat(40_000);
+    let source = formatdoc! {"
+        from enum import Enum
+
+        class C(Enum):
+            A = 0x1{zeros}
+    "};
+    assert_eq!(unsupported(&source), "a member of an Enum with this value");
 }

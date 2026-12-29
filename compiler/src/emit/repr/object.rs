@@ -7,7 +7,6 @@ use wasm_encoder::{BlockType, ConstExpr, ValType};
 
 use super::str::Text;
 use super::{Helper, Reprs, UNIFORM, non_null, uniform, zero};
-use crate::emit::dispatch;
 use crate::emit::layout::HeaderField;
 use crate::emit::module::{FuncIdx, FuncState, GlobalIdx, Ins, Label, ModuleState, TypeIdx};
 use crate::emit::runtime::exc::{STRUCT, close_guard};
@@ -152,6 +151,7 @@ impl Reprs {
             }
             Literal::Boxed(number) => self.uniform.prepare_box(m, number.rep()),
             Literal::Int(_)
+            | Literal::BigInt(_)
             | Literal::Float(_)
             | Literal::Bool(_)
             | Literal::Unset(_)
@@ -179,7 +179,20 @@ impl Reprs {
     /// order.
     fn literal(&self, ins: &mut Ins, literal: &Literal, texts: &mut impl Iterator<Item = Text>) {
         match literal {
-            Literal::Int(value) => self.int.init_literal(ins, *value),
+            Literal::Int(value) => {
+                ins.i32_const(*value);
+                self.uniform.box_int(ins);
+            }
+            Literal::BigInt(value) => {
+                self.header(ins, Some(value.class));
+                ins.i32_const(i32::from(value.negative));
+                for digit in &value.digits {
+                    self.int.init_literal(ins, *digit);
+                }
+                let count = u32::try_from(value.digits.len()).expect("a limit of the digits");
+                ins.array_new_fixed(self.array_type(value.array), count);
+                ins.struct_new(self.layout.exact(value.class));
+            }
             Literal::ClassId { class, last } => {
                 let id = self.layout.class_id(*class, *last);
                 self.int.init_literal(ins, id);
@@ -196,10 +209,6 @@ impl Reprs {
             }
             Literal::Tuple(tuple, items) => self.object_literal(ins, *tuple, items, texts),
             Literal::Boxed(number) => match *number {
-                Number::Int(value) => {
-                    ins.i32_const(value);
-                    self.uniform.box_int(ins);
-                }
                 Number::Float(value) => {
                     ins.f64_const(value.into());
                     self.uniform.box_prepared_float(ins);
@@ -550,11 +559,5 @@ impl Reprs {
     /// object of `class`, the base of each `IntEnum`.
     pub(super) fn is_int_member(&self, f: &mut FuncState, class: ClassId) {
         f.ins().ref_test(self.class(class).heap_type());
-    }
-
-    /// Pops a uniform value and pushes the `bool` of whether it is an
-    /// object of `class`, the class of the large `int`s.
-    pub(super) fn is_big_int(&self, f: &mut FuncState, class: ClassId) {
-        dispatch::test_class(f, &self.layout, class, Rep::Uniform, false);
     }
 }

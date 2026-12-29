@@ -4,6 +4,7 @@
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
+use super::big_int::IntValue;
 use super::build::{generated_call, param, quiet_call, read, widen};
 use super::class::KindData;
 use super::class::enum_members::{Boundary, OWN, VALUE};
@@ -12,7 +13,7 @@ use super::shapes::{ClassId as CheckerClass, Shape, expr_shape};
 use super::{Error, Lowering, unsupported};
 use crate::cpython::Class;
 use crate::cpython::enums::{INIT_FRAMES, UNIQUE_FRAME};
-use crate::ir::{BitOp, ClassId, CmpOp, Expr, FuncId, Literal, LogicOp, Place, Rep, Site, Stmt};
+use crate::ir::{BitOp, ClassId, Expr, FuncId, Literal, LogicOp, Place, Rep, Site, Stmt};
 
 impl<'a, 'db> Lowering<'a, 'db> {
     /// The copy of `EnumType` of the prelude, the class of the value of an
@@ -29,7 +30,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The call of the method `name` of `FlagType` on the value of `class`, a
-    /// flag, with `bits`, which may raise at `site`.
+    /// flag, with `bits`, an `int`, which may raise at `site`.
     fn flag_method(&self, class: ClassId, name: &str, bits: Expr, site: Site) -> Expr {
         let flag_type = self.prelude_class(PreludeClass::FlagType);
         let func = (self.method_func(flag_type, name)).expect("a method of FlagType");
@@ -37,7 +38,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             value: Box::new(self.enum_value(class, site)),
             class: flag_type,
         };
-        self.call_own(func, receiver, vec![bits], site)
+        self.call_own(func, receiver, vec![self.uniform(bits)], site)
     }
 
     /// The value of `class`, an `Enum`, which the first read makes. Each
@@ -79,7 +80,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .enumerate()
         {
             members.push(member(i));
-            values.push(self.uniform(literal(&declared.value)));
+            values.push(self.uniform(self.literal(&declared.value)));
             for name in std::iter::once(&declared.name).chain(&declared.aliases) {
                 names.push(Expr::Str(name.clone()));
                 named.push(member(i));
@@ -415,7 +416,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(func) = self.classes.borrow().new_member {
             return func;
         }
-        let params = vec![Rep::Uniform, Rep::StrOrNone, Rep::Int];
+        let params = vec![Rep::Uniform, Rep::StrOrNone, Rep::Integer];
         let func = self.reserve_quiet(params, Rep::Uniform);
         self.classes.borrow_mut().new_member = Some(func);
         self.define_later(
@@ -435,7 +436,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 for class in classes {
                     let member = Expr::New {
                         class,
-                        fields: vec![param(1, Rep::StrOrNone), param(2, Rep::Int)],
+                        fields: vec![param(1, Rep::StrOrNone), param(2, Rep::Integer)],
                     };
                     body.push(Stmt::If {
                         cond: Expr::IsExact {
@@ -465,7 +466,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn flag_bits(&self, value: Expr, node: &ast::Expr) -> Result<Expr, Error> {
         match value.rep() {
             Rep::Object(class) => Ok(self.field_at(value, class, VALUE)),
-            _ => self.int_value(value, node),
+            _ => self.integer_value(value, node),
         }
     }
 
@@ -501,12 +502,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let exact = self.flag_of(left_node).is_some()
             || self.classes.borrow().get(class).flag() != Some(Boundary::Keep)
             || matches!(left.rep(), Rep::Int | Rep::Integer);
-        let bits = Expr::Bits {
-            op,
-            left: Box::new(self.flag_bits(left, left_node)?),
-            right: Box::new(self.flag_bits(right, right_node)?),
-            rep: Rep::Int,
-        };
+        let left = self.flag_bits(left, left_node)?;
+        let right = self.flag_bits(right, right_node)?;
+        let bits = self.integer_bits(node, op, left, right)?;
         if !exact {
             return Ok(bits);
         }
@@ -551,10 +549,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (sub, left): (Expr, &ast::Expr),
         (s, right): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
-        let mut stmts = Vec::new();
-        let sub = self.hold(&mut stmts, self.flag_bits(sub, left)?);
-        let s = self.flag_bits(s, right)?;
-        Ok(Expr::block(stmts, holds_bits(&|| read(sub), s)))
+        let args = [self.flag_bits(sub, left)?, self.flag_bits(s, right)?];
+        Ok(self.holds_bits(args))
     }
 
     /// `x in object`, where `object` is an object of `class`, a flag, and
@@ -566,7 +562,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         object: &dyn Fn() -> Expr,
     ) -> Expr {
         let bits = |value| self.field_at(value, class, VALUE);
-        let same = || Expr::AsExact {
+        let same = Expr::AsExact {
             value: Box::new(self.uniform(x())),
             class,
         };
@@ -578,9 +574,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 value: Box::new(self.uniform(x())),
                 class,
             }),
-            then: Box::new(holds_bits(&|| bits(same()), bits(object()))),
+            then: Box::new(self.holds_bits([bits(same), bits(object())])),
             else_: Box::new(raise),
         }
+    }
+
+    /// The test that the second of `args`, the value of a flag, has each bit
+    /// of the first one.
+    fn holds_bits(&self, args: [Expr; 2]) -> Expr {
+        let args = args.map(|value| self.uniform(value)).into();
+        (self.prelude_call_exact_at(("enum", "holds"), args, Site::Never))
+            .expect("a function of the prelude")
     }
 
     /// `len(value)` of `call`, where `value` is a value of a flag, the
@@ -662,12 +666,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut stmts = Vec::new();
         let (a, b) = (self.hold(&mut stmts, left), self.hold(&mut stmts, right));
         let bits = |left: Expr, right: Expr| -> Result<Expr, Error> {
-            Ok(Expr::Bits {
-                op,
-                left: Box::new(self.int_value(left, left_node)?),
-                right: Box::new(self.int_value(right, right_node)?),
-                rep: Rep::Int,
-            })
+            let left = self.integer_value(left, left_node)?;
+            self.integer_bits(node, op, left, self.integer_value(right, right_node)?)
         };
         // A flag on the right of a `bool` or of a member of an `IntEnum`
         // is an `int` to the operator of the left operand.
@@ -775,8 +775,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut stmts = Vec::new();
         for (i, value) in values.iter().enumerate() {
             let args: Vec<Expr> = match value {
-                Literal::Tuple(_, items) => items.iter().map(literal).collect(),
-                value => vec![literal(value)],
+                Literal::Tuple(_, items) => items.iter().map(|item| self.literal(item)).collect(),
+                value => vec![self.literal(value)],
             };
             // CPython raises `TypeError` for arguments that the parameters
             // do not take.
@@ -797,6 +797,33 @@ impl<'a, 'db> Lowering<'a, 'db> {
             stmts.push(Stmt::Expr(self.call_own(func, member, args, site)));
         }
         Ok(stmts)
+    }
+
+    /// The value of `value`, the value of a member.
+    fn literal(&self, value: &Literal) -> Expr {
+        match value {
+            Literal::Int(_) | Literal::BigInt(_) => {
+                self.int_of(IntValue::of_literal(value).expect("an int"))
+            }
+            Literal::Float(x) => Expr::Float(*x),
+            Literal::Bool(b) => Expr::Bool(*b),
+            Literal::Str(text) => Expr::Str(text.clone()),
+            Literal::Own(_) | Literal::Unset(_) | Literal::ClassId { .. } => {
+                unreachable!("a field other than the value")
+            }
+            Literal::Tuple(class, items) => {
+                let fields = (items.iter().zip(self.field_reps(*class)))
+                    .map(|(item, rep)| {
+                        (self.coerce(self.literal(item), rep)).expect("a literal in its item")
+                    })
+                    .collect();
+                Expr::New {
+                    class: *class,
+                    fields,
+                }
+            }
+            Literal::Boxed(number) => self.uniform(self.literal(&number.literal())),
+        }
     }
 
     /// The test that `a` and `b`, two `str`s, are the same `str`.
@@ -828,17 +855,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 }
 
-/// The test that `object`, the value of a flag, has each bit of `sub`.
-fn holds_bits(sub: &dyn Fn() -> Expr, object: Expr) -> Expr {
-    let common = Expr::Bits {
-        op: BitOp::And,
-        left: Box::new(sub()),
-        right: Box::new(object),
-        rep: Rep::Int,
-    };
-    Expr::compare(common, CmpOp::Eq, sub())
-}
-
 /// What a function of a `str` that may be a member of a `StrEnum` gives.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum StrTest {
@@ -848,25 +864,4 @@ pub(super) enum StrTest {
     TypeName,
     /// The class, as `type(x)` gives it.
     Type,
-}
-
-/// The value of `value`, the value of a member.
-fn literal(value: &Literal) -> Expr {
-    match value {
-        Literal::Int(n) => Expr::Int(*n),
-        Literal::Float(x) => Expr::Float(*x),
-        Literal::Bool(b) => Expr::Bool(*b),
-        Literal::Str(text) => Expr::Str(text.clone()),
-        Literal::Own(_) | Literal::Unset(_) | Literal::ClassId { .. } => {
-            unreachable!("a field other than the value")
-        }
-        Literal::Tuple(class, items) => Expr::New {
-            class: *class,
-            fields: items.iter().map(literal).collect(),
-        },
-        Literal::Boxed(number) => Expr::Widen {
-            value: Box::new(literal(&number.literal())),
-            rep: Rep::Uniform,
-        },
-    }
 }

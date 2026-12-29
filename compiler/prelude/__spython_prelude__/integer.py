@@ -4,6 +4,7 @@ no `BigInt`."""
 from __spython_prelude__.big import (
     Integer,
     add,
+    bitwise,
     compare,
     floor_divide,
     modulo,
@@ -51,6 +52,27 @@ def rest(a: Integer, b: Integer) -> Integer:
     if isinstance(a, int) and isinstance(b, int):
         return a % b
     return modulo(a, b)
+
+
+def both(a: Integer, b: Integer) -> Integer:
+    """`a & b`."""
+    if isinstance(a, int) and isinstance(b, int):
+        return a & b
+    return bitwise(a, b, 0)
+
+
+def either(a: Integer, b: Integer) -> Integer:
+    """`a | b`."""
+    if isinstance(a, int) and isinstance(b, int):
+        return a | b
+    return bitwise(a, b, 1)
+
+
+def inverted(a: Integer) -> Integer:
+    """`~a`."""
+    if isinstance(a, int):
+        return ~a
+    return subtract(-1, a)
 
 
 def below(a: Integer, b: Integer) -> bool:
