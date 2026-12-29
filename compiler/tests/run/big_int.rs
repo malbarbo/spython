@@ -1580,3 +1580,34 @@ fn bin_oct_and_hex_take_an_int_of_any_size() {
         ),
     );
 }
+
+#[test]
+fn an_int_of_any_size_takes_a_format() {
+    same_at_the_limits(
+        "an_int_of_any_size_takes_a_format",
+        "from typing import Callable",
+        &format!(
+            "{TEXT_NUMBERS}{}",
+            indoc! {"
+                def of_union(x: int | str | None, spec: str) -> str:
+                    return format(x, spec)
+
+                SPECS = ['', 'd', 'n', ',', '_', 'x', 'X', 'o', 'b', '#x', '#X', '#o', '#b']
+                SPECS += ['_x', '#_b', '_o', '+d', ' d', '050d', '050,', '=+60_d', '<60', '^60x']
+                SPECS += ['#0100_x', 'e', '.3f', 'g', '%', 'E', 'G', '.30e', ',.2f', '020.1e']
+                SPECS += ['c', '5c', '+c', '#c', '.2d', 'zd', ',x', 's', 'q']
+                for n in NUMBERS:
+                    for spec in SPECS:
+                        show(spec, lambda: format(n, spec))
+                    show('union', lambda: of_union(n, '50,'))
+                    print(f'{n}|{n:x}|{n:>50,}|{n!r:>50}|{n=}|{n=:_}|{n:{50}d}')
+                    print('{}|{:_d}|{a:#b}'.format(n, n, a=n))
+                # 4300 digits are the most that a decimal text has.
+                for n in [10**4300 - 1, 10**4300, -(10**4300)]:
+                    for spec in ['', 'd', 'n', ',', '_', 'x', 'o', 'b', '_x', 'e', 'c']:
+                        show(spec, lambda: format(n, spec)[-100:])
+                print(f'{10**4300:d}')
+            "}
+        ),
+    );
+}

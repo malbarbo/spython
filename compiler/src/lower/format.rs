@@ -49,7 +49,7 @@ impl Lowering<'_, '_> {
         }
         let site = self.site(range);
         if let Some(name) = primitive_format(rep) {
-            let value = self.as_small(lowered);
+            let value = self.format_value(lowered);
             return self.prelude_call_exact_at(("format", name), vec![value, spec], site);
         }
         match rep {
@@ -81,6 +81,15 @@ impl Lowering<'_, '_> {
                 Ok(generated_call(func, vec![lowered, spec], Rep::Str, site))
             }
             _ => Err(self.unsupported_type(node, "a format of this type")),
+        }
+    }
+
+    /// `value`, of a builtin type, as the function of [`primitive_format`]
+    /// takes it: an `int` is an `Integer` of the prelude.
+    fn format_value(&self, value: Expr) -> Expr {
+        match value.rep() {
+            Rep::Int | Rep::Integer => self.uniform(value),
+            _ => value,
         }
     }
 
@@ -168,7 +177,7 @@ impl Lowering<'_, '_> {
                     let name = primitive_format(primitive).expect("a builtin type");
                     texts.push(self.prelude_call_exact_at(
                         ("format", name),
-                        vec![self.as_small(narrowed), spec()],
+                        vec![self.format_value(narrowed), spec()],
                         site,
                     )?);
                 }

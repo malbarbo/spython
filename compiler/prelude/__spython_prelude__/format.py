@@ -5,7 +5,8 @@ an `int`, a `float` and a `str` with it, for `format`, an f-string and `str.form
 
 from typing import NoReturn
 
-from __spython_prelude__.builtins import hex, in_base
+from __spython_prelude__.big import BigInt, Integer, float_of
+from __spython_prelude__.builtins import in_base, integer_in_base
 from __spython_prelude__.int import is_ascii_digit
 from __spython_prelude__.intrinsics import (
     code_point,
@@ -14,6 +15,7 @@ from __spython_prelude__.intrinsics import (
     plain,
     type_name,
 )
+from __spython_prelude__.sizes import fits
 from __spython_prelude__.str import chr_of, upper
 
 
@@ -222,12 +224,12 @@ def code_text(c: int) -> str:
     return "'\\x" + in_base(c, 4, 0) + "'"
 
 
-def format_int(n: int, text: str) -> str:
+def format_int(n: Integer, text: str) -> str:
     """`format(n, text)`."""
     return format_int_of(n, text, "int")
 
 
-def format_int_of(n: int, text: str, name: str) -> str:
+def format_int_of(n: Integer, text: str, name: str) -> str:
     """`format(n, text)` for an `int` of the class `name`, as a member of an `IntEnum`."""
     if len(text) == 0:
         return str(n)
@@ -244,7 +246,7 @@ def format_bool(b: bool, text: str) -> str:
     return int_with(n, parse(text, "bool", 100, 62), "bool")
 
 
-def int_with(n: int, spec: Spec, name: str) -> str:
+def int_with(n: Integer, spec: Spec, name: str) -> str:
     """`n` with `spec`, a format of a value of the type `name`."""
     k = spec.kind
     # b, c, d, o, x, X and n
@@ -252,11 +254,11 @@ def int_with(n: int, spec: Spec, name: str) -> str:
         return int_digits(n, spec)
     # e, E, f, F, g, G and %
     if k == 101 or k == 69 or k == 102 or k == 70 or k == 103 or k == 71 or k == 37:
-        return float_with(float(n), spec)
+        return float_with(float_of(n), spec)
     unknown(k, name)
 
 
-def int_digits(n: int, spec: Spec) -> str:
+def int_digits(n: Integer, spec: Spec) -> str:
     """`n` with `spec`, a format with a type of `int`, as `format_long_internal` writes it."""
     if spec.precision != -1:
         raise ValueError("Precision not allowed in integer format specifier")
@@ -272,7 +274,9 @@ def int_digits(n: int, spec: Spec) -> str:
             raise ValueError(
                 "Alternate form (#) not allowed with integer format specifier 'c'"
             )
-        if n < 0 or n > 0x10FFFF:
+        if isinstance(n, BigInt) and not fits(n, 63):
+            raise OverflowError("Python int too large to convert to C long")
+        if isinstance(n, BigInt) or n < 0 or n > 0x10FFFF:
             raise OverflowError("%c arg not in range(0x110000)")
         return number(spec, False, "", "", False, chr_of(n))
     bits = 0
@@ -290,8 +294,9 @@ def int_digits(n: int, spec: Spec) -> str:
     if bits == 0:
         digits = str(n)
     else:
-        digits = in_base(n, bits, 0)
-    if n < 0:
+        digits = integer_in_base(n, bits, 0)
+    negative = code_point(digits, 0) == 45
+    if negative:
         digits = digits[1:]
     prefix = ""
     if spec.alternate and bits != 0:
@@ -299,7 +304,7 @@ def int_digits(n: int, spec: Spec) -> str:
     if k == 88:
         digits = upper(digits)
         prefix = upper(prefix)
-    return number(spec, n < 0, prefix, digits, False, "")
+    return number(spec, negative, prefix, digits, False, "")
 
 
 def format_float(x: float, text: str) -> str:
@@ -499,7 +504,7 @@ def default_repr(name: str, number: int) -> str:
     address is 16 times the identity, so its hexadecimal digits are the ones of the identity and
     a 0, and the text needs no number past 31 bits. The caller takes the identity of an object of
     its class, so only the objects of that class need a field for it."""
-    return "<" + name + " object at " + hex(number) + "0>"
+    return "<" + name + " object at " + in_base(number, 4, 120) + "0>"
 
 
 def format_object(name: str, text: str) -> None:

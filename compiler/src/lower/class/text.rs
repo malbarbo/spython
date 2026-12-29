@@ -188,7 +188,7 @@ impl<'a> Lowering<'a, '_> {
                 let args = vec![text, value, spec, name];
                 self.prelude_call_exact_at(("enum", "global_flag_format"), args, Site::Caller)?
             } else {
-                let args = vec![value, spec, name];
+                let args = vec![self.uniform(value), spec, name];
                 self.prelude_call_exact_at(("format", "format_int_of"), args, Site::Caller)?
             };
             vec![Stmt::Return(Some(text))]
