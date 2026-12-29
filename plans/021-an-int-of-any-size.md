@@ -527,6 +527,35 @@ Each step is a commit or a few, with its tests against CPython.
 
     The `i64` functions of `gcd`, `lcm`, `comb`, `perm`, `pow` and `round`
     leave `int.rs` when the prelude has them.
+
+    As landed: `math.py` of the prelude has `isqrt`, `gcd`, `lcm`, `factorial`,
+    `perm` and `comb`, and `integer.py` the operators on two `int`s of any size
+    with the test of the small ones, which were in `range.py`. A result with 2^30
+    factors or more is a `MemoryError`. A function of `math` with two or more
+    arguments converts them to `float` after all of them ran, as CPython does.
+    `math.floor` and `ceil` of a value of a protocol keep the digits of an `int`,
+    which went by `float` before. In `sum`, a member of an `IntEnum`, as an item or as
+    the start, ends the compensation too, and in `sumprod` it ends the two runs. `perm(n, None)` is `factorial(n)`. `test_math.py`
+    has the official tests of these functions. `math.cbrt` and `math.atan2` differ
+    from glibc by the last bit for some values, which is older than this plan and
+    is in `PENDING.md`.
+
+    Measured on 2026-12-29 as in step 3, against 888e6ad7, the least of 5 runs on
+    a busy machine:
+
+    | Program | before | after |
+    | --- | --- | --- |
+    | `n += math.gcd(i, 360360)`, 3 * 10^6 iterations | 474 ms | 487 ms |
+    | `n += math.comb(20, i & 15) & 7`, 5 * 10^5 iterations | 350 ms | 355 ms |
+    | `n += math.factorial(i & 7) & 7`, 2 * 10^6 iterations | 266 ms | 456 ms |
+    | `n += math.isqrt(i)`, 3 * 10^6 iterations | 702 ms | 452 ms |
+    | `x += math.log(i + 1)`, 3 * 10^6 iterations | 539 ms | 536 ms |
+    | `x += math.sqrt(i) + math.atan2(i, 3)`, 3 * 10^6 iterations | 373 ms | 410 ms |
+    | `sum` of 500 `int`s, 2 * 10^4 times | 363 ms | 402 ms |
+    | `sum` of 500 `float`s, 2 * 10^4 times | 320 ms | 365 ms |
+    | `math.sumprod` of 500 pairs of `int`s, 10^4 times | 423 ms | 434 ms |
+    | `for j, v in enumerate(xs)` of 500 items, 2 * 10^4 times | 474 ms | 536 ms |
+    | the corpus, 80 files | 1790415 bytes | 1801157 bytes |
 11. **`hash(x)`, `id(x)` and the enums.** The result of `hash` is an `int` of 64
     bits, and `BigInt` is made from an `I64` by its bits, -2^63 too. A
     `__hash__` that returns an `int` inside 64 bits gives that value, with -2
