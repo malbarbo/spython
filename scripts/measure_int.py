@@ -12,10 +12,10 @@ one line give the same output, or the script fails.
 
 import argparse
 import os
+import resource
 import subprocess
 import sys
 import tempfile
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -47,39 +47,45 @@ class Program:
 
 
 PROGRAMS = [
-    Program("add", "sum, 41 to 61 bits", "a = 2**40", "acc + a + i", 2000000),
+    Program("add", "sum, 41 to 61 bits", "a = 2**40", "acc + a + i", 6000000),
     Program(
         "mul",
         "product and rest, 62 bits",
         "a = 2**62 + 12345",
         "(a + i) * (a - i) % 1000003",
-        500000,
+        1500000,
     ),
     Program(
-        "div", "2000 by 1000 bits", "a, b = 3**1260, 5**430", "(a + i) // b", 40000
+        "div", "2000 by 1000 bits", "a, b = 3**1260, 5**430", "(a + i) // b", 120000
     ),
-    Program("mul1k", "product, 1000 bits", "a = 3**630", "(a + i) * (a - i)", 60000),
-    Program("str", "4200 decimal digits", "a = 7**5000", "acc + len(str(a + i))", 400),
+    Program("mul1k", "product, 1000 bits", "a = 3**630", "(a + i) * (a - i)", 180000),
+    Program("str", "4200 decimal digits", "a = 7**5000", "acc + len(str(a + i))", 1200),
     Program(
         "pow",
         "1024 bits",
         "a, m = 3**630, 2**1024 - 105",
         "pow(a + i, m - 2, m)",
-        20,
+        60,
     ),
     Program(
-        "mul10k", "product, 10 thousand bits", "a = 3**6300", "(a + i) * (a - i)", 2000
+        "mul10k", "product, 10 thousand bits", "a = 3**6300", "(a + i) * (a - i)", 6000
     ),
     Program(
-        "mul100k", "product, 100 thousand bits", "a = 3**63000", "(a + i) * (a - i)", 40
+        "mul100k",
+        "product, 100 thousand bits",
+        "a = 3**63000",
+        "(a + i) * (a - i)",
+        120,
     ),
 ]
 
 
 def run(command: list[str]) -> tuple[float, str]:
-    start = time.perf_counter()
+    """The user time of `command`, in seconds, which other work on the machine changes less than the
+    time of the clock, and its output."""
+    before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime
     done = subprocess.run(command, check=False, capture_output=True, text=True)
-    elapsed = time.perf_counter() - start
+    elapsed = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - before
     if done.returncode != 0:
         sys.exit(f"{' '.join(command)} failed:\n{done.stdout}{done.stderr}")
     return elapsed, done.stdout
