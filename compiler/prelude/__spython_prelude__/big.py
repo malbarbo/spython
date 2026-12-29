@@ -8,6 +8,7 @@ from __spython_prelude__.intrinsics import (
     I32,
     I64,
     Array,
+    array_copy,
     array_get,
     array_len,
     array_new,
@@ -681,13 +682,17 @@ def sum_digits(xs: Array[I32], ys: Array[I32]) -> Array[I32]:
     digits: Array[I32] = array_new(n + 1)
     carry = i64(0)
     i = 0
-    while i < n:
-        value = u32_i64(array_get(xs, i)) + carry
-        if i < m:
-            value = value + u32_i64(array_get(ys, i))
+    while i < m:
+        value = u32_i64(array_get(xs, i)) + u32_i64(array_get(ys, i)) + carry
         array_set(digits, i, i64_i32(value))
         carry = i64_shr_u(value, i64(32))
         i += 1
+    while i < n and carry != i64(0):
+        value = u32_i64(array_get(xs, i)) + carry
+        array_set(digits, i, i64_i32(value))
+        carry = i64_shr_u(value, i64(32))
+        i += 1
+    array_copy(digits, i, xs, i, n - i)
     array_set(digits, n, i64_i32(carry))
     return digits
 
@@ -707,13 +712,17 @@ def difference(xs: Array[I32], ys: Array[I32]) -> Array[I32]:
     # 0 or -1.
     carry = i64(0)
     i = 0
-    while i < n:
-        value = u32_i64(array_get(xs, i)) + carry
-        if i < m:
-            value = value - u32_i64(array_get(ys, i))
+    while i < m:
+        value = u32_i64(array_get(xs, i)) - u32_i64(array_get(ys, i)) + carry
         array_set(digits, i, i64_i32(value))
         carry = value >> i64(32)
         i += 1
+    while i < n and carry != i64(0):
+        value = u32_i64(array_get(xs, i)) + carry
+        array_set(digits, i, i64_i32(value))
+        carry = value >> i64(32)
+        i += 1
+    array_copy(digits, i, xs, i, n - i)
     return digits
 
 
