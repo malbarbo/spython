@@ -2830,6 +2830,7 @@ fn machine_op(f: &mut FuncState, op: MachineOp, rep: Rep) {
         (MachineOp::RemS, Rep::I64) => ins.i64_rem_s(),
         (MachineOp::RemU, Rep::I64) => ins.i64_rem_u(),
         (MachineOp::And, Rep::I64) => ins.i64_and(),
+        (MachineOp::Or, Rep::I64) => ins.i64_or(),
         (MachineOp::Xor, Rep::I64) => ins.i64_xor(),
         (MachineOp::Shl, Rep::I64) => ins.i64_shl(),
         (MachineOp::ShrS, Rep::I64) => ins.i64_shr_s(),

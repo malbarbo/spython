@@ -432,7 +432,7 @@ def bits_by(x: I64, y: I64, op: int) -> I64:
     if op == 0:
         return x & y
     if op == 1:
-        return (x ^ y) ^ (x & y)
+        return x | y
     return x ^ y
 
 

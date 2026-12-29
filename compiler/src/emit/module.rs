@@ -1018,6 +1018,7 @@ impl<'a> Ins<'a> {
         i64_lt_u();
         i64_mul();
         i64_ne();
+        i64_or();
         i64_rem_s();
         i64_rem_u();
         i64_rotl();

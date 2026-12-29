@@ -110,6 +110,9 @@ class I64:
     def __and__(self, other):
         return I64(self.bits & _i64(other).bits)
 
+    def __or__(self, other):
+        return I64(self.bits | _i64(other).bits)
+
     def __xor__(self, other):
         return I64(self.bits ^ _i64(other).bits)
 
