@@ -741,19 +741,19 @@ def is_space(c: int) -> bool:
 
 def center(s: str, width: int, fillchar: str | None = None) -> str:
     fill = fill_code_point(fillchar)
-    margin = width - len(s)
+    margin = missing(s, width)
     left = margin // 2 + (margin & width & 1)
     return pad(s, left, margin - left, fill)
 
 
 def ljust(s: str, width: int, fillchar: str | None = None) -> str:
     fill = fill_code_point(fillchar)
-    return pad(s, 0, width - len(s), fill)
+    return pad(s, 0, missing(s, width), fill)
 
 
 def rjust(s: str, width: int, fillchar: str | None = None) -> str:
     fill = fill_code_point(fillchar)
-    return pad(s, width - len(s), 0, fill)
+    return pad(s, missing(s, width), 0, fill)
 
 
 def zfill(s: str, width: int) -> str:
@@ -824,12 +824,15 @@ def fill_code_point(fillchar: str | None) -> int:
     return code_point(fillchar, 0)
 
 
+def missing(s: str, width: int) -> int:
+    """How many code points `s` needs to reach `width`."""
+    return max(width, len(s)) - len(s)
+
+
 def pad(s: str, left: int, right: int, fill: int) -> str:
     """`s` with `left` code points `fill` before it and `right` after it."""
-    if left <= 0 and right <= 0:
+    if left == 0 and right == 0:
         return plain(s)
-    left = max(left, 0)
-    right = max(right, 0)
     n = len(s)
     b = builder_new(left + n + right)
     i = 0

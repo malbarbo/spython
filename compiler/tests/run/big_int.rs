@@ -1076,3 +1076,23 @@ fn the_iterator_of_a_range_has_the_name_of_cpython() {
             "},
     );
 }
+
+/// The least and the greatest `int` of 31 bits, which an argument of any
+/// size becomes.
+#[test]
+fn an_argument_of_a_method_may_be_a_limit_of_31_bits() {
+    same_as_cpython(
+        "an_argument_of_a_method_may_be_a_limit_of_31_bits",
+        indoc! {"
+            for n in (-(2**30), 2**30 - 1):
+                if n < 0:
+                    print(['ab'.ljust(n), 'ab'.rjust(n), 'ab'.center(n, '*'), 'ab'.zfill(n)])
+                for i in (0, 2, -1, -3):
+                    xs = [1, 2, 3, 4, 5]
+                    del xs[i::n]
+                    ys = [1, 2, 3, 4, 5]
+                    ys[i::n] = [9]
+                    print(xs, ys, [1, 2, 3, 4, 5][i::n], 'abcde'[i::n])
+            "},
+    );
+}

@@ -423,6 +423,10 @@ def del_slice_step[T](
     count = step_count(first, stop, n, k)
     if count == 0:
         return
+    if count == 1:
+        # The step may be too large for the numbers below.
+        xs.remove_at(first)
+        return
     # A negative step removes the same items as the positive step from the last of them.
     if k < 0:
         first += k * (count - 1)
