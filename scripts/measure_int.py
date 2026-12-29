@@ -87,16 +87,20 @@ def run(command: list[str]) -> tuple[float, str]:
 
 def measure(command: str, file: Path, one: Path, runs: int) -> tuple[float, str]:
     """The time of the iterations of `file`, in seconds, and its output. `one` is the same program
-    with one iteration."""
-    times = [run([command, str(file)]) for _ in range(runs)]
-    starts = [run([command, str(one)]) for _ in range(runs)]
-    elapsed = min(t for t, _ in times) - min(t for t, _ in starts)
-    return elapsed, times[0][1]
+    with one iteration. The two take turns, so that a busy moment of the machine reaches both."""
+    times = []
+    starts = []
+    output = ""
+    for _ in range(runs):
+        elapsed, output = run([command, str(file)])
+        times.append(elapsed)
+        starts.append(run([command, str(one)])[0])
+    return min(times) - min(starts), output
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compare the time of the large ints.")
-    parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("names", nargs="*", metavar="name")
     args = parser.parse_args()
     known = [p.name for p in PROGRAMS]
