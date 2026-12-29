@@ -3,6 +3,7 @@ fits, and only then, and a `BigInt` otherwise, so one value has one form."""
 
 from typing import NoReturn, final
 
+from __spython_prelude__.arrays import resized
 from __spython_prelude__.intrinsics import (
     I64,
     Array,
@@ -225,11 +226,13 @@ def right_shift(a: object, b: object) -> Integer:
         if x.negative:
             return -1
         return 0
-    digits: Array[int] = array_new(n - dropped + 1)
-    array_copy(digits, 0, x.digits, dropped, n - dropped)
-    array_set(digits, n - dropped, 0)
-    scale = power_of_2(count.bits)
-    rest = divide_by_digit(digits, digits, scale)
+    kept = n - dropped
+    # The carry of a negative number may need one digit more.
+    digits: Array[int] = array_new(kept + 1 if x.negative else kept)
+    array_copy(digits, 0, x.digits, dropped, kept)
+    if x.negative:
+        array_set(digits, kept, 0)
+    rest = divide_by_digit(digits, digits, 1 << count.bits)
     i = 0
     while rest == 0 and i < dropped:
         rest = array_get(x.digits, i)
@@ -317,7 +320,9 @@ def bitwise(a: object, b: object, op: int) -> Integer:
         array_set(xs, i, value)
         i += 1
     negative = array_get(xs, n - 1) != 0
-    return normal(negative, complement(xs, negative, n))
+    if negative:
+        xs = complement(xs, True, n)
+    return normal(negative, xs)
 
 
 def complement(xs: Array[int], negative: bool, n: int) -> Array[int]:
@@ -742,9 +747,7 @@ def divide_into(quotient: Array[int], xs: Array[int], ys: Array[int]) -> Array[i
         array_set(quotient, j, q)
         j -= 1
     divide_by_digit(u, u, scale)
-    left: Array[int] = array_new(n)
-    array_copy(left, 0, u, 0, n)
-    return left
+    return resized(u, n)
 
 
 def guess(u: Array[int], v: Array[int], top: int, n: int) -> int:
@@ -846,26 +849,15 @@ def low_zeros(digits: Array[int]) -> int:
     return count
 
 
-def power_of_2(count: int) -> int:
-    """2 to the `count`, which is below 30."""
-    value = 1
-    while count > 0:
-        value *= 2
-        count -= 1
-    return value
-
-
-def shift_digits(xs: Array[int], zeros: int, bits: int) -> Array[int]:
-    """`zeros` digits of 0 and the ones of `xs` times 2 to the `bits`, which is below 15. The last
+def shift_digits(xs: Array[int], count: int, bits: int) -> Array[int]:
+    """`count` digits of 0 and the ones of `xs` times 2 to the `bits`, which is below 15. The last
     one may be 0."""
-    scaled = times_digit(xs, power_of_2(bits))
+    scaled = times_digit(xs, 1 << bits)
+    if count == 0:
+        return scaled
     n = array_len(scaled)
-    digits: Array[int] = array_new(zeros + n)
-    i = 0
-    while i < zeros:
-        array_set(digits, i, 0)
-        i += 1
-    array_copy(digits, zeros, scaled, 0, n)
+    digits = zeros(count + n)
+    array_copy(digits, count, scaled, 0, n)
     return digits
 
 
@@ -876,9 +868,7 @@ def trimmed(digits: Array[int]) -> Array[int]:
         n -= 1
     if n == array_len(digits):
         return digits
-    kept: Array[int] = array_new(n)
-    array_copy(kept, 0, digits, 0, n)
-    return kept
+    return resized(digits, n)
 
 
 def low_float(digits: Array[int]) -> float:
