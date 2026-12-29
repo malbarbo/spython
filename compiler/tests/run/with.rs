@@ -277,16 +277,16 @@ fn a_limit_of_spython_skips_the_exit() {
                     return True
 
 
-            for n in ['1', '1073741824']:
+            for n in [49, 55296]:
                 with Q():
-                    print(int(n))
+                    print(chr(n))
         "},
     );
     stops_with_limit(
         &output,
         "enter\n1\nexit\nenter\n",
         "",
-        "the result of int does not fit in an int, which goes from -1073741824 to 1073741823",
+        "chr(55296) gives a surrogate, which a str of spython does not hold",
     );
 }
 

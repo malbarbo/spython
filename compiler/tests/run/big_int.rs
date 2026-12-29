@@ -624,3 +624,234 @@ fn pow_with_a_modulus_of_any_size_follows_python() {
         "},
     );
 }
+
+#[test]
+fn a_float_becomes_an_int_of_any_size() {
+    succeeds_as_cpython(
+        "a_float_becomes_an_int_of_any_size",
+        indoc! {"
+            import math
+
+            def show(x: float) -> None:
+                print(int(x), round(x), math.floor(x), math.ceil(x), math.trunc(x))
+                print(x.as_integer_ratio())
+
+            xs = [
+                1073741823.5, 1073741824.0, -1073741824.5, -1073741825.0, 2147483648.5, 1e15 + 0.5,
+                2.0 ** 53, 1e22, 1e23, -1e100, 1.7976931348623157e308, 5e-324, 0.1, -0.0, 2.5,
+            ]
+            for x in xs:
+                show(x)
+            show(2 ** 70)
+            print(list(map(int, xs)), list(map(int, [1e30])))
+            for x in [math.nan, math.inf, -math.inf]:
+                for f in range(5):
+                    try:
+                        if f == 0:
+                            print(int(x))
+                        elif f == 1:
+                            print(round(x))
+                        elif f == 2:
+                            print(math.floor(x))
+                        elif f == 3:
+                            print(math.ceil(x))
+                        else:
+                            print(math.trunc(x))
+                    except (ValueError, OverflowError) as error:
+                        print(type(error).__name__, error)
+        "},
+    );
+}
+
+/// An operator with a `float` rounds the `int` to the nearest `float` first.
+#[test]
+fn an_int_of_any_size_meets_a_float() {
+    succeeds_as_cpython(
+        "an_int_of_any_size_meets_a_float",
+        &formatdoc! {"
+            def show(n: int, x: float) -> None:
+                print(float(n), n + x, x - n, n / x, n // x, n % x, x % n, divmod(n, x))
+                print(n == x, n < x, x <= n, (n, 1) == (x, 1), (n, 1) < (x, 1))
+                try:
+                    print(n * x, x ** n)
+                except OverflowError as error:
+                    print(error)
+
+            for n in [{}]:
+                if -(2 ** 1023) < n < 2 ** 1023 and n != 0:
+                    show(n, 2.5)
+                    show(n, -1e300)
+            print(list(map(float, [2 ** 70, 3])), sorted([2 ** 70, 1, 5], key=float))
+            x = 1.5
+            x += 2 ** 65
+            print(x)
+        ", edges()},
+    );
+}
+
+/// The conversion comes after both operands run, as in CPython.
+#[test]
+fn an_int_past_the_range_of_a_float_raises_overflow_error() {
+    succeeds_as_cpython(
+        "an_int_past_the_range_of_a_float_raises_overflow_error",
+        indoc! {"
+            class Index:
+                def __index__(self) -> int:
+                    return -(10 ** 400)
+
+            def seen(x: float) -> float:
+                print('seen', x)
+                return x
+
+            def number(n: int | float, i: int) -> object:
+                if i == 0:
+                    return n * seen(1.5)
+                if i == 1:
+                    return seen(1.5) - n
+                if i == 2:
+                    return n / seen(0.0)
+                if i == 3:
+                    return n // 2.0
+                if i == 4:
+                    return 2.0 % n
+                if i == 5:
+                    return divmod(n, seen(2.0))
+                return float(n)
+
+            def of(n: int, i: int) -> object:
+                if i == 0:
+                    return n * seen(1.5)
+                if i == 1:
+                    return seen(1.5) - n
+                if i == 2:
+                    return n / seen(0.0)
+                if i == 3:
+                    return n // 2.0
+                if i == 4:
+                    return 2.0 % n
+                if i == 5:
+                    return divmod(n, seen(2.0))
+                if i == 6:
+                    return float(Index())
+                if i == 7:
+                    return 1.0 ** n
+                return float(n)
+
+            for n in [2 ** 1024 - 2 ** 970 - 1, 2 ** 1024 - 2 ** 970, -(10 ** 400)]:
+                for i in range(9):
+                    for f in [of, number]:
+                        try:
+                            print(f(n, i))
+                        except (OverflowError, ZeroDivisionError) as error:
+                            print(type(error).__name__, error)
+        "},
+    );
+}
+
+#[test]
+fn the_error_of_a_conversion_has_the_place_of_the_operator() {
+    for (i, source) in [
+        "print(2 ** 2000 + 0.5)",
+        "print(float(2 ** 2000))",
+        "print(int(1e400))",
+        "print(round(-1e400))",
+        "print(int('9' * 5000))",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("the_error_of_a_conversion_has_the_place_of_the_operator_{i}");
+        same_as_cpython(&name, &format!("{source}\n"));
+    }
+}
+
+#[test]
+fn round_of_an_int_of_any_size_follows_python() {
+    succeeds_as_cpython(
+        "round_of_an_int_of_any_size_follows_python",
+        &formatdoc! {"
+            for n in [{}]:
+                print([round(n, -k) for k in [0, 1, 2, 9, 10, 11, 19, 30, 308]])
+                print(round(n), round(n, None), round(n, 3), round(n, 2 ** 70))
+            for k in [1, 9, 10, 40]:
+                for n in [5, 15, 25, -5, -15, -25]:
+                    m = n * 10 ** (k - 1)
+                    print(round(m, -k), round(m + 1, -k), round(m - 1, -k))
+            print(round(1073741823, -8), round(-(10 ** 400), -400), round(10 ** 400, -401))
+        ", edges()},
+    );
+}
+
+/// CPython computes the power of 10 first, which has no end here.
+#[test]
+fn round_of_an_int_to_a_huge_power_of_10_is_0() {
+    let output = run(
+        "round_of_an_int_to_a_huge_power_of_10_is_0",
+        "print(round(2 ** 80, -(2 ** 70)), round(7, -(2 ** 30)))\n",
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "0 0\n", "stdout");
+    assert_eq!(output.status.code(), Some(0), "exit code");
+}
+
+#[test]
+fn a_str_becomes_an_int_of_any_size() {
+    succeeds_as_cpython(
+        "a_str_becomes_an_int_of_any_size",
+        &formatdoc! {"
+            for n in [{}]:
+                print(int(str(n)), int(' +' + str(abs(n)) + ' '), int(str(n), 16), int(str(n), 36))
+            print(int('1073741823'), int('1073741824'), int('-1073741824'), int('-1073741825'))
+            print(int('f' * 40, 16), int('-0b' + '10' * 50, 0), int('0o' + '7' * 30, 8))
+            print(int('z' * 25, 36), int('1_0' * 20), int('v' * 31, 32), int('3' * 33, 4))
+            print(int('0' * 50 + '12'), int('0' * 50 + '12', 8), int('1' * 5000, 2) == 2 ** 5000 - 1)
+            print(int('9' * 4300) == 10 ** 4300 - 1, list(map(int, ['1' * 30, '-7'])))
+        ", edges()},
+    );
+}
+
+/// The methods give the `int` of a `bool` and of a member of an `IntEnum`.
+#[test]
+fn the_methods_of_an_int_of_any_size_follow_python() {
+    succeeds_as_cpython(
+        "the_methods_of_an_int_of_any_size_follow_python",
+        &formatdoc! {"
+            import math
+            from enum import IntEnum
+
+            class N(IntEnum):
+                A = 3
+
+            class Large:
+                def __int__(self) -> int:
+                    return 10 ** 30
+
+                def __float__(self) -> float:
+                    return 2.5
+
+            class Index:
+                def __index__(self) -> int:
+                    return 2 ** 70
+
+            def show(n: int) -> None:
+                print(n.bit_length(), n.bit_count(), n.conjugate(), n.as_integer_ratio())
+                print(n.real, n.imag, n.numerator, n.denominator, n.is_integer())
+                print(int(n), round(n), math.floor(n), math.ceil(n), math.trunc(n))
+
+            def either(v: int | float) -> None:
+                print(int(v), round(v), math.floor(v), math.ceil(v), math.trunc(v), float(v))
+                print(v.conjugate(), v.real, v.as_integer_ratio(), v.is_integer())
+                print(round(v, -2), round(v, 1))
+
+            for n in [{}]:
+                show(n)
+            for n in [True, N.A, 2 ** 70]:
+                show(n)
+                either(n)
+            either(1e30)
+            print(int(Large()), float(Large()), int(Index()), float(Index()))
+            ns: list[int] = [2 ** 70, True, N.A, -5]
+            print(list(map(int, ns)), list(map(abs, ns)), list(map(float, ns)))
+            print(list(map(int.bit_length, ns)), list(map(int.conjugate, ns)))
+        ", edges()},
+    );
+}

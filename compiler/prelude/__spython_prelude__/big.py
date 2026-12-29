@@ -20,6 +20,7 @@ from __spython_prelude__.intrinsics import (
     i64_shr_u,
     kind_of,
     mul_mod,
+    nearest,
     stop,
 )
 
@@ -121,38 +122,17 @@ def compare_digits(xs: Array[int], ys: Array[int]) -> int:
 
 
 def compare_float(a: BigInt, x: float) -> int:
-    """`compare` of `a` and `x` by the digits of `x` in the base 2^15. Each step on `x` is a product
-    by a power of 2 or drops the digit at the top, so it is exact."""
+    """`compare` of `a` and `x`, by the whole part of `x` and then by its fraction."""
     if x != x:  # noqa: PLR0124 -- only NaN differs from itself, and math is not imported
         return 2
-    if (x < 0.0) != a.negative:
-        return sign(a)
-    rest = abs(x)
-    n = array_len(a.digits)
-    if rest > 1.7976931348623157e308:
+    if x - x != 0.0:
+        if x > 0.0:
+            return -1
+        return 1
+    order = compare_big(a, big_of(int_of_float(x)))
+    if order == 0 and x % 1.0 != 0.0:
         return -sign(a)
-    # Every finite `float` is below 2^1024, which has 69 digits.
-    if n > 69:
-        return sign(a)
-    scale = 1.0
-    i = 1
-    while i < n:
-        scale *= 32768.0
-        i += 1
-    if rest / scale >= 32768.0:
-        return -sign(a)
-    while i > 0:
-        i -= 1
-        digit = int(rest / scale)
-        if digit != array_get(a.digits, i):
-            if digit < array_get(a.digits, i):
-                return sign(a)
-            return -sign(a)
-        rest -= float(digit) * scale
-        scale /= 32768.0
-    if rest > 0.0:
-        return -sign(a)
-    return 0
+    return order
 
 
 def add(a: object, b: object) -> Integer:
@@ -171,11 +151,7 @@ def multiply(a: object, b: object) -> Integer:
     y = big_of(b)
     n = array_len(x.digits)
     m = array_len(y.digits)
-    digits: Array[int] = array_new(n + m)
-    i = 0
-    while i < n + m:
-        array_set(digits, i, 0)
-        i += 1
+    digits = zeros(n + m)
     i = 0
     while i < n:
         digit = array_get(x.digits, i)
@@ -458,6 +434,31 @@ def inverse_mod(a: Integer, mod: BigInt) -> Integer:
     return multiply(t1, r1)
 
 
+def round_float(x: float) -> Integer:
+    """`round(x)`, the nearest `int`, a tie to the even one."""
+    return int_of_float(nearest(x))
+
+
+def round_to(n: Integer, digits: Integer) -> Integer:
+    """`round(n, digits)`, which is `n`, or the multiple of `10 ** -digits` nearest to `n`, a tie to
+    the even one, for a `digits` below 0."""
+    count = big_of(digits)
+    if not count.negative:
+        return n
+    # Below half of the power of 10, which has more than 3 bits for each of its zeros. CPython
+    # computes the power.
+    if not isinstance(digits, int) or digits < -(bit_count(big_of(n).digits) // 3) - 1:
+        return 0
+    scale = left_shift(odd_power(big_of(5), big_of(-digits)), -digits)
+    division = Division(n, scale, "")
+    rest = division.rest()
+    down = subtract(n, rest)
+    order = compare_big(big_of(add(rest, rest)), big_of(scale))
+    if order > 0 or (order == 0 and modulo(division.quotient(), 2) == 1):
+        return add(down, scale)
+    return down
+
+
 def absolute(a: object) -> Integer:
     """`abs(a)` of an `int` of the program."""
     if isinstance(a, BigInt):
@@ -494,6 +495,13 @@ def big_of(x: object) -> BigInt:
         rest = above
         i += 1
     return BigInt(n < 0, digits)
+
+
+def plain_int(x: Integer) -> Integer:
+    """`x`, where a `bool` or a member of an `IntEnum`, which the program may give, is its `int`."""
+    if isinstance(x, BigInt):
+        return x
+    return as_int(x)
 
 
 def normal(negative: bool, digits: Array[int]) -> Integer:
@@ -617,10 +625,14 @@ def is_zero(digits: Array[int]) -> bool:
 def new_quotient(xs: Array[int], ys: Array[int]) -> Array[int]:
     """An array for the digits of the quotient of `xs` by `ys`, of one digit at least."""
     n = array_len(xs) - array_len(ys) + 1
-    n = max(n, 1)
-    digits: Array[int] = array_new(n)
+    return zeros(max(n, 1))
+
+
+def zeros(count: int) -> Array[int]:
+    """`count` digits of 0."""
+    digits: Array[int] = array_new(count)
     i = 0
-    while i < n:
+    while i < count:
         array_set(digits, i, 0)
         i += 1
     return digits
@@ -808,6 +820,13 @@ def low_float(digits: Array[int]) -> float:
     return float(high) * 1073741824.0 + float(low)
 
 
+def float_of(x: Integer) -> float:
+    """`float(x)`, the nearest `float`, a tie to the even."""
+    if isinstance(x, int):
+        return float(x)
+    return big_float(x)
+
+
 def big_float(x: BigInt) -> float:
     """The `float` nearest to `x`, a tie to the even."""
     digits = x.digits
@@ -833,6 +852,31 @@ def big_float(x: BigInt) -> float:
 
 def int_too_large() -> NoReturn:
     raise OverflowError("int too large to convert to float")
+
+
+def int_of_float(x: float) -> Integer:
+    """`int(x)`, which drops the fraction. Each step on `x` is a product by a power of 2 or drops
+    the digit at the top, so it is exact."""
+    if -1073741825.0 < x < 1073741824.0:
+        return int(x)
+    if x != x:  # noqa: PLR0124 -- only NaN differs from itself, and math is not imported
+        raise ValueError("cannot convert float NaN to integer")
+    if x - x != 0.0:
+        raise OverflowError("cannot convert float infinity to integer")
+    rest = abs(x)
+    count = 1
+    scale = 1.0
+    while rest / scale >= 32768.0:
+        scale *= 32768.0
+        count += 1
+    digits: Array[int] = array_new(count)
+    while count > 0:
+        count -= 1
+        digit = int(rest / scale)
+        array_set(digits, count, digit)
+        rest -= float(digit) * scale
+        scale /= 32768.0
+    return BigInt(x < 0.0, digits)
 
 
 def divide_digits(xs: Array[int], ys: Array[int]) -> float:

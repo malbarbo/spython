@@ -7,7 +7,7 @@ use ty_python_semantic::HasType;
 
 use super::build::{read, read_held, widen};
 use super::intrinsics::{machine_binary, machine_compare};
-use super::number::{before_integer, number_as_float, number_as_integer};
+use super::number::{before_integer, number_as_integer};
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape};
 use super::special::order_methods;
@@ -560,7 +560,7 @@ impl<'a> Lowering<'a, '_> {
         let operands = if operands.iter().any(is_float) && !operands.iter().any(is_str) {
             operands
                 .into_iter()
-                .map(|(lowered, operand)| number_as_float(lowered, operand))
+                .map(|(lowered, operand)| self.number_as_float(lowered, operand, Site::Never))
                 .collect::<Result<Vec<_>, _>>()?
         } else if !operands.iter().any(is_str) {
             operands
@@ -789,27 +789,37 @@ impl<'a> Lowering<'a, '_> {
                 let operands = vec![number_as_integer(left), number_as_integer(right)];
                 return self.prelude_call(node, ("big", "true_divide"), operands);
             }
-            return Ok(Expr::Div {
+            let site = self.site(node.range());
+            let (stmts, [left, right]) =
+                self.float_operands((left, left_node), (right, right_node), site)?;
+            let value = Expr::Div {
                 op: DivOp::True { ints: !floats },
-                left: Box::new(number_as_float(left, left_node)?),
-                right: Box::new(number_as_float(right, right_node)?),
-                site: self.site(node.range()),
-            });
+                left: Box::new(left),
+                right: Box::new(right),
+                site,
+            };
+            return Ok(Expr::block(stmts, value));
         }
         if op == ast::Operator::Pow && !floats {
             return self.int_power(node, left, (right, right_node));
         }
         if op == ast::Operator::Pow && floats {
-            return Ok(Expr::FloatPow {
-                left: Box::new(number_as_float(left, left_node)?),
-                right: Box::new(number_as_float(right, right_node)?),
-                site: self.site(node.range()),
-            });
+            let site = self.site(node.range());
+            let (stmts, [left, right]) =
+                self.float_operands((left, left_node), (right, right_node), site)?;
+            let value = Expr::FloatPow {
+                left: Box::new(left),
+                right: Box::new(right),
+                site,
+            };
+            return Ok(Expr::block(stmts, value));
         }
         let op = arith_op(op).ok_or_else(|| unsupported(node, "this operator"))?;
         if floats {
-            let left = Box::new(number_as_float(left, left_node)?);
-            let right = Box::new(number_as_float(right, right_node)?);
+            let site = self.site(node.range());
+            let (stmts, operands) =
+                self.float_operands((left, left_node), (right, right_node), site)?;
+            let [left, right] = operands.map(Box::new);
             let float_op = match op {
                 ArithOp::Add => FloatOp::Add,
                 ArithOp::Sub => FloatOp::Sub,
@@ -818,7 +828,7 @@ impl<'a> Lowering<'a, '_> {
                     return Err(unsupported(node, "this operator"));
                 }
                 ArithOp::FloorDiv | ArithOp::Mod => {
-                    return Ok(Expr::Div {
+                    let value = Expr::Div {
                         op: if op == ArithOp::Mod {
                             DivOp::Mod
                         } else {
@@ -826,15 +836,17 @@ impl<'a> Lowering<'a, '_> {
                         },
                         left,
                         right,
-                        site: self.site(node.range()),
-                    });
+                        site,
+                    };
+                    return Ok(Expr::block(stmts, value));
                 }
             };
-            return Ok(Expr::FloatArith {
+            let value = Expr::FloatArith {
                 op: float_op,
                 left,
                 right,
-            });
+            };
+            return Ok(Expr::block(stmts, value));
         }
         if self.has_integers(&left, &right) {
             let (left, right) = (number_as_integer(left), number_as_integer(right));

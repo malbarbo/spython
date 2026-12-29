@@ -346,9 +346,9 @@ fn an_except_leaves_a_limit_of_spython() {
     let output = super::run(
         "an_except_leaves_a_limit_of_spython",
         indoc! {"
-            for n in ['1', '1073741824']:
+            for n in [49, 55296]:
                 try:
-                    print(int(n))
+                    print(chr(n))
                 except Exception:
                     print('exception')
                 except BaseException:
@@ -361,7 +361,7 @@ fn an_except_leaves_a_limit_of_spython() {
         &output,
         "1\n",
         "",
-        "the result of int does not fit in an int, which goes from -1073741824 to 1073741823",
+        "chr(55296) gives a surrogate, which a str of spython does not hold",
     );
 }
 
@@ -793,7 +793,7 @@ fn a_limit_in_the_str_of_an_exception_ends_the_program() {
         indoc! {"
             class E(Exception):
                 def __str__(self) -> str:
-                    return str(int('1073741824'))
+                    return str(chr(55296))
 
 
             raise E()
@@ -806,12 +806,12 @@ fn a_limit_in_the_str_of_an_exception_ends_the_program() {
             r#"
             Traceback (most recent call last):
               File "{file}", line 3, in __str__
-                return str(int('1073741824'))
-                           ~~~^^^^^^^^^^^^^^
+                return str(chr(55296))
+                           ~~~^^^^^^^
         "#,
             file = super::path(name, "py").display()
         ),
-        "the result of int does not fit in an int, which goes from -1073741824 to 1073741823",
+        "chr(55296) gives a surrogate, which a str of spython does not hold",
     );
 }
 
@@ -1076,11 +1076,11 @@ fn a_limit_passes_an_except_whose_class_has_no_value() {
         indoc! {"
             def f(n: int) -> None:
                 try:
-                    print(int('1' * n))
+                    print(chr(n))
                 except E:
                     print('e')
             try:
-                f(20)
+                f(55296)
             except NameError:
                 print('caught')
             class E(Exception):
@@ -1089,7 +1089,7 @@ fn a_limit_passes_an_except_whose_class_has_no_value() {
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(String::from_utf8_lossy(&output.stdout), "", "stdout");
-    assert!(stderr.contains("does not fit in an int"), "{stderr}");
+    assert!(stderr.contains("gives a surrogate"), "{stderr}");
     assert!(!stderr.contains("NameError"), "{stderr}");
     assert_eq!(output.status.code(), Some(1), "exit code");
 }

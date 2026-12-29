@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{path, run, same_as_cpython, stops_at_the_int_limit, unsupported};
+use super::{same_as_cpython, unsupported};
 
 #[test]
 fn abs_follows_python() {
@@ -220,37 +220,6 @@ fn int_of_an_infinity_raises_overflow_error() {
 }
 
 #[test]
-fn int_of_a_float_outside_31_bits_raises_overflow_error() {
-    for (name, value) in [
-        (
-            "int_of_a_float_above_31_bits_raises_overflow_error",
-            "1073741824.0",
-        ),
-        (
-            "int_of_a_float_below_31_bits_raises_overflow_error",
-            "-1073741825.0",
-        ),
-        ("int_of_a_huge_float_raises_overflow_error", "1e300"),
-    ] {
-        let output = run(name, &format!("print(int({value}))\n"));
-        assert_eq!(
-            String::from_utf8_lossy(&output.stderr),
-            format!(
-                "Traceback (most recent call last):\n  \
-                 File \"{}\", line 1, in <module>\n    \
-                 print(int({value}))\n          {}\n\
-                 OverflowError: cannot convert float to an int of spython, \
-                 which goes from -1073741824 to 1073741823\n",
-                path(name, "py").display(),
-                "~~~^".to_owned() + &"^".repeat(value.len() + 1),
-            ),
-            "stderr"
-        );
-        assert_eq!(output.status.code(), Some(1), "exit code");
-    }
-}
-
-#[test]
 fn round_of_a_number_follows_python() {
     same_as_cpython(
         "round_of_a_number_follows_python",
@@ -282,20 +251,6 @@ fn round_of_an_int_to_a_number_of_digits_follows_python() {
             print(round(1073741823, 1073741823))
             print(round(seen(149), seen(-2)))
         "},
-    );
-}
-
-#[test]
-fn round_of_an_int_outside_31_bits_stops_the_program() {
-    stops_at_the_int_limit(
-        "round_of_an_int_outside_31_bits_stops_the_program",
-        indoc! {"
-            print(round(1073741823, -8))
-        "},
-        "",
-        1,
-        "    print(round(1073741823, -8))\n          ~~~~~^^^^^^^^^^^^^^^^\n",
-        "1100000000",
     );
 }
 
@@ -354,26 +309,6 @@ fn round_of_an_infinity_raises_overflow_error() {
             print(round(-inf, None))
         "},
     );
-}
-
-/// `1073741823.5` rounds to `1073741824`, one past the greatest `int`.
-#[test]
-fn round_of_a_float_outside_31_bits_raises_overflow_error() {
-    let name = "round_of_a_float_outside_31_bits_raises_overflow_error";
-    let output = run(name, "print(round(1073741823.5))\n");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!(
-            "Traceback (most recent call last):\n  \
-             File \"{}\", line 1, in <module>\n    \
-             print(round(1073741823.5))\n          ~~~~~^^^^^^^^^^^^^^\n\
-             OverflowError: cannot convert float to an int of spython, \
-             which goes from -1073741824 to 1073741823\n",
-            path(name, "py").display(),
-        ),
-        "stderr"
-    );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 #[test]
@@ -460,19 +395,5 @@ fn as_integer_ratio_of_an_infinity_raises_overflow_error() {
             x = -1e308 * 10.0
             print(x.as_integer_ratio())
         "},
-    );
-}
-
-#[test]
-fn as_integer_ratio_outside_31_bits_stops_the_program() {
-    stops_at_the_int_limit(
-        "as_integer_ratio_outside_31_bits_stops_the_program",
-        indoc! {"
-            print((0.1).as_integer_ratio())
-        "},
-        "",
-        1,
-        "    print((0.1).as_integer_ratio())\n          ~~~~~~~~~~~~~~~~~~~~~~^^\n",
-        "of as_integer_ratio",
     );
 }

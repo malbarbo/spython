@@ -6,12 +6,11 @@ use ruff_text_size::Ranged;
 use super::build::read;
 use super::consumer::start_keyword;
 use super::imported::KnownRead;
-use super::number::number_as_float;
 use super::prelude_class::PreludeClass;
 use super::shapes::expr_shape;
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{Choice, DivOp, Expr, FloatFunc2, MathFunc, MathFunc2, Rep, Stmt, Tolerance};
+use crate::ir::{Choice, DivOp, Expr, FloatFunc2, MathFunc, MathFunc2, Rep, Site, Stmt, Tolerance};
 
 impl<'a> Lowering<'a, '_> {
     /// The value of `member`, a constant of `math`, through `imported`.
@@ -324,12 +323,10 @@ impl<'a> Lowering<'a, '_> {
         };
         let value = self.by_reps(self.site(call.range()), [(operand, reps)], &|[operand]| {
             if operand.rep() != Rep::Float {
-                return self.int_value(operand, arg);
+                return Ok(self.uniform(self.integer_value(operand, arg)?));
             }
-            Ok(Expr::FloatAsInt {
-                operand: Box::new(whole(Box::new(operand))),
-                site: self.site(call.range()),
-            })
+            let args = vec![whole(Box::new(operand))];
+            Ok(self.uniform(self.prelude_call(call, ("big", "int_of_float"), args)?))
         })?;
         Ok(Some(value))
     }
@@ -347,7 +344,7 @@ impl<'a> Lowering<'a, '_> {
                 arg,
                 (&protocol, "a function of math"),
                 value,
-                |this, arg, value| number_as_float(this.math_number_lowered(value, arg)?, arg),
+                |this, arg, value| this.small_float(this.math_number_lowered(value, arg)?, arg),
             );
         }
         self.math_number_lowered(operand, arg)
@@ -357,7 +354,7 @@ impl<'a> Lowering<'a, '_> {
     /// gives it for a value of a type other than a protocol.
     fn math_number_lowered(&self, operand: Expr, arg: &ast::Expr) -> Result<Expr, Error> {
         match operand.rep() {
-            Rep::Int | Rep::Integer | Rep::Bool | Rep::Float => Ok(self.as_small(operand)),
+            Rep::Int | Rep::Integer | Rep::Bool | Rep::Float => Ok(operand),
             Rep::Uniform if self.is_number_union(arg) => Ok(operand),
             Rep::Object(_) => (self.float_by_method(operand, arg))
                 .ok_or_else(|| self.unsupported_type(arg, "a function of math of this type")),
@@ -397,8 +394,14 @@ impl<'a> Lowering<'a, '_> {
     fn math_float(&self, arg: &ast::Expr) -> Result<Expr, Error> {
         let operand = self.math_number(arg)?;
         if operand.rep() == Rep::Uniform {
-            return self.prelude_call(arg, ("number", "as_float"), vec![operand]);
+            return self.prelude_call(arg, ("number", "as_small_float"), vec![operand]);
         }
-        number_as_float(operand, arg)
+        self.small_float(operand, arg)
+    }
+
+    /// `number`, the value of `arg`, a number of one type, as a `float`. An
+    /// `int` outside 31 bits stops the program.
+    fn small_float(&self, number: Expr, arg: &ast::Expr) -> Result<Expr, Error> {
+        self.number_as_float(self.as_small(number), arg, Site::Never)
     }
 }

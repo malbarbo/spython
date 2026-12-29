@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, stops_with_limit};
+use super::same_as_cpython;
 
 #[test]
 fn print_writes_an_int() {
@@ -317,28 +317,6 @@ fn int_of_a_str_reads_it_as_cpython_does() {
         same_as_cpython(
             &format!("int_of_an_invalid_str_raises_valueerror_{i}"),
             &format!("print({source})\n"),
-        );
-    }
-}
-
-#[test]
-fn int_of_a_str_outside_31_bits_stops_the_program() {
-    for (i, source) in [
-        "int('1073741824')",
-        "int('-1073741825')",
-        "int('9' * 40)",
-        "int('7fffffff', 16)",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let name = format!("int_of_a_str_outside_31_bits_stops_the_program_{i}");
-        let output = super::run(&name, &format!("print({source})\n"));
-        stops_with_limit(
-            &output,
-            "",
-            "",
-            "the result of int does not fit in an int, which goes from -1073741824 to 1073741823",
         );
     }
 }

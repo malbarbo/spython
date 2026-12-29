@@ -1967,18 +1967,9 @@ impl<'a> Emitter<'a> {
                 self.expr(f, operand);
                 self.at(f, *site, |e, f| e.reprs.int_abs(f));
             }
-            Expr::IntRound {
-                operand,
-                digits,
-                site,
-            } => {
+            Expr::FloatAsInt(operand) => {
                 self.expr(f, operand);
-                self.expr(f, digits);
-                self.at(f, *site, |e, f| e.reprs.int_round(&mut e.m, f));
-            }
-            Expr::FloatAsInt { operand, site } => {
-                self.expr(f, operand);
-                self.at(f, *site, |e, f| e.reprs.float_as_int(&mut e.m, f));
+                self.reprs.float_as_int(f);
             }
             Expr::FloatAbs(operand) => {
                 self.expr(f, operand);

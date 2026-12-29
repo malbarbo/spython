@@ -148,12 +148,10 @@ fn a_limit_in_the_str_of_the_code_ends_the_program() {
     let output = run(
         name,
         indoc! {"
-            import math
-
             class Code:
                 def __str__(self) -> str:
                     print('str')
-                    return str(math.lcm(65536, 65535))
+                    return str(chr(55296))
 
 
             raise SystemExit(Code())
@@ -164,11 +162,11 @@ fn a_limit_in_the_str_of_the_code_ends_the_program() {
         "str\n",
         &format!(
             "Traceback (most recent call last):\n  \
-             File \"{}\", line 6, in __str__\n    \
-             return str(math.lcm(65536, 65535))\n               ~~~~~~~~^^^^^^^^^^^^^^\n",
+             File \"{}\", line 4, in __str__\n    \
+             return str(chr(55296))\n               ~~~^^^^^^^\n",
             path(name, "py").display()
         ),
-        "the result of lcm does not fit in an int, which goes from -1073741824 to 1073741823",
+        "chr(55296) gives a surrogate, which a str of spython does not hold",
     );
 }
 

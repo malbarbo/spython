@@ -5,7 +5,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::build::{generated_call, if_exact, param, quiet_call, read};
 use super::narrow::TupleUse;
-use super::number::{number_as_float, number_as_int};
+use super::number::number_as_int;
 use super::shapes::{expr_shape, object_shape};
 use super::special::Operand;
 use super::tuple::Read;
@@ -342,8 +342,8 @@ impl Lowering<'_, '_> {
             // The compare of two uniform values takes an `int` of any size.
             (Rep::Integer, _) | (_, Rep::Integer) => (self.uniform(ours), self.uniform(theirs)),
             (Rep::Float, _) | (_, Rep::Float) => (
-                number_as_float(ours, &anywhere)?,
-                number_as_float(theirs, &anywhere)?,
+                self.number_as_float(ours, &anywhere, Site::Never)?,
+                self.number_as_float(theirs, &anywhere, Site::Never)?,
             ),
             _ => (
                 number_as_int(ours, &anywhere)?,

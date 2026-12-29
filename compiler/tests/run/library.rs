@@ -395,7 +395,7 @@ fn html_and_its_entities_go_in_a_program() {
 
             texts = [
                 'a & b', '&lt;p&gt;', '&amp;amp;', '&#65;&#x42;&#X43', '&notit;', '&nada;', '&acE;',
-                '&#0;&#x80;&#xD800;&#x110000;&#1;&#1073741823;', '&copy &eacute;&#233;', '',
+                '&#0;&#x80;&#xD800;&#x110000;&#1;&#1073741823;&#1073741824;&#x7fffffffffffffffffff;', '&copy &eacute;&#233;', '',
             ]
             for t in texts:
                 print(ascii(html.unescape(t)), ascii(h.unescape(t)), ascii(unescape(t)), escape(t))
@@ -440,20 +440,6 @@ fn a_package_beside_the_program_hides_html() {
         ],
     );
     assert_runs_to_the_end(&theirs);
-}
-
-/// CPython gives `'\u{fffd}'` for any number over the last code point.
-#[test]
-fn a_number_over_31_bits_stops_unescape() {
-    stops_with(
-        "a_number_over_31_bits_stops_unescape",
-        &[(
-            "main.py",
-            "import html\n\nprint(html.unescape('&#1073741824;'))\n",
-        )],
-        "",
-        "the result of int does not fit in an int, which goes from -1073741824 to 1073741823",
-    );
 }
 
 #[test]

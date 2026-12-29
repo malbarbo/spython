@@ -255,6 +255,7 @@ impl Lowering<'_, '_> {
                     site: Site::Never,
                 })
             }
+            "nearest" => arg().map(Expr::FloatRound),
             "sqrt" => arg().map(|operand| Expr::FloatSqrt {
                 operand,
                 site: self.site(call.range()),

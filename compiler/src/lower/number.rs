@@ -69,17 +69,17 @@ impl Lowering<'_, '_> {
             let number = match generated_call(func, vec![receiver], ret, site) {
                 number if number.rep() == Rep::Uniform => Expr::Narrow {
                     value: Box::new(number),
-                    rep: if name == "__float__" {
-                        Rep::Float
-                    } else {
-                        Rep::Int
+                    rep: match (name, rep) {
+                        ("__float__", _) => Rep::Float,
+                        (_, Rep::Float) => Rep::Integer,
+                        (_, rep) => rep,
                     },
                 },
                 number => number,
             };
-            match (number.rep(), rep) {
-                (Rep::Int, Rep::Float) => Expr::IntAsFloat(Box::new(number)),
-                _ => number,
+            match rep {
+                Rep::Float => self.float_of(number, site),
+                _ => self.coerce(number, rep).expect("an int as an int"),
             }
         };
         // One method for every class goes through its slot.
@@ -336,6 +336,95 @@ impl Lowering<'_, '_> {
         self.int_value(self.expr(operand)?, operand)
     }
 
+    /// `lowered`, the value of `operand`, as an `int` of any size, by
+    /// `__index__` for an object. 0 or 1 for a `bool`, and the value of a
+    /// member of an `IntEnum`.
+    pub(super) fn integer_value(
+        &self,
+        lowered: Expr,
+        operand: &(impl HasType + Ranged),
+    ) -> Result<Expr, Error> {
+        if self.indexes(lowered.rep()) {
+            let site = self.conversion_site(operand);
+            return Ok(
+                (self.number_of(lowered, &["__index__"], Rep::Integer, site))
+                    .expect("a class with __index__"),
+            );
+        }
+        match lowered.rep() {
+            Rep::Integer => Ok(lowered),
+            Rep::Uniform if self.is_int_only(operand) => Ok(Expr::Narrow {
+                value: Box::new(lowered),
+                rep: Rep::Integer,
+            }),
+            _ => self.int_value(lowered, operand),
+        }
+    }
+
+    /// `number`, an `int`, a `bool` or a `float`, as a `float`. An `int`
+    /// past the range of a `float` raises at `site`.
+    pub(super) fn float_of(&self, number: Expr, site: Site) -> Expr {
+        match number.rep() {
+            Rep::Float => number,
+            Rep::Integer => {
+                // The function takes a `bool` and a member of an `IntEnum`.
+                let args = vec![self.uniform(before_integer(number))];
+                (self.prelude_call_exact_at(("big", "float_of"), args, site))
+                    .expect("a function of the prelude")
+            }
+            _ => Expr::IntAsFloat(Box::new(number_as_integer(number))),
+        }
+    }
+
+    /// `left` and `right`, the values of two operands of an operator, two
+    /// numbers, as `float`s, where an `int` past the range of a `float`
+    /// raises at `site` after both operands run. The statements run first.
+    pub(super) fn float_operands(
+        &self,
+        (left, left_node): (Expr, &ast::Expr),
+        (right, right_node): (Expr, &ast::Expr),
+        site: Site,
+    ) -> Result<(Vec<Stmt>, [Expr; 2]), Error> {
+        let mut stmts = Vec::new();
+        let [left, right] = match left.rep() {
+            Rep::Integer => [left, right].map(|value| {
+                let rep = value.rep();
+                let held = read(self.hold(&mut stmts, before_integer(value)));
+                self.as_rep(held, rep)
+            }),
+            _ => [left, right],
+        };
+        let left = self.number_as_float(left, left_node, site)?;
+        let right = self.number_as_float(right, right_node, site)?;
+        Ok((stmts, [left, right]))
+    }
+
+    /// `lowered`, the value of `operand`, as a `float`, which raises at
+    /// `site` as [`Self::float_of`] does.
+    pub(super) fn number_as_float(
+        &self,
+        lowered: Expr,
+        operand: &impl Ranged,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        match lowered.rep() {
+            Rep::Int | Rep::Integer | Rep::Bool | Rep::Float => Ok(self.float_of(lowered, site)),
+            Rep::Str
+            | Rep::None
+            | Rep::StrOrNone
+            | Rep::Uniform
+            | Rep::Object(_)
+            | Rep::ObjectOrNone(_)
+            | Rep::Array(_)
+            | Rep::I64
+            | Rep::I32
+            | Rep::Func(_) => Err(unsupported(
+                operand,
+                "an operator on a value that is not a number",
+            )),
+        }
+    }
+
     /// `lowered`, the value of `operand`, as an `int`. A uniform value of
     /// `int` or `bool` alone gives its `int`, which is 0 or 1 for a `bool`,
     /// and a value of a protocol that declares `__index__` gives the `int`
@@ -461,30 +550,6 @@ pub(super) fn number_as_int(lowered: Expr, operand: &impl Ranged) -> Result<Expr
         | Rep::Func(_) => Err(unsupported(
             operand,
             "an operator on a value that is not an int",
-        )),
-    }
-}
-
-/// `lowered`, the value of `operand`, as a `float`.
-pub(super) fn number_as_float(lowered: Expr, operand: &impl Ranged) -> Result<Expr, Error> {
-    match lowered.rep() {
-        Rep::Float => Ok(lowered),
-        Rep::Int | Rep::Integer => Ok(Expr::IntAsFloat(Box::new(number_as_int(lowered, operand)?))),
-        Rep::Bool => Ok(Expr::IntAsFloat(Box::new(Expr::BoolAsInt(Box::new(
-            lowered,
-        ))))),
-        Rep::Str
-        | Rep::None
-        | Rep::StrOrNone
-        | Rep::Uniform
-        | Rep::Object(_)
-        | Rep::ObjectOrNone(_)
-        | Rep::Array(_)
-        | Rep::I64
-        | Rep::I32
-        | Rep::Func(_) => Err(unsupported(
-            operand,
-            "an operator on a value that is not a number",
         )),
     }
 }

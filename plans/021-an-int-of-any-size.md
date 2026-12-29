@@ -412,6 +412,27 @@ Each step is a commit or a few, with its tests against CPython.
    no `float` holds. The other methods of `int`, as `bit_length`, `bit_count`
    and `conjugate`. In the prelude, `int(x)` of a `float` stays the small one,
    and the large one is a function of `big.py`.
+
+   As landed: a program converts by functions of `big.py`, and `IntRound` leaves
+   the IR. `FloatAsInt` stays for the prelude, without the error. In an operator
+   with a `float`, the conversion of the left `int` comes after the right operand
+   runs, as in CPython. `round(n, -k)` is 0 without the power when `3 * k` passes
+   the bits of `n`. A function of `math` that takes a `float` still stops for an
+   `int` outside 31 bits, up to step 10, and so do the digits of `round` of a
+   `float` and the `int` of a protocol with `__index__`, up to step 8. `'%d'` of a
+   `float` outside 31 bits stops too, up to step 9. `int.bit_length` and
+   `int.conjugate` go to `map` now. The tests that took `int('1073741824')` as the
+   example of a limit take `chr(55296)`, a surrogate, which stays one.
+
+   Measured on 2026-12-28 as in step 3, against 5c8b6e83, the least of 7 runs
+   on a busy machine:
+
+   | Program | before | after |
+   | --- | --- | --- |
+   | `s = s + i * 0.5 - i`, 3 * 10^7 iterations | 730 ms | 810 ms |
+   | `int(x) + round(x)` of a `float` in the sum, 3 * 10^7 iterations | 920 ms | 950 ms |
+   | `s += round(i, -2) % 7`, 2 * 10^6 iterations | 300 ms | 920 ms |
+   | the corpus, 80 files | 1697593 bytes | 1753774 bytes |
 7. **`range` and `for`.** The fields of `Range` and of its two iterators become
    `Integer`. `len` of a `range` of 2^63 items or more is "Python int too large
    to convert to C ssize_t", and so are `list` and `tuple` of it, but its truth

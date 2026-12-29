@@ -700,8 +700,8 @@ fn a_file_that_raises_before_its_tests_says_so() {
 }
 
 #[test]
-fn an_example_that_leaves_the_limit_of_an_int_stops_the_program() {
-    let name = "an_example_that_leaves_the_limit_of_an_int_stops_the_program";
+fn an_example_that_reaches_a_limit_stops_the_program() {
+    let name = "an_example_that_reaches_a_limit_stops_the_program";
     let source = indoc! {r#"
         def sucessor(n: int) -> int:
             """
@@ -714,7 +714,7 @@ fn an_example_that_leaves_the_limit_of_an_int_stops_the_program() {
             >>> sucessor(2)
             3
             """
-            return int('1073741824') if n == 3 else n + 1
+            return len(chr(55296)) if n == 3 else n + 1
     "#};
     let file = path(name, "py");
     let module = compile_tests(source, &file, false).expect("the program to compile");
@@ -741,9 +741,9 @@ fn an_example_that_leaves_the_limit_of_an_int_stops_the_program() {
                     sucessor(3)
                     ~~~~~~~~^^^
                   File "{file}", line 12, in sucessor
-                    return int('1073741824') if n == 3 else n + 1
-                           ~~~^^^^^^^^^^^^^^
-                spython: the result of int does not fit in an int, which goes from -1073741824 to 1073741823
+                    return len(chr(55296)) if n == 3 else n + 1
+                               ~~~^^^^^^^
+                spython: chr(55296) gives a surrogate, which a str of spython does not hold
             "#},
             file = file.display()
         ),
@@ -760,7 +760,7 @@ fn a_limit_in_the_str_of_the_exception_of_an_example_stops_the_program() {
     let source = indoc! {r#"
         class E(Exception):
             def __str__(self) -> str:
-                return str(int('1073741824'))
+                return str(chr(55296))
 
         def f() -> None:
             """
@@ -780,7 +780,7 @@ fn a_limit_in_the_str_of_the_exception_of_an_example_stops_the_program() {
         &output,
         "before\n",
         "",
-        "the result of int does not fit in an int, which goes from -1073741824 to 1073741823",
+        "chr(55296) gives a surrogate, which a str of spython does not hold",
     );
 }
 

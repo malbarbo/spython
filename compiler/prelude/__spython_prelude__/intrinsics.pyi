@@ -100,6 +100,9 @@ def number_by[T](x: T, methods: int) -> object:
 def fma(x: float, y: float, z: float) -> float:
     """`x * y + z` with one rounding, as the `fma` of C, which raises nothing."""
 
+def nearest(x: float) -> float:
+    """The whole `float` nearest to `x`, a tie to the even one."""
+
 def sqrt(x: float) -> float:
     """The square root of `x`, as `math.sqrt`, which raises `ValueError` below 0."""
 

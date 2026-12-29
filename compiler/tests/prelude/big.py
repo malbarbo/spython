@@ -15,7 +15,7 @@ from prelude import install, report
 
 install(sys.argv[1], sys.argv[2])
 
-from __spython_prelude__ import big
+from __spython_prelude__ import big, float as float_module, int as int_module
 
 SMALL = 1 << 30
 RANDOM = 1500
@@ -195,6 +195,19 @@ def moduli():
     return found
 
 
+def digits_of(n, base):
+    """`n` in `base`, with an underscore between some digits."""
+    text = ""
+    while n or not text:
+        n, d = divmod(n, base)
+        text = (
+            "0123456789abcdefghijklmnopqrstuvwxyz"[d]
+            + random.choice(["", "", "_"])
+            + text
+        )
+    return text.strip("_")
+
+
 def order(a, b):
     """What `compare` of the prelude gives."""
     return -1 if a < b else 1 if a > b else 0 if a == b else 2
@@ -207,6 +220,17 @@ def floats_near(n):
     except OverflowError:
         return [sys.float_info.max, -sys.float_info.max]
     return [x, math.nextafter(x, math.inf), math.nextafter(x, -math.inf), x + 0.5, -x]
+
+
+def floats():
+    """The `float`s beside each edge and random ones of any exponent."""
+    found = [math.nan, math.inf, -math.inf, 0.5, 1.5, 2.5, 5e-324, sys.float_info.max]
+    for n in edges():
+        found += [x + d for x in floats_near(n) for d in (0.0, 0.5, -0.5)]
+    for _ in range(300):
+        x = math.ldexp(random.getrandbits(53), random.randint(-1074, 970))
+        found += [x, -x, random.uniform(-1e12, 1e12)]
+    return found
 
 
 def main():
@@ -287,6 +311,47 @@ def main():
     for n in table + [s * (n + d) for n in ties for s in (1, -1) for d in (-1, 0, 1)]:
         found = result(lambda a, b: big.big_float(big.big_of(a)), to_big(n), None)
         check("big_float", n, found, result(lambda a, b: float(a), n, None))
+    # `code_point` gives a `Small`, so the test sees each step on the digits of a text.
+    vars(int_module)["code_point"] = lambda s, i: Small(intrinsics.code_point(s, i))
+    for n in edges() + random.sample(randoms(), 60):
+        check("bit_length", n, int_module.bit_length(to_big(n)), n.bit_length())
+        check("bit_count", n, int_module.bit_count(to_big(n)), n.bit_count())
+        for base in [10, 1 << random.randint(1, 5), random.randrange(2, 37)]:
+            text = random.choice(["-", "+", ""]) + digits_of(abs(n), base)
+            found = result(int_module.int_of_str, text, Small(base), plain)
+            check("int_of_str", (text, base), found, result(int, text, base))
+        size = len(str(abs(n)))
+        for d in [0, 2, -1, -9, -10, 1 - size, -size, -random.randrange(1, 500)]:
+            found = result(big.round_to, to_big(n), to_big(d), plain)
+            check("round_to", (n, d), found, result(round, n, d))
+    for n in [
+        s * (d * 10**k // 2 + e)
+        for d in range(1, 8)
+        for k in (1, 9, 10, 40)
+        for e in (-1, 0, 1)
+        for s in (1, -1)
+    ]:
+        for d in (-1, -9, -10, -40):
+            found = result(big.round_to, to_big(n), to_big(d), plain)
+            check("round_to", (n, d), found, result(round, n, d))
+    check(
+        "round_to",
+        (SMALL, 1 << 70),
+        plain(big.round_to(to_big(SMALL), to_big(1 << 70))),
+        SMALL,
+    )
+    # CPython computes the power, which does not end here.
+    check(
+        "round_to", (SMALL, -1 << 70), big.round_to(to_big(SMALL), to_big(-1 << 70)), 0
+    )
+    for x in floats():
+        for name, module, of in [
+            ("int_of_float", big, int),
+            ("round_float", big, round),
+            ("as_integer_ratio", float_module, float.as_integer_ratio),
+        ]:
+            found = result(lambda a, b: getattr(module, name)(a), x, None, plain)  # noqa: B023 -- it runs here
+            check(name, x, found, result(lambda a, b: of(a), x, None))  # noqa: B023 -- as above
     for n, x in powers():
         a, b = to_big(n), x if x is True else to_big(x)
         found = result(big.power, a, b, plain)

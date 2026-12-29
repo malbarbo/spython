@@ -6,6 +6,7 @@ of the template is its code point here."""
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable, NoReturn
 
+from __spython_prelude__.big import BigInt, int_of_float, stop_big
 from __spython_prelude__.builtins import ascii_of, in_base
 from __spython_prelude__.dict import Dict
 from __spython_prelude__.format import (
@@ -497,7 +498,10 @@ def give_float(p: Percent, x: float) -> None:
     elif is_float(c):
         p.write(float_text(p, x), True)
     elif is_int(c):
-        p.write(int_text(p, int(x)), True)
+        n = int_of_float(x)
+        if isinstance(n, BigInt):
+            stop_big()
+        p.write(int_text(p, n), True)
     else:
         wrong_type(c, "float")
 

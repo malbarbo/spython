@@ -2,7 +2,20 @@
 
 from typing import NoReturn
 
+from __spython_prelude__.big import (
+    BigInt,
+    Integer,
+    big_of,
+    bit_count as digits_bits,
+    normal,
+    plain_int,
+    zeros,
+)
 from __spython_prelude__.intrinsics import (
+    Array,
+    array_get,
+    array_len,
+    array_set,
     code_point,
     decimal_value,
     kind_of,
@@ -11,58 +24,51 @@ from __spython_prelude__.intrinsics import (
 from __spython_prelude__.str import is_space, repr_of
 
 
-def bit_length(n: int) -> int:
+def bit_length(n: Integer) -> int:
     """`int.bit_length`, the number of bits of `abs(n)` without the zeros
     on the left."""
-    # The bits come from a value that is not positive, since the least
-    # `int` has no opposite. `-(m // -2)` halves `m` toward 0.
-    m = n
-    if n > 0:
-        m = -n
-    bits = 0
-    while m != 0:
-        m = -(m // -2)
-        bits += 1
-    return bits
+    return digits_bits(big_of(n).digits)
 
 
-def bit_count(n: int) -> int:
+def bit_count(n: Integer) -> int:
     """`int.bit_count`, the number of ones among the bits of `abs(n)`."""
-    m = n
-    if n > 0:
-        m = -n
+    digits = big_of(n).digits
     ones = 0
-    while m != 0:
-        ones -= m % -2
-        m = -(m // -2)
+    i = array_len(digits)
+    while i > 0:
+        i -= 1
+        digit = array_get(digits, i)
+        while digit > 0:
+            ones += digit & 1
+            digit = digit >> 1
     return ones
 
 
-def real(n: int) -> int:
-    return n
+def real(n: Integer) -> Integer:
+    return plain_int(n)
 
 
-def imag(n: int) -> int:
+def imag(n: Integer) -> int:
     return 0
 
 
-def numerator(n: int) -> int:
-    return n
+def numerator(n: Integer) -> Integer:
+    return plain_int(n)
 
 
-def denominator(n: int) -> int:
+def denominator(n: Integer) -> int:
     return 1
 
 
-def conjugate(n: int) -> int:
-    return n
+def conjugate(n: Integer) -> Integer:
+    return plain_int(n)
 
 
-def as_integer_ratio(n: int) -> tuple[int, int]:
-    return (n, 1)
+def as_integer_ratio(n: Integer) -> tuple[Integer, int]:
+    return (plain_int(n), 1)
 
 
-def is_integer(n: int) -> bool:
+def is_integer(n: Integer) -> bool:
     return True
 
 
@@ -74,7 +80,17 @@ def length(n: int) -> int:
     return n
 
 
-def int_of_str(s: str, base: int) -> int:
+def small_of_str(s: str, base: int) -> int:
+    """`int(s, base)` in the prelude, which stops the program for an `int` outside 31 bits."""
+    n = int_of_str(s, base)
+    if isinstance(n, BigInt):
+        stop(
+            "the result of int does not fit in an int, which goes from -1073741824 to 1073741823"
+        )
+    return n
+
+
+def int_of_str(s: str, base: int) -> Integer:
     """`int(s, base)`, as `PyLong_FromString` of CPython reads `s` after it
     takes each decimal digit to ASCII and each white space to a space."""
     if (base != 0 and base < 2) or base > 36:
@@ -157,14 +173,81 @@ def int_of_str(s: str, base: int) -> int:
         d = digit_value(ascii_at(s, i))
         if d < base:
             if value < (-1073741824 + d + base - 1) // base:
-                too_large()
+                return large_of_str(s, start, end, base, negative)
             value = value * base - d
         i += 1
     if negative:
         return value
     if value == -1073741824:
-        too_large()
+        return large_of_str(s, start, end, base, negative)
     return -value
+
+
+def large_of_str(s: str, start: int, end: int, base: int, negative: bool) -> Integer:
+    """The `int` of the digits in `base` from `start` to `end` of `s`, with an underscore between
+    two of them."""
+    bits = 1
+    while (1 << bits) < base:
+        bits += 1
+    # The bits of a group of 15 characters fill `bits` digits.
+    digits = zeros((end - start) // 15 * bits + bits + 1)
+    if 1 << bits == base:
+        fill_by_bits(digits, s, start, end, bits)
+        return normal(negative, digits)
+    count = 0
+    group = 0
+    scale = 1
+    i = start
+    while i < end:
+        d = digit_value(ascii_at(s, i))
+        if d < base:
+            group = group * base + d
+            scale *= base
+            if scale * base > 32768:
+                count = times_plus(digits, count, scale, group)
+                group = 0
+                scale = 1
+        i += 1
+    times_plus(digits, count, scale, group)
+    return normal(negative, digits)
+
+
+def fill_by_bits(digits: Array[int], s: str, start: int, end: int, bits: int) -> None:
+    """Puts the number from `start` to `end` of `s`, whose characters have `bits` bits each, into
+    `digits`."""
+    count = 0
+    group = 0
+    have = 0
+    i = end
+    while i > start:
+        i -= 1
+        d = digit_value(ascii_at(s, i))
+        if d < 1 << bits:
+            group += d << have
+            have += bits
+            if have >= 15:
+                array_set(digits, count, group & 32767)
+                count += 1
+                group = group >> 15
+                have -= 15
+    array_set(digits, count, group)
+
+
+def times_plus(digits: Array[int], count: int, scale: int, group: int) -> int:
+    """Replaces the number of the first `count` of `digits` by its product by `scale`, up to 2^15,
+    plus `group`, which is below `scale`. Returns the new count."""
+    carry = group
+    i = 0
+    while i < count:
+        # At most 32767 * 32768 + 32767, the largest `int`.
+        value = array_get(digits, i) * scale + carry
+        array_set(digits, i, value & 32767)
+        carry = value >> 15
+        i += 1
+    if carry > 0:
+        array_set(digits, count, carry)
+        count += 1
+    return count
 
 
 def ascii_at(s: str, i: int) -> int:
@@ -220,12 +303,6 @@ def invalid(s: str, base: int) -> NoReturn:
     if len(text) > 200:
         text = text[:200]
     raise ValueError("invalid literal for int() with base " + str(base) + ": " + text)
-
-
-def too_large() -> NoReturn:
-    stop(
-        "the result of int does not fit in an int, which goes from -1073741824 to 1073741823"
-    )
 
 
 def is_int(x: object) -> bool:

@@ -7,10 +7,11 @@ use super::build::{generated_call, read};
 use super::call::{named_param, one_arg};
 use super::call_args::RestItems;
 use super::modules::Known;
-use super::number::{number_as_float, number_as_integer};
+use super::number::number_as_integer;
 use super::params::{Sig, bound_params_of};
 use super::prelude_class::PreludeClass;
 use super::shapes::{Shape, expr_shape, is_builtins, is_site_builtins};
+use super::special::as_int;
 use super::structural::Method;
 use super::{Lowering, unsupported};
 use crate::Error;
@@ -88,7 +89,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         // `len` and `int` give an `int`, and `float` a `float`, of any type.
         let ret = match name {
-            "len" | "int" => Rep::Int,
+            "len" => Rep::Int,
+            "int" => Rep::Integer,
             "float" => Rep::Float,
             _ => self.result_rep(call)?,
         };
@@ -505,18 +507,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         let int = |rep| matches!(rep, Rep::Int | Rep::Integer | Rep::Bool);
         let number = |rep| int(rep) || rep == Rep::Float;
-        let (module, args) = match (left.rep(), right.rep()) {
-            (l, r) if int(l) && int(r) => (
-                "big",
-                vec![number_as_integer(left), number_as_integer(right)],
-            ),
-            (l, r) if number(l) && number(r) => (
-                "float",
-                vec![number_as_float(left, a)?, number_as_float(right, b)?],
-            ),
-            _ => return Err(unsupported(call, "divmod of these types")),
-        };
-        self.prelude_call(call, (module, "divmod_of"), args)
+        match (left.rep(), right.rep()) {
+            (l, r) if int(l) && int(r) => {
+                let args = vec![number_as_integer(left), number_as_integer(right)];
+                self.prelude_call(call, ("big", "divmod_of"), args)
+            }
+            (l, r) if number(l) && number(r) => {
+                let site = self.site(call.range());
+                let (stmts, args) = self.float_operands((left, a), (right, b), site)?;
+                let value = self.prelude_call(call, ("float", "divmod_of"), args.into())?;
+                Ok(Expr::block(stmts, value))
+            }
+            _ => Err(unsupported(call, "divmod of these types")),
+        }
     }
 
     /// `round(x)` or `round(x, None)` of a number, which gives an `int`,
@@ -532,21 +535,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let site = self.site(call.range());
         match (operand.rep(), digits) {
             (Rep::Object(_), digits) => self.special_round(call, operand, digits),
-            (Rep::Int | Rep::Integer | Rep::Bool, None) => self.int_value(operand, arg),
-            (Rep::Int | Rep::Integer | Rep::Bool, Some(digits)) => Ok(Expr::IntRound {
-                operand: Box::new(self.int_value(operand, arg)?),
-                digits: Box::new(self.digits(digits)?),
-                site,
-            }),
+            (Rep::Int | Rep::Integer | Rep::Bool, None) => self.integer_value(operand, arg),
+            (Rep::Int | Rep::Integer | Rep::Bool, Some(digits)) => {
+                let args = vec![number_as_integer(operand), self.digits(digits)?];
+                self.prelude_call(call, ("big", "round_to"), args)
+            }
             (Rep::Float, Some(digits)) => Ok(Expr::FloatRoundDigits {
                 operand: Box::new(operand),
-                digits: Box::new(self.digits(digits)?),
+                digits: Box::new(as_int(self.digits(digits)?)),
                 site,
             }),
-            (Rep::Float, None) => Ok(Expr::FloatAsInt {
-                operand: Box::new(Expr::FloatRound(Box::new(operand))),
-                site,
-            }),
+            (Rep::Float, None) => self.prelude_call(call, ("big", "round_float"), vec![operand]),
             (Rep::Uniform, None) if self.is_number_union(arg) => {
                 self.prelude_call(call, ("number", "rounded"), vec![operand])
             }
@@ -604,11 +603,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn digits(&self, digits: &ast::Expr) -> Result<Expr, Error> {
         let lowered = self.expr(digits)?;
         match lowered.rep() {
-            Rep::Int | Rep::Integer | Rep::Bool => self.int_value(lowered, digits),
+            Rep::Int | Rep::Integer | Rep::Bool => self.integer_value(lowered, digits),
             Rep::Uniform if self.is_int_only(digits) || self.protocol_of(digits).is_some() => {
-                self.int_value(lowered, digits)
+                self.integer_value(lowered, digits)
             }
-            rep if self.indexes(rep) => self.int_value(lowered, digits),
+            rep if self.indexes(rep) => self.integer_value(lowered, digits),
             Rep::Float
             | Rep::Str
             | Rep::None
@@ -641,7 +640,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let lowered = self.expr(arg)?;
                 match lowered.rep() {
                     Rep::Int | Rep::Integer | Rep::Bool | Rep::Float => {
-                        number_as_float(lowered, arg)
+                        self.number_as_float(lowered, arg, self.site(call.range()))
                     }
                     Rep::Str => self.prelude_call(call, ("float", "float_of_str"), vec![lowered]),
                     Rep::Uniform if self.is_number_union(arg) => {
@@ -805,20 +804,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ([arg], []) => {
                 let lowered = self.expr(arg)?;
                 match lowered.rep() {
-                    Rep::Int | Rep::Integer | Rep::Bool => self.int_value(lowered, arg),
-                    Rep::Float => Ok(Expr::FloatAsInt {
-                        operand: Box::new(lowered),
-                        site: self.site(call.range()),
-                    }),
-                    Rep::Str => {
-                        self.prelude_call(call, ("int", "int_of_str"), vec![lowered, Expr::Int(10)])
-                    }
+                    Rep::Int | Rep::Integer | Rep::Bool => self.integer_value(lowered, arg),
+                    Rep::Float if self.in_prelude() => Ok(Expr::FloatAsInt(Box::new(lowered))),
+                    Rep::Float => self.prelude_call(call, ("big", "int_of_float"), vec![lowered]),
+                    Rep::Str => self.int_of_str(call, lowered, Expr::Int(10)),
                     Rep::Uniform if self.is_number_union(arg) => {
                         self.prelude_call(call, ("number", "truncated"), vec![lowered])
                     }
                     Rep::Object(_) => {
                         let site = self.site(call.range());
-                        self.number_of(lowered, &["__int__", "__index__"], Rep::Int, site)
+                        self.number_of(lowered, &["__int__", "__index__"], self.int_rep(), site)
                             .ok_or_else(|| self.unsupported_type(arg, "int of this type"))
                     }
                     Rep::None
@@ -856,7 +851,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(self.unsupported_type(arg, "int with a base of this type"));
         }
         let base = self.int_operand(base)?;
-        self.prelude_call(call, ("int", "int_of_str"), vec![lowered, base])
+        self.int_of_str(call, lowered, base)
+    }
+
+    /// `int(text, base)` of `call`, which fits in 31 bits in the prelude.
+    fn int_of_str(&self, call: &ast::ExprCall, text: Expr, base: Expr) -> Result<Expr, Error> {
+        let name = match self.in_prelude() {
+            true => "small_of_str",
+            false => "int_of_str",
+        };
+        self.prelude_call(call, ("int", name), vec![text, base])
     }
 
     /// `ord` of a `str`, which the prelude defines.

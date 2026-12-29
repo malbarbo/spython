@@ -161,9 +161,9 @@ fn a_limit_of_spython_skips_the_finally() {
     let output = super::run(
         "a_limit_of_spython_skips_the_finally",
         indoc! {"
-            for n in ['1', '1073741824']:
+            for n in [49, 55296]:
                 try:
-                    print(int(n))
+                    print(chr(n))
                 finally:
                     print('finally')
         "},
@@ -172,7 +172,7 @@ fn a_limit_of_spython_skips_the_finally() {
         &output,
         "1\nfinally\n",
         "",
-        "the result of int does not fit in an int, which goes from -1073741824 to 1073741823",
+        "chr(55296) gives a surrogate, which a str of spython does not hold",
     );
 }
 

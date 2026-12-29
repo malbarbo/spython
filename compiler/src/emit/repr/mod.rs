@@ -1188,23 +1188,16 @@ impl Reprs {
         self.int.choose(m, f, &mut self.str, &self.exc, choice);
     }
 
-    /// Pops an `int` and a number of digits, and pushes the `int` rounded
-    /// to those digits.
-    pub fn int_round(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        self.int.round(m, f);
-    }
-
     /// Pops an `int` and pushes it as a `float`.
     pub fn int_as_float(&self, f: &mut FuncState) {
         self.int.as_i32(f);
         self.float.convert_i32(f);
     }
 
-    /// Pops a `float` and pushes it as an `int`, without the fraction, or
-    /// raises the error of a value that is not a number, is infinite or
-    /// does not fit.
-    pub fn float_as_int(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        self.int.convert_f64(m, f, &mut self.str, &self.exc);
+    /// Pops a `float` whose whole part fits in 31 bits and pushes that part
+    /// as an `int`.
+    pub fn float_as_int(&self, f: &mut FuncState) {
+        self.int.convert_f64(f);
     }
 
     /// Pops two `float`s and pushes the result of `op`.

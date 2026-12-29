@@ -148,12 +148,6 @@ pub(crate) const RESULT_OUT_OF_RANGE: Message = Message::new(
     Class::OverflowError,
     "(34, 'Numerical result out of range')",
 );
-pub(crate) const NAN_TO_INT: Message =
-    Message::new(Class::ValueError, "cannot convert float NaN to integer");
-pub(crate) const INFINITY_TO_INT: Message = Message::new(
-    Class::OverflowError,
-    "cannot convert float infinity to integer",
-);
 pub(crate) const STR_INDEX_OUT_OF_RANGE: Message =
     Message::new(Class::IndexError, "string index out of range");
 pub(crate) const RANGE_STEP_ZERO: Message =

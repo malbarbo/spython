@@ -76,33 +76,6 @@ fn floor_ceil_and_trunc_of_an_infinity_raise_overflow_error() {
     }
 }
 
-/// `1073741823.5` goes up to `1073741824`, one past the greatest `int`.
-#[test]
-fn ceil_of_a_float_outside_31_bits_raises_overflow_error() {
-    let name = "ceil_of_a_float_outside_31_bits_raises_overflow_error";
-    let output = run(
-        name,
-        indoc! {"
-            import math
-
-            print(math.ceil(1073741823.5))
-        "},
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!(
-            "Traceback (most recent call last):\n  \
-             File \"{}\", line 3, in <module>\n    \
-             print(math.ceil(1073741823.5))\n          ~~~~~~~~~^^^^^^^^^^^^^^\n\
-             OverflowError: cannot convert float to an int of spython, \
-             which goes from -1073741824 to 1073741823\n",
-            path(name, "py").display(),
-        ),
-        "stderr"
-    );
-    assert_eq!(output.status.code(), Some(1), "exit code");
-}
-
 #[test]
 fn a_function_of_math_before_the_import_raises_name_error() {
     for (name, call, import) in [

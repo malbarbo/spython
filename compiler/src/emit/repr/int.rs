@@ -6,8 +6,7 @@ use wasm_encoder::{BlockType, ConstExpr, ValType};
 
 use super::str::StrRepr;
 use crate::cpython::{
-    Class, DIVISION_BY_ZERO, INFINITY_TO_INT, MODULO_BY_ZERO, Message, NAN_TO_INT, NEGATIVE_K,
-    NEGATIVE_N, NEGATIVE_SHIFT,
+    Class, DIVISION_BY_ZERO, MODULO_BY_ZERO, Message, NEGATIVE_K, NEGATIVE_N, NEGATIVE_SHIFT,
 };
 use crate::emit::module::{FuncIdx, FuncState, Ins, ModuleState};
 use crate::emit::runtime::exc::Exceptions;
@@ -27,10 +26,6 @@ pub(super) enum IntRepr {
         /// `(func (param i64) (result i32))`, which raises an error when
         /// the value does not fit in 31 bits.
         check: FuncIdx,
-        /// `(func (param f64) (result i32))` for `int` of a `float`, which
-        /// the module gets at the first use.
-        convert_f64: Option<FuncIdx>,
-        round: Option<FuncIdx>,
         /// `(func (param i64 i32) (result i64))` for a step of `math.gcd`,
         /// which the module gets at the first use. The `gcd` of the least
         /// `int` and 0 does not fit in 31 bits, so it is an `i64` until the
@@ -72,8 +67,6 @@ impl IntRepr {
             floor_div: add_floor_div(m, str, exc, check),
             modulo: add_modulo(m, str, exc),
             check,
-            convert_f64: None,
-            round: None,
             gcd: None,
             lcm: None,
             lcm_end: None,
@@ -163,20 +156,12 @@ impl IntRepr {
         }
     }
 
-    /// Pops an `f64` and pushes it as an `int`, without the fraction. A
-    /// value outside 31 bits raises `OverflowError`, which a conversion
-    /// may raise in Python, as the conversion of an infinity does.
-    pub fn convert_f64(
-        &mut self,
-        m: &mut ModuleState,
-        f: &mut FuncState,
-        str: &mut StrRepr,
-        exc: &Exceptions,
-    ) {
+    /// Pops an `f64` whose whole part fits in 31 bits and pushes that part
+    /// as an `int`.
+    pub fn convert_f64(&self, f: &mut FuncState) {
         match self {
-            IntRepr::I31 { convert_f64, .. } => {
-                let func = *convert_f64.get_or_insert_with(|| add_convert_f64(m, str, exc));
-                f.ins().call(func);
+            IntRepr::I31 { .. } => {
+                f.ins().i32_trunc_f64_s();
             }
         }
     }
@@ -291,17 +276,6 @@ impl IntRepr {
                 f.free(r);
                 f.free(m);
                 f.free(b);
-            }
-        }
-    }
-
-    /// Pops an `int` and a number of digits, and pushes the `int` rounded
-    /// to those digits.
-    pub fn round(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        match self {
-            IntRepr::I31 { round, check, .. } => {
-                let func = *round.get_or_insert_with(|| add_round(m, *check));
-                f.ins().call(func);
             }
         }
     }
@@ -523,44 +497,6 @@ fn add_modulo(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions) -> FuncI
         .i32_and()
         .select()
         .i32_add();
-    m.add_func(ty, f.finish())
-}
-
-/// The function of `int` of an `f64`. The fraction goes before the
-/// range check, so `-1073741824.9` gives `-1073741824`.
-fn add_convert_f64(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions) -> FuncIdx {
-    let ty = m.func_type(&[ValType::F64], &[ValType::I32]);
-    let mut f = FuncState::new(1);
-    let x = f.param(0);
-    f.ins().local_get(x).local_get(x).f64_ne();
-    f.if_(BlockType::Empty);
-    exc.raise(m, str, &mut f, &NAN_TO_INT);
-    f.end();
-    f.ins()
-        .local_get(x)
-        .f64_abs()
-        .f64_const(f64::INFINITY.into())
-        .f64_eq();
-    f.if_(BlockType::Empty);
-    exc.raise(m, str, &mut f, &INFINITY_TO_INT);
-    f.end();
-    #[expect(clippy::cast_precision_loss, reason = "31 bits fit in an f64")]
-    let (below, above) = ((INT_MIN - 1) as f64, (INT_MAX + 1) as f64);
-    f.ins()
-        .local_get(x)
-        .f64_const(below.into())
-        .f64_gt()
-        .local_get(x)
-        .f64_const(above.into())
-        .f64_lt()
-        .i32_and();
-    f.if_(BlockType::Empty);
-    f.ins().local_get(x).i32_trunc_f64_s().return_();
-    f.end();
-    let text = format!(
-        "cannot convert float to an int of spython, which goes from {INT_MIN} to {INT_MAX}"
-    );
-    exc.raise(m, str, &mut f, &Message::new(Class::OverflowError, &text));
     m.add_func(ty, f.finish())
 }
 
@@ -816,93 +752,6 @@ fn add_lcm_end(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions) -> Func
     exc.raise(m, str, &mut f, &Message::new(Class::Limit, &text));
     f.end();
     f.ins().local_get(v).i32_wrap_i64();
-    m.add_func(ty, f.finish())
-}
-
-/// The function of `round(x, n)` of an `int`. With `n < 0`, the result is
-/// the multiple of `p = 10 ** -n` nearest to `x`, with a tie going to the
-/// even quotient. `x // p` and `x % p` give the quotient and the rest, and
-/// the quotient goes up when the rest is more than half of `p`. With `n <
-/// -9`, `p` is more than twice any `int`, and the result is 0.
-fn add_round(m: &mut ModuleState, check: FuncIdx) -> FuncIdx {
-    let ty = m.func_type(&[ValType::I32, ValType::I32], &[ValType::I32]);
-    let mut f = FuncState::new(2);
-    let (x, n) = (f.param(0), f.param(1));
-    let (p, q, r) = (
-        f.local(ValType::I64),
-        f.local(ValType::I64),
-        f.local(ValType::I64),
-    );
-    f.ins().local_get(n).i32_const(0).i32_ge_s();
-    f.if_(BlockType::Empty);
-    f.ins().local_get(x).return_();
-    f.end();
-    f.ins().local_get(n).i32_const(-9).i32_lt_s();
-    f.if_(BlockType::Empty);
-    f.ins().i32_const(0).return_();
-    f.end();
-    f.ins().i64_const(1).local_set(p);
-    let again = f.loop_(BlockType::Empty);
-    f.ins()
-        .local_get(p)
-        .i64_const(10)
-        .i64_mul()
-        .local_set(p)
-        .local_get(n)
-        .i32_const(1)
-        .i32_add()
-        .local_tee(n)
-        .i32_const(0)
-        .i32_lt_s();
-    f.br_if(again);
-    f.end();
-    f.ins()
-        .local_get(x)
-        .i64_extend_i32_s()
-        .local_get(p)
-        .i64_div_s()
-        .local_set(q)
-        .local_get(x)
-        .i64_extend_i32_s()
-        .local_get(p)
-        .i64_rem_s()
-        .local_tee(r)
-        .i64_const(0)
-        .i64_lt_s();
-    f.if_(BlockType::Empty);
-    f.ins()
-        .local_get(r)
-        .local_get(p)
-        .i64_add()
-        .local_set(r)
-        .local_get(q)
-        .i64_const(1)
-        .i64_sub()
-        .local_set(q);
-    f.end();
-    f.ins()
-        .local_get(q)
-        .local_get(r)
-        .i64_const(1)
-        .i64_shl()
-        .local_get(p)
-        .i64_gt_s()
-        .local_get(r)
-        .i64_const(1)
-        .i64_shl()
-        .local_get(p)
-        .i64_eq()
-        .local_get(q)
-        .i32_wrap_i64()
-        .i32_const(1)
-        .i32_and()
-        .i32_and()
-        .i32_or()
-        .i64_extend_i32_u()
-        .i64_add()
-        .local_get(p)
-        .i64_mul()
-        .call(check);
     m.add_func(ty, f.finish())
 }
 

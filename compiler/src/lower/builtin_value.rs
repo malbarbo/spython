@@ -169,7 +169,7 @@ impl<'a> Lowering<'a, '_> {
                 let len = as_int(self.call_own(func, object, Vec::new(), Site::Caller));
                 self.prelude_call_exact_at(("int", "length"), vec![len], Site::Caller)?
             } else if self.classes.borrow().get(class).flag().is_some() {
-                let bits = self.field_at(object, class, VALUE);
+                let bits = self.uniform(self.field_at(object, class, VALUE));
                 self.prelude_call_exact_at(("int", "bit_count"), vec![bits], Site::Caller)?
             } else {
                 continue;

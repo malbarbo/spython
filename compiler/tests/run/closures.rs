@@ -1488,11 +1488,6 @@ fn a_method_of_str_as_a_value_in_these_forms_is_unsupported() {
             "str.startswith",
         ),
         (
-            "print(list(map(int.bit_length, ns)))",
-            "this method of int as a value",
-            "int.bit_length",
-        ),
-        (
             "g = 'a'.upper",
             r#"a method of this type as a value: Literal["a"]"#,
             "'a'.upper",
@@ -1500,7 +1495,6 @@ fn a_method_of_str_as_a_value_in_these_forms_is_unsupported() {
     ] {
         let source = formatdoc! {"
             ws = ['a', 'b']
-            ns = [1, 2]
             {body}
         "};
         assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{body}");

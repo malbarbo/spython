@@ -4,7 +4,14 @@
 value takes each item as it comes. A `float` may be an `int`, so an item of `float` is a
 `Number`."""
 
+from __spython_prelude__.big import (
+    Integer,
+    absolute as absolute_int,
+    float_of,
+    plain_int,
+)
 from __spython_prelude__.dict import Dict
+from __spython_prelude__.int import int_of_str
 from __spython_prelude__.intrinsics import Number, type_name
 from __spython_prelude__.list import List
 from __spython_prelude__.number import absolute, as_float, truncated
@@ -44,23 +51,23 @@ def len_of_set_value[T](x: Set[T]) -> int:
     return len(x)
 
 
-def abs_of_int_value(x: int) -> int:
-    return abs(x)
+def abs_of_int_value(x: Integer) -> Integer:
+    return absolute_int(x)
 
 
 def abs_of_float_value(x: Number) -> Number:
     return absolute(x)
 
 
-def int_of_str_value(x: str) -> int:
-    return int(x)
+def int_of_str_value(x: str) -> Integer:
+    return int_of_str(x, 10)
 
 
-def int_of_int_value(x: int) -> int:
-    return int(x)
+def int_of_int_value(x: Integer) -> Integer:
+    return plain_int(x)
 
 
-def int_of_float_value(x: Number) -> int:
+def int_of_float_value(x: Number) -> Integer:
     return truncated(x)
 
 
@@ -68,8 +75,8 @@ def float_of_str_value(x: str) -> float:
     return float(x)
 
 
-def float_of_int_value(x: int) -> float:
-    return float(x)
+def float_of_int_value(x: Integer) -> float:
+    return float_of(x)
 
 
 def float_of_float_value(x: Number) -> float:

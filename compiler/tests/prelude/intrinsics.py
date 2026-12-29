@@ -2,6 +2,9 @@
 CPython. An `I32` is an `int` of 32 bits and an `I64` one of 64, with the arithmetic of WASM, and a
 value or a call that the compiled code does not allow stops the test."""
 
+import math
+import unicodedata
+
 
 class Stopped(Exception):
     """What `stop` raises, the place where the compiled program stops with a limit."""
@@ -133,6 +136,10 @@ def i64(n):
 
 def i64_shr_u(x, k):
     return I64(_i64(x).bits >> _count64(k))
+
+
+def nearest(x):
+    return float(round(x)) if math.isfinite(x) else x
 
 
 def mul_mod(a, b, m):
@@ -269,8 +276,12 @@ def is_numeric(c):
     return chr(c).isnumeric()
 
 
-# The other intrinsics that `str.py` and `int.py` import, which the regular expressions do not call.
-decimal_value = None
+def decimal_value(c):
+    return unicodedata.decimal(chr(c), -1)
+
+
+# The other intrinsics that `str.py`, `int.py` and `float.py` import, which the tests do not call.
+parse_float = None
 fold_at = is_case_ignorable = is_cased = None
 is_lowercase = is_printable = is_uppercase = is_xid_continue = is_xid_start = None
 member_repr = plain = title_at = None

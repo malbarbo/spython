@@ -902,20 +902,9 @@ pub(crate) enum Expr {
         operand: Box<Expr>,
         site: Site,
     },
-    /// `round` of an `int` to `digits` digits, which rounds to a multiple
-    /// of a power of 10 when `digits` is negative. A result outside the
-    /// range of an `int` stops the program at the site.
-    IntRound {
-        operand: Box<Expr>,
-        digits: Box<Expr>,
-        site: Site,
-    },
-    /// `int` of a `float`, which drops the fraction. `nan`, an infinity and
-    /// a value outside the range of an `int` raise at the site.
-    FloatAsInt {
-        operand: Box<Expr>,
-        site: Site,
-    },
+    /// `int` of a `float`, which drops the fraction. The prelude tests before
+    /// that the result fits in 31 bits.
+    FloatAsInt(Box<Expr>),
     /// `abs` of a `float`, which gives `0.0` for `-0.0`.
     FloatAbs(Box<Expr>),
     /// A `float` rounded to the nearest whole value, with a tie going to
@@ -2105,8 +2094,7 @@ impl Expr {
             | Expr::IntLcm { .. }
             | Expr::IntChoose { .. }
             | Expr::MulMod { .. }
-            | Expr::IntRound { .. }
-            | Expr::FloatAsInt { .. }
+            | Expr::FloatAsInt(_)
             | Expr::CodePoint { .. }
             | Expr::CaseAt { .. }
             | Expr::DecimalValue(_)
@@ -2451,7 +2439,7 @@ impl Expr {
             | Expr::IntAsFloat(value)
             | Expr::FloatNeg(value)
             | Expr::IntAbs { operand: value, .. }
-            | Expr::FloatAsInt { operand: value, .. }
+            | Expr::FloatAsInt(value)
             | Expr::FloatAbs(value)
             | Expr::FloatRound(value)
             | Expr::NotNone { value, .. }
@@ -2499,11 +2487,6 @@ impl Expr {
             | Expr::IntegerArith { left, right, .. }
             | Expr::Bits { left, right, .. }
             | Expr::FloatArith { left, right, .. }
-            | Expr::IntRound {
-                operand: left,
-                digits: right,
-                ..
-            }
             | Expr::DuringRepr {
                 object: left,
                 value: right,
