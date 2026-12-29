@@ -900,12 +900,6 @@ pub(crate) enum Expr {
         rep: Rep,
         check: Option<Check>,
     },
-    /// `abs` of an `int`. The result of the least `int` does not fit, and
-    /// stops the program at the site.
-    IntAbs {
-        operand: Box<Expr>,
-        site: Site,
-    },
     /// `int` of a `float`, which drops the fraction. The prelude tests before
     /// that the result fits in 31 bits.
     FloatAsInt(Box<Expr>),
@@ -2073,7 +2067,6 @@ impl Expr {
             | Expr::Identity { .. }
             | Expr::BoolAsInt(_)
             | Expr::Arith { .. }
-            | Expr::IntAbs { .. }
             | Expr::MulMod { .. }
             | Expr::FloatAsInt(_)
             | Expr::CodePoint { .. }
@@ -2440,7 +2433,6 @@ impl Expr {
             | Expr::BoolAsInt(value)
             | Expr::IntAsFloat(value)
             | Expr::FloatNeg(value)
-            | Expr::IntAbs { operand: value, .. }
             | Expr::FloatAsInt(value)
             | Expr::FloatAbs(value)
             | Expr::FloatRound(value)

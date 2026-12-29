@@ -1124,7 +1124,7 @@ impl Reprs {
 
     /// Pops two `int`s and pushes the result of `op`.
     pub fn int_arith(&mut self, m: &mut ModuleState, f: &mut FuncState, op: ArithOp) {
-        self.int.arith(m, f, &mut self.str, &self.exc, op);
+        self.int.arith(m, f, op);
     }
 
     /// Pops two `int`s of the program and pushes the result of `op`, where
@@ -1149,11 +1149,6 @@ impl Reprs {
     /// Pops two `int`s, or two `bool`s, and pushes the result of `op`.
     pub fn int_bits(&self, f: &mut FuncState, op: BitOp) {
         self.int.bits(f, op);
-    }
-
-    /// Pops an `int` and pushes its absolute value.
-    pub fn int_abs(&self, f: &mut FuncState) {
-        self.int.abs(f);
     }
 
     /// Pops `a`, `b` and `m`, three `int`s with an `m` that is not 0, and

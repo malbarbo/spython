@@ -1990,10 +1990,6 @@ impl<'a> Emitter<'a> {
                 self.expr(f, operand);
                 self.reprs.float_neg(f);
             }
-            Expr::IntAbs { operand, site } => {
-                self.expr(f, operand);
-                self.at(f, *site, |e, f| e.reprs.int_abs(f));
-            }
             Expr::FloatAsInt(operand) => {
                 self.expr(f, operand);
                 self.reprs.float_as_int(f);

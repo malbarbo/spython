@@ -367,10 +367,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let operand = self.expr(arg)?;
         match operand.rep() {
             Rep::Float => Ok(Expr::FloatAbs(Box::new(operand))),
-            Rep::Int if self.in_prelude() => Ok(Expr::IntAbs {
-                operand: Box::new(operand),
-                site: self.site(call.range()),
-            }),
             Rep::Int | Rep::Integer | Rep::Bool => {
                 self.prelude_call(call, ("big", "absolute"), vec![operand])
             }

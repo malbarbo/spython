@@ -112,12 +112,6 @@ pub(crate) const CAST_ERROR: Message = Message::new(
     Class::Limit,
     "a value is not of the type that the checker gives it",
 );
-pub(crate) const DIVISION_BY_ZERO: Message = Message::new(
-    Class::ZeroDivisionError,
-    "integer division or modulo by zero",
-);
-pub(crate) const MODULO_BY_ZERO: Message =
-    Message::new(Class::ZeroDivisionError, "integer modulo by zero");
 pub(crate) const INT_TRUE_DIVISION_BY_ZERO: Message =
     Message::new(Class::ZeroDivisionError, "division by zero");
 pub(crate) const FLOAT_TRUE_DIVISION_BY_ZERO: Message =
@@ -130,7 +124,6 @@ pub(crate) const ZERO_TO_A_NEGATIVE_POWER: Message = Message::new(
     Class::ZeroDivisionError,
     "0.0 cannot be raised to a negative power",
 );
-pub(crate) const NEGATIVE_SHIFT: Message = Message::new(Class::ValueError, "negative shift count");
 pub(crate) const MATH_DOMAIN_ERROR: Message = Message::new(Class::ValueError, "math domain error");
 pub(crate) const MATH_RANGE_ERROR: Message = Message::new(Class::OverflowError, "math range error");
 pub(crate) const FMA_INVALID: Message = Message::new(Class::ValueError, "invalid operation in fma");
