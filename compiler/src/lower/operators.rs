@@ -705,9 +705,7 @@ impl<'a> Lowering<'a, '_> {
                 true => read(count.0),
                 false => before_integer(self.integer_value(read(count.0), count.1)?),
             };
-            let args = [int, read(count.0), read(sequence)];
-            let args = args.map(|arg| self.uniform(arg)).into();
-            self.prelude_call_exact_at(("sizes", "repeat"), args, self.site(node.range()))
+            self.small_count(int, (count.0, sequence), self.site(node.range()))
         })?;
         let (left, right) = match count_left {
             true => (small, read(right)),
@@ -716,6 +714,19 @@ impl<'a> Lowering<'a, '_> {
         let op = (ast::Operator::Mult, augmented);
         let value = self.binary(node, op, (left, left_node), (right, right_node))?;
         Ok(Expr::block(stmts, value))
+    }
+
+    /// `int`, the `int` that `count` gives, as the 31 bits of the count of
+    /// the repetition of `sequence`, whose errors raise at `site`.
+    pub(super) fn small_count(
+        &self,
+        int: Expr,
+        (count, sequence): ((Place, Rep), (Place, Rep)),
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let args = [int, read(count), read(sequence)];
+        let args = args.map(|arg| self.uniform(arg)).into();
+        self.prelude_call_exact_at(("sizes", "repeat"), args, site)
     }
 
     /// The operator `op` of `node` on two lowered operands, each with the

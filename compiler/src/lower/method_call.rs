@@ -11,13 +11,14 @@ use super::call_args::CallArgs;
 use super::class::MethodKind;
 use super::class::attribute::Access;
 use super::class_test::{primitive_attributes, primitive_name};
+use super::number::before_integer;
 use super::params::{Param, params_of};
 use super::prelude::{ArgKind, arg_values, builtin_module, literal};
 use super::prelude_class::PreludeClass;
 use super::reps::TypeArg;
 use super::set::SetCall;
 use super::shapes::{Shape, call_bindings, expr_shape, function_info};
-use super::{Lowering, Unit, is_plain, unsupported};
+use super::{Lowering, Place, Unit, is_plain, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{Binding, ClassId, Expr, Rep, Site, Stmt};
@@ -782,6 +783,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let info = function_info(unit.model, method.def).expect("a method of the prelude");
         let shapes: Vec<Shape> = info.params.into_iter().map(|param| param.shape).collect();
         let args = given.try_map_by_param(|by_param| {
+            let by_param = self.small_method_args(call, name, by_param, args)?;
             self.prelude_args(
                 call,
                 (func, &shapes),
@@ -794,6 +796,50 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.funcs.borrow().get(func).ret,
             self.call_site(func, call),
         ))
+    }
+
+    /// `given`, the receiver and then the values of `args`, for a call of
+    /// the method `name` of a copy of a class of the prelude. The index and
+    /// the count of a list and of a tuple become an `int` of 31 bits, as the
+    /// ones of `xs[i]` and `xs * n` do, after every argument runs.
+    fn small_method_args(
+        &self,
+        call: &ast::ExprCall,
+        name: &str,
+        given: Vec<Expr>,
+        args: &[ast::Expr],
+    ) -> Result<Vec<Expr>, Error> {
+        let index = matches!(name, "__getitem__" | "__setitem__" | "__delitem__");
+        let count = matches!(name, "__mul__" | "__rmul__" | "__imul__");
+        let receiver = given.first().expect("the receiver").rep();
+        let small = (index || count)
+            && (self.list_only(receiver).is_some() || self.any_tuple_or_none(receiver).is_some());
+        let (true, Some(node)) = (small, args.first()) else {
+            return Ok(given);
+        };
+        let mut stmts = Vec::new();
+        // The error has the name of the class of a member of an `IntEnum`.
+        let held: Vec<(Place, Rep)> = (given.into_iter().enumerate())
+            .map(|(i, value)| match i {
+                1 => self.hold(&mut stmts, before_integer(value)),
+                _ => self.hold(&mut stmts, value),
+            })
+            .collect();
+        let [sequence, number, ..] = held[..] else {
+            unreachable!("the receiver and the first argument");
+        };
+        let small = self.converting(call, || {
+            if index {
+                return self.small_value(read(number), node, "index");
+            }
+            let int = before_integer(self.integer_value(read(number), node)?);
+            self.small_count(int, (number, sequence), self.site(call.range()))
+        })?;
+        let mut args: Vec<Expr> = held.into_iter().map(read).collect();
+        // The receiver is the first value of the call.
+        *args.get_mut(0).expect("the receiver") = Expr::block(stmts, read(sequence));
+        *args.get_mut(1).expect("the first argument") = small;
+        Ok(args)
     }
 
     /// What each type variable of `def`, a generic method of a copy of a

@@ -2039,3 +2039,76 @@ fn a_generic_protocol_takes_an_index_of_any_size() {
         "},
     );
 }
+
+/// A call by name of the methods of `xs[i]` and `xs * n` converts the number
+/// after every argument runs.
+#[test]
+fn a_call_of_a_special_method_takes_an_int_of_any_size() {
+    same_as_cpython(
+        "a_call_of_a_special_method_takes_an_int_of_any_size",
+        indoc! {"
+            from typing import Callable
+
+
+            class I:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __index__(self) -> int:
+                    print(\"index\")
+                    return self.n
+
+
+            def t(f: Callable[[], object]) -> None:
+                try:
+                    print(f())
+                except Exception as e:
+                    print(type(e).__name__, e)
+
+
+            def seven() -> int:
+                print(\"seven\")
+                return 7
+
+
+            def two(n: int) -> int:
+                print(\"two\")
+                return n
+
+
+            for n in [1, -1, 5, 2**30, -(2**30) - 1, 2**31, -(2**31), 2**63, 2**70, -(2**70)]:
+                xs = [1, 2]
+                u: tuple[int, ...] = (1, 2, 3)
+                print(n)
+                t(lambda: xs.__getitem__(n))
+                t(lambda: xs.__getitem__(I(n)))
+                t(lambda: xs.__setitem__(two(n), seven()))
+                t(lambda: xs.__setitem__(I(n), seven()))
+                print(xs)
+                t(lambda: u.__getitem__(n))
+                t(lambda: u.__getitem__(I(n)))
+                t(lambda: xs.__delitem__(n))
+                t(lambda: xs.__delitem__(I(n)))
+                print(xs)
+                if n < 2**30:
+                    t(lambda: xs.__mul__(n))
+                    t(lambda: xs.__rmul__(n))
+                    t(lambda: xs.__mul__(I(n)))
+                    t(lambda: u.__mul__(n))
+                    t(lambda: u.__rmul__(n))
+                    t(lambda: u.__mul__(I(n)))
+                    t(lambda: xs.__imul__(n))
+                    t(lambda: xs.__imul__(I(n)))
+
+
+            print([1, 2].__getitem__(True), {2**70: 1}.__getitem__(2**70))
+            for n in [2**63, 2**70, -(2**70)]:
+                t(lambda: [1].__mul__(n))
+                t(lambda: [1].__rmul__(n))
+                t(lambda: [1].__imul__(n))
+                t(lambda: u.__mul__(n))
+                t(lambda: [1].__mul__(I(n)))
+                t(lambda: [2].__mul__(n))
+        "},
+    );
+}
