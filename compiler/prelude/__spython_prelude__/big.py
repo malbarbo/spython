@@ -11,6 +11,7 @@ from __spython_prelude__.intrinsics import (
     array_len,
     array_new,
     array_set,
+    as_bool,
     as_float,
     as_int,
     builder_done,
@@ -222,6 +223,141 @@ def true_divide(a: Integer, b: Integer) -> float:
     if x.negative != y.negative:
         return -value
     return value
+
+
+def left_shift(a: object, b: object) -> Integer:
+    """`a << b` of two `int`s of the program."""
+    x = big_of(a)
+    count = ShiftCount(b)
+    if array_len(x.digits) == 0:
+        return 0
+    zeros = count.digits
+    if zeros is None:
+        shift_too_large(x.digits, count.count)
+    return normal(x.negative, shift_digits(x.digits, zeros, count.bits))
+
+
+def right_shift(a: object, b: object) -> Integer:
+    """`a >> b` of two `int`s of the program, which goes down."""
+    x = big_of(a)
+    count = ShiftCount(b)
+    dropped = count.digits
+    n = array_len(x.digits)
+    if dropped is None or dropped >= n:
+        if x.negative:
+            return -1
+        return 0
+    digits: Array[int] = array_new(n - dropped + 1)
+    array_copy(digits, 0, x.digits, dropped, n - dropped)
+    array_set(digits, n - dropped, 0)
+    scale = power_of_2(count.bits)
+    rest = divide_by_digit(digits, digits, scale)
+    i = 0
+    while rest == 0 and i < dropped:
+        rest = array_get(x.digits, i)
+        i += 1
+    if x.negative and rest != 0:
+        # The last digit is 0, so the carry stops there.
+        i = 0
+        while array_get(digits, i) == 32767:
+            array_set(digits, i, 0)
+            i += 1
+        array_set(digits, i, array_get(digits, i) + 1)
+    return normal(x.negative, digits)
+
+
+class ShiftCount:
+    """The count `b` of a shift, an `int` of the program, as a number of digits, `None` for 2^27 or
+    more, and a number of bits below 15."""
+
+    count: BigInt
+    digits: int | None
+    bits: int
+
+    def __init__(self, b: object) -> None:
+        self.count = big_of(b)
+        if self.count.negative:
+            raise ValueError("negative shift count")
+        quotient: Array[int] = array_new(array_len(self.count.digits))
+        self.bits = divide_by_digit(quotient, self.count.digits, 15)
+        digits = normal(False, quotient)
+        self.digits = None
+        if isinstance(digits, int) and digits < 134217728:
+            self.digits = digits
+
+
+def shift_too_large(xs: Array[int], count: BigInt) -> NoReturn:
+    """Raises the error of a shift of `xs`, which is not 0, to the left by `count`, whose result
+    does not fit in the memory. CPython counts the digits of 30 bits of the result first, up to
+    2^61 - 7."""
+    digits = floor_divide(add(count, 29), 30)
+    total = add(digits, (bit_count(xs) + 29) // 30 + 6)
+    if bit_count(big_of(total).digits) > 61:
+        raise OverflowError("too many digits in integer")
+    raise MemoryError()
+
+
+def bit_and(a: object, b: object) -> object:
+    """`a & b` of two `int`s of the program, a `bool` for two of them."""
+    if kind_of(a) == 1 and kind_of(b) == 1:
+        return as_bool(a) and as_bool(b)
+    return bitwise(a, b, 0)
+
+
+def bit_or(a: object, b: object) -> object:
+    """`a | b` of two `int`s of the program, a `bool` for two of them."""
+    if kind_of(a) == 1 and kind_of(b) == 1:
+        return as_bool(a) or as_bool(b)
+    return bitwise(a, b, 1)
+
+
+def bit_xor(a: object, b: object) -> object:
+    """`a ^ b` of two `int`s of the program, a `bool` for two of them."""
+    if kind_of(a) == 1 and kind_of(b) == 1:
+        return as_bool(a) != as_bool(b)
+    return bitwise(a, b, 2)
+
+
+def bitwise(a: object, b: object, op: int) -> Integer:
+    """`a & b`, `a | b` or `a ^ b` as `op` is 0, 1 or 2, by the two's complement of each one."""
+    x = big_of(a)
+    y = big_of(b)
+    # One digit more holds the sign.
+    n = max(array_len(x.digits), array_len(y.digits)) + 1
+    xs = complement(x.digits, x.negative, n)
+    ys = complement(y.digits, y.negative, n)
+    i = 0
+    while i < n:
+        value = array_get(xs, i)
+        other = array_get(ys, i)
+        if op == 0:
+            value = value & other
+        elif op == 1:
+            value = value | other
+        else:
+            value = value ^ other
+        array_set(xs, i, value)
+        i += 1
+    negative = array_get(xs, n - 1) != 0
+    return normal(negative, complement(xs, negative, n))
+
+
+def complement(xs: Array[int], negative: bool, n: int) -> Array[int]:
+    """The `n` digits of `xs`, or of its opposite in two's complement when `negative` is `True`."""
+    digits: Array[int] = array_new(n)
+    carry = 1
+    i = 0
+    while i < n:
+        value = 0
+        if i < array_len(xs):
+            value = array_get(xs, i)
+        if negative:
+            value = 32767 - value + carry
+            carry = value >> 15
+            value = value & 32767
+        array_set(digits, i, value)
+        i += 1
+    return digits
 
 
 def absolute(a: object) -> Integer:
@@ -510,15 +646,19 @@ def bit_count(digits: Array[int]) -> int:
     return count
 
 
-def shift_left(xs: Array[int], count: int) -> Array[int]:
-    """The digits of `xs` times 2 to the `count`, where the last one may be 0."""
-    zeros = count // 15
-    scale = 1
-    i = zeros * 15
-    while i < count:
-        scale *= 2
-        i += 1
-    scaled = times_digit(xs, scale)
+def power_of_2(count: int) -> int:
+    """2 to the `count`, which is below 30."""
+    value = 1
+    while count > 0:
+        value *= 2
+        count -= 1
+    return value
+
+
+def shift_digits(xs: Array[int], zeros: int, bits: int) -> Array[int]:
+    """`zeros` digits of 0 and the ones of `xs` times 2 to the `bits`, which is below 15. The last
+    one may be 0."""
+    scaled = times_digit(xs, power_of_2(bits))
     n = array_len(scaled)
     digits: Array[int] = array_new(zeros + n)
     i = 0
@@ -568,9 +708,9 @@ def divide_digits(xs: Array[int], ys: Array[int]) -> float:
     if difference_of_bits > -1021:
         k = difference_of_bits - 55
     if k > 0:
-        ys = trimmed(shift_left(ys, k))
+        ys = trimmed(shift_digits(ys, k // 15, k % 15))
     else:
-        xs = trimmed(shift_left(xs, -k))
+        xs = trimmed(shift_digits(xs, -k // 15, -k % 15))
     quotient = new_quotient(xs, ys)
     rest = divide_into(quotient, xs, ys)
     last = array_get(quotient, 0)

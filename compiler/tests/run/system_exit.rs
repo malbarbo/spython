@@ -151,7 +151,7 @@ fn a_limit_in_the_str_of_the_code_ends_the_program() {
             class Code:
                 def __str__(self) -> str:
                     print('str')
-                    return str(1 << 40)
+                    return str(2 ** 40)
 
 
             raise SystemExit(Code())
@@ -163,10 +163,10 @@ fn a_limit_in_the_str_of_the_code_ends_the_program() {
         &format!(
             "Traceback (most recent call last):\n  \
              File \"{}\", line 4, in __str__\n    \
-             return str(1 << 40)\n               ~~^^~~~\n",
+             return str(2 ** 40)\n               ~~^^~~~\n",
             path(name, "py").display()
         ),
-        "the result of << does not fit in an int, which goes from -1073741824 to 1073741823",
+        "the result of ** does not fit in an int, which goes from -1073741824 to 1073741823",
     );
 }
 

@@ -41,6 +41,14 @@ fn the_bit_operators_of_int_follow_python() {
             b = True
             b &= False
             print(z, b)
+
+            def show(x: int, y: int, t: bool) -> None:
+                print(x & y, x | y, x ^ y, x & t, t | x, x ^ t, x & 1, 1 | x)
+                x ^= y
+                print(x)
+
+            for a, b in [(True, False), (True, True), (True, 1), (6, False), (6, 3)]:
+                show(a, b, True)
         "},
     );
 }
@@ -71,32 +79,6 @@ fn the_shifts_and_the_inversion_of_int_follow_python() {
     for (i, source) in ["print(5 << -1)", "print(0 >> -2)"].into_iter().enumerate() {
         same_as_cpython(&format!("a_negative_count_of_a_shift_raises_{i}"), source);
     }
-}
-
-#[test]
-fn a_shift_outside_31_bits_stops_the_program() {
-    stops_at_the_int_limit(
-        "a_shift_outside_31_bits_stops_the_program",
-        indoc! {"
-            print(1 << 29)
-            print(1 << 30)
-        "},
-        "536870912\n",
-        2,
-        "    print(1 << 30)\n          ~~^^~~~\n",
-        "of <<",
-    );
-    stops_at_the_int_limit(
-        "a_shift_by_a_large_count_stops_the_program",
-        indoc! {"
-            k = len('a' * 100)
-            print(1 << k)
-        "},
-        "",
-        2,
-        "    print(1 << k)\n          ~~^^~~\n",
-        "of <<",
-    );
 }
 
 #[test]

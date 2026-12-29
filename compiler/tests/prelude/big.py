@@ -38,7 +38,7 @@ class Small(int):
     """An `int` whose arithmetic gives a `Small`, and fails outside 31 bits."""
 
 
-for name in ["add", "sub", "mul", "floordiv", "mod", "and", "rshift"]:
+for name in ["add", "sub", "mul", "floordiv", "mod", "and", "or", "xor", "rshift"]:
     for method in [f"__{name}__", f"__r{name}__"]:
         setattr(Small, method, checked(method))
 
@@ -97,7 +97,7 @@ def result(function, a, b, of=int):
     `int` of each part."""
     try:
         x = function(a, b)
-    except (OverflowError, ZeroDivisionError) as error:
+    except (ArithmeticError, MemoryError, ValueError) as error:
         return f"{type(error).__name__}: {error}"
     if isinstance(x, tuple):
         return tuple(of(part) for part in x)
@@ -134,6 +134,24 @@ def quotients():
             ((top * y << random.randint(968, 972)) + random.choice([-1, 0, 1]), y)
         )
     return [(n * random.choice([1, -1]), x * random.choice([1, -1])) for n, x in pairs]
+
+
+def shifts():
+    """Counts of a shift: the ones around the ends of a digit, the ones whose result does not fit in
+    the memory, around the largest one that CPython counts, and the ones below 0."""
+    most = ((1 << 61) - 8) * 30
+    return [
+        *range(48),
+        *(1200 + d for d in range(-2, 18)),
+        *(most + d for d in (-31, -30, -29, -1, 0, 1, 30)),
+        1 << 45,
+        1 << 63,
+        1 << 70,
+        1 << 2000,
+        True,
+        -1,
+        -(1 << 70),
+    ]
 
 
 def order(a, b):
@@ -199,6 +217,9 @@ def main():
         "modulo": operator.mod,
         "true_divide": operator.truediv,
         "divmod_of": divmod,
+        "bit_and": operator.and_,
+        "bit_or": operator.or_,
+        "bit_xor": operator.xor,
     }
     # The product of two long numbers takes long here, so the operators run on fewer random ones.
     for n in edges() + random.sample(randoms(), 80):
@@ -211,6 +232,21 @@ def main():
                 check(name, (n, x), found, result(of_int, n, x))
                 found = result(getattr(big, name), b, a, plain)
                 check(name, (x, n), found, result(of_int, x, n))
+    for n in [True, False, *edges(), *random.sample(randoms(), 60)]:
+        a = n if type(n) is bool else to_big(n)
+        for x in shifts():
+            b = x if x is True else to_big(x)
+            for name, of_int in [
+                ("left_shift", operator.lshift),
+                ("right_shift", operator.rshift),
+            ]:
+                found = result(getattr(big, name), a, b, plain)
+                check(name, (n, x), found, result(of_int, n, x))
+    for x in [False, True]:
+        for y in [False, True]:
+            check("bit_and", (x, y), repr(big.bit_and(x, y)), repr(x & y))
+            check("bit_or", (x, y), repr(big.bit_or(x, y)), repr(x | y))
+            check("bit_xor", (x, y), repr(big.bit_xor(x, y)), repr(x ^ y))
     for n, x in quotients():
         a, b = to_big(n), to_big(x)
         for name in ["floor_divide", "modulo", "true_divide"]:

@@ -24,7 +24,8 @@ use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_
 use crate::ir::{
     ArithOp, ArrayId, ArrayType, BitOp, Capture as CaptureOf, Case, Choice, ClassId, CmpOp,
     CodePointSet, DivOp, FieldId, FloatFunc2, FloatOp, FuncId, FuncType, FuncTypeId, Identity,
-    Literal, MEMBER_VALUE, MathFunc, MathFunc2, Raising, Rep, SiteFrame, UserClass, ValueKind,
+    IntegerOp, Literal, MEMBER_VALUE, MathFunc, MathFunc2, Raising, Rep, SiteFrame, UserClass,
+    ValueKind,
 };
 use array::ArrayRepr;
 use dynamic::{add_is_one_of, get_field};
@@ -92,7 +93,7 @@ pub(crate) struct Reprs {
     array: ArrayRepr,
     /// The function of each operator on two `int`s of the program, as
     /// [`integer::add_arith`] gives it.
-    integer_ops: HashMap<ArithOp, FuncIdx>,
+    integer_ops: HashMap<IntegerOp, FuncIdx>,
     /// The functions of [`Helper`] that the module has.
     helpers: HashMap<Helper, FuncIdx>,
     /// The function of [`Self::uniform_eq`] for each list of dataclasses
@@ -1118,7 +1119,7 @@ impl Reprs {
         &mut self,
         m: &mut ModuleState,
         f: &mut FuncState,
-        op: ArithOp,
+        op: IntegerOp,
         slow: FuncIdx,
     ) {
         let func = *(self.integer_ops.entry(op)).or_insert_with(|| integer::add_arith(m, op, slow));

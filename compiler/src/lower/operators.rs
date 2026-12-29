@@ -14,7 +14,9 @@ use super::special::order_methods;
 use super::structural::{Kind, Method};
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{ArithOp, BitOp, CmpOp, DivOp, Expr, FloatOp, LogicOp, Place, Rep, Site, Stmt};
+use crate::ir::{
+    ArithOp, BitOp, CmpOp, DivOp, Expr, FloatOp, IntegerOp, LogicOp, Place, Rep, Site, Stmt,
+};
 
 /// An operator, which a function of the prelude takes as a parameter of the
 /// type `Op`. Each copy of the function has one operator, and the
@@ -202,8 +204,9 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The value that `arm` gives for the operands of the arithmetic operator
-    /// `op` of `node`, each of one type. A `bool` is an `int` to each
-    /// operator but `&`, `|` and `^`, which give a `bool` for two of them.
+    /// `op` of `node`, each of one type. A `bool` of the program is an `int`
+    /// to each operator, where the code of `&`, `|` and `^` for two `int`s
+    /// tests for two `bool`s. The one of the prelude does not.
     pub(super) fn split_arith(
         &self,
         node: &(impl HasType + Ranged),
@@ -212,8 +215,8 @@ impl<'a> Lowering<'a, '_> {
         arm: &dyn Fn([Expr; 2]) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
         match bit_op(op) {
-            Some(_) => self.split_operands(node, operands, arm),
-            None => self.split_numbers(node, operands, arm),
+            Some(_) if self.in_prelude() => self.split_operands(node, operands, arm),
+            _ => self.split_numbers(node, operands, arm),
         }
     }
 
@@ -768,6 +771,8 @@ impl<'a> Lowering<'a, '_> {
             // `&`, `|` and `^` of two `bool`s give a `bool`.
             let (left, right, rep) = if left.rep() == Rep::Bool && right.rep() == Rep::Bool {
                 (left, right, Rep::Bool)
+            } else if self.has_integers(&left, &right) {
+                return self.integer_bits(node, bit_op, left, right);
             } else {
                 let left = self.int_value(left, left_node)?;
                 (left, self.int_value(right, right_node)?, Rep::Int)
@@ -831,10 +836,9 @@ impl<'a> Lowering<'a, '_> {
                 right,
             });
         }
-        if self.has_integers(&left, &right)
-            && let Some(slow) = slow_arith(op)
-        {
-            return self.integer_arith(node, (op, slow), left, right);
+        if self.has_integers(&left, &right) {
+            let (left, right) = (number_as_integer(left), number_as_integer(right));
+            return self.integer_arith(node, IntegerOp::Arith(op), left, right);
         }
         Ok(Expr::Arith {
             op,
@@ -851,22 +855,42 @@ impl<'a> Lowering<'a, '_> {
         !self.in_prelude() || left.rep() == Rep::Integer || right.rep() == Rep::Integer
     }
 
-    /// `left op right` of `node`, two `int`s or `bool`s of the program, where
-    /// `slow` is the name of the function of `big.py` for `op`.
-    fn integer_arith(
+    /// `left op right` of `node`, two `int`s or `bool`s of the program and not
+    /// two `bool`s. The result is a `bool` only when each of them may be one.
+    fn integer_bits(
         &self,
         node: &impl Ranged,
-        (op, slow): (ArithOp, &str),
+        op: BitOp,
         left: Expr,
         right: Expr,
     ) -> Result<Expr, Error> {
-        let slow = (self.prelude_named(PreludeClass::BigInt.module(), slow)?)
-            .expect("a function of the prelude");
-        let operand = |value: Expr| match value.rep() {
-            Rep::Bool => self.uniform(Expr::BoolAsInt(Box::new(value))),
-            // The function takes a `bool` and a member of an `IntEnum`.
-            _ => self.uniform(before_integer(value)),
+        let may_be_bool = |value: &Expr| {
+            let narrowed = matches!(value, Expr::Narrow { rep, .. } if *rep == Rep::Integer);
+            narrowed || value.rep() == Rep::Bool
         };
+        let bools = may_be_bool(&left) && may_be_bool(&right);
+        let value = self.integer_arith(node, IntegerOp::Bits(op), left, right)?;
+        if bools {
+            return Ok(value);
+        }
+        Ok(Expr::Narrow {
+            value: Box::new(value),
+            rep: Rep::Integer,
+        })
+    }
+
+    /// `left op right` of `node`, two `int`s or `bool`s of the program.
+    fn integer_arith(
+        &self,
+        node: &impl Ranged,
+        op: IntegerOp,
+        left: Expr,
+        right: Expr,
+    ) -> Result<Expr, Error> {
+        let slow = (self.prelude_named(PreludeClass::BigInt.module(), slow_function(op))?)
+            .expect("a function of the prelude");
+        // The function takes a `bool` and a member of an `IntEnum`.
+        let operand = |value: Expr| self.uniform(before_integer(value));
         Ok(Expr::IntegerArith {
             op,
             slow,
@@ -1071,16 +1095,23 @@ fn arith_op(op: ast::Operator) -> Option<ArithOp> {
     }
 }
 
-/// The function of `big.py` for `op` on `int`s of any size, and `None` for an
-/// operator that takes 31 bits alone.
-fn slow_arith(op: ArithOp) -> Option<&'static str> {
+/// The function of `big.py` for `op` on `int`s of any size.
+fn slow_function(op: IntegerOp) -> &'static str {
     match op {
-        ArithOp::Add => Some("add"),
-        ArithOp::Sub => Some("subtract"),
-        ArithOp::Mul => Some("multiply"),
-        ArithOp::FloorDiv => Some("floor_divide"),
-        ArithOp::Mod => Some("modulo"),
-        ArithOp::LShift | ArithOp::RShift => None,
+        IntegerOp::Arith(op) => match op {
+            ArithOp::Add => "add",
+            ArithOp::Sub => "subtract",
+            ArithOp::Mul => "multiply",
+            ArithOp::FloorDiv => "floor_divide",
+            ArithOp::Mod => "modulo",
+            ArithOp::LShift => "left_shift",
+            ArithOp::RShift => "right_shift",
+        },
+        IntegerOp::Bits(op) => match op {
+            BitOp::And => "bit_and",
+            BitOp::Or => "bit_or",
+            BitOp::Xor => "bit_xor",
+        },
     }
 }
 

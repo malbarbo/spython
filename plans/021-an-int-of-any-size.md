@@ -363,6 +363,21 @@ Each step is a commit or a few, with its tests against CPython.
    not 0, the error of the digits comes when the digits of 30 bits of `a`, plus
    `n // 30`, plus 1 when `n % 30` is not 0, pass 2^61 - 7. A smaller count
    without memory for the result, as `1 << 2**63`, is a `MemoryError`.
+
+   As landed: the five have a fast function, as `+`, for two `int`s of 31 bits.
+   The one of `&`, `|` and `^` gives a `bool` for two `bool`s, so an operand of
+   the type `int` needs no arm of its own for a `bool`. A shift to the left by
+   15 * 2^27 = 2013265920 or more is a `MemoryError`, where CPython has the
+   memory for some of them. The operators of an `IntFlag` still take 31 bits,
+   up to step 11.
+
+   Measured on 2026-12-28 as in step 3, against 54392476:
+
+   | Program | before | after |
+   | --- | --- | --- |
+   | `s = (s ^ i) & 1048575 \| 3`, 10^8 iterations | 417 ms | 677 ms |
+   | `s = s + (i >> 7) - (3 << (i & 15)) - (i >> 7)`, 10^8 iterations | 1661 ms | 1738 ms |
+   | the corpus, 80 files | 1695976 bytes | 1697593 bytes |
 5. **`**` and `pow` with two and three arguments.** `mul_mod` goes away for a
    large modulus. The bases 0, 1 and -1 take any exponent, as `(-1)**(2**70)`.
    A negative exponent goes by `float`, so `(2**2000)**-1` and `1**-(2**2000)`

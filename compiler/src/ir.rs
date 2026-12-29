@@ -839,9 +839,9 @@ pub(crate) enum Expr {
     },
     /// An operator on two `int`s of the program, each a [`Rep::Integer`] or a
     /// [`Rep::Uniform`] that is a `bool` or an `int`, which gives a
-    /// [`Rep::Integer`].
+    /// [`Rep::Integer`], or a [`Rep::Uniform`] for an [`IntegerOp::Bits`].
     IntegerArith {
-        op: ArithOp,
+        op: IntegerOp,
         /// The function of `big.py` for the operands or the result that do
         /// not fit in 31 bits, and for a `bool` or a member of an `IntEnum`.
         slow: FuncId,
@@ -1794,11 +1794,19 @@ pub(crate) enum ArithOp {
     RShift,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum BitOp {
     And,
     Or,
     Xor,
+}
+
+/// An operator on two `int`s of the program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum IntegerOp {
+    Arith(ArithOp),
+    /// It gives a `bool` for two `bool`s.
+    Bits(BitOp),
 }
 
 /// An operation of a machine integer, with the instruction of WASM that
@@ -2189,7 +2197,10 @@ impl Expr {
             | Expr::Generator(class) => Rep::Object(*class),
             Expr::Array { array, .. } | Expr::ArrayNew { array, .. } => Rep::Array(*array),
             Expr::Closure { ty, .. } => Rep::Func(*ty),
-            Expr::IntegerArith { .. } => Rep::Integer,
+            Expr::IntegerArith { op, .. } => match op {
+                IntegerOp::Arith(_) => Rep::Integer,
+                IntegerOp::Bits(_) => Rep::Uniform,
+            },
             Expr::ChainLeft(rep) | Expr::ChainRight(rep) | Expr::LogicLeft(rep) => *rep,
             Expr::Logic { value, .. } => value.rep(),
             Expr::IfElse { then, .. } => then.rep(),

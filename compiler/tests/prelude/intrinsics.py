@@ -145,6 +145,11 @@ def kind_of(x):
     return 0
 
 
+def as_bool(x):
+    assert type(x) is bool
+    return x
+
+
 def as_int(x):
     assert isinstance(x, int)
     return x

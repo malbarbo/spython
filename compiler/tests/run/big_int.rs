@@ -138,6 +138,90 @@ fn the_errors_of_the_division_of_ints_follow_python() {
     }
 }
 
+/// `&`, `|`, `^`, `<<` and `>>` on [`edges`], and with a `bool` and a member.
+#[test]
+fn the_bits_of_ints_of_any_size_follow_python() {
+    let source = formatdoc! {"
+        from enum import IntEnum
+
+        class E(IntEnum):
+            X = 1073741823
+
+        def show(a: int, b: int) -> None:
+            print(a & b, a | b, a ^ b)
+
+        def shift(a: int, count: int) -> None:
+            print(a << count, a >> count)
+
+        xs = [0, 1, -1, 7, -7, True, E.X, -1073741824, {edges}]
+        for a in xs:
+            for b in xs[:8]:
+                show(a, b)
+                show(b, a)
+            for count in [0, True, 14, 15, 16, 29, 30, 31, 32, 33, 60, 100, 1030]:
+                shift(a, count)
+        for a in xs[::5]:
+            for b in xs:
+                show(a, b)
+        n = 1
+        n <<= 100
+        n |= 1
+        n ^= -1
+        print(n, ~n, n & 0xffff_ffff_ffff)
+        n >>= 90
+        n &= 0xffff_ffff_ffff
+        print(n)
+        ",
+        edges = edges(),
+    };
+    same_as_cpython("the_bits_of_ints_of_any_size_follow_python", &source);
+}
+
+#[test]
+fn the_shifts_by_a_large_count_follow_python() {
+    same_as_cpython(
+        "the_shifts_by_a_large_count_follow_python",
+        indoc! {"
+            def show(a: int, count: int) -> None:
+                try:
+                    print(a >> count)
+                    print(a << count)
+                except (MemoryError, OverflowError, ValueError) as e:
+                    print(type(e).__name__, e)
+
+            for count in [1 << 45, 1 << 63, 1 << 70, (2305843009213693944) * 30 + 1, -1, -(1 << 70)]:
+                for a in [0, 1, -5, 1 << 100, -1 << 100]:
+                    show(a, count)
+        "},
+    );
+    for (i, source) in ["1 << n", "n << -1", "0 >> -n"].into_iter().enumerate() {
+        let source = formatdoc! {"
+            n = 1180591620717411303424
+            print({source})
+        "};
+        same_as_cpython(&format!("the_shifts_by_a_large_count_raise_{i}"), &source);
+    }
+}
+
+/// CPython has the memory for the result of the last shift, of 252 MB.
+#[test]
+fn a_shift_without_memory_for_the_result_raises_memory_error() {
+    let output = run(
+        "a_shift_without_memory_for_the_result_raises_memory_error",
+        indoc! {"
+            def shift(count: int) -> None:
+                try:
+                    print((1 << count) >> count)
+                except MemoryError:
+                    print('MemoryError')
+
+            shift(1073741824)
+            shift(2013265920)
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "1\nMemoryError\n");
+}
+
 #[test]
 fn a_union_with_an_int_of_any_size_takes_the_operators() {
     same_as_cpython(
@@ -153,6 +237,16 @@ fn a_union_with_an_int_of_any_size_takes_the_operators() {
                 print(twice(x))
             for y in [1, True, 1073741823, 98765432109876543210, 0.5]:
                 print(scale(y))
+
+            def low(x: int | set[int], y: int | set[int]) -> None:
+                if isinstance(x, int) and isinstance(y, int):
+                    print(x & y, x | y, x ^ y)
+                elif isinstance(x, set) and isinstance(y, set):
+                    print(x & y, x | y, x ^ y)
+
+            low(True, True)
+            low(True, 98765432109876543210)
+            low({1, 2}, {2})
             n = 1
             for i in range(1, 100):
                 n *= i
