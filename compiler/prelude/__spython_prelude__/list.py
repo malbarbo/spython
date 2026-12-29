@@ -346,11 +346,11 @@ def repeated[T](xs: List[T], n: int) -> List[T]:
 
 
 def repeat_count(m: int, n: int) -> int:
-    """The length of `n` copies of `m` items, and 0 when `n` is not positive. A length that does
-    not fit in an int raises `MemoryError`."""
+    """The length of `n` copies of `m` items, and 0 when `n` is not positive. The greatest `int`,
+    which stands for a larger `n` too, and a length above it raise `MemoryError`."""
     if n <= 0:
         return 0
-    if m > 1073741823 // n:
+    if m > 1073741822 // n:
         raise MemoryError()
     return m * n
 

@@ -1270,3 +1270,67 @@ fn a_bound_takes_an_int_of_any_size() {
             "},
     );
 }
+
+/// The greatest counts raise before the memory runs out, in CPython too.
+#[test]
+fn a_repetition_takes_a_count_of_any_size() {
+    same_at_the_limits(
+        "a_repetition_takes_a_count_of_any_size",
+        "from enum import IntEnum\nfrom typing import Callable",
+        indoc! {"
+            class E(IntEnum):
+                A = 2
+
+            def value(s: str) -> str:
+                print('value')
+                return s
+
+            def by_value(n: int) -> str:
+                return n * value('')
+
+            def in_place(s: str, xs: list[int], n: int) -> object:
+                s *= n
+                xs *= n
+                return s, xs
+
+            def in_place_by(s: str, xs: list[int], n: int) -> object:
+                s *= N(n)
+                xs *= N(n)
+                return s, xs
+
+            e: list[int] = []
+            t = tuple(e)
+            for n in LIMITS + [0, 1, 2, -1]:
+                print(n)
+                show('str', lambda: '' * n)
+                show('str', lambda: n * '')
+                show('str by', lambda: '' * N(n))
+                show('str by', lambda: N(n) * '')
+                show('list', lambda: e * n)
+                show('list', lambda: n * e)
+                show('list by', lambda: e * N(n))
+                show('list by', lambda: N(n) * e)
+                show('tuple', lambda: t * n)
+                show('tuple', lambda: n * t)
+                show('tuple by', lambda: t * N(n))
+                show('tuple by', lambda: N(n) * t)
+                show('empty', lambda: () * n)
+                show('empty by', lambda: N(n) * ())
+                show('value', lambda: by_value(n))
+                show('in place', lambda: in_place('', [], n))
+                show('in place by', lambda: in_place_by('', [], n))
+                if n < 3 or n > 2**60:
+                    show('long str', lambda: 'a' * n)
+                    show('long str', lambda: n * 'ab')
+                    show('long str', lambda: 'ab' * N(n))
+                    show('long list', lambda: [1] * n)
+                    show('long tuple', lambda: (1, 2) * n)
+                    show('long tuple by', lambda: N(n) * tuple([1, 2]))
+            for n in (2**61, 2**62 - 1, 2**62, 2**63 // 3, 2**63 // 3 + 1):
+                show('ab', lambda: 'ab' * n)
+                show('abc', lambda: 'abc' * n)
+            print('ab' * E.A, E.A * [1], (1, 2) * E.A, True * 'a', [1] * False)
+            print('a' * 2**70)
+            "},
+    );
+}

@@ -647,52 +647,70 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if a value of `rep` is a `str`, a list or a tuple,
     /// which `*` repeats, `false` otherwise.
     fn is_sequence(&self, rep: Rep) -> bool {
-        rep == Rep::Str || self.list_or_none(rep).is_some() || self.fixed_tuple(rep).is_some()
+        rep == Rep::Str
+            || self.list_or_none(rep).is_some()
+            || self.fixed_tuple(rep).is_some()
+            || self.any_tuple_or_none(rep).is_some()
+    }
+
+    /// Returns `true` if `count * sequence` takes `count`, the value of
+    /// `node`, as an `int` of any size, `false` otherwise.
+    fn is_count(&self, count: &Expr, node: &ast::Expr) -> bool {
+        match count.rep() {
+            Rep::Integer => true,
+            Rep::Uniform => self.is_int_only(node),
+            rep => self.indexes(rep),
+        }
     }
 
     /// `left * right` of `node`, where one operand is a `str`, a list or a
-    /// tuple, and the other an object of a class with `__index__`, which
-    /// gives the count of the repetition after both operands run. CPython
-    /// calls the `__mul__` or the `__rmul__` of the object first, which the
-    /// checker does not see, so a class of the object with one of them is
+    /// tuple, and the other the count of the repetition, which becomes an
+    /// `int` of 31 bits after both operands run. CPython calls the
+    /// `__mul__` or the `__rmul__` of an object first, which the checker
+    /// does not see, so a class of the object with one of them is
     /// unsupported.
-    fn index_repeat(
+    fn repeat(
         &self,
         node: &impl Ranged,
         augmented: bool,
         (left, left_node): (Expr, &ast::Expr),
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
-        let count_left = self.indexes(left.rep());
+        let count_left = self.is_sequence(right.rep());
         let count = if count_left { &left } else { &right };
-        let class = count.rep().class().expect("an object");
-        let multiplies = (self.descendants(class).into_iter()).any(|class| {
-            ["__mul__", "__rmul__"]
-                .iter()
-                .any(|name| self.method(class, name).is_some())
-        });
-        if multiplies {
-            return Err(unsupported(
-                node,
-                "a repetition by an object of a class with __mul__ or __rmul__",
-            ));
+        if let Some(class) = count.rep().class() {
+            let multiplies = (self.descendants(class).into_iter()).any(|class| {
+                ["__mul__", "__rmul__"]
+                    .iter()
+                    .any(|name| self.method(class, name).is_some())
+            });
+            if multiplies {
+                return Err(unsupported(
+                    node,
+                    "a repetition by an object of a class with __mul__ or __rmul__",
+                ));
+            }
         }
-        let site = self.site(node.range());
-        let op = (ast::Operator::Mult, augmented);
-        if !count_left {
-            let count = self.index_of(right, site);
-            return self.binary(node, op, (left, left_node), (count, right_node));
-        }
-        // The count on the left gives its `int` after the right operand runs.
         let mut stmts = Vec::new();
-        let left = read_held(self.hold_value(&mut stmts, left));
-        let right = read_held(self.hold_value(&mut stmts, right));
-        let count = self.index_of(left, site);
-        let value = self.binary(node, op, (count, left_node), (right, right_node))?;
-        Ok(Expr::Block {
-            stmts,
-            value: Box::new(value),
-        })
+        let left = self.hold(&mut stmts, left);
+        let right = self.hold(&mut stmts, right);
+        let (count, sequence) = match count_left {
+            true => ((left, left_node), right),
+            false => ((right, right_node), left),
+        };
+        let small = self.converting(node, || {
+            let int = self.integer_value(read(count.0), count.1)?;
+            let args = [before_integer(int), read(count.0), read(sequence)];
+            let args = args.map(|arg| self.uniform(arg)).into();
+            self.prelude_call_exact_at(("sizes", "repeat"), args, self.site(node.range()))
+        })?;
+        let (left, right) = match count_left {
+            true => (small, read(right)),
+            false => (read(left), small),
+        };
+        let op = (ast::Operator::Mult, augmented);
+        let value = self.binary(node, op, (left, left_node), (right, right_node))?;
+        Ok(Expr::block(stmts, value))
     }
 
     /// The operator `op` of `node` on two lowered operands, each with the
@@ -721,10 +739,11 @@ impl<'a> Lowering<'a, '_> {
             );
         }
         if op == ast::Operator::Mult
-            && (self.indexes(left.rep()) && self.is_sequence(right.rep())
-                || self.is_sequence(left.rep()) && self.indexes(right.rep()))
+            && !self.in_prelude()
+            && (self.is_count(&left, left_node) && self.is_sequence(right.rep())
+                || self.is_sequence(left.rep()) && self.is_count(&right, right_node))
         {
-            return self.index_repeat(node, augmented, (left, left_node), (right, right_node));
+            return self.repeat(node, augmented, (left, left_node), (right, right_node));
         }
         if self.fixed_tuple(left.rep()).is_some() || self.fixed_tuple(right.rep()).is_some() {
             return self.tuple_binary(node, op, (left, left_node), (right, right_node));

@@ -4,7 +4,7 @@ one, and one outside the C type raises the error of CPython."""
 
 from typing import NoReturn
 
-from __spython_prelude__.big import BigInt, Integer, bit_count
+from __spython_prelude__.big import BigInt, Integer, bit_count, multiply
 from __spython_prelude__.intrinsics import (
     Array,
     array_get,
@@ -59,6 +59,23 @@ def index_by(n: Integer, x: object) -> int:
 def bound(n: Integer) -> int:
     """`n`, a bound of a slice, which has no error."""
     if isinstance(n, BigInt):
+        return near(n)
+    return as_int(n)
+
+
+def repeat(n: Integer, x: object, s: object) -> int:
+    """`n`, which `x` gives, as the count of the repetition of `s`, a `str`, a list or a tuple. A
+    list and a tuple test their length themselves."""
+    if isinstance(n, BigInt):
+        if not fits(n, 63):
+            raise OverflowError(
+                "cannot fit '" + type_name(x) + "' into an index-sized integer"
+            )
+        if isinstance(s, str) and len(s) > 0 and not n.negative:
+            length = multiply(n, len(s))
+            if isinstance(length, BigInt) and not fits(length, 63):
+                raise OverflowError("repeated string is too long")
+            raise MemoryError()
         return near(n)
     return as_int(n)
 
