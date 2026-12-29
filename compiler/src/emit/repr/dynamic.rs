@@ -2,12 +2,13 @@
 
 use wasm_encoder::{BlockType, ValType};
 
-use super::uniform::BOXED;
+use super::int::compare_i32;
+use super::uniform::{BOXED, I31};
 use super::{Helper, NONE_HASH, Reprs, UNIFORM};
 use crate::cpython::Class;
 use crate::emit::dispatch;
 use crate::emit::module::{FuncIdx, FuncState, LocalIdx, ModuleState, TypeIdx};
-use crate::ir::{ClassId, FUNCTION_REPR, FuncTypeId, MEMBER_VALUE, Rep};
+use crate::ir::{ClassId, CmpOp, FUNCTION_REPR, FuncTypeId, MEMBER_VALUE, Rep};
 
 impl Reprs {
     /// Pops a value of a union and pushes its `repr`, which may raise.
@@ -521,6 +522,18 @@ impl Reprs {
         let mut f = FuncState::new(2);
         let (a, b) = (f.param(0), f.param(1));
         let unordered = 2;
+        // Two `int`s of 31 bits, the most common values, need no other test.
+        f.ins().local_get(a).ref_test(I31);
+        f.ins().local_get(b).ref_test(I31).i32_and();
+        f.if_(BlockType::Empty);
+        for op in [CmpOp::Gt, CmpOp::Lt] {
+            for value in [a, b] {
+                f.ins().local_get(value).ref_cast(I31, false).i31_get_s();
+            }
+            compare_i32(&mut f.ins(), op);
+        }
+        f.ins().i32_sub().return_();
+        f.end();
         f.ins()
             .local_get(a)
             .ref_is_null()
